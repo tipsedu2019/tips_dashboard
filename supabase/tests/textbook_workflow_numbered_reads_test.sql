@@ -229,6 +229,15 @@ select throws_ok($$select public.list_textbook_purchase_page_v1(pg_temp.pf('{"ex
 select throws_ok($$select public.list_textbook_sale_page_v1(pg_temp.sf('{"status":"fake"}'),'status-event',1,10)$$,'22023','textbook_filters_invalid','unknown sale status rejected');
 select is(public.get_textbook_sale_history_summary_v1(pg_temp.hf('{"year":"2026"}'))->'monthOptions','["2026-08"]'::jsonb,'month options constrained only by selected year');
 reset role;
+-- An actual return ledger entry reclassifies only its line for purchase facets.
+insert into public.textbook_stock_moves(textbook_id,purchase_order_line_id,move_type,quantity,moved_at)
+values(pg_temp.wid(201),pg_temp.wid(13004),'return_out',-5,now());
+set local role authenticated;
+select is(public.get_textbook_purchase_summary_v1(pg_temp.pf('{"search":"Facet","orderFilter":"returned"}'))->>'totalCount','2','return ledger and historical returned header both count');
+select is(public.get_textbook_purchase_summary_v1(pg_temp.pf('{"search":"Facet","orderFilter":"returnable"}'))->>'totalCount','1','return ledger line is excluded from returnable');
+select is(public.get_textbook_purchase_summary_v1(pg_temp.pf('{"search":"Facet","mode":"request"}'))->>'totalCount','1','request summary excludes the returned line');
+select is(public.get_textbook_purchase_summary_v1(pg_temp.pf('{"search":"Facet","boardScope":"recent"}'))->>'totalCount','4','recent scope includes newly returned line and excludes old returned header');
+reset role;
 -- Empty-source distinction and UTC fallback/lexicographic timestamp model.
 update public.textbook_sale_lines set status='excluded' where id::text like '3b000000-%';
 set local role authenticated;
