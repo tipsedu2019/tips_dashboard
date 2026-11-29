@@ -999,6 +999,11 @@
       "fileName": "20261110140429_timetable_reader_weekly_arrays.sql",
       "status": "final",
       "sha256": "615db840b31c7653182893d159374b4d91a550940472a1fe1c152fd3c6c1ecac"
+    },
+    {
+      "fileName": "20261129001200_textbook_purchase_summary_single_source.sql",
+      "status": "final",
+      "sha256": "4df97c50e03d6810371a275cf752b45838839477b0582e33d1cfb8126be01147"
     }
   ]
 }
