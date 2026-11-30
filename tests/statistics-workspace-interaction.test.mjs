@@ -134,7 +134,7 @@ function createSnapshotHook() {
   return { calls, responses, useStatisticsSnapshot }
 }
 
-async function loadWorkspace(snapshotHook, useActualDrilldown = false, currentRpc = null) {
+async function loadWorkspace(snapshotHook, useActualDrilldown = false, currentRpc = null, getActor = null) {
   const { button, card, tabs } = await loadUiModules()
   const routeState = await import("../src/features/dashboard/statistics-route-state.ts")
   const navigation = await import("../src/lib/guarded-navigation.ts")
@@ -165,7 +165,7 @@ async function loadWorkspace(snapshotHook, useActualDrilldown = false, currentRp
     new URL("src/features/dashboard/statistics-workspace.tsx", root),
     new Map([
       ["next/navigation", next],
-      ["@/providers/auth-provider", { useAuth: () => ({ session: { access_token: "fixture-token" }, user: { id: "fixture-actor" }, role: "admin" }) }],
+      ["@/providers/auth-provider", { useAuth: getActor ?? (() => ({ session: { access_token: "fixture-token" }, user: { id: "fixture-actor" }, role: "admin" })) }],
       ["@/lib/supabase", { supabase: currentRpc ? { rpc: currentRpc } : null }],
       ["@/lib/guarded-navigation", navigation],
       ["@/features/dashboard/statistics-route-state", routeState],
@@ -581,6 +581,39 @@ test("standalone warning ignores legacy tab/range bookmarks and never loads othe
   assert.equal(container.querySelector("[role=tablist]"), null)
   assert.equal(container.querySelector('[aria-label="일정 기간"]'), null)
   assert.match(container.textContent, /새로고침/)
+  await act(async () => reactRoot.unmount())
+})
+
+test("late current warning responses never cross a change of signed-in actor", async (t) => {
+  const dom = installDom()
+  t.after(() => dom.window.close())
+  const snapshot = createSnapshotHook()
+  let actor = "a"
+  const pending = new Map()
+  const { ConflictWarningWorkspace } = await loadWorkspace(snapshot.useStatisticsSnapshot, false, name => {
+    assert.equal(name, "get_current_schedule_warnings_v1")
+    return { setHeader: (header, token) => {
+      assert.equal(header, "Authorization")
+      return { abortSignal: signal => ({
+        retry: () => new Promise(resolve => pending.set(token, { resolve, signal })),
+      }) }
+    } }
+  }, () => ({ user: { id: actor }, role: "admin", session: { access_token: actor } }))
+  const container = document.createElement("div")
+  document.body.append(container)
+  const reactRoot = createRoot(container)
+  await act(async () => reactRoot.render(createElement(ConflictWarningWorkspace)))
+  actor = "b"
+  await act(async () => reactRoot.render(createElement(ConflictWarningWorkspace)))
+  const prior = pending.get("Bearer a"), current = pending.get("Bearer b")
+  assert.equal(prior.signal.aborted, true)
+  assert.equal(current.signal.aborted, false)
+  const fixture = { data: { asOf: "2026-11-30T12:00:00Z", teacherConflicts: [], classroomConflicts: [], examConflicts: [] } }
+  await act(async () => current.resolve(fixture))
+  await act(async () => prior.resolve({ error: { code: "fixture-late" } }))
+  assert.doesNotMatch(container.textContent, /불러오지 못했습니다/)
+  assert.match(container.textContent, /정규 시간표 · 오늘/)
+  assert.deepEqual(snapshot.calls, [])
   await act(async () => reactRoot.unmount())
 })
 
