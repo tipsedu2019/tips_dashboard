@@ -236,7 +236,7 @@ export const MAKEUP_SNAPSHOT_OWNERSHIP_MIGRATION=Object.freeze({"fileName":"2026
 export const TIMETABLE_READER_WEEKLY_ARRAYS_MIGRATION=Object.freeze({"fileName":"20261110140429_timetable_reader_weekly_arrays.sql","status":"final","sha256":"615db840b31c7653182893d159374b4d91a550940472a1fe1c152fd3c6c1ecac"});
 export const CURRENT_WARNING_RELEASE_MIGRATIONS=Object.freeze([
  Object.freeze({"fileName":"20261130123000_current_dated_conflict_reads.sql","status":"final","sha256":"2656a64440ddbd8123604874c3ac2892d2624b265ac082fc007cc3eb6eae6fd1"}),
- Object.freeze({"fileName":"20261130131900_current_schedule_warnings.sql","status":"final","sha256":"d5732c9a021b213a08b97e96bf5385fb757ba2d5e482d05a70a8a627741d0436"}),
+ Object.freeze({"fileName":"20261130131900_current_schedule_warnings.sql","status":"final","sha256":"585ed7f8a88a23236857484ddd5f53a3def21a4e7e0f6c68db143218eee78501"}),
 ]);
 export const AUDIT_PREDECESSOR_LOOKUP_MIGRATION=Object.freeze({fileName:'20261105073151_dashboard_audit_predecessor_index_lookup.sql',status:'final',sha256:'a1122689f58791337fbc5319d1e5b192bfd640dd96af9367f46924d517ebf069'});
 export const MAKEUP_SUBJECT_DIRECTOR_MIGRATION=Object.freeze({fileName:'20261027124217_makeup_subject_director_authority.sql',status:'final',sha256:'e83169f3cf477d661237bf218c06377fb378f9d39f20ab2ae5f73beb4a9aeca7'});

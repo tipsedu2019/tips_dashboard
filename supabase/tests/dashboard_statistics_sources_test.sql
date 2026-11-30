@@ -870,6 +870,11 @@ select is((select count(*) from current_warning_fixture,
   jsonb_array_elements((value->'teacherConflicts')||(value->'classroomConflicts')) r
   where r->'classIds' ?& array['86200000-0000-4000-8000-000000000303','86200000-0000-4000-8000-000000000304']),
   2::bigint, 'the current resource warning retains recurring teacher and classroom pairs');
+select ok(not exists(select from current_warning_fixture,
+  jsonb_array_elements((value->'teacherConflicts')||(value->'classroomConflicts')) r
+  where r ? 'affectedStudentIds' or r->'source'->'studentIds' <> '[]'::jsonb),
+  'a recurring resource warning never publishes class roster references');
+
 select ok(exists(select 1 from current_warning_fixture,jsonb_array_elements(value->'examConflicts') r
   where r->>'key'='exam:v1:86200000-0000-4000-8000-000000000305:'||current_date||':same-day-subject'),
   'today’s same-subject exam warning is retained');

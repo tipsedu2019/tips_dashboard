@@ -179,3 +179,20 @@ test("a schedule read failure does not discard already checked dated warnings", 
   assert.equal(p.schedule,null)
   assert.equal(p.coverage.exam,"not_checked")
 })
+
+test("schedule response only contains display fields, not student or event identifiers", async () => {
+  const row = { key:"weekly:fixture", type:"teacher", nextOccurrenceAt:"", recurrenceDay:"월",
+    problem:"A 반 · B 반", ownerLabel:"담당", resolution:"시간 변경", affectedStudentIds:[rawPrivate],
+    source:{overlapStart:"10:00", examDate:"", studentIds:[rawPrivate], examEventIds:[rawPrivate]} }
+  const h = harness({
+    loadSchedule: async () => ({asOf, teacherConflicts:[row], classroomConflicts:[], examConflicts:[], examCoverage:"complete"}),
+  })
+  const [status, data] = await h.read("admin")
+  assert.equal(status,200)
+  assert.deepEqual(data.schedule.teacherConflicts, [{
+    key:row.key, type:"teacher", nextOccurrenceAt:"", recurrenceDay:"월",
+    problem:row.problem, ownerLabel:row.ownerLabel, resolution:row.resolution,
+    source:{overlapStart:"10:00", examDate:""},
+  }])
+  assert.ok(!JSON.stringify(data).includes(rawPrivate))
+})

@@ -105,6 +105,19 @@ function visibleMap(items, expected) {
   return result
 }
 const ids = values => [...new Set(values)]
+function scheduleDisplayRows(rows, type) {
+  return rows.map(row => {
+    if (!object(row) || row.type !== type || !object(row.source)
+      || typeof row.key !== "string" || !row.key
+      || !["nextOccurrenceAt", "problem", "ownerLabel", "resolution"].every(name => typeof row[name] === "string")
+      || !["overlapStart", "examDate"].every(name => typeof row.source[name] === "string")
+      || (type !== "exam" && typeof row.recurrenceDay !== "string")) throw new Error("invalid schedule warning")
+    const { key, nextOccurrenceAt, problem, ownerLabel, resolution } = row
+    const { overlapStart, examDate } = row.source
+    return { key, type, nextOccurrenceAt, recurrenceDay: row.recurrenceDay ?? "", problem, ownerLabel,
+      resolution, source: { overlapStart, examDate } }
+  })
+}
 function page(asOf, dated, warnings, nextCursor, schedule) {
   return json({ ok: true, status: "partial", asOf, coverage: {
     dated, weekly: schedule ? "complete" : "not_checked", exam: schedule?.examCoverage ?? "not_checked",
@@ -129,7 +142,11 @@ export function createCurrentConflictsRouteHandler({ authenticate, discover, loa
         || (partial && result.examCoverage !== "partial") || !Array.isArray(result.teacherConflicts)
         || !Array.isArray(result.classroomConflicts) || !Array.isArray(result.examConflicts)) return null
       const { asOf, teacherConflicts, classroomConflicts, examConflicts, examCoverage } = result
-      return { asOf, teacherConflicts, classroomConflicts, examConflicts, examCoverage }
+      return { asOf, examCoverage,
+        teacherConflicts: scheduleDisplayRows(teacherConflicts, "teacher"),
+        classroomConflicts: scheduleDisplayRows(classroomConflicts, "classroom"),
+        examConflicts: scheduleDisplayRows(examConflicts, "exam"),
+      }
     } catch { return null }
   }
   return async function get(request) {

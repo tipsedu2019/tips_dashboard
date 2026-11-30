@@ -58,6 +58,15 @@ begin
       join class_dates session on session.class_id = class.id::text
     ),$session$);
 
+  -- The visible class row may carry references to students outside the caller's
+  -- student RLS. A staff warning only needs the names of the two visible classes.
+  -- Do not aggregate or return the weekly roster arrays in this new read.
+  old:=$roster$        'affectedStudentIds', dashboard_private.dashboard_statistics_unique_text_jsonb_v1(pair.left_student_ids, pair.right_student_ids),
+$roster$;
+  if cardinality(string_to_array(branch,old))<>3
+  then raise exception 'current_schedule_warning_weekly_projection_changed' using errcode='55000';end if;
+  branch:=replace(branch,old,'');
+
   -- Same-day and next-day exam data suffice for the original rules, including
   -- modern-source precedence and same-subject suppression.
   foreach old in array sources loop
