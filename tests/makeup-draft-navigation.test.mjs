@@ -4,11 +4,11 @@ import { act } from 'react';
 import { requestAppNavigation } from '../src/lib/guarded-navigation.ts';
 import { setup, button, row } from './helpers/makeup-numbered-harness.mjs';
 const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 25)); });
-async function ready(t, refund = false) {
+async function ready(t, refund = false, status = 'approval_pending') {
   const p = await setup(t, refund ? { search:'?view=refundPending' } : {});
   window.navigation = Object.assign(new window.EventTarget(), { traverseTo() {} });
   window.HTMLElement.prototype.getClientRects = () => [{width:20,height:20}];
-  await act(async () => p.finish(p.numbered()[0], 1, {rows:[row(1, refund ? {status:'refund_pending'} : {})]}));
+  await act(async () => p.finish(p.numbered()[0], 1, {rows:[row(1, {status: refund ? 'refund_pending' : status})]}));
   await p.catalogs();return p;
 }
 const confirm = () => document.querySelector('[data-testid="draft-navigation-confirm-dialog"]');
@@ -35,7 +35,7 @@ const offerListRetry = '현재 목록의 예약 정보를 다시 확인할 수 �
 const availableReservations = { data: { reservations: [], activeEventRequestIds: [] }, error: null };
 
 async function discardFailedReservationDraft(t) {
-  const p = await ready(t);
+  const p = await ready(t, false, 'makeup_pending');
   const initialList = p.context().at(-1);
   assert.equal(initialList.args.p_slots.length, 1);
   await act(async () => initialList.resolve(availableReservations));

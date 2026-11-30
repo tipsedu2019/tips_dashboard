@@ -108,7 +108,11 @@ test('completed adopted request excludes only its current verified generic row',
 });
 
 for (const [label, other] of [['verified pair', false], ['other same-class lesson', true]]) test(`actual workspace list, mobile card and detail agree for ${label}`, async t => {
-  const f = legacyPairFixture(), p = await setup(t, { search: `?view=approvalPending&requestId=${f.entry.id}` });
+  const f = legacyPairFixture();
+  f.entry.status = 'completed'; f.binding.mode = 'bound';
+  Object.assign(f.occupancy, { startMinute: 1080, endMinute: 1200 });
+  Object.assign(f.binding.occupancy, { startMinute: 1080, endMinute: 1200 });
+  const p = await setup(t, { search: `?view=closed&requestId=${f.entry.id}` });
   // Both responsive DOM branches are asserted. JSDOM does not prove visual layout.
   const effective = Promise.withResolvers(), originalRpc = p.supabase.rpc;
   p.supabase.rpc = (name, args) => {
@@ -124,7 +128,7 @@ for (const [label, other] of [['verified pair', false], ['other same-class lesso
   const reservation = p.context().at(-1);
   assert.deepEqual(reservation.args.p_slots[0].requestIds, [f.entry.id]);
   await act(async () => reservation.resolve({ data: { reservations: [], activeEventRequestIds: [], legacyBindings: [f.binding] }, error: null }));
-  for (const control of [...document.querySelectorAll('button')].filter(n => n.textContent.trim() === '승인')) assert.equal(control.disabled, true, 'binding read alone is insufficient before occupancy completes');
+  assert.equal(button('승인'), undefined);
   await act(async () => effective.resolve({ data: { version: 1, occupancies: [f.occupancy, ...(other ? [{ ...f.occupancy, id: 'synthetic-other-same-class' }] : [])] }, error: null }));
   const table = document.querySelector('[role="table"][aria-label="휴보강 신청 데이터테이블"]');
   const detail = document.querySelector('[aria-label="휴보강 상세 신청서"]');
@@ -135,20 +139,24 @@ for (const [label, other] of [['verified pair', false], ['other same-class lesso
     assert.match(region.textContent, /2050-10-06 18:00 - 2050-10-06 20:00/);
   }
   const collisionDetails = detail.querySelector('[aria-label="강의실 충돌 내역"]');
-  assert.equal(Boolean(collisionDetails), other, 'detail shows exactly the collision that still blocks approval');
+  assert.equal(Boolean(collisionDetails), other, 'detail shows the independently observed collision');
   if (other) {
     assert.match(collisionDetails.textContent, /수업 시간표/);
     assert.ok(collisionDetails.textContent.includes(f.entry.className));
     assert.ok(collisionDetails.textContent.includes(f.room.name));
-    assert.match(collisionDetails.textContent, /2050-10-06 19:30-21:30/);
+    assert.match(collisionDetails.textContent, /2050-10-06 18:00-20:00/);
     assert.ok(!collisionDetails.textContent.includes('synthetic-other-same-class'), 'internal occupancy IDs are not user-facing details');
   }
-  assert.equal(button('승인').disabled, other);
+  assert.equal(button('승인'), undefined);
   assert.equal(p.requests.some(r => /transition|create|approve/.test(r.name || '')), false, 'display does not submit approval');
 });
 
-for (const freshProof of [false, true]) test(`same-slot detail generation refreshes collision context; ${freshProof ? 'new' : 'old'} proof ${freshProof ? 'clears' : 'retains'} the block`, async t => {
-  const f = legacyPairFixture(), p = await setup(t, { search: '?view=approvalPending' });
+for (const freshProof of [false, true]) test(`same-slot detail generation refreshes the warning; ${freshProof ? 'new' : 'old'} proof ${freshProof ? 'clears' : 'retains'} the block`, async t => {
+  const f = legacyPairFixture();
+  f.entry.status = 'completed'; f.binding.mode = 'bound';
+  Object.assign(f.occupancy, { startMinute: 1080, endMinute: 1200 });
+  Object.assign(f.binding.occupancy, { startMinute: 1080, endMinute: 1200 });
+  const p = await setup(t, { search: '?view=closed' });
   const originalRpc = p.supabase.rpc;
   p.supabase.rpc = (name, args) => {
     if (name !== 'get_makeup_effective_occupancy_v1') return originalRpc(name, args);
@@ -158,9 +166,9 @@ for (const freshProof of [false, true]) test(`same-slot detail generation refres
   await act(async () => p.finish(p.numbered()[0], 1, { rows: [f.entry] }));
   await p.catalogs();
   await act(async () => p.context().at(-1).resolve({ data: { reservations: [], activeEventRequestIds: [], legacyBindings: [f.binding] }, error: null }));
-  assert.equal(button('승인').disabled, false, 'initial list proof is current');
+  assert.equal(button('승인'), undefined);
   const reads = p.context().length, pages = p.numbered().length;
-  window.history.pushState(null, '', `?view=approvalPending&requestId=${f.entry.id}`);
+  window.history.pushState(null, '', `?view=closed&requestId=${f.entry.id}`);
   await p.render();
   const updatedAt = '2050-09-30T00:00:00.123457+00:00';
   await act(async () => p.requests.filter(r => r.name === 'get_makeup_detail_v1').at(-1).resolve({ data: { ...f.entry, updatedAt }, error: null }));
@@ -168,13 +176,53 @@ for (const freshProof of [false, true]) test(`same-slot detail generation refres
   assert.equal(p.numbered().length, pages, 'detail refresh does not perform an unrelated list reload');
   const detail = document.querySelector('[aria-label="휴보강 상세 신청서"]');
   const approve = () => [...detail.querySelectorAll('button')].find(n => n.textContent.trim() === '승인');
-  assert.equal(approve().disabled, true, 'previous context proof cannot enable a newer detail while the new read is pending');
+  assert.equal(approve(), undefined);
   const next = p.context().at(-1);
   assert.deepEqual(next.args.p_slots, [{ startAt: f.binding.startAt, endAt: f.binding.endAt, requestIds: [f.entry.id] }], 'generation is local cache identity, not a new RPC contract');
   await act(async () => next.resolve({ data: { reservations: [], activeEventRequestIds: [], legacyBindings: [{ ...f.binding, requestUpdatedAt: freshProof ? updatedAt : f.binding.requestUpdatedAt }] }, error: null }));
-  assert.equal(approve().disabled, !freshProof);
+  assert.equal(approve(), undefined);
   assert.equal(detail.textContent.includes('충돌 있음'), !freshProof);
   assert.equal(p.requests.some(r => /transition|create|approve/.test(r.name || '')), false);
+});
+
+test('a director can confirm from the pending detail without loading any reservation catalogs or occupancy', async t => {
+  const f = legacyPairFixture();
+  const p = await setup(t, { search: `?view=approvalPending&requestId=${f.entry.id}` });
+  await act(async () => {
+    p.finish(p.numbered()[0], 1, { rows: [f.entry] });
+    p.requests.find(r => r.name === 'get_makeup_detail_v1').resolve({ data: f.entry, error: null });
+  });
+  const detail = document.querySelector('[aria-label="휴보강 상세 신청서"]');
+  const approve = [...detail.querySelectorAll('button')].find(n => n.textContent.trim() === '승인');
+  assert.equal(approve.disabled, false);
+  await act(() => approve.click());
+  const note = document.querySelector('#makeup-approval-note');
+  await act(() => note[Object.keys(note).find(k => k.startsWith('__reactProps$'))].onChange({ target: { value: '합성 승인' } }));
+  const confirm = button('승인 처리');
+  assert.equal(confirm.disabled, false);
+  const calls = [], response = Promise.withResolvers(), previous = globalThis.fetch;
+  globalThis.fetch = (url, init) => {
+    assert.equal(url, '/api/makeup-requests/approve');
+    calls.push(JSON.parse(init.body));
+    return response.promise;
+  };
+  t.after(() => { globalThis.fetch = previous; });
+  p.supabase.auth.getSession = async () => ({ data: { session: { access_token: 'synthetic-not-a-credential' } }, error: null });
+  const detailReads = () => p.requests.filter(r => r.name === 'get_makeup_detail_v1');
+  const previousReads = detailReads().length;
+  await act(() => { confirm.click(); confirm.click(); });
+  assert.equal(detailReads().length, previousReads + 1);
+  await act(() => detailReads().at(-1).resolve({ data: f.entry, error: null }));
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].requestId, f.entry.id);
+  assert.equal(calls[0].note, '합성 승인');
+  assert.equal(calls[0].expectedStatus, 'approval_pending');
+  assert.ok(calls[0].mutationRequestId);
+  await act(() => response.resolve(new Response(JSON.stringify({ error: '합성 원회차 변경' }), { status: 409 })));
+  assert.match(document.body.textContent, /합성 원회차 변경/);
+  assert.equal(document.querySelector('#makeup-approval-note').value, '합성 승인');
+  assert.equal(p.requests.some(r => r.table || r.name === 'get_makeup_reservation_context_v1' || r.name === 'get_makeup_effective_occupancy_v1'), false);
+  assert.doesNotMatch(document.body.textContent, /예약 충돌 정보 확인 중|충돌 있음/);
 });
 
 function routeFixture(f, { bindings = [f.binding], occupancies = [f.occupancy], replay = false, writerError = null } = {}) {
@@ -224,27 +272,19 @@ test('actual approve route passes preserved before and exact reused pair to the 
   assert.equal(adopted.startTime, '18:00'); assert.equal(adopted.endTime, '20:00');
   assert.equal(adopted.teacherNote, f.makeup.teacherNote); assert.equal(adopted.billingId, f.makeup.billingId);
   assert.equal(adopted.makeupAdoption.requestUpdatedAt, f.request.updated_at);
-  const query = api.calls.find(c => c.name === 'get_makeup_approval_collision_context_v1');
-  assert.deepEqual(query.args.p_slots[0].requestIds, [f.request.id]);
-  assert.equal(query.retry, false);
+  assert.equal(api.calls.some(c => c.name === 'get_makeup_approval_collision_context_v1' || c.name === 'get_makeup_effective_occupancy_v1'), false);
 });
 
-test('actual approve route preserves fail-closed collisions and refuses incomplete pair ownership', async t => {
+test('actual approve route derives a pair from this request and refuses ambiguous source identities', async t => {
   serverEnvironment(t);
   const f = legacyPairFixture();
-  for (const [label, options] of [
-    ['missing proof', { bindings: [] }],
-    ['stale generation', { bindings: [{ ...f.binding, requestUpdatedAt: '2050-09-30T00:00:00.123457+00:00' }] }],
-    ['different class', { occupancies: [f.occupancy, { ...f.occupancy, id: 'synthetic-other-class', classId: legacyId(40) }] }],
-    ['same class separate lesson', { occupancies: [f.occupancy, { ...f.occupancy, id: 'synthetic-separate-lesson' }] }],
-    ['duplicate proof', { bindings: [f.binding, f.binding] }],
-    ['wrong proof identity', { bindings: [{ ...f.binding, requestId: legacyId(50) }] }],
-    ['uncertain row', { occupancies: [{ ...f.occupancy, uncertain: true }] }],
-  ]) {
-    const api = routeFixture(f, options), result = await api.run();
-    assert.notEqual(result.status, 200, label);
-    assert.equal(api.calls.filter(c => c.name === 'transition_makeup_request_v2').length, 1, `${label}: only receipt lookup, no effects-bearing writer call`);
-  }
+  const overlapping = routeFixture(f, { bindings: [], occupancies: [f.occupancy, { ...f.occupancy, classId: legacyId(40) }] });
+  assert.equal((await overlapping.run()).status, 200);
+  assert.equal(overlapping.calls.filter(c => c.name === 'transition_makeup_request_v2').length, 2);
+  const noVersion = clone(f); delete noVersion.request.updated_at;
+  const noVersionCall = routeFixture(noVersion);
+  assert.equal((await noVersionCall.run()).status, 409);
+  assert.equal(noVersionCall.calls.filter(c => c.name === 'transition_makeup_request_v2').length, 1);
   const changed = clone(f); changed.plan.sessions[1].originalSessionId = 'wrong-origin';
   const mismatch = routeFixture(changed), result = await mismatch.run();
   assert.equal(result.status, 409); assert.match((await result.json()).error, /휴강 회차/);

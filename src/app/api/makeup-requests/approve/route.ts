@@ -4,17 +4,13 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js"
 import {
   applyMakeupRequestToSchedulePlan,
   buildMakeupCalendarDrafts,
-  buildRoomAvailability,
   extractMakeupCalendarMeta,
   hasMakeupPart,
   normalizeMakeupSlots,
-  type MakeupEffectiveSchedule,
 } from "@/features/makeup-requests/makeup-request-model.js"
 import { buildAcademicEventMutationPayload } from "@/features/operations/academic-event-utils.js"
 import { attemptMakeupApprovalReplay } from "@/features/makeup-requests/makeup-approval-replay.js"
 import { buildLegacyMakeupApprovalPlan } from "@/features/makeup-requests/makeup-approval-plan.js"
-import { readMakeupEffectiveSchedule } from "@/features/makeup-requests/makeup-effective-occupancy"
-import { isLegacyMakeupBinding, matchingLegacyMakeupBinding, type MakeupLegacyBinding } from "@/features/makeup-requests/makeup-legacy-pair.js"
 
 export const runtime = "nodejs"
 
@@ -110,7 +106,7 @@ function prepareAcademicEvent(draft: JsonRecord) {
   }
 }
 
-async function buildApprovalEffects(client: SupabaseClient, requestRow: JsonRecord, classRow: JsonRecord, legacyBinding: MakeupLegacyBinding | null = null) {
+async function buildApprovalEffects(client: SupabaseClient, requestRow: JsonRecord, classRow: JsonRecord) {
   const schedulePlanBefore = isRecord(classRow.schedule_plan) ? classRow.schedule_plan : {}
   let schedulePlanAfter: JsonRecord
   if (classRow.schedule_storage_mode === "normalized") {
@@ -132,7 +128,7 @@ async function buildApprovalEffects(client: SupabaseClient, requestRow: JsonReco
       teacher = isRecord(teacherResult.data) ? teacherResult.data : null
       classrooms = asArray(roomResult.data).filter(isRecord)
     }
-    schedulePlanAfter = buildLegacyMakeupApprovalPlan(schedulePlanBefore, requestRow, { teacher, classrooms, legacyBinding })
+    schedulePlanAfter = buildLegacyMakeupApprovalPlan(schedulePlanBefore, requestRow, { teacher, classrooms, pendingRequestUpdatedAt: text(requestRow.updated_at) })
   }
   const calendarDrafts = buildMakeupCalendarDrafts(requestRow)
   const calendarEvents = calendarDrafts.map((draft) => (
@@ -163,38 +159,6 @@ function assertCurrentSource(requestRow: JsonRecord, classRow: JsonRecord) {
     || text(requestRow.subject) !== text(classRow.subject)
   ) {
     throw new Error("makeup_request_source_changed")
-  }
-}
-
-function assertNoRoomCollision(
-  requestRow: JsonRecord,
-  classes: JsonRecord[],
-  requests: JsonRecord[],
-  academicEvents: JsonRecord[],
-  classrooms: JsonRecord[],
-  effectiveSchedule?: MakeupEffectiveSchedule | null,
-  legacyBindings?: MakeupLegacyBinding[],
-) {
-  if (!hasMakeupPart(requestRow)) return
-  const slots = normalizeMakeupSlots(requestRow, text(requestRow.makeup_classroom))
-  const availability = buildRoomAvailability({
-    classrooms,
-    classes,
-    requests,
-    academicEvents,
-    slots,
-    currentRequestId: text(requestRow.id),
-    subject: text(requestRow.subject),
-    effectiveSchedule,
-    legacyBindings,
-    currentRequest: requestRow,
-  })
-  for (const slot of slots) {
-    const room = text(slot.classroom || requestRow.makeup_classroom)
-    const target = availability.find((item) => item.name === room)
-    if (target && target.collisions.length > 0) {
-      throw new Error("makeup_room_collision")
-    }
   }
 }
 
@@ -273,30 +237,7 @@ export async function POST(request: Request) {
       final_note: note,
     }
     if (!isRefundApproval(eventRows)) {
-      let legacyBinding: MakeupLegacyBinding | null = null
-      if (hasMakeupPart(requestRow)) {
-        // Keep legacy schedule parsing and pending reservations in the preflight;
-        // locked database guards still make the final concurrency decision.
-        const slots = normalizeMakeupSlots(requestRow, text(requestRow.makeup_classroom))
-        const signal = AbortSignal.any([request.signal, AbortSignal.timeout(8_000)])
-        const { data: context, error: contextError } = await serverClient.rpc("get_makeup_approval_collision_context_v1", {
-          p_slots: slots.map((slot, index) => ({ ...slot, ...(index === 0 && requestRow.request_kind === "cancel_makeup" ? { requestIds: [requestId] } : {}) })),
-        }).abortSignal(signal).retry(false)
-        signal.throwIfAborted()
-        if (contextError) throw contextError
-        if (!isRecord(context) || ![context.classes, context.requests, context.academicEvents].every(
-          (rows) => Array.isArray(rows) && rows.every(isRecord),
-        )) throw new Error("makeup_approval_context_invalid")
-        const legacyBindings = context.legacyBindings ?? []
-        if (!Array.isArray(legacyBindings) || !legacyBindings.every(isLegacyMakeupBinding)
-          || legacyBindings.some(binding => binding.requestId !== requestId) || legacyBindings.length > 1) throw new Error("makeup_approval_context_invalid")
-        legacyBinding = matchingLegacyMakeupBinding(requestRow, slots, legacyBindings)
-        const effectiveSchedule = await readMakeupEffectiveSchedule({ slots, signal,
-          readBatch: (batch) => serverClient.rpc("get_makeup_effective_occupancy_v1", { p_slots: batch }).abortSignal(signal).retry(false),
-        })
-        assertNoRoomCollision(requestRow, context.classes as JsonRecord[], context.requests as JsonRecord[], context.academicEvents as JsonRecord[], [], effectiveSchedule, legacyBindings)
-      }
-      Object.assign(patch, await buildApprovalEffects(serverClient, requestRow, classRow, legacyBinding))
+      Object.assign(patch, await buildApprovalEffects(serverClient, requestRow, classRow))
     }
 
     const { data, error } = await serverClient.rpc("transition_makeup_request_v2", {

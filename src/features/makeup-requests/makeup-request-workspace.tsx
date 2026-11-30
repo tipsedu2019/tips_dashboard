@@ -722,7 +722,6 @@ type MakeupRequestActionControlsProps = {
 
 function MakeupRequestActionControls({
   request,
-  data,
   currentUserId,
   canManage,
   saving,
@@ -738,10 +737,8 @@ function MakeupRequestActionControls({
 }: MakeupRequestActionControlsProps) {
   const { role } = useAuth()
   const legacyViewer = role === "viewer"
-  const hasRoomCollision = hasMakeupRequestRoomCollision(request, data)
   const requesterAction = canManage || (legacyViewer && request.requesterId === currentUserId)
   const approverAction = request.canDecideSubject === true
-  const serverApprovalPreflight = role === "teacher" && approverAction
   const canRevise = requesterAction && request.status === "revision_requested"
   const canApprove = approverAction && request.status === "approval_pending"
   const canHandleMakeupPending = requesterAction && request.status === "makeup_pending"
@@ -759,7 +756,7 @@ function MakeupRequestActionControls({
       ) : null}
       {canApprove ? (
         <>
-          <Button type="button" size="sm" disabled={saving || (!serverApprovalPreflight && (hasRoomCollision || data.collisionContextReady === false))} onClick={() => onApprove(request)}>
+          <Button type="button" size="sm" disabled={saving} onClick={() => onApprove(request)}>
             <Check className="size-4" aria-hidden="true" />
             승인
           </Button>
@@ -839,7 +836,7 @@ function MakeupRequestDetailCard({
 }) {
   const { role } = useAuth()
   const commonRead = role === "teacher" && request.canDecideSubject !== true
-  const hasRoomCollision = hasMakeupRequestRoomCollision(request, data)
+  const hasRoomCollision = request.status !== "approval_pending" && hasMakeupRequestRoomCollision(request, data)
   const isCompact = variant === "compact"
   const detailColumns = getVisibleMakeupRequestCardColumns(request).filter(column => !isCompact || ["reason", "cancelDate", "makeupAt", "makeupRoom", "returnedReason", "rejectedReason", "finalNote"].includes(column.columnKey))
   const title = request.className || "휴보강 신청"
@@ -1394,7 +1391,7 @@ function MakeupRequestDataTable({
             ) : readError && visibleRequests.length === 0 ? null : visibleRequests.length === 0 ? (
               <div className="px-4 py-12 text-center text-sm text-muted-foreground">{emptyLabel}</div>
             ) : visibleRequests.map((request) => {
-              const hasRoomCollision = hasMakeupRequestRoomCollision(request, data)
+              const hasRoomCollision = request.status !== "approval_pending" && hasMakeupRequestRoomCollision(request, data)
               return (
                 <div
                   key={request.id}
@@ -2227,8 +2224,11 @@ function MakeupRequestWorkspaceContent({ actorScope }: { actorScope: string }) {
   }
 
   const currentUserId = user?.id || ""
+  const needsReservationContext = requestDialogOpen || view !== "approvalPending"
   const contextRequest = useMemo(() => {
-    const requests = [...pageState.rows, ...[selectedDetailRequest, editingRequest, approvalRequest].filter((request): request is MakeupRequest => Boolean(request))]
+    const requests = [...pageState.rows, selectedDetailRequest]
+      .filter((request): request is MakeupRequest => Boolean(request && request.status !== "approval_pending"))
+    if (requestDialogOpen && editingRequest) requests.push(editingRequest)
     let invalidTargets = false
     const slots = requests.flatMap((request) => getRequestSlots(request).flatMap((slot) => {
       const target = materializeSlot(toFormSlot(slot))
@@ -2248,12 +2248,12 @@ function MakeupRequestWorkspaceContent({ actorScope }: { actorScope: string }) {
     const requestGenerations = [...new Set(requests.filter(request => request.requestKind === "cancel_makeup")
       .map(request => JSON.stringify([request.id, request.updatedAt, request.status])))].sort()
     return { slots: uniqueSlots, eventRequestIds, requestIds, requestGenerations, invalidTargets }
-  }, [pageState.rows, selectedDetailRequest, editingRequest, approvalRequest, requestDialogOpen, input, catalogData.academicEvents])
+  }, [pageState.rows, selectedDetailRequest, editingRequest, requestDialogOpen, input, catalogData.academicEvents])
   const contextScope = JSON.stringify([actorScope, catalogGeneration, contextRequest, contextAttempt])
   // Revisiting an interval starts a new check, even when its inputs match an earlier success.
   const contextCheck = useMemo(() => (
-    catalogReady && role !== "teacher" ? JSON.parse(contextScope)[2] as typeof contextRequest : null
-  ), [catalogReady, contextScope, role])
+    needsReservationContext && catalogReady && role !== "teacher" ? JSON.parse(contextScope)[2] as typeof contextRequest : null
+  ), [needsReservationContext, catalogReady, contextScope, role])
   const [contextResult, setContextResult] = useState<{ check: typeof contextRequest; context?: MakeupReservationContext; error?: string }>()
   const currentResult = contextResult?.check === contextCheck ? contextResult : undefined
   const contextError = currentResult?.error
@@ -2304,7 +2304,7 @@ function MakeupRequestWorkspaceContent({ actorScope }: { actorScope: string }) {
     if (pageSize.ready) void controllerRef.current?.load({ scope: JSON.stringify({ actorScope, filters: navigation.filters }), page: navigation.page, pageSize: pageSize.pageSize })
   }, [actorScope, navigation, pageSize.ready, pageSize.pageSize])
   useEffect(() => {
-    if (role === "teacher") return
+    if (!needsReservationContext || role === "teacher") return
     const abort = new AbortController()
     void loadMakeupCollisionCatalogs({ signal: abort.signal }).then((catalogs) => {
       if (!abort.signal.aborted && lifetime.current) {
@@ -2313,7 +2313,7 @@ function MakeupRequestWorkspaceContent({ actorScope }: { actorScope: string }) {
       }
     }, (failure) => { if (!abort.signal.aborted && lifetime.current) setError(getMakeupActionErrorMessage(failure, "강의실 기준정보를 불러오지 못했습니다.")) })
     return () => abort.abort()
-  }, [catalogGeneration, role])
+  }, [needsReservationContext, catalogGeneration, role])
   useEffect(() => {
     if (!requestDialogOpen) return
     const abort = new AbortController()
@@ -2726,7 +2726,6 @@ function MakeupRequestWorkspaceContent({ actorScope }: { actorScope: string }) {
 
   const handleApproveWithNote = useCallback(async () => {
     if (!approvalRequest || approvalRequest.canDecideSubject !== true) return
-    if (role !== "teacher" && (!data.collisionContextReady || hasMakeupRequestRoomCollision(approvalRequest, data))) return
     const approved = await runAction(
       () => approveMakeupRequest(approvalRequest.id, currentUserId, approvalNote),
       isRefundApprovalRequest(approvalRequest)
@@ -2741,7 +2740,7 @@ function MakeupRequestWorkspaceContent({ actorScope }: { actorScope: string }) {
       setApprovalNote("")
       closeDetailRequest()
     }
-  }, [approvalNote, approvalRequest, closeDetailRequest, currentUserId, runAction, data, role])
+  }, [approvalNote, approvalRequest, closeDetailRequest, currentUserId, runAction])
 
   const handleOpenActionNoteRequest = useCallback((request: MakeupRequest, kind: MakeupActionNoteKind) => {
     setDialogError("")
@@ -2869,7 +2868,7 @@ function MakeupRequestWorkspaceContent({ actorScope }: { actorScope: string }) {
   }, [canProcessRequest, closeDetailRequest, data.classes, selectedSubject, selectedTeacherKey, setView])
 
   const showListReservationRetry = offerListReservationRetry && !requestDialogOpen && !loading && !pageState.error && data.collisionContextReady
-  const reservationFeedback = role !== "teacher" && (
+  const reservationFeedback = needsReservationContext && role !== "teacher" && (
     contextError || showListReservationRetry ? (
       <div role={contextError ? "alert" : "status"} className={cn("flex flex-wrap items-center gap-2 text-sm", contextError ? "text-destructive" : "text-muted-foreground")}>
         <span>{contextError || "현재 목록의 예약 정보를 다시 확인할 수 있습니다."}</span>
@@ -3058,7 +3057,7 @@ function MakeupRequestWorkspaceContent({ actorScope }: { actorScope: string }) {
           <DialogHeader>
             <DialogTitle>승인 메모</DialogTitle>
             <DialogDescription>
-              수업일정과 캘린더에 바로 반영됩니다.
+              승인하면 신청한 수업일정이 반영됩니다.
             </DialogDescription>
           </DialogHeader>
           {dialogError ? <div role="alert" className="text-sm text-destructive">{dialogError}</div> : null}
@@ -3077,7 +3076,7 @@ function MakeupRequestWorkspaceContent({ actorScope }: { actorScope: string }) {
             <Button type="button" variant="outline" onClick={closeApprovalDialog} disabled={saving}>
               닫기
             </Button>
-            <Button type="button" onClick={() => void handleApproveWithNote()} disabled={saving || !approvalRequest?.canDecideSubject || !approvalNote.trim() || (role !== "teacher" && (!data.collisionContextReady || Boolean(approvalRequest && hasMakeupRequestRoomCollision(approvalRequest, data))))}>
+            <Button type="button" onClick={() => void handleApproveWithNote()} disabled={saving || !approvalRequest?.canDecideSubject || !approvalNote.trim()}>
               <Check className="size-4" aria-hidden="true" />
               승인 처리
             </Button>
