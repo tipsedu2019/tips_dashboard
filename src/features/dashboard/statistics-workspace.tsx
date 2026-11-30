@@ -48,7 +48,6 @@ function PanelState({
   controls,
   snapshot,
   renderOnError = false,
-  label = "통계",
   children,
 }: {
   loading: boolean
@@ -58,7 +57,6 @@ function PanelState({
   controls?: ReactNode
   snapshot: unknown
   renderOnError?: boolean
-  label?: string
   children: ReactNode
 }) {
   const hasSnapshot = snapshot != null
@@ -69,10 +67,10 @@ function PanelState({
       <Button type="button" size="sm" variant="outline" disabled={loading} onClick={onRefresh}>새로고침</Button>
     </div>
     {controls ? <div className="min-w-0">{controls}</div> : null}
-    <div role="region" aria-label={`${label} 결과`} aria-busy={loading} className="grid gap-4">
-      {loading && hasSnapshot ? <p role="status" className="text-sm text-muted-foreground">{label}를 갱신하는 중입니다.</p> : null}
-      {loading && !hasSnapshot ? <Card role="status"><CardContent className="py-10 text-sm text-muted-foreground">{label}를 불러오는 중입니다.</CardContent></Card> : null}
-      {error && (!renderOnError || hasSnapshot) ? <Card role="alert"><CardContent className="flex items-center justify-between gap-3 py-6 text-sm"><span>{hasSnapshot ? `갱신 실패 · ${error} 이전 ${label}를 표시합니다.` : error}</span><Button type="button" size="sm" onClick={onRefresh}>다시 시도</Button></CardContent></Card> : null}
+    <div role="region" aria-label="통계 결과" aria-busy={loading} className="grid gap-4">
+      {loading && hasSnapshot ? <p role="status" className="text-sm text-muted-foreground">통계를 갱신하는 중입니다.</p> : null}
+      {loading && !hasSnapshot ? <Card role="status"><CardContent className="py-10 text-sm text-muted-foreground">통계를 불러오는 중입니다.</CardContent></Card> : null}
+      {error && (!renderOnError || hasSnapshot) ? <Card role="alert"><CardContent className="flex items-center justify-between gap-3 py-6 text-sm"><span>{hasSnapshot ? `갱신 실패 · ${error} 이전 통계를 표시합니다.` : error}</span><Button type="button" size="sm" onClick={onRefresh}>다시 시도</Button></CardContent></Card> : null}
       {hasSnapshot || (!loading && (!error || renderOnError)) ? children : null}
     </div>
   </div>
@@ -161,7 +159,7 @@ function StudentsClassesPanel({ route, onFilter }: RoutePanelProps) {
   </PanelState>
 }
 
-function ScheduleConflictsPanel({ route, onFilter }: { route: StatisticsRouteState; onFilter?: RoutePanelProps["onFilter"] }) {
+function ScheduleConflictsPanel({ route, onFilter }: RoutePanelProps) {
   const state = useStatisticsSnapshot({ tab: "schedule_conflicts", rangeQuery: String(route.range) })
   const data = object(state.data)
   const rows = [...list(data.teacherConflicts), ...list(data.classroomConflicts), ...list(data.examConflicts)]
@@ -178,8 +176,8 @@ function ScheduleConflictsPanel({ route, onFilter }: { route: StatisticsRouteSta
     },
     retryConflictSources: state.refresh,
   }
-  const controls = onFilter ? <div role="group" aria-label="일정 기간" className="flex flex-wrap gap-1.5">{DASHBOARD_STATISTICS_RANGE_PRESETS.schedule_conflicts.map((preset) => <Button key={preset} type="button" size="sm" aria-pressed={state.range === preset} variant={state.range === preset ? "default" : "outline"} onClick={() => onFilter({ range: preset })}>앞으로 {preset}일</Button>)}</div> : null
-  return <PanelState {...state} onRefresh={state.refresh} controls={controls} renderOnError label={onFilter ? "통계" : "충돌 경고"}>
+  const controls = <div role="group" aria-label="일정 기간" className="flex flex-wrap gap-1.5">{DASHBOARD_STATISTICS_RANGE_PRESETS.schedule_conflicts.map((preset) => <Button key={preset} type="button" size="sm" aria-pressed={state.range === preset} variant={state.range === preset ? "default" : "outline"} onClick={() => onFilter({ range: preset })}>앞으로 {preset}일</Button>)}</div>
+  return <PanelState {...state} onRefresh={state.refresh} controls={controls} renderOnError>
     <DashboardConflictWarning metrics={conflictMetrics} />
   </PanelState>
 }
@@ -221,23 +219,4 @@ export function StatisticsWorkspace() {
     <TabsContent value="schedule_conflicts"><ScheduleConflictsPanel route={route} onFilter={onFilter} /></TabsContent>
     <TabsContent value="textbooks"><TextbookStatisticsPanel route={route} onFilter={onFilter} /></TabsContent>
   </Tabs>
-}
-
-export function ConflictWarningWorkspace({ state }: {
-  state: { snapshot: Data | null; loading: boolean; error: string | null; refresh: () => void }
-}) {
-  const data = object(state.snapshot)
-  const status = state.loading ? "loading" : state.error ? "error" : "ready"
-  const source = { status, error: state.error ?? "" } as const
-  return <div className="min-w-0 px-3 pb-5 sm:px-4 sm:pb-6 lg:px-6">
-    <PanelState {...state} onRefresh={state.refresh} generatedAt={text(data.asOf) || null} renderOnError={Boolean(state.snapshot)} label="충돌 경고">
-      {state.snapshot ? <p className="text-xs text-muted-foreground">정규 시간표 · 오늘 수업과 겹치는 시험</p> : null}
-      {data.examCoverage === "partial" ? <p role="status" className="text-xs text-muted-foreground">오늘 시험 충돌 일부를 확인하지 못했습니다.</p> : null}
-      <DashboardConflictWarning metrics={{
-        conflictRows: [...list(data.teacherConflicts), ...list(data.classroomConflicts), ...list(data.examConflicts)] as DashboardConflictRow[],
-        conflictSources: { schedule: source, exam: source },
-        retryConflictSources: state.refresh,
-      }} />
-    </PanelState>
-  </div>
 }

@@ -1,5 +1,5 @@
-import { CurrentDatedConflictWarnings } from "@/features/dashboard/current-dated-conflict-warnings"
+import { redirect } from "next/navigation"
 
-export default function Page() {
-  return <CurrentDatedConflictWarnings />
+export default function StatisticsBookmarkPage() {
+  redirect("/admin")
 }

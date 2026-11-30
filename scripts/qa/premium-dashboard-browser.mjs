@@ -64,12 +64,7 @@ for (const id of ids) for (const width of [1440, 390]) for (const name of routes
     }
     else if (name === 'registration') await page.getByText('문의 단계에 등록 업무가 없습니다.', { exact: true }).waitFor();
     else if (name === 'class-schedule') await page.getByText('선택한 조건에 맞는 수업일정이 없습니다.', { exact: true }).waitFor();
-    else if (name === 'statistics') {
-      await page.getByRole('region', { name: '충돌 경고 결과' }).waitFor();
-      await page.getByText('정규 시간표 · 오늘 수업과 겹치는 시험', { exact: true }).waitFor();
-      await page.getByText('날짜별 충돌', { exact: true }).waitFor();
-      assert.equal(await page.getByRole('tablist').count(), 0);
-    }
+    else if (name === 'statistics') await page.getByRole('region', { name: '통계 결과' }).locator('[aria-label="핵심 운영 지표"]').waitFor();
     else if (name === 'textbooks' && id !== 'C') await page.getByText(id === 'B' ? '합성교재제목'.repeat(16) + '구분가나' : '합성 영어 독해 교재', { exact: true }).filter({ visible: true }).first().waitFor();
     else await page.getByText(/없습니다|0건/).filter({ visible: true }).first().waitFor();
     if (id === 'D' && name === 'students') {
@@ -84,11 +79,6 @@ for (const id of ids) for (const width of [1440, 390]) for (const name of routes
       entry.studentPagingAndSearch = 'page2 -> zero search -> clear -> page1 restored';
     }
     await page.waitForLoadState('networkidle');
-    if (name === 'statistics' && id !== 'G') {
-      assert.equal(entry.requests.filter(request => request.path === '/api/dashboard/current-conflicts').length, 1);
-      assert.ok(!entry.requests.some(request => request.path.endsWith('/rpc/get_current_schedule_warnings_v1')));
-      assert.ok(!entry.requests.some(request => request.path === '/api/dashboard/statistics'), 'No legacy statistics snapshot');
-    }
     if (name === 'dashboard') {
       const retiredRequests = entry.requests.filter(request =>
         /\/(?:get_dashboard_daily_brief_v1|get_dashboard_workload_v1|list_dashboard_workload_page_v1)$/.test(request.path));
