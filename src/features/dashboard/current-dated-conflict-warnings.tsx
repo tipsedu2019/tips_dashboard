@@ -57,10 +57,12 @@ export function CurrentDatedConflictWarnings() {
   const [request, setRequest] = useState<{ scope: string; revision: number; cursor: string } | null>(null)
   const cursor = request?.scope === scope && request.revision === revision ? request.cursor : ""
   const [result, setResult] = useState<(PageResult & { scope: string; revision: number; cursor: string }) | null>(null)
-  const [failed, setFailed] = useState<{ scope: string; revision: number; cursor: string } | null>(null)
-  const accepted = result?.scope === scope && result.revision === revision ? result : null
-  const error = Boolean(failed && failed.scope === scope && failed.revision === revision && failed.cursor === cursor)
-  const pending = Boolean(scope && !error && accepted?.cursor !== cursor)
+  const [failed, setFailed] = useState<{ scope: string; revision: number; cursor: string; accessDenied: boolean } | null>(null)
+  const accepted = result?.scope === scope ? result : null
+  const fresh = accepted?.revision === revision ? accepted : null
+  const failure = failed?.scope === scope && failed.revision === revision && failed.cursor === cursor ? failed : null
+  const error = failure !== null
+  const pending = Boolean(scope && !error && fresh?.cursor !== cursor)
 
   useEffect(() => {
     if (!scope) return
@@ -69,7 +71,13 @@ export function CurrentDatedConflictWarnings() {
     void fetch(`/api/dashboard/current-conflicts${query}`, {
       headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: controller.signal,
     }).then(async response => {
-      if (!response.ok) throw new Error("request failed")
+      if (!response.ok) {
+        if (controller.signal.aborted) return
+        const accessDenied = response.status === 401 || response.status === 403
+        if (accessDenied) setResult(previous => previous?.scope === scope ? null : previous)
+        setFailed({ scope, revision, cursor, accessDenied })
+        return
+      }
       const page = readPage(await response.json(), !cursor)
       if (controller.signal.aborted) return
       setResult(previous => {
@@ -80,13 +88,13 @@ export function CurrentDatedConflictWarnings() {
         return { ...page, dated, schedule: keep ? previous.schedule : page.schedule, warnings: [...rows.values()], scope, revision, cursor }
       })
     }).catch(() => {
-      if (!controller.signal.aborted) setFailed({ scope, revision, cursor })
+      if (!controller.signal.aborted) setFailed({ scope, revision, cursor, accessDenied: false })
     })
     return () => controller.abort()
   }, [cursor, revision, scope, token])
 
   const refresh = () => setRevision(value => value + 1)
-  const scheduleError = accepted ? !accepted.schedule : error
+  const scheduleError = failure?.accessDenied || (error && !cursor) || Boolean(accepted && !accepted.schedule)
   const datedCard = <Card aria-label="날짜별 충돌" aria-busy={pending}>
     <CardHeader className="flex flex-wrap items-center justify-between gap-2">
       <CardTitle className="text-base">날짜별 충돌</CardTitle>
@@ -96,7 +104,7 @@ export function CurrentDatedConflictWarnings() {
     </CardHeader>
     <CardContent className="grid gap-3 text-sm">
       {pending ? <p role="status">날짜별 충돌을 확인하는 중입니다.</p> : null}
-      {error ? <p role="alert">날짜별 충돌을 확인하지 못했습니다.</p> : null}
+      {error ? <p role="alert">날짜별 충돌을 확인하지 못했습니다.{accepted ? " 이전 결과를 표시합니다." : null}</p> : null}
       {accepted && (accepted.dated !== "complete" || accepted.nextCursor) ? <p role="status">결과가 아직 일부만 확인됐습니다.</p> : null}
       {accepted?.warnings.length ? <ul className="divide-y">
         {accepted.warnings.map(row => <li key={row.key} className="grid gap-1 py-2">
@@ -104,15 +112,15 @@ export function CurrentDatedConflictWarnings() {
           <span className="text-muted-foreground">{row.classNames.join(" · ")}</span>
         </li>)}
       </ul> : null}
-      {accepted?.nextCursor && !error ? <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => {
-        if (accepted.nextCursor) setRequest({ scope, revision, cursor: accepted.nextCursor })
+      {fresh?.nextCursor && !error ? <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => {
+        if (fresh.nextCursor) setRequest({ scope, revision, cursor: fresh.nextCursor })
       }}>이후 일정 확인</Button> : null}
     </CardContent>
   </Card>
   return <>
     <section className="min-w-0 px-3 pb-4 sm:px-4 lg:px-6">{datedCard}</section>
     <ConflictWarningWorkspace state={{
-      snapshot: accepted?.schedule ?? null, loading: !accepted && !error,
+      snapshot: accepted?.schedule ?? null, loading: !scope || (pending && !cursor),
       error: scheduleError ? "충돌 경고를 불러오지 못했습니다." : null, refresh,
     }} />
   </>

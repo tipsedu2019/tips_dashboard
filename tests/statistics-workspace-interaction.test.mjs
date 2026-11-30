@@ -153,7 +153,7 @@ async function loadWorkspace(snapshotHook, useActualDrilldown = false) {
     ConflictWarning({ metrics }) {
       const source = metrics.conflictSources.schedule
       return source.status === "error"
-        ? createElement("div", { role: "alert" }, source.error)
+        ? createElement("div", { role: "alert" }, `일정 충돌 ${metrics.conflictRows.length}건`, source.error)
         : createElement("div", { "data-conflict-status": source.status })
     },
   }
@@ -674,5 +674,87 @@ test("dated conflicts show partial coverage, preserve rows across pages and retr
   await click([...container.querySelectorAll("button")].find(element => element.textContent === "다시 확인"))
   assert.match(container.textContent, /결과가 아직 일부/)
   assert.doesNotMatch(container.textContent, /충돌 없음|합성 수업 A/)
+  await act(async () => reactRoot.unmount())
+})
+
+test("refresh retains same-scope warning snapshots, but a role change hides both immediately", async (t) => {
+  const dom = installDom()
+  t.after(() => dom.window.close())
+  const snapshot = createSnapshotHook()
+  let role = "admin"
+  const Workspace = await loadCombinedWarning(snapshot.useStatisticsSnapshot,
+    () => ({ ...authFixture("fixture"), role }))
+  const pending = [], original = globalThis.fetch
+  t.after(() => { globalThis.fetch = original })
+  globalThis.fetch = (_, { signal }) => new Promise(resolve => pending.push({ resolve, signal }))
+  const fixture = {
+    key: "prior-warning", date: "2050-01-02", type: "classroom", resourceLabel: "이전 강의실",
+    classNames: ["이전 수업 A", "이전 수업 B"], startMinute: 600, endMinute: 615,
+  }
+  const container = document.createElement("div")
+  document.body.append(container)
+  const reactRoot = createRoot(container)
+  await act(async () => reactRoot.render(createElement(Workspace)))
+  await act(async () => pending[0].resolve(Response.json({
+    ok: true, coverage: { dated: "complete" }, warnings: [fixture], nextCursor: "old-page", schedule: emptySchedule,
+  })))
+  const dated = () => container.querySelector('[aria-label="날짜별 충돌"]')
+  const schedule = () => container.querySelector('[aria-label="충돌 경고 결과"]')
+  const timestamp = () => container.textContent.match(/마지막 갱신[^새]+/)?.[0]
+  const priorTimestamp = timestamp()
+  assert.ok(priorTimestamp)
+  await click(dated().querySelector("button"))
+  assert.equal(pending.length, 2)
+  assert.match(dated().textContent, /이전 강의실/)
+  assert.equal(dated().getAttribute("aria-busy"), "true")
+  assert.match(schedule().textContent, /정규 시간표 · 오늘/)
+  assert.equal(timestamp(), priorTimestamp)
+  assert.doesNotMatch(dated().textContent, /이후 일정 확인/)
+  await act(async () => pending[1].resolve(new Response("", { status: 503 })))
+  assert.match(dated().querySelector('[role="alert"]').textContent, /이전 결과/)
+  assert.match(dated().textContent, /이전 강의실/)
+  assert.match(schedule().querySelector('[role="alert"]').textContent, /이전 충돌 경고/)
+  assert.equal(timestamp(), priorTimestamp)
+  role = "director"
+  await act(async () => reactRoot.render(createElement(Workspace)))
+  assert.doesNotMatch(dated().textContent, /이전 강의실|이전 결과/)
+  assert.doesNotMatch(schedule().textContent, /정규 시간표 · 오늘/)
+  assert.equal(pending.length, 3)
+  await act(async () => pending[2].resolve(warningResponse()))
+  assert.match(schedule().textContent, /정규 시간표 · 오늘/)
+  assert.doesNotMatch(dated().textContent, /이전 강의실/)
+  await act(async () => reactRoot.unmount())
+})
+
+test("401 or 403 clears both snapshots in the unchanged client scope", async (t) => {
+  const dom = installDom()
+  t.after(() => dom.window.close())
+  const snapshot = createSnapshotHook()
+  const Workspace = await loadCombinedWarning(snapshot.useStatisticsSnapshot, () => authFixture("admin"))
+  const original = globalThis.fetch
+  t.after(() => { globalThis.fetch = original })
+  const opened = () => Response.json({
+    ok: true, coverage: { dated: "complete" }, nextCursor: "fixture-page", schedule: emptySchedule,
+    warnings: [{ key: "hide-warning", date: "2050-01-02", type: "classroom", resourceLabel: "이전 경고",
+      classNames: ["합성 A", "합성 B"], startMinute: 600, endMinute: 615 }],
+  })
+  const results = [opened(), new Response("", { status: 403 }), opened(), new Response("", { status: 401 })]
+  globalThis.fetch = async () => results.shift()
+  const container = document.createElement("div")
+  document.body.append(container)
+  const reactRoot = createRoot(container)
+  await act(async () => reactRoot.render(createElement(Workspace)))
+  const button = (label) => [...container.querySelectorAll("button")].find(el => el.textContent === label)
+  const noPrior = () => {
+    assert.doesNotMatch(container.textContent, /이전 경고|정규 시간표 · 오늘|충돌 없음|일정 충돌 0건/)
+    assert.match(container.textContent, /날짜별 충돌을 확인하지 못했습니다/)
+  }
+  assert.match(container.textContent, /이전 경고/)
+  await click(button("이후 일정 확인"))
+  noPrior()
+  await click(button("다시 확인"))
+  assert.match(container.textContent, /이전 경고/)
+  await click(button("새로고침"))
+  noPrior()
   await act(async () => reactRoot.unmount())
 })
