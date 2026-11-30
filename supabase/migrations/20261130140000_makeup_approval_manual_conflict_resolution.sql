@@ -1068,6 +1068,9 @@ begin
     raise exception 'makeup_calendar_effects_invalid' using errcode='22023';
   end if;
   if m.class_id is distinct from c.id or c.schedule_storage_mode is distinct from 'normalized'
+     or c.closed_at is not null
+     or dashboard_private.academic_class_status_v1(c.status,nullif(btrim(c.start_date),'')::date,
+                                                   nullif(btrim(c.end_date),'')::date)='종강'
      or m.request_kind not in ('cancel_only','makeup_only','cancel_makeup')
      or m.status is distinct from 'approval_pending'
      or c.schedule_plan is distinct from patch->'schedule_plan_before' then

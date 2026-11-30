@@ -242,7 +242,7 @@ export const CURRENT_WARNING_RELEASE_MIGRATIONS=Object.freeze([
  Object.freeze({"fileName":"20261130131900_current_schedule_warnings.sql","status":"final","sha256":"585ed7f8a88a23236857484ddd5f53a3def21a4e7e0f6c68db143218eee78501"}),
 ]);
 export const MAKEUP_APPROVAL_RELEASE_MIGRATIONS=Object.freeze([
- Object.freeze({"fileName":"20261130140000_makeup_approval_manual_conflict_resolution.sql","status":"final","sha256":"81f99e6494d3721404af673f683554dc73ab1ba71990c3047f4d94daa651fa56"}),
+ Object.freeze({"fileName":"20261130140000_makeup_approval_manual_conflict_resolution.sql","status":"final","sha256":"1950552116db8b21bdac9b19160d00747b5904b79c472fa53a12db271d196519"}),
  Object.freeze({"fileName":"20261130140001_validate_makeup_approval_actor_binding.sql","status":"final","sha256":"f0e918883c4962429b29afc418271a4505e319550c3d2ad34a73febaf745cffc"}),
 ]);
 
