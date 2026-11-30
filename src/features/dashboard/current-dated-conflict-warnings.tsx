@@ -57,10 +57,11 @@ export function CurrentDatedConflictWarnings() {
   const [request, setRequest] = useState<{ scope: string; revision: number; cursor: string } | null>(null)
   const cursor = request?.scope === scope && request.revision === revision ? request.cursor : ""
   const [result, setResult] = useState<(PageResult & { scope: string; revision: number; cursor: string }) | null>(null)
-  const [failed, setFailed] = useState<{ scope: string; revision: number; cursor: string } | null>(null)
+  const [failed, setFailed] = useState<{ scope: string; revision: number; cursor: string; accessDenied: boolean } | null>(null)
   const accepted = result?.scope === scope ? result : null
   const fresh = accepted?.revision === revision ? accepted : null
-  const error = Boolean(failed && failed.scope === scope && failed.revision === revision && failed.cursor === cursor)
+  const failure = failed?.scope === scope && failed.revision === revision && failed.cursor === cursor ? failed : null
+  const error = failure !== null
   const pending = Boolean(scope && !error && fresh?.cursor !== cursor)
 
   useEffect(() => {
@@ -70,7 +71,13 @@ export function CurrentDatedConflictWarnings() {
     void fetch(`/api/dashboard/current-conflicts${query}`, {
       headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: controller.signal,
     }).then(async response => {
-      if (!response.ok) throw new Error("request failed")
+      if (!response.ok) {
+        if (controller.signal.aborted) return
+        const accessDenied = response.status === 401 || response.status === 403
+        if (accessDenied) setResult(previous => previous?.scope === scope ? null : previous)
+        setFailed({ scope, revision, cursor, accessDenied })
+        return
+      }
       const page = readPage(await response.json(), !cursor)
       if (controller.signal.aborted) return
       setResult(previous => {
@@ -81,13 +88,13 @@ export function CurrentDatedConflictWarnings() {
         return { ...page, dated, schedule: keep ? previous.schedule : page.schedule, warnings: [...rows.values()], scope, revision, cursor }
       })
     }).catch(() => {
-      if (!controller.signal.aborted) setFailed({ scope, revision, cursor })
+      if (!controller.signal.aborted) setFailed({ scope, revision, cursor, accessDenied: false })
     })
     return () => controller.abort()
   }, [cursor, revision, scope, token])
 
   const refresh = () => setRevision(value => value + 1)
-  const scheduleError = (error && !cursor) || Boolean(accepted && !accepted.schedule)
+  const scheduleError = failure?.accessDenied || (error && !cursor) || Boolean(accepted && !accepted.schedule)
   const datedCard = <Card aria-label="날짜별 충돌" aria-busy={pending}>
     <CardHeader className="flex flex-wrap items-center justify-between gap-2">
       <CardTitle className="text-base">날짜별 충돌</CardTitle>

@@ -725,3 +725,36 @@ test("refresh retains same-scope warning snapshots, but a role change hides both
   assert.doesNotMatch(dated().textContent, /이전 강의실/)
   await act(async () => reactRoot.unmount())
 })
+
+test("401 or 403 clears both snapshots in the unchanged client scope", async (t) => {
+  const dom = installDom()
+  t.after(() => dom.window.close())
+  const snapshot = createSnapshotHook()
+  const Workspace = await loadCombinedWarning(snapshot.useStatisticsSnapshot, () => authFixture("admin"))
+  const original = globalThis.fetch
+  t.after(() => { globalThis.fetch = original })
+  const opened = () => Response.json({
+    ok: true, coverage: { dated: "complete" }, nextCursor: "fixture-page", schedule: emptySchedule,
+    warnings: [{ key: "hide-warning", date: "2050-01-02", type: "classroom", resourceLabel: "이전 경고",
+      classNames: ["합성 A", "합성 B"], startMinute: 600, endMinute: 615 }],
+  })
+  const results = [opened(), new Response("", { status: 403 }), opened(), new Response("", { status: 401 })]
+  globalThis.fetch = async () => results.shift()
+  const container = document.createElement("div")
+  document.body.append(container)
+  const reactRoot = createRoot(container)
+  await act(async () => reactRoot.render(createElement(Workspace)))
+  const button = (label) => [...container.querySelectorAll("button")].find(el => el.textContent === label)
+  const noPrior = () => {
+    assert.doesNotMatch(container.textContent, /이전 경고|정규 시간표 · 오늘|충돌 없음/)
+    assert.match(container.textContent, /날짜별 충돌을 확인하지 못했습니다/)
+  }
+  assert.match(container.textContent, /이전 경고/)
+  await click(button("이후 일정 확인"))
+  noPrior()
+  await click(button("다시 확인"))
+  assert.match(container.textContent, /이전 경고/)
+  await click(button("새로고침"))
+  noPrior()
+  await act(async () => reactRoot.unmount())
+})
