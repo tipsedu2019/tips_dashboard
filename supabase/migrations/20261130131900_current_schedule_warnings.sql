@@ -1,5 +1,5 @@
 -- Keep the legacy 90/180/400-day API intact for existing consumers. The menu
--- needs active recurring pairs plus only today's exam-related class sessions.
+-- needs active recurring pairs plus only today's effective exam-related classes.
 begin;
 set local lock_timeout = '5s';
 set local statement_timeout = '120s';
@@ -31,6 +31,50 @@ begin
     or strpos(branch,'public.list_dashboard_class_session_dates_v1(range_from, range_to)')=0
     or strpos(branch,'cutoff.last_lesson_date is null or session.session_date <= cutoff.last_lesson_date')=0
   then raise exception 'current_schedule_warning_projection_boundary_changed' using errcode='55000';end if;
+
+  -- Keep date-only recorded active/makeup lessons for existing consumers.
+  -- Add confirmed effective lessons from the already-authorized canonical
+  -- reader: weekly defaults, native exceptions and legacy cancellations retain
+  -- their own precedence. Consume only class IDs and rejoin caller-RLS classes
+  -- before touching rosters; uncertain occupancy is not a confirmed lesson.
+  old:=$session$    session_rows as materialized (
+      select class.id as class_id, class.name as class_name, class.subject,
+        class.student_ids, session.session_date
+      from visible_classes class
+      join public.list_dashboard_class_session_dates_v1(range_from, range_to) session
+        on session.class_id = class.id
+    ),$session$;
+  if cardinality(string_to_array(branch,old))<>2
+  then raise exception 'current_schedule_warning_session_source_changed' using errcode='55000';end if;
+  branch:=replace(branch,old,$session$    canonical_today as materialized (
+      select public.get_makeup_effective_occupancy_v1(pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+        'startAt', pg_catalog.to_char((range_from::timestamp at time zone 'Asia/Seoul') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+        'endAt', pg_catalog.to_char(((range_from+1)::timestamp at time zone 'Asia/Seoul') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+      ))) as output
+      where exists (select from visible_classes class where class.student_ids <> '[]'::jsonb)
+        and (
+          exists (select from public.academic_event_exam_details e where e.exam_date between range_from and range_to + 1)
+          or exists (select from public.academic_exam_days e where e.exam_date between range_from and range_to + 1)
+          or exists (select from public.academic_events e where e.date between range_from and range_to + 1
+            and dashboard_private.dashboard_conflict_event_type_v1(pg_catalog.to_jsonb(e))
+              in ('영어시험일', '수학시험일', '과학시험일'))
+        )
+    ),
+    class_dates as materialized (
+      select session.class_id::text as class_id
+      from public.list_dashboard_class_session_dates_v1(range_from,range_to) session
+      union
+      select occ->>'classId'
+      from canonical_today
+      cross join lateral pg_catalog.jsonb_array_elements(canonical_today.output->'occupancies') occ
+      where occ->'uncertain' = 'false'::jsonb
+    ),
+    session_rows as materialized (
+      select class.id as class_id, class.name as class_name, class.subject,
+        class.student_ids, range_from as session_date
+      from visible_classes class
+      join class_dates session on session.class_id = class.id::text
+    ),$session$);
 
   -- Same-day and next-day exam data suffice for the original rules, including
   -- modern-source precedence and same-subject suppression.

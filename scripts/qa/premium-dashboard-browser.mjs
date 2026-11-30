@@ -66,7 +66,7 @@ for (const id of ids) for (const width of [1440, 390]) for (const name of routes
     else if (name === 'class-schedule') await page.getByText('선택한 조건에 맞는 수업일정이 없습니다.', { exact: true }).waitFor();
     else if (name === 'statistics') {
       await page.getByRole('region', { name: '충돌 경고 결과' }).waitFor();
-      await page.getByText('정규 시간표 · 오늘 기록된 회차와 겹치는 시험', { exact: true }).waitFor();
+      await page.getByText('정규 시간표 · 오늘 수업과 겹치는 시험', { exact: true }).waitFor();
       await page.getByText('날짜별 충돌', { exact: true }).waitFor();
       assert.equal(await page.getByRole('tablist').count(), 0);
     }

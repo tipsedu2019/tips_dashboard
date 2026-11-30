@@ -269,7 +269,7 @@ export function ConflictWarningWorkspace() {
   const source = { status, error: state.error ?? "" } as const
   return <div className="min-w-0 px-3 pb-5 sm:px-4 sm:pb-6 lg:px-6">
     <PanelState {...state} onRefresh={state.refresh} generatedAt={text(data.asOf) || null} renderOnError label="충돌 경고">
-      {state.snapshot ? <p className="text-xs text-muted-foreground">정규 시간표 · 오늘 기록된 회차와 겹치는 시험</p> : null}
+      {state.snapshot ? <p className="text-xs text-muted-foreground">정규 시간표 · 오늘 수업과 겹치는 시험</p> : null}
       <DashboardConflictWarning metrics={{
         conflictRows: [...list(data.teacherConflicts), ...list(data.classroomConflicts), ...list(data.examConflicts)] as DashboardConflictRow[],
         conflictSources: { schedule: source, exam: source },
