@@ -18,8 +18,8 @@ function harness(overrides={}) {
     async authenticate(token){calls.push(["auth",token]);return {actorId:token==="second"?b:a,role:token==="second"?"admin":token}},
     async discover(ctx,after){calls.push(["discover",ctx.role,after]);return after
       ? {status:"checked",dates:["2190-01-01"],hasMore:false,nextAfter:null,asOfDate:dates[0]}
-      : {status:"checked",dates,hasMore:true,nextAfter:dates.at(-1),asOfDate:dates[0]}},
-    async load(selected,day){calls.push(["worker",selected,day]);return {warnings:selected.includes(warning.date)?[warning]:[],unknownClassIds:[],overflow:false,asOf,rawPrivate}},
+      : {status:"checked",dates,hasMore:true,nextAfter:dates.at(-1),asOfDate:dates[0],visibleClassIds:[a,b],visibleClassOverflow:false,needsToday:false}},
+    async load(selected,day){calls.push(["worker",selected,day]);return {warnings:selected.includes(warning.date)?[warning]:[],unknownClassIds:[],overflow:false,asOf,rawPrivate,today:null}},
     async visibility(ctx, scope){calls.push(["visibility",ctx.role,scope]);return {
       classes: scope.classes.map(id=>({id,name:id===a?"A 반":"B 반",private:rawPrivate})),
       teachers:[],rooms:scope.rooms.map(id=>({id,name:"4강"})) }},
@@ -90,14 +90,14 @@ test("one hidden class or resource drops the entire warning without private labe
 })
 test("restricted, incomplete, overflow and real dated zero are distinct; none implies overall clear",async()=>{
   for(const s of ["restricted","incomplete","checked"]) {
-    const h=harness({discover:async()=>({status:s,dates:[],hasMore:false,nextAfter:null,asOfDate:dates[0]})})
+    const h=harness({discover:async()=>({status:s,dates:[],hasMore:false,nextAfter:null,asOfDate:dates[0],visibleClassIds:s==="restricted"?[]:[a],visibleClassOverflow:false,needsToday:false})})
     const [,p]=await h.read("teacher")
     assert.equal(p.status,"partial")
     assert.equal(p.coverage.dated,s==="checked"?"complete":s==="incomplete"?"partial":"restricted")
     assert.deepEqual(p.warnings,[])
     assert.ok(!h.calls.some(c=>c[0]==="worker"))
   }
-  const h=harness({load:async()=>({warnings:[],unknownClassIds:[null],overflow:true,asOf})})
+  const h=harness({load:async()=>({warnings:[],unknownClassIds:[null],overflow:true,asOf,today:null})})
   const [,p]=await h.read("admin")
   assert.equal(p.coverage.dated,"partial")
 })
@@ -109,4 +109,73 @@ test("worker errors and malformed rows yield honest 503, never a successful empt
     harness({visibility:async()=>({classes:[{id:rawPrivate,name:"outside scope"}],teachers:[],rooms:[]})}),
   ]
   for(const h of faulty) assert.deepEqual(await h.read("admin"),[503,{ok:false,error:"current_conflicts_unavailable"}])
+})
+
+test("first response shares one dated worker reference with the actor-scoped exam; later pages do not", async () => {
+  const work = [], schedule = []
+  const h = harness({
+    discover: async (ctx, after) => after
+      ? { status:"checked", dates:["2190-01-01"], hasMore:false, nextAfter:null, asOfDate:dates[0] }
+      : { status:"checked", dates, hasMore:true, nextAfter:dates.at(-1), asOfDate:dates[0],
+          visibleClassIds:[a], visibleClassOverflow:false, needsToday:true },
+    load: async (selected, day, _, includeToday) => {
+      work.push([selected, day, includeToday])
+      return { warnings:[], unknownClassIds:[], overflow:false, asOf,
+        today: includeToday ? { classIds:[a,b], unknownClassIds:[b], overflow:false } : null }
+    },
+    loadSchedule: async (ctx, selection) => {
+      schedule.push([ctx.actorId, selection])
+      return { asOf, teacherConflicts:[], classroomConflicts:[], examConflicts:[], examCoverage:"complete" }
+    },
+  })
+  const [status, first] = await h.read("admin")
+  assert.equal(status, 200)
+  assert.deepEqual(work, [[dates,dates[0],true]])
+  assert.deepEqual(schedule, [[a, { day:dates[0], classIds:[a], unknownClassIds:[], partial:false }]])
+  assert.equal(first.coverage.exam,"complete")
+  assert.deepEqual(first.schedule.examConflicts,[])
+  assert.ok(!JSON.stringify(first).includes(b))
+  const [, later] = await h.read("admin", "?cursor="+first.nextCursor)
+  assert.equal(later.schedule,null)
+  assert.equal(later.coverage.exam,"not_checked")
+  assert.equal(work[1][2],false)
+  assert.equal(schedule.length,1)
+})
+
+test("no explicit date still checks today; a capped class scope cannot look fully checked", async () => {
+  let examined = false
+  const h = harness({
+    discover: async () => ({ status:"checked", dates:[], hasMore:false, nextAfter:null, asOfDate:dates[0],
+      visibleClassIds:[a], visibleClassOverflow:true, needsToday:true }),
+    load: async (selected, day, _, today) => {
+      assert.deepEqual(selected,[])
+      assert.equal(today,true)
+      return { warnings:[], unknownClassIds:[], overflow:false, asOf,
+        today:{classIds:[], unknownClassIds:[], overflow:false} }
+    },
+    loadSchedule: async (ctx, query) => {
+      examined = true
+      assert.deepEqual(query,{day:dates[0],classIds:[],unknownClassIds:[],partial:true})
+      return {asOf,teacherConflicts:[],classroomConflicts:[],examConflicts:[],examCoverage:"partial"}
+    },
+  })
+  const [status, p] = await h.read("admin")
+  assert.equal(status,200)
+  assert.equal(examined,true)
+  assert.deepEqual(p.coverage,{dated:"complete",weekly:"complete",exam:"partial"})
+})
+
+test("a schedule read failure does not discard already checked dated warnings", async () => {
+  const h = harness({
+    discover: async () => ({status:"checked",dates,hasMore:false,nextAfter:null,asOfDate:dates[0],
+      visibleClassIds:[a,b],visibleClassOverflow:false,needsToday:true}),
+    load: async () => ({warnings:[warning],unknownClassIds:[],overflow:false,asOf,
+      today:{classIds:[a,b],unknownClassIds:[],overflow:false}}),
+    loadSchedule: async () => { throw new Error("actor schedule read unavailable") },
+  })
+  const [status,p] = await h.read("admin")
+  assert.equal(status,200)
+  assert.equal(p.warnings.length,1)
+  assert.equal(p.schedule,null)
+  assert.equal(p.coverage.exam,"not_checked")
 })

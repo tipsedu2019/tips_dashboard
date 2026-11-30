@@ -16,6 +16,7 @@ test("conflict warning route mounts current dated read without enabling removed 
 test("conflict-only mount reads the current contract, never the 90-day statistics snapshot", async () => {
   const workspace = await readFile(new URL("../src/features/dashboard/statistics-workspace.tsx", import.meta.url), "utf8");
   const standalone = workspace.slice(workspace.indexOf("export function ConflictWarningWorkspace"));
-  assert.match(standalone, /useCurrentScheduleWarnings\(/);
+  assert.match(standalone, /snapshot: Data \| null/);
+  assert.doesNotMatch(workspace, /get_current_schedule_warnings_v1/);
   assert.doesNotMatch(standalone, /<ScheduleConflictsPanel|useStatisticsSnapshot|parseStatisticsRouteState/);
 });

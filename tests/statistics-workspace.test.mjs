@@ -9,12 +9,15 @@ async function source(pathname) {
 }
 
 test("statistics has its own dashboard-authorized route and is discoverable outside assistant navigation", async () => {
-  const [page, navigation] = await Promise.all([
+  const [page, navigation, currentWarnings] = await Promise.all([
     source("src/app/admin/statistics/page.tsx"),
     source("src/lib/navigation.ts"),
+    source("src/features/dashboard/current-dated-conflict-warnings.tsx"),
   ]);
 
-  assert.match(page, /ConflictWarningWorkspace/);
+  assert.match(page, /<CurrentDatedConflictWarnings\s*\/>/);
+  assert.match(currentWarnings, /<ConflictWarningWorkspace\s+state=/);
+  assert.doesNotMatch(page, /StatisticsWorkspace|useStatisticsSnapshot/);
   assert.match(navigation, /match: "\/admin\/statistics"/);
   assert.match(navigation, /title: "충돌 경고"[\s\S]*url: "\/admin\/statistics"/);
   const assistantItems = navigation.slice(

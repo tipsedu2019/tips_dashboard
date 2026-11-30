@@ -15,8 +15,6 @@ import { DASHBOARD_STATISTICS_RANGE_PRESETS, type DashboardStatisticsTab } from 
 import { sortStatisticsDistribution, statisticsBarPercent } from "@/features/dashboard/statistics-presentation"
 import { StatisticsDrilldown } from "@/features/dashboard/statistics-drilldown"
 import { useStatisticsSnapshot } from "@/features/dashboard/use-statistics-snapshot"
-import { useAuth } from "@/providers/auth-provider"
-import { supabase } from "@/lib/supabase"
 
 const STATISTICS_TABS: Array<{ key: DashboardStatisticsTab; label: string }> = [
   { key: "overview", label: "운영 요약" },
@@ -225,51 +223,16 @@ export function StatisticsWorkspace() {
   </Tabs>
 }
 
-function useCurrentScheduleWarnings() {
-  const { session, user, role } = useAuth()
-  const token = session?.access_token
-  const scope = token && user?.id && role ? JSON.stringify([user.id, role, token]) : ""
-  const [revision, setRevision] = useState(0)
-  const [result, setResult] = useState<{ scope: string; revision: number; snapshot: Data | null } | null>(null)
-  const accepted = result?.scope === scope && result.revision === revision ? result : null
-  useEffect(() => {
-    if (!scope || !token) return
-    const controller = new AbortController()
-    const client = supabase
-    void (async () => {
-      try {
-        if (!client) throw new Error("missing connection")
-        const response = await client.rpc("get_current_schedule_warnings_v1")
-          .setHeader("Authorization", `Bearer ${token}`)
-          .abortSignal(AbortSignal.any([controller.signal, AbortSignal.timeout(8000)])).retry(false)
-        if (response.error) throw new Error("missing snapshot")
-        const snapshot = object(response.data)
-        if (!Array.isArray(snapshot.teacherConflicts) || !Array.isArray(snapshot.classroomConflicts) ||
-            !Array.isArray(snapshot.examConflicts) || typeof snapshot.asOf !== "string" ||
-            !Number.isFinite(Date.parse(snapshot.asOf))) throw new Error("invalid snapshot")
-        if (!controller.signal.aborted) setResult({ scope, revision, snapshot })
-      } catch {
-        if (!controller.signal.aborted) setResult({ scope, revision, snapshot: null })
-      }
-    })()
-    return () => controller.abort()
-  }, [scope, revision, token])
-  return {
-    snapshot: accepted?.snapshot ?? null,
-    loading: !accepted,
-    error: accepted && !accepted.snapshot ? "충돌 경고를 불러오지 못했습니다." : null,
-    refresh: () => setRevision(value => value + 1),
-  }
-}
-
-export function ConflictWarningWorkspace() {
-  const state = useCurrentScheduleWarnings()
+export function ConflictWarningWorkspace({ state }: {
+  state: { snapshot: Data | null; loading: boolean; error: string | null; refresh: () => void }
+}) {
   const data = object(state.snapshot)
   const status = state.loading ? "loading" : state.error ? "error" : "ready"
   const source = { status, error: state.error ?? "" } as const
   return <div className="min-w-0 px-3 pb-5 sm:px-4 sm:pb-6 lg:px-6">
     <PanelState {...state} onRefresh={state.refresh} generatedAt={text(data.asOf) || null} renderOnError label="충돌 경고">
       {state.snapshot ? <p className="text-xs text-muted-foreground">정규 시간표 · 오늘 수업과 겹치는 시험</p> : null}
+      {data.examCoverage === "partial" ? <p role="status" className="text-xs text-muted-foreground">오늘 시험 충돌 일부를 확인하지 못했습니다.</p> : null}
       <DashboardConflictWarning metrics={{
         conflictRows: [...list(data.teacherConflicts), ...list(data.classroomConflicts), ...list(data.examConflicts)] as DashboardConflictRow[],
         conflictSources: { schedule: source, exam: source },

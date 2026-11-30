@@ -6,6 +6,7 @@ export const dynamic = "force-dynamic"
 
 type Actor = { actorId: string; role: string; client: SupabaseClient }
 type VisibleIds = { classes: string[]; teachers: string[]; rooms: string[] }
+type TodaySelection = { day: string; classIds: string[]; unknownClassIds: string[]; partial: boolean }
 type ScopeTable = "classes" | "teacher_catalogs" | "classroom_catalogs"
 
 function environment() {
@@ -60,10 +61,16 @@ export function GET(request: Request) {
       return readRpc(context.client, "get_current_dated_conflict_dates_v1", { p_after_date: after },
         AbortSignal.any([timeout, signal]))
     },
-    load(dates: string[], from: string, signal: AbortSignal) {
+    load(dates: string[], from: string, signal: AbortSignal, includeToday: boolean) {
       const client = createClient(url, service, { auth, global: { fetch: deadlineFetch } })
-      return readRpc(client, "get_current_dated_conflict_rows_v1", { p_dates: dates, p_local_day: from },
+      return readRpc(client, "get_current_dated_conflict_rows_v1", { p_dates: dates, p_local_day: from, p_include_today: includeToday },
         AbortSignal.any([timeout, signal]))
+    },
+    loadSchedule(context: Actor, selection: TodaySelection, signal: AbortSignal) {
+      return readRpc(context.client, "get_current_schedule_warnings_v1", {
+        p_day: selection.day, p_class_ids: selection.classIds,
+        p_unknown_ids: selection.unknownClassIds, p_partial: selection.partial,
+      }, AbortSignal.any([timeout, signal]))
     },
     async visibility(context: Actor, ids: VisibleIds, signal: AbortSignal) {
       const deadline = AbortSignal.any([timeout, signal])

@@ -3,6 +3,7 @@ import { createHmac, timingSafeEqual } from "node:crypto"
 const ROLES = new Set(["admin", "staff", "teacher"])
 const MAX_PAGE_DATES = 7
 const MAX_ROWS = 350
+const MAX_TODAY_CLASSES = 1000
 const CURSOR_TTL = 15 * 60_000
 const UUID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/u
 const DATE = /^[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$/u
@@ -56,21 +57,29 @@ function readCursor(value, ctx, now, secret) {
     && scopeDate === localDay(now) && scopeDate <= after && Number.isSafeInteger(issued) && issued <= now && now - issued <= CURSOR_TTL
     ? { after, scopeDate } : null
 }
+const classIds = value => Array.isArray(value) && value.length <= MAX_TODAY_CLASSES
+  && value.every(uuid) && new Set(value).size === value.length
+
 function discovery(raw, from, after) {
   if (!object(raw) || !["checked", "incomplete", "restricted"].includes(raw.status)
     || !Array.isArray(raw.dates) || raw.dates.length > MAX_PAGE_DATES || raw.asOfDate !== from
     || typeof raw.hasMore !== "boolean"
     || raw.dates.some((d, i) => !day(d) || d < from || (after && d <= after) || (i && d <= raw.dates[i - 1]))
     || (raw.hasMore ? (raw.dates.length !== MAX_PAGE_DATES || raw.nextAfter !== raw.dates.at(-1)) : raw.nextAfter !== null)
-    || (raw.status === "restricted" && (raw.dates.length || raw.hasMore))) throw new Error("invalid discovery")
+    || (!after && (!classIds(raw.visibleClassIds) || typeof raw.visibleClassOverflow !== "boolean" || typeof raw.needsToday !== "boolean"))
+    || (raw.status === "restricted" && (raw.dates.length || raw.hasMore
+      || (!after && (raw.visibleClassIds.length || raw.visibleClassOverflow || raw.needsToday))))) throw new Error("invalid discovery")
   return raw
 }
-function validatedRows(raw, dates) {
+function validatedRows(raw, dates, includeToday) {
   if (!object(raw) || !Array.isArray(raw.warnings) || raw.warnings.length > MAX_ROWS
     || !Array.isArray(raw.unknownClassIds) || raw.unknownClassIds.length > MAX_ROWS
     || raw.unknownClassIds.some(x => x !== null && !uuid(x))
     || typeof raw.overflow !== "boolean"
     || typeof raw.asOf !== "string" || !Number.isFinite(new Date(raw.asOf).getTime())) throw new Error("invalid rows")
+  const today = raw.today
+  if (includeToday ? !object(today) || !classIds(today.classIds) || !classIds(today.unknownClassIds)
+    || typeof today.overflow !== "boolean" : today !== null) throw new Error("invalid today projection")
   const unique = new Set()
   const rows = raw.warnings.map(row => {
     if (!object(row) || typeof row.key !== "string" || !HASH.test(row.key) || unique.has(row.key)
@@ -83,7 +92,7 @@ function validatedRows(raw, dates) {
     return { key: row.key, date: row.date, type: row.type, resourceId: row.resourceId,
       classIds: [...row.classIds], startMinute: row.startMinute, endMinute: row.endMinute }
   })
-  return { rows, unknown: raw.unknownClassIds, overflow: raw.overflow, asOf: new Date(raw.asOf).toISOString() }
+  return { rows, today, unknown: raw.unknownClassIds, overflow: raw.overflow, asOf: new Date(raw.asOf).toISOString() }
 }
 function visibleMap(items, expected) {
   if (!Array.isArray(items) || items.length > expected.length) throw new Error("invalid scope")
@@ -96,11 +105,33 @@ function visibleMap(items, expected) {
   return result
 }
 const ids = values => [...new Set(values)]
-function page(asOf, coverage, warnings, nextCursor) {
-  return json({ ok: true, status: "partial", asOf, coverage: { dated: coverage, weekly: "not_checked", exam: "not_checked" }, warnings, nextCursor })
+function page(asOf, dated, warnings, nextCursor, schedule) {
+  return json({ ok: true, status: "partial", asOf, coverage: {
+    dated, weekly: schedule ? "complete" : "not_checked", exam: schedule?.examCoverage ?? "not_checked",
+  }, warnings, nextCursor, schedule })
 }
 
-export function createCurrentConflictsRouteHandler({ authenticate, discover, load, visibility, cursorSecret, now = Date.now }) {
+export function createCurrentConflictsRouteHandler({ authenticate, discover, load, visibility, loadSchedule, cursorSecret, now = Date.now }) {
+  async function scheduleFor(ctx, selection, from, today, signal) {
+    // Already filtered by the actor's discovery RLS, then checked again
+    // inside the INVOKER projection. Neither this list nor raw worker data
+    // is serialized into the client response.
+    const visible = new Set(selection.visibleClassIds)
+    const partial = selection.status === "restricted" || selection.visibleClassOverflow
+      || Boolean(selection.needsToday && !today) || Boolean(today?.overflow)
+    try {
+      const result = await loadSchedule(ctx, {
+        day: from, partial, classIds: today?.classIds.filter(id => visible.has(id)) ?? [],
+        unknownClassIds: today?.unknownClassIds.filter(id => visible.has(id)) ?? [],
+      }, signal)
+      if (!object(result) || typeof result.asOf !== "string" || !Number.isFinite(Date.parse(result.asOf))
+        || localDay(new Date(result.asOf)) !== from || !["complete","partial"].includes(result.examCoverage)
+        || (partial && result.examCoverage !== "partial") || !Array.isArray(result.teacherConflicts)
+        || !Array.isArray(result.classroomConflicts) || !Array.isArray(result.examConflicts)) return null
+      const { asOf, teacherConflicts, classroomConflicts, examConflicts, examCoverage } = result
+      return { asOf, teacherConflicts, classroomConflicts, examConflicts, examCoverage }
+    } catch { return null }
+  }
   return async function get(request) {
     const u = new URL(request.url)
     if (u.searchParams.size > 1 || (u.searchParams.size && !u.searchParams.has("cursor"))) return fail(400)
@@ -118,14 +149,22 @@ export function createCurrentConflictsRouteHandler({ authenticate, discover, loa
       const select = discovery(await discover(ctx, cursor?.after ?? null, signal), from, cursor?.after)
       if (signal.aborted || localDay(now()) !== from) return fail(503)
       const nextCursor = select.hasMore ? signCursor(ctx, from, select.nextAfter, start, cursorSecret) : null
-      if (!select.dates.length) return page(new Date(start).toISOString(), select.status === "restricted" ? "restricted" :
-        select.status === "checked" && !cursor ? "complete" : "partial", [], nextCursor)
-      const found = validatedRows(await load(select.dates, from, signal), select.dates)
+      const includeToday = !cursor && select.needsToday
+      if (!select.dates.length && !includeToday) {
+        const schedule = !cursor ? await scheduleFor(ctx, select, from, null, signal) : null
+        if (signal.aborted || localDay(now()) !== from) return fail(503)
+        return page(new Date(start).toISOString(), select.status === "restricted" ? "restricted" :
+          select.status === "checked" && !cursor ? "complete" : "partial", [], nextCursor, schedule)
+      }
+      const found = validatedRows(await load(select.dates, from, signal, includeToday), select.dates, includeToday)
       if (localDay(new Date(found.asOf).getTime()) !== from) return fail(503)
       const classes = ids([...found.rows.flatMap(r => r.classIds), ...found.unknown.filter(Boolean)])
       const teachers = ids(found.rows.filter(r => r.type === "teacher").map(r => r.resourceId))
       const rooms = ids(found.rows.filter(r => r.type === "classroom").map(r => r.resourceId))
-      const allowed = await visibility(ctx, { classes, teachers, rooms }, signal)
+      const [allowed, schedule] = await Promise.all([
+        visibility(ctx, { classes, teachers, rooms }, signal),
+        !cursor ? scheduleFor(ctx, select, from, found.today, signal) : null,
+      ])
       const visibleClasses = visibleMap(allowed.classes, classes)
       const visibleTeachers = visibleMap(allowed.teachers, teachers)
       const visibleRooms = visibleMap(allowed.rooms, rooms)
@@ -137,7 +176,7 @@ export function createCurrentConflictsRouteHandler({ authenticate, discover, loa
       const incomplete = Boolean(cursor) || select.status !== "checked" || select.hasMore || found.overflow
         || found.unknown.some(id => id === null || visibleClasses.has(id))
       if (signal.aborted || localDay(now()) !== from) return fail(503)
-      return page(found.asOf, incomplete ? "partial" : "complete", warnings, nextCursor)
+      return page(found.asOf, incomplete ? "partial" : "complete", warnings, nextCursor, schedule)
     } catch {
       return fail(503)
     }

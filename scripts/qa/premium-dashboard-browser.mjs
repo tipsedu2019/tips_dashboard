@@ -85,8 +85,8 @@ for (const id of ids) for (const width of [1440, 390]) for (const name of routes
     }
     await page.waitForLoadState('networkidle');
     if (name === 'statistics' && id !== 'G') {
-      assert.ok(entry.requests.some(request => request.path === '/api/dashboard/current-conflicts'));
-      assert.ok(entry.requests.some(request => request.path.endsWith('/rpc/get_current_schedule_warnings_v1')));
+      assert.equal(entry.requests.filter(request => request.path === '/api/dashboard/current-conflicts').length, 1);
+      assert.ok(!entry.requests.some(request => request.path.endsWith('/rpc/get_current_schedule_warnings_v1')));
       assert.ok(!entry.requests.some(request => request.path === '/api/dashboard/statistics'), 'No legacy statistics snapshot');
     }
     if (name === 'dashboard') {

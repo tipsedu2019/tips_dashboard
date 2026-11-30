@@ -50,8 +50,7 @@ export function resolveFixtureRequest(path, args, id) {
   if (path.endsWith('/list_ops_task_numbered_page_v1')) return numberedPage([], args);
   if (path.endsWith('/list_operations_catalogs_v1')) return { academicSchools: [], teacherCatalogs: [], classroomCatalogs: [], classTerms: [], classGroups: [] };
   if (path.endsWith('/get_operations_class_schedule_numbered_page_v1')) return { ...numberedPage([], args), stats: { total: 0, active: 0, draft: 0 }, filterOptions: { terms: [], subjects: [], grades: [], teachers: [], syncGroups: [] }, syncGroupCounts: [] };
-  if (path === '/api/dashboard/current-conflicts') return { ok: true, status: 'partial', asOf: FIXED_NOW, coverage: { dated: 'complete', weekly: 'not_checked', exam: 'not_checked' }, warnings: [], nextCursor: null };
-  if (path.endsWith('/rpc/get_current_schedule_warnings_v1')) return { asOf: FIXED_NOW, teacherConflicts: [], classroomConflicts: [], examConflicts: [] };
+  if (path === '/api/dashboard/current-conflicts') return { ok: true, status: 'partial', asOf: FIXED_NOW, coverage: { dated: 'complete', weekly: 'complete', exam: 'complete' }, warnings: [], nextCursor: null, schedule: { asOf: FIXED_NOW, teacherConflicts: [], classroomConflicts: [], examConflicts: [], examCoverage: 'complete' } };
   if (path === '/api/dashboard/statistics') return { ok: true, contractVersion: 'dashboard-statistics-v1', tab: 'overview', generatedAt: FIXED_NOW, expiresAt: '2026-09-15T05:35:00.000Z', cacheStatus: 'miss', data: { summary: { uniqueRegisteredStudentCount: id === 'C' ? 0 : 10, registeredEnrollmentCount: id === 'C' ? 0 : 15, activeClassesCount: id === 'C' ? 0 : 3, uniqueWaitlistStudentCount: 0, weeklyHoursLabel: '6시간' } } };
   if (path.endsWith('/get_textbook_master_options_v1')) {
     const keys = ['publisherOptions', 'subSubjectOptions', 'categoryOptions', 'bulkCategoryOptions', 'scienceSubjectAreas'];

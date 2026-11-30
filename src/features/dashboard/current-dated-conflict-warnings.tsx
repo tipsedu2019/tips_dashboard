@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAuth } from "@/providers/auth-provider"
+import { ConflictWarningWorkspace } from "@/features/dashboard/statistics-workspace"
 
 type Warning = {
   key: string; date: string; type: "teacher" | "classroom"; resourceLabel: string
@@ -11,11 +12,12 @@ type Warning = {
 }
 type PageResult = {
   dated: "complete" | "partial" | "restricted"; warnings: Warning[]; nextCursor: string | null
+  schedule: Record<string, unknown> | null
 }
 
-function readPage(value: unknown): PageResult {
+function readPage(value: unknown, initial: boolean): PageResult {
   if (!value || typeof value !== "object") throw new Error("invalid response")
-  const data = value as { ok?: unknown; coverage?: { dated?: unknown }; warnings?: unknown; nextCursor?: unknown }
+  const data = value as { ok?: unknown; coverage?: { dated?: unknown }; warnings?: unknown; nextCursor?: unknown; schedule?: unknown }
   const dated = data.coverage?.dated
   if (data.ok !== true || (dated !== "complete" && dated !== "partial" && dated !== "restricted") ||
       !Array.isArray(data.warnings) || (data.nextCursor !== null && (typeof data.nextCursor !== "string" || !data.nextCursor))) {
@@ -29,7 +31,18 @@ function readPage(value: unknown): PageResult {
         row.startMinute < 0 || row.startMinute >= row.endMinute || row.endMinute > 1440) throw new Error("invalid warning")
     return row
   })
-  return { dated, warnings, nextCursor: data.nextCursor }
+  if (!initial && data.schedule !== null) throw new Error("unexpected paged schedule")
+  let schedule = null
+  if (initial && data.schedule !== null) {
+    if (!data.schedule || typeof data.schedule !== "object") throw new Error("invalid schedule")
+    const snapshot = data.schedule as Record<string, unknown>
+    if (!Array.isArray(snapshot.teacherConflicts) || !Array.isArray(snapshot.classroomConflicts)
+        || !Array.isArray(snapshot.examConflicts) || typeof snapshot.asOf !== "string"
+        || !Number.isFinite(Date.parse(snapshot.asOf))
+        || (snapshot.examCoverage !== "complete" && snapshot.examCoverage !== "partial")) throw new Error("invalid schedule")
+    schedule = snapshot
+  }
+  return { dated, warnings, nextCursor: data.nextCursor, schedule }
 }
 
 function time(minutes: number) {
@@ -39,7 +52,7 @@ function time(minutes: number) {
 export function CurrentDatedConflictWarnings() {
   const { session, user, role } = useAuth()
   const token = session?.access_token ?? ""
-  const scope = token && user?.id && role ? JSON.stringify([user.id, role, token]) : ""
+  const scope = token && user?.id && session?.user?.id === user.id && role ? JSON.stringify([user.id, role, token]) : ""
   const [revision, setRevision] = useState(0)
   const [request, setRequest] = useState<{ scope: string; revision: number; cursor: string } | null>(null)
   const cursor = request?.scope === scope && request.revision === revision ? request.cursor : ""
@@ -57,14 +70,14 @@ export function CurrentDatedConflictWarnings() {
       headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: controller.signal,
     }).then(async response => {
       if (!response.ok) throw new Error("request failed")
-      const page = readPage(await response.json())
+      const page = readPage(await response.json(), !cursor)
       if (controller.signal.aborted) return
       setResult(previous => {
         const keep = cursor && previous?.scope === scope && previous.revision === revision
         const rows = new Map((keep ? previous.warnings : []).map(row => [row.key, row]))
         for (const warning of page.warnings) rows.set(warning.key, warning)
         const dated = keep && previous.dated !== "complete" ? previous.dated : page.dated
-        return { ...page, dated, warnings: [...rows.values()], scope, revision, cursor }
+        return { ...page, dated, schedule: keep ? previous.schedule : page.schedule, warnings: [...rows.values()], scope, revision, cursor }
       })
     }).catch(() => {
       if (!controller.signal.aborted) setFailed({ scope, revision, cursor })
@@ -72,10 +85,12 @@ export function CurrentDatedConflictWarnings() {
     return () => controller.abort()
   }, [cursor, revision, scope, token])
 
-  return <Card aria-label="날짜별 충돌" aria-busy={pending}>
+  const refresh = () => setRevision(value => value + 1)
+  const scheduleError = accepted ? !accepted.schedule : error
+  const datedCard = <Card aria-label="날짜별 충돌" aria-busy={pending}>
     <CardHeader className="flex flex-wrap items-center justify-between gap-2">
       <CardTitle className="text-base">날짜별 충돌</CardTitle>
-      <Button type="button" size="sm" variant="outline" disabled={!scope || pending} onClick={() => setRevision(n => n + 1)}>
+      <Button type="button" size="sm" variant="outline" disabled={!scope || pending} onClick={refresh}>
         {error ? "다시 확인" : "새로고침"}
       </Button>
     </CardHeader>
@@ -94,4 +109,11 @@ export function CurrentDatedConflictWarnings() {
       }}>이후 일정 확인</Button> : null}
     </CardContent>
   </Card>
+  return <>
+    <section className="min-w-0 px-3 pb-4 sm:px-4 lg:px-6">{datedCard}</section>
+    <ConflictWarningWorkspace state={{
+      snapshot: accepted?.schedule ?? null, loading: !accepted && !error,
+      error: scheduleError ? "충돌 경고를 불러오지 못했습니다." : null, refresh,
+    }} />
+  </>
 }
