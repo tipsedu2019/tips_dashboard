@@ -230,7 +230,7 @@ export function ConflictWarningWorkspace({ state }: {
   const status = state.loading ? "loading" : state.error ? "error" : "ready"
   const source = { status, error: state.error ?? "" } as const
   return <div className="min-w-0 px-3 pb-5 sm:px-4 sm:pb-6 lg:px-6">
-    <PanelState {...state} onRefresh={state.refresh} generatedAt={text(data.asOf) || null} renderOnError label="충돌 경고">
+    <PanelState {...state} onRefresh={state.refresh} generatedAt={text(data.asOf) || null} renderOnError={Boolean(state.snapshot)} label="충돌 경고">
       {state.snapshot ? <p className="text-xs text-muted-foreground">정규 시간표 · 오늘 수업과 겹치는 시험</p> : null}
       {data.examCoverage === "partial" ? <p role="status" className="text-xs text-muted-foreground">오늘 시험 충돌 일부를 확인하지 못했습니다.</p> : null}
       <DashboardConflictWarning metrics={{

@@ -153,7 +153,7 @@ async function loadWorkspace(snapshotHook, useActualDrilldown = false) {
     ConflictWarning({ metrics }) {
       const source = metrics.conflictSources.schedule
       return source.status === "error"
-        ? createElement("div", { role: "alert" }, source.error)
+        ? createElement("div", { role: "alert" }, `일정 충돌 ${metrics.conflictRows.length}건`, source.error)
         : createElement("div", { "data-conflict-status": source.status })
     },
   }
@@ -746,7 +746,7 @@ test("401 or 403 clears both snapshots in the unchanged client scope", async (t)
   await act(async () => reactRoot.render(createElement(Workspace)))
   const button = (label) => [...container.querySelectorAll("button")].find(el => el.textContent === label)
   const noPrior = () => {
-    assert.doesNotMatch(container.textContent, /이전 경고|정규 시간표 · 오늘|충돌 없음/)
+    assert.doesNotMatch(container.textContent, /이전 경고|정규 시간표 · 오늘|충돌 없음|일정 충돌 0건/)
     assert.match(container.textContent, /날짜별 충돌을 확인하지 못했습니다/)
   }
   assert.match(container.textContent, /이전 경고/)
