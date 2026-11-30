@@ -11,7 +11,7 @@ test("the legacy statistics bookmark opens the standalone conflict warning, not 
     source("src/features/dashboard/statistics-workspace.tsx"),
   ]);
   assert.match(nav, /title: "충돌 경고", url: "\/admin\/statistics"/);
-  assert.match(page, /return <ConflictWarningWorkspace \/>/);
+  assert.match(page, /<ConflictWarningWorkspace \/>/);
   const standalone = workspace.slice(workspace.indexOf("export function ConflictWarningWorkspace"));
   assert.match(standalone, /<ScheduleConflictsPanel/);
   assert.doesNotMatch(standalone, /<Tabs|<OverviewPanel|<StudentsClassesPanel|<TextbookStatisticsPanel/);

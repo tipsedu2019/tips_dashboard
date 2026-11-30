@@ -574,3 +574,52 @@ test("standalone warning ignores legacy tab/range bookmarks and never loads othe
   assert.match(container.textContent, /새로고침/)
   await act(async () => reactRoot.unmount())
 })
+
+test("dated conflicts show partial coverage, preserve rows across pages and retry errors without saying clear", async (t) => {
+  const dom = installDom()
+  t.after(() => dom.window.close())
+  const { button, card } = await loadUiModules()
+  const { CurrentDatedConflictWarnings } = await loadTypeScript(
+    new URL("src/features/dashboard/current-dated-conflict-warnings.tsx", root),
+    new Map([
+      ["@/components/ui/button", button],
+      ["@/components/ui/card", card],
+      ["@/providers/auth-provider", { useAuth: () => ({ user: { id: "fixture" }, role: "admin", session: { access_token: "fixture-token" } }) }],
+    ]),
+  )
+  const calls = []
+  const fixture = {
+    key: "fixture-key", date: "2050-01-02", type: "classroom", resourceLabel: "합성 강의실",
+    classNames: ["합성 수업 A", "합성 수업 B"], startMinute: 600, endMinute: 615,
+  }
+  const responses = [
+    Response.json({ ok: true, coverage: { dated: "partial" }, warnings: [fixture], nextCursor: "opaque.test" }),
+    Response.json({ ok: true, coverage: { dated: "complete" }, warnings: [fixture], nextCursor: null }),
+    new Response("", { status: 503 }),
+    Response.json({ ok: true, coverage: { dated: "partial" }, warnings: [], nextCursor: null }),
+  ]
+  const original = globalThis.fetch
+  t.after(() => { globalThis.fetch = original })
+  globalThis.fetch = async (url, options) => {
+    calls.push([url, options.headers.Authorization])
+    return responses.shift()
+  }
+  const container = document.createElement("div")
+  document.body.append(container)
+  const reactRoot = createRoot(container)
+  await act(async () => reactRoot.render(createElement(CurrentDatedConflictWarnings)))
+  assert.match(container.textContent, /결과가 아직 일부/)
+  assert.match(container.textContent, /10:00–10:15 · 합성 강의실/)
+  await click([...container.querySelectorAll("button")].find(element => element.textContent === "이후 일정 확인"))
+  assert.equal(container.querySelectorAll("li").length, 1)
+  assert.deepEqual(calls.slice(0, 2), [
+    ["/api/dashboard/current-conflicts", "Bearer fixture-token"],
+    ["/api/dashboard/current-conflicts?cursor=opaque.test", "Bearer fixture-token"],
+  ])
+  await click([...container.querySelectorAll("button")].find(element => element.textContent === "새로고침"))
+  assert.match(container.querySelector('[role="alert"]').textContent, /확인하지 못했습니다/)
+  await click([...container.querySelectorAll("button")].find(element => element.textContent === "다시 확인"))
+  assert.match(container.textContent, /결과가 아직 일부/)
+  assert.doesNotMatch(container.textContent, /충돌 없음|합성 수업 A/)
+  await act(async () => reactRoot.unmount())
+})
