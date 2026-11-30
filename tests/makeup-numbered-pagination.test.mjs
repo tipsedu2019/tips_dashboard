@@ -686,83 +686,48 @@ test('private loose-date wire uses the original slot normalizer and never leaks 
  }
 });
 
-test('unmaterializable accepted request target is an explicit disabled state, never empty confirmed availability',async(t)=>{
- const p=await setup(t,{search:'?view=closed'});
- await act(async()=>p.finish(p.numbered()[0],1,{rows:[row(1,{status:'completed',makeupStartAt:'bad',makeupEndAt:'also bad'})]}));await p.catalogs();
- assert.equal(p.context().length,0);assert.match(document.body.textContent,/예약 대상 일시/);
- assert.equal(button('승인'), undefined);
+test('completed history with malformed legacy times remains read-only without a collision fetch', async t => {
+  const p = await setup(t, { search: '?view=closed' });
+  await act(async () => p.finish(p.numbered()[0], 1, { rows: [row(1, {
+    status: 'completed', makeupStartAt: 'bad', makeupEndAt: 'also bad',
+  })] }));
+  assert.match(document.body.textContent, /수업 1/);
+  assert.equal(button('승인'), undefined);
+  assert.equal(p.context().length, 0);
+  assert.ok(p.requests.every(request => !request.name || /^(list|get)_/.test(request.name)));
 });
 
-test('draft time changes require fresh reservation results, including a return to a previously checked time', async t => {
- const p = await setup(t, { search: '?view=approvalPending' });
- await act(async () => p.finish(p.numbered()[0], 0));
- await p.catalogs();
- const beforeOpen = p.requests.length;
- await act(async () => button('휴보강 신청').click());
- const rows = createCatalogRows({ role: 'admin' });
- await act(async () => {
-   for (const read of p.requests.slice(beforeOpen).filter(request => request.table)) {
-     read.resolve({ data: rows[read.table] || [], error: null });
-   }
- });
- const input = { ...createInput, cancelDate: '', makeupSlots: [{ id: 'draft', date: '2026-09-01', startTime: '09:00', endTime: '10:00', classroom: 'A' }] };
- await act(async () => p.observed.patch(() => input));
- const old = p.context().at(-1);
- assert.equal(button('상신').disabled, true);
- await act(async () => p.observed.patch(v => ({ ...v, makeupSlots: [{ ...v.makeupSlots[0], date: '2026-09-02' }] })));
- const current = p.context().at(-1);
- assert.notEqual(old, current);
- assert.equal(old.signal.aborted, true);
- const free = { data: { reservations: [], activeEventRequestIds: [] }, error: null };
- await act(async () => old.resolve(free));
- assert.equal(button('상신').disabled, true);
- const roomBCollision = { data: { activeEventRequestIds: [], reservations: [{
-   id: id(777), status: 'completed', className: '다른 방', makeupStartAt: '2026-09-02T00:00:00Z',
-   makeupEndAt: '2026-09-02T01:00:00Z', makeupClassroom: 'B', makeupSlots: [],
- }] }, error: null };
- await act(async () => current.resolve(roomBCollision));
- const dialog = document.querySelector('[role="dialog"]');
- const submit = button('상신');
- assert.equal(submit.disabled, false, 'room A was checked and free');
- const changeEndTime = async (label) => {
-   const trigger = dialog.querySelector('button[aria-label^="보강일시 1 종료시각:"]');
-   await act(async () => trigger.click());
-   const list = document.querySelector('[role="listbox"][aria-label="보강일시 1 종료시각"]');
-   const option = [...list.querySelectorAll('[role="option"]')].find(node => node.textContent.trim() === label);
-   assert.ok(option, label);
-   const before = p.context().length;
-   await act(async () => option.click());
-   assert.equal(p.context().length, before + 1);
-   return p.context().at(-1);
- };
-
- const changed = await changeEndTime('오전 11:00');
- assert.notDeepEqual(changed.args.p_slots, current.args.p_slots);
- assert.equal(submit.disabled, true);
- const revisited = await changeEndTime('오전 10:00');
- assert.deepEqual(revisited.args.p_slots, current.args.p_slots);
- assert.equal(submit.disabled, true, 'prior success at 10:00 cannot enable submission during its new check');
- assert.match(document.body.textContent, /예약 충돌 정보 확인 중/);
- assert.equal(changed.signal.aborted, true);
- await act(async () => changed.resolve(free));
- assert.equal(submit.disabled, true, 'obsolete successful read cannot enable submission');
- await act(async () => revisited.reject(new Error('synthetic read failure')));
- assert.equal(submit.disabled, true);
- assert.match(document.body.textContent, /예약 충돌 정보를 불러오지 못했습니다/);
- assert.equal(document.querySelector('[role="dialog"]'), dialog);
- assert.equal(dialog.querySelector('#makeup-reason').value, input.reason);
- assert.equal(p.observed.input.makeupSlots[0].classroom, 'A');
-
- const recovery = await changeEndTime('오전 11:00');
- assert.deepEqual(recovery.args.p_slots, changed.args.p_slots);
- assert.equal(submit.disabled, true);
- await act(async () => recovery.resolve(roomBCollision));
- assert.equal(submit.disabled, false, 'current successful check confirms room A is free');
- const count = p.context().length;
- await act(async () => p.observed.patch(v => ({ ...v, makeupSlots: [{ ...v.makeupSlots[0], classroom: 'B' }] })));
- assert.equal(p.context().length, count, 'the current check covers both rooms');
- assert.equal(submit.disabled, true, 'room B is occupied');
- assert.ok(p.requests.every(request => !request.name || /^(list|get)_/.test(request.name)), 'only read RPCs were requested');
+test('changing or revisiting a makeup slot validates only its local inputs without reloading', async t => {
+  const p = await setup(t, { search: '?view=approvalPending' });
+  await act(async () => p.finish(p.numbered()[0], 0));
+  await act(async () => button('휴보강 신청').click());
+  const rows = createCatalogRows({ role: 'admin' });
+  await act(async () => {
+    for (const read of p.requests.filter(request => request.table)) {
+      read.resolve({ data: rows[read.table] || [], error: null });
+    }
+  });
+  const input = { ...createInput, cancelDate: '', makeupSlots: [{
+    id: 'draft', date: '2026-09-01', startTime: '09:00', endTime: '10:00', classroom: 'A',
+  }] };
+  await act(async () => p.observed.patch(() => input));
+  const submit = button('상신');
+  assert.equal(submit.disabled, false);
+  const count = p.requests.length;
+  const change = patch => act(async () => p.observed.patch(v => ({
+    ...v, makeupSlots: [{ ...v.makeupSlots[0], ...patch }],
+  })));
+  await change({ date: '2026-09-02', endTime: '09:00' });
+  assert.equal(submit.disabled, true, 'zero duration is invalid');
+  await change({ endTime: '11:00', classroom: '' });
+  assert.equal(submit.disabled, true, 'a classroom is still required');
+  await change({ classroom: 'A' });
+  assert.equal(submit.disabled, false);
+  await change({ date: '2026-09-01', endTime: '10:00' });
+  assert.equal(submit.disabled, false);
+  assert.equal(document.querySelector('#makeup-reason').value, input.reason);
+  assert.equal(p.requests.length, count, 'draft changes do not issue a request');
+  assert.equal(p.context().length, 0);
 });
 
 test('actual refund mutation retains complete-purpose reads then refreshes and clamps accepted page',async(t)=>{
@@ -785,10 +750,12 @@ test('actual refund mutation retains complete-purpose reads then refreshes and c
  assert.match(document.body.textContent,/101–110번째/);assert.equal(new URLSearchParams(window.location.search).get('page'),'11');assert.equal(document.querySelector('[role="dialog"]'),null);
 });
 
-test('calendar context trims valid tagged IDs and ignores impossible IDs without blocking unrelated availability',async(t)=>{
- const p=await setup(t,{search:'?view=closed'});await act(async()=>p.finish(p.numbered()[0],1,{rows:[row(1,{status:'completed'})]}));
- await act(async()=>{for(const r of p.requests.filter(r=>r.table))r.resolve({data:r.table==='academic_events'?[{note:'[[TIPS_MAKEUP]] '+JSON.stringify({kind:'makeup',requestId:' '+id(777)+' '})},{note:'[[TIPS_MAKEUP]] '+JSON.stringify({kind:'makeup',requestId:'not-a-request'})}]:[],error:null});});
- const context=p.context().at(-1);assert.ok(context);assert.deepEqual(context.args.p_event_request_ids,[id(777)]);
+test('opening completed history does not fetch academic events or collision context', async t => {
+  const p = await setup(t, { search: '?view=closed' });
+  await act(async () => p.finish(p.numbered()[0], 1, { rows: [row(1, { status: 'completed' })] }));
+  assert.match(document.body.textContent, /수업 1/);
+  assert.equal(p.requests.some(r => r.table === 'academic_events'), false);
+  assert.equal(p.context().length, 0);
 });
 
 for(const authority of ['logout','user','role']) test('unsent create waits for fresh catalogs but cannot dispatch after '+authority,async(t)=>{

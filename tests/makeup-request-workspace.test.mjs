@@ -762,7 +762,7 @@ test("makeup notification settings schema allows refund request trigger toggles"
   assert.match(allMigrationSource, /from unnest\(array\['refund_requested'\]::text\[\]\) trigger_kind/);
 });
 
-test("makeup workspace includes approver queues form fields and room availability states", () => {
+test("makeup workspace includes approver queues form fields and room selection without availability reads", () => {
   assert.match(workspaceSource, /type MakeupRequestView = "mine" \| "approvalPending" \| "makeupPending" \| "refundPending" \| "closed"/);
   assert.match(workspaceSource, /\{ id: "mine", label: "신청" \}/);
   assert.match(workspaceSource, /\{ id: "approvalPending", label: "결재대기" \}/);
@@ -775,7 +775,7 @@ test("makeup workspace includes approver queues form fields and room availabilit
     assert.match(workspaceSource, new RegExp(label));
   }
   assert.doesNotMatch(workspaceSource, /보강 시작/);
-  assert.doesNotMatch(workspaceSource, /보강 종료/);
+  assert.match(workspaceSource, /보강 종료시각은 시작시각보다 늦어야 합니다/);
   assert.match(workspaceSource, /selectedSubject/);
   assert.match(workspaceSource, /selectedTeacherKey/);
   assert.match(workspaceSource, /availableClasses/);
@@ -801,17 +801,14 @@ test("makeup workspace includes approver queues form fields and room availabilit
   assert.match(workspaceSource, /ariaLabel=\{`보강일시 \$\{index \+ 1\} 시작시각`\}[\s\S]*disabled=\{!canEditMakeupSlots\}/);
   assert.match(dateTimePickerSource, /disabled\?: boolean/);
   assert.match(dateTimePickerSource, /onOpenChange=\{\(nextOpen\) => setOpen\(disabled \? false : nextOpen\)\}/);
-  assert.match(workspaceSource, /getSlotRoomAvailability/);
-  assert.match(workspaceSource, /getSlotRoomAvailability\(slot, data, editingRequestId, selectedClass\?\.subject \|\| selectedSubject, canUserManage\(role\)\)/);
   assert.match(workspaceSource, /slot\.classroom/);
   assert.match(workspaceSource, /aria-label=\{`보강일시 \$\{index \+ 1\} 강의실`\}/);
   assert.doesNotMatch(workspaceSource, /type="date"/);
   assert.doesNotMatch(workspaceSource, /type="time"/);
-  assert.match(workspaceSource, /buildRoomAvailability/);
   const availability=modules(null)('src/features/makeup-requests/makeup-request-model.js').buildRoomAvailability({classrooms:[{name:'A'}],requests:[],slots:[{startAt:stamp,endAt:'2026-08-31T01:00:00Z',classroom:'A'}],ignoreOrphanedMakeupEvents:true,activeEventRequestIds:[id(999)],academicEvents:[{id:'tagged',start_at:stamp,end_at:'2026-08-31T01:00:00Z',note:'[[TIPS_MAKEUP]] '+JSON.stringify({requestId:id(999),kind:'makeup',classroom:'A'})}]});
   assert.equal(availability[0].available,false);
-  assert.match(workspaceSource, /빈 강의실/);
-  assert.match(workspaceSource, /충돌/);
+  assert.doesNotMatch(workspaceSource, /빈 강의실/);
+  assert.doesNotMatch(workspaceSource, /<MakeupRequestRoomCollisionDetails\b/);
   assert.doesNotMatch(workspaceSource, /최종 확인/);
   assert.match(workspaceSource, /requestDialogOpen/);
   assert.match(workspaceSource, /휴보강 신청/);
@@ -836,7 +833,7 @@ test("makeup workspace includes approver queues form fields and room availabilit
   assert.ok(workspaceSource.lastIndexOf("결재자") > workspaceSource.lastIndexOf("보강 강의실"));
   assert.match(workspaceSource, /SelectValue placeholder="강의실 선택"/);
   assert.match(serviceSource, /makeup_classroom: hasMakeup \? firstSlot\.classroom : null/);
-  assert.match(makeupApprovalRouteSource, /for \(const slot of slots\)/);
+  assert.match(makeupApprovalRouteSource, /normalizeMakeupSlots\(requestRow, text\(requestRow\.makeup_classroom\)\)/);
 });
 
 test("makeup requests auto-select the year-aware director by catalog ID and revalidate submissions", () => {
@@ -972,7 +969,7 @@ test("makeup workspace infers request kind from cancel date and makeup slots", (
   assert.match(workspaceSource, /if \(!requestHasCancel && !requestHasMakeup\)/);
   assert.match(workspaceSource, /hasIncompleteStartedMakeupSlot\(input\)/);
   assert.match(workspaceSource, /requestHasMakeup && makeupSlots\.some\(\(slot\) => !slot\.classroom\)/);
-  assert.match(workspaceSource, /requestHasMakeup && selectedRoomHasCollision/);
+  assert.match(workspaceSource, /makeupSlots.some\(slot => !validMakeupInterval\(slot\)\)/);
   assert.doesNotMatch(workspaceSource, /requestHasCancel && !input\.cancelDate/);
   assert.doesNotMatch(workspaceSource, /!input\.classId \|\| !input\.reason \|\| !input\.cancelDate \|\| !input\.approverTeacherCatalogId/);
 });
@@ -1446,7 +1443,7 @@ test("휴보강 서비스는 업무 저장과 서버 알림 브리지를 분리�
     assert.match(serviceSource, new RegExp(`p_command: "${command}"`));
   }
   assert.match(makeupApprovalRouteSource, /const calendarDrafts = buildMakeupCalendarDrafts\(requestRow\)/);
-  assert.match(makeupApprovalRouteSource, /buildRoomAvailability/);
+  assert.doesNotMatch(makeupApprovalRouteSource, /buildRoomAvailability/);
   assert.match(makeupApprovalRouteSource, /actor_profile_id: actor\.user\.id/);
   assert.match(notificationMakeupAdapterMigrationSource, /makeup_approval_server_required/);
   assert.match(notificationMakeupAdapterMigrationSource, /to authenticated, service_role/);
