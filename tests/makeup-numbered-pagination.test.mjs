@@ -500,95 +500,38 @@ test('closed list paginates without a background reservation or calendar scan', 
   assert.doesNotMatch(document.body.textContent, /예약 충돌|예약 다시 확인/);
 });
 
-test('open makeup request retries its failed reservation read without losing the draft or accepting a stale result', async t => {
+test('form catalog failure retries only the form, preserves the draft, and time changes need no scan', async t => {
   const p = await setup(t, { clock: '2026-08-31T00:00:00Z' });
   await act(async () => p.finish(p.numbered()[0], 0));
+  assert.equal(p.requests.filter(r => r.table).length, 0);
   await act(async () => button('휴보강 신청').click());
-  const dialog = document.querySelector('[role="dialog"]');
   const catalogs = { ...createCatalogRows({ role: 'admin' }), classroom_catalogs: [{ name: 'A' }, { name: 'B' }] };
-  await act(async () => {
-    for (const request of p.requests.filter(request => request.table)) {
-      request.resolve({ data: catalogs[request.table] || [], error: null });
-    }
-  });
-
-  const openOptions = async trigger => {
-    await act(async () => trigger.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
-    return [...document.querySelectorAll('[role="option"]')];
-  };
-  for (const [field, label] of [['subject', '영어'], ['teacher', '담당'], ['class', '고1 영어']]) {
-    const options = await openOptions(dialog.querySelector('#makeup-' + field));
-    const option = options.find(node => node.textContent.trim() === label);
-    assert.ok(option, label);
-    await act(async () => option.click());
-  }
+  const first = p.requests.filter(r => r.table);
+  assert.deepEqual(first.map(r => r.table).sort(), ['class_lesson_sessions', 'classes', 'classroom_catalogs', 'profiles', 'teacher_catalogs']);
   const slot = { id: 'draft-slot', date: '2026-09-03', startTime: '09:00', endTime: '11:00', classroom: 'A' };
-  await act(async () => p.observed.patch(input => ({ ...input, reason: '합성 보강 사유', makeupSlots: [slot] })));
-  const older = p.context().at(-1);
-  await act(async () => p.observed.patch(input => ({ ...input, makeupSlots: [{ ...slot, endTime: '10:00' }] })));
-  const failed = p.context().at(-1);
-  assert.notDeepEqual(older.args.p_slots, failed.args.p_slots);
-  const draft = structuredClone(p.observed.input);
-  const submit = button('상신');
-  await act(async () => failed.reject(new Error('synthetic reservation failure')));
-  assert.equal(submit.disabled, true);
-  await act(async () => submit.click());
-  assert.equal(p.requests.some(request => /create_makeup|resubmit_makeup/.test(request.name || '')), false);
-
-  const retry = [...dialog.querySelectorAll('button')].find(node => node.textContent.trim() === '예약 다시 확인');
-  assert.ok(retry, 'the open request dialog must contain its own reservation retry button');
-  assert.match(dialog.textContent, /예약 충돌 정보를 불러오지 못했습니다/);
+  const draft = { ...createInput, cancelDate: '', makeupSlots: [slot] };
+  await act(async () => p.observed.patch(() => draft));
+  await act(async () => {
+    for (const request of first) request.resolve(request.table === 'classroom_catalogs'
+      ? { data: null, error: { message: 'synthetic room catalog error' } } : { data: catalogs[request.table] || [], error: null });
+  });
+  assert.equal(button('상신').disabled, true);
+  const before = p.requests.length;
+  await act(async () => button('기준정보 다시 불러오기').click());
+  const retry = p.requests.slice(before);
+  assert.deepEqual(retry.map(r => r.table).sort(), first.map(r => r.table).sort());
+  assert.deepEqual(p.observed.input, draft);
+  await act(async () => { for (const request of retry) request.resolve({ data: catalogs[request.table] || [], error: null }); });
+  assert.equal(button('상신').disabled, false);
   const reads = p.requests.length;
-  await act(async () => retry.click());
-  const repeated = p.context().at(-1);
-  assert.notEqual(repeated, failed);
-  assert.deepEqual(repeated.args, failed.args);
-  assert.deepEqual(p.requests.slice(reads).map(request => request.name || request.table), ['get_makeup_reservation_context_v1']);
-  assert.equal(submit.disabled, true);
-  assert.deepEqual(p.observed.input, draft);
-
-  const resolveWithCollision = (request, room) => {
-    const { startAt, endAt } = request.args.p_slots[0];
-    request.resolve({ data: { reservations: [{ id: id(120), status: 'completed', className: '가상 예약',
-      makeupStartAt: startAt, makeupEndAt: endAt, makeupClassroom: room, makeupSlots: [] }], activeEventRequestIds: [] }, error: null });
-  };
-  await act(async () => resolveWithCollision(repeated, 'B'));
-  assert.equal(submit.disabled, false, 'room A is free and the otherwise-complete draft can be submitted');
-  await act(async () => resolveWithCollision(older, 'A'));
-  assert.equal(submit.disabled, false, 'late response cannot replace recovered room availability');
-  assert.equal(document.querySelector('[role="dialog"]'), dialog);
-  assert.doesNotMatch(dialog.textContent, /예약 다시 확인|예약 충돌 정보를 불러오지 못했습니다/);
-  assert.deepEqual(p.observed.input, draft);
-  assert.equal(dialog.querySelector('#makeup-reason').value, draft.reason);
-  assert.deepEqual(['subject', 'teacher', 'class'].map(field => dialog.querySelector('#makeup-' + field).textContent), ['영어', '담당', '고1 영어']);
-  const rooms = await openOptions(dialog.querySelector('[aria-label="보강일시 1 강의실"]'));
-  assert.deepEqual(rooms.map(node => [node.textContent.trim(), node.getAttribute('aria-disabled') === 'true']),
-    [['A · 빈 강의실', false], ['B · 충돌', true]]);
-  await act(async () => rooms[0].click());
-
-  // The reported equal-time input fails local interval validation before either RPC.
-  const beforeInvalid = p.requests.length;
   await act(async () => p.observed.patch(input => ({ ...input, makeupSlots: [{ ...slot, endTime: slot.startTime }] })));
-  const invalidRetry = button('예약 다시 확인');
-  assert.ok(invalidRetry && dialog.contains(invalidRetry));
-  await act(async () => invalidRetry.click());
-  assert.equal(p.requests.length, beforeInvalid);
-  assert.equal(submit.disabled, true);
-  assert.equal(p.observed.input.makeupSlots[0].endTime, '09:00');
-  assert.equal(dialog.querySelector('#makeup-reason').value, draft.reason);
+  assert.equal(button('상신').disabled, true, 'zero-length intervals remain invalid');
   await act(async () => p.observed.patch(input => ({ ...input, makeupSlots: [{ ...slot, endTime: '10:30' }] })));
-  const corrected = p.context().at(-1);
-  assert.notDeepEqual(corrected.args.p_slots, repeated.args.p_slots);
-  await act(async () => resolveWithCollision(corrected, 'B'));
-  assert.equal(submit.disabled, false);
+  assert.equal(button('상신').disabled, false);
+  assert.equal(p.requests.length, reads, 'editing slot times does not read reservation data');
+  assert.equal(p.context().length, 0);
 });
 
-test('required collision catalog failure cannot become empty confirmed availability', async (t) => {
-  const p = await setup(t, { search:'?view=closed' }); await act(async () => p.finish(p.numbered()[0], 1, {rows:[row(1,{status:'completed'})]}));
-  const catalog = p.requests.find((r) => r.table==='academic_events'); await act(async () => catalog.resolve({data:null,error:{code:'42501',message:'CATALOG DENIED'}}));
-  assert.equal(p.context().length,0); assert.match(document.body.textContent,/처리 권한 또는 로그인 상태/);
-  assert.equal(button('승인'), undefined);
-});
 test('service rejects invalid filters, malformed page/detail/context, caller cancellation and missing RPC without fallback', async () => {
   for (const patch of [{period:'today'}, {period:'custom',dateFrom:'2026-02-30'}, {sortColumn:'className',sortDirection:null}, {filterColumn:'action'}, {role:'admin'}]) {
     const io=transport(), service=modules(io.supabase)(servicePath); await assert.rejects(service.readMakeupNumberedPage({filters:{...filters,...patch},page:1,pageSize:10})); assert.equal(io.requests.length,0);

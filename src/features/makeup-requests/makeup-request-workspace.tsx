@@ -1519,13 +1519,18 @@ function hasIncompleteStartedMakeupSlot(input: MakeupRequestInput) {
   return input.makeupSlots.some((slot) => hasStartedMakeupSlot(slot) && !isCompleteSlotDateTime(slot))
 }
 
+function validMakeupInterval(slot: { startAt: string; endAt: string }) {
+  const start = Date.parse(slot.startAt), end = Date.parse(slot.endAt)
+  return Number.isFinite(start) && Number.isFinite(end) && end > start
+}
+
 function isMakeupFormInputReady(input: MakeupRequestInput, selectedClassSchedulePlanReady: boolean) {
   const materializedMakeupSlots = materializeSlots(input)
   const requestHasCancelDate = Boolean(input.cancelDate)
   const requestHasMakeupSlots = materializedMakeupSlots.length > 0
   return Boolean(input.classId && input.reason.trim() && input.approverTeacherCatalogId &&
     (requestHasCancelDate || requestHasMakeupSlots) && (!requestHasCancelDate || selectedClassSchedulePlanReady) &&
-    !hasIncompleteStartedMakeupSlot(input) && (!requestHasMakeupSlots || materializedMakeupSlots.every(slot => slot.classroom)))
+    !hasIncompleteStartedMakeupSlot(input) && (!requestHasMakeupSlots || materializedMakeupSlots.every(slot => slot.classroom && validMakeupInterval(slot))))
 }
 
 function getInputRequestKind(input: MakeupRequestInput, makeupSlots = materializeSlots(input)): MakeupRequestKind {
@@ -2149,6 +2154,7 @@ function MakeupRequestWorkspaceContent({ actorScope }: { actorScope: string }) {
   const loading = pageState.loading
   const [catalogGeneration, setCatalogGeneration] = useState(0)
   const [formCatalogReady, setFormCatalogReady] = useState(false)
+  const [formCatalogAttempt, setFormCatalogAttempt] = useState(0)
   const [saving, setSaving] = useState(false)
   const savingRef = useRef(false)
   const [message, setMessage] = useState("")
@@ -2245,7 +2251,7 @@ function MakeupRequestWorkspaceContent({ actorScope }: { actorScope: string }) {
       if (!abort.signal.aborted && lifetime.current) { setData((current) => ({ ...current, ...catalogs })); setFormCatalogReady(true) }
     }, (failure) => { if (!abort.signal.aborted && lifetime.current) setError(getMakeupActionErrorMessage(failure, "신청 기준정보를 불러오지 못했습니다.")) })
     return () => abort.abort()
-  }, [requestDialogOpen, catalogGeneration])
+  }, [requestDialogOpen, catalogGeneration, formCatalogAttempt])
   useEffect(() => {
     if (pageState !== latestPageState.current || !pageState.scope || pageState.loading || pageState.error) return
     const params = new URLSearchParams(window.location.search)
@@ -2542,6 +2548,10 @@ function MakeupRequestWorkspaceContent({ actorScope }: { actorScope: string }) {
       setDialogError("휴강일 또는 보강일시를 입력해 주세요.")
       return
     }
+    if (makeupSlots.some(slot => !validMakeupInterval(slot))) {
+      setDialogError("보강 종료시각은 시작시각보다 늦어야 합니다.")
+      return
+    }
     if (requestHasMakeup && makeupSlots.some((slot) => !slot.classroom)) {
       setDialogError("각 보강일시의 강의실을 선택해 주세요.")
       return
@@ -2827,7 +2837,7 @@ function MakeupRequestWorkspaceContent({ actorScope }: { actorScope: string }) {
             footer={<>
               {dialogError || error ? <div id="makeup-submit-feedback" role="alert" tabIndex={0} className="max-h-20 overflow-y-auto break-words text-sm text-destructive">{dialogError || error}</div> : null}
               <div className="flex flex-wrap justify-end gap-2" aria-busy={saving}>
-                {error ? <Button type="button" variant="outline" onClick={() => void refresh()} disabled={saving || loading}>기준정보 다시 불러오기</Button> : null}
+                {error ? <Button type="button" variant="outline" onClick={() => { schedulePlanLoadCacheRef.current?.reset(); setFormCatalogReady(false); setError(""); setFormCatalogAttempt(attempt => attempt + 1) }} disabled={saving}>기준정보 다시 불러오기</Button> : null}
                 <Button type="button" variant="outline" className="h-11 sm:h-9" onClick={closeRequestDialog} disabled={saving}>
                   저장하지 않고 닫기
                 </Button>
