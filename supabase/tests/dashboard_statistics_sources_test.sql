@@ -846,5 +846,39 @@ select throws_ok(
   'the final validator still rejects a malformed resource identity with exact SQLSTATE'
 );
 
+-- The new menu preserves recurring source identity. Exam reads only include
+-- today's classes; today's class can still conflict with tomorrow's exam.
+select ok(not has_function_privilege('anon', 'public.get_current_schedule_warnings_v1()', 'EXECUTE'),
+  'anonymous clients cannot read current warnings');
+select ok(not (select prosecdef from pg_proc where oid='public.get_current_schedule_warnings_v1()'::regprocedure),
+  'current warning data stays within caller RLS');
+-- This fixture changes dates only inside the rollback; never flush its writer.
+set constraints all deferred;
+update public.classes
+set schedule_plan = jsonb_set(schedule_plan, '{sessions,0,date}', to_jsonb(current_date::text))
+where id='86200000-0000-4000-8000-000000000305';
+update public.academic_event_exam_details
+set exam_date = current_date + case when subject='영어' then 0 else 1 end
+where id in ('86200000-0000-4000-8000-000000000511','86200000-0000-4000-8000-000000000512');
+
+set local role authenticated;
+create temporary table current_warning_fixture as select public.get_current_schedule_warnings_v1() value;
+select ok((select value ? 'asOf' and not value ? 'range' from current_warning_fixture),
+  'current menu uses server time and exposes no arbitrary date range');
+select is((select count(*) from current_warning_fixture,
+  jsonb_array_elements((value->'teacherConflicts')||(value->'classroomConflicts')) r
+  where r->'classIds' ?& array['86200000-0000-4000-8000-000000000303','86200000-0000-4000-8000-000000000304']),
+  2::bigint, 'the current resource warning retains recurring teacher and classroom pairs');
+select ok(exists(select 1 from current_warning_fixture,jsonb_array_elements(value->'examConflicts') r
+  where r->>'key'='exam:v1:86200000-0000-4000-8000-000000000305:'||current_date||':same-day-subject'),
+  'today’s same-subject exam warning is retained');
+select ok(exists(select 1 from current_warning_fixture,jsonb_array_elements(value->'examConflicts') r
+  where r->>'key'='exam:v1:86200000-0000-4000-8000-000000000305:'||(current_date+1)||':day-before-other-subject'),
+  'today’s class can still conflict with tomorrow’s exam');
+select ok(not exists(select 1 from current_warning_fixture,jsonb_array_elements(value->'examConflicts') r
+  where r->>'key'='exam:v1:86200000-0000-4000-8000-000000000305:'||(current_date+31)||':day-before-other-subject'),
+  'a future-only planned class is not an exam warning in current view');
+reset role;
+
 select * from finish();
 rollback;

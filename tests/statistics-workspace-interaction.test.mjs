@@ -134,7 +134,7 @@ function createSnapshotHook() {
   return { calls, responses, useStatisticsSnapshot }
 }
 
-async function loadWorkspace(snapshotHook, useActualDrilldown = false) {
+async function loadWorkspace(snapshotHook, useActualDrilldown = false, currentRpc = null) {
   const { button, card, tabs } = await loadUiModules()
   const routeState = await import("../src/features/dashboard/statistics-route-state.ts")
   const navigation = await import("../src/lib/guarded-navigation.ts")
@@ -165,6 +165,8 @@ async function loadWorkspace(snapshotHook, useActualDrilldown = false) {
     new URL("src/features/dashboard/statistics-workspace.tsx", root),
     new Map([
       ["next/navigation", next],
+      ["@/providers/auth-provider", { useAuth: () => ({ session: { access_token: "fixture-token" }, user: { id: "fixture-actor" }, role: "admin" }) }],
+      ["@/lib/supabase", { supabase: currentRpc ? { rpc: currentRpc } : null }],
       ["@/lib/guarded-navigation", navigation],
       ["@/features/dashboard/statistics-route-state", routeState],
       ["@/components/ui/button", button],
@@ -563,12 +565,19 @@ test("standalone warning ignores legacy tab/range bookmarks and never loads othe
   t.after(() => dom.window.close())
   window.history.replaceState(null, "", "/admin/statistics?tab=textbooks&range=365")
   const snapshot = createSnapshotHook()
-  const { ConflictWarningWorkspace } = await loadWorkspace(snapshot.useStatisticsSnapshot)
+  const calls = []
+  const { ConflictWarningWorkspace } = await loadWorkspace(snapshot.useStatisticsSnapshot, false, (...args) => {
+    calls.push(args)
+    return { setHeader: (...headers) => { calls.push(headers); return { abortSignal: () => ({ retry: () => Promise.resolve({
+      data: { teacherConflicts: [], classroomConflicts: [], examConflicts: [], asOf: "2026-11-30T12:00:00Z" },
+    }) }) } } }
+  })
   const container = document.createElement("div")
   document.body.append(container)
   const reactRoot = createRoot(container)
   await act(async () => reactRoot.render(createElement(ConflictWarningWorkspace)))
-  assert.deepEqual(new Set(snapshot.calls.map(call => call.tab)), new Set(["schedule_conflicts"]))
+  assert.deepEqual(snapshot.calls, [])
+  assert.deepEqual(calls, [["get_current_schedule_warnings_v1"], ["Authorization", "Bearer fixture-token"]])
   assert.equal(container.querySelector("[role=tablist]"), null)
   assert.equal(container.querySelector('[aria-label="일정 기간"]'), null)
   assert.match(container.textContent, /새로고침/)
