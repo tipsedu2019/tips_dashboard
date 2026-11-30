@@ -19,6 +19,54 @@ select set_config('app.class_schedule_mutation','',true);
 select set_config('request.jwt.claim.sub',pg_temp.t8(1)::text,true);
 select set_config('request.jwt.claim.role','service_role',true);
 create function pg_temp.patch() returns jsonb language sql as $$select jsonb_build_object('actor_profile_id',pg_temp.t8(1),'final_note','Task8 approval audit','schedule_plan_before','{}'::jsonb,'schedule_plan_after','{}'::jsonb,'makeup_academic_event_ids','[]'::jsonb,'calendar_events','[]'::jsonb)$$;
+-- A submitted makeup-only request has no original session. Its class can
+-- close while it waits, even though the request and its plan still match.
+savepoint closed_normalized_makeup;
+set local role authenticated;
+select set_config('request.jwt.claim.role','authenticated',true);
+select set_config('test.closed_makeup_request', public.create_makeup_request_v2(
+  jsonb_build_object(
+    'request_kind','makeup_only','subject','영어','approval_group','english',
+    'requester_id',pg_temp.t8(1),'teacher_profile_id',pg_temp.t8(1),'teacher_catalog_id',pg_temp.t8(2),
+    'class_id',pg_temp.t8(4),'class_name','Task8 errors','reason','Close after submission',
+    'approver_profile_id',pg_temp.t8(1),'approver_teacher_catalog_id',pg_temp.t8(2),
+    'makeup_start_at','2050-11-06T07:00:00+09:00','makeup_end_at','2050-11-06T07:30:00+09:00',
+    'makeup_classroom','Task8 error room','makeup_slots',jsonb_build_array(jsonb_build_object(
+      'startAt','2050-11-06T07:00:00+09:00','endAt','2050-11-06T07:30:00+09:00','classroom','Task8 error room'))),
+  pg_temp.t8(90)) #>> '{request,id}', true);
+select ok(public.get_makeup_director_capability_v1(current_setting('test.closed_makeup_request')::uuid),
+  'the submitter is a current subject director for this request');
+
+-- Use the same request, actor, payload and command key on both sides of closure.
+savepoint open_class_control;
+set local role service_role;
+select set_config('request.jwt.claim.role','service_role',true);
+select is(public.transition_makeup_request_v2(current_setting('test.closed_makeup_request')::uuid,
+  'approve',pg_temp.patch(),'approval_pending',pg_temp.t8(91)) #>> '{request,status}',
+  'completed','the same normalized makeup-only approval succeeds while the class is open');
+set constraints all immediate;
+rollback to open_class_control;
+
+select is(public.close_class_atomic_v1(pg_temp.t8(4),pg_temp.t8(92))->>'status','종강',
+  'the class closes after the request was submitted');
+reset role;
+select ok((select closed_at is not null and schedule_plan=pg_temp.patch()->'schedule_plan_before'
+  from public.classes where id=pg_temp.t8(4)), 'closure preserves the expected approval plan');
+set local role service_role;
+select set_config('request.jwt.claim.role','service_role',true);
+select throws_ok($q$select public.transition_makeup_request_v2(current_setting('test.closed_makeup_request')::uuid,
+  'approve',pg_temp.patch(),'approval_pending',pg_temp.t8(91))$q$,
+  'P0001','makeup_schedule_plan_stale','approval rejects the now-closed normalized class');
+reset role;
+set constraints all immediate;
+select is((select status from public.makeup_requests where id=current_setting('test.closed_makeup_request')::uuid),
+  'approval_pending','the closed-class request remains pending');
+select is((select count(*) from public.class_lesson_sessions where class_id=pg_temp.t8(4) and session_date=date '2050-11-06'),
+  0::bigint,'the rejected approval creates no destination lesson');
+select is((select count(*) from dashboard_private.notification_request_ledger where request_id=pg_temp.t8(91)),
+  0::bigint,'the rejected approval creates no approval receipt');
+rollback to closed_normalized_makeup;
+
 select throws_ok($$select public.transition_makeup_request_v2(pg_temp.t8(7),'approve',pg_temp.patch(),'completed',pg_temp.t8(80))$$,'P0001','makeup_request_stale_status','public final transition stale status');
 savepoint source_missing;
 update public.makeup_requests set class_id=null where id=pg_temp.t8(7);

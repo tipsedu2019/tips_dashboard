@@ -109,6 +109,74 @@ select is((select count(*)::int from dashboard_private.timetable_effective_date_
 select is((select count(*)::int from dashboard_private.timetable_effective_date_v1(dashboard_private.read_timetable_operating_reference_v1(),'2050-10-07') x where x->>'classId'=pg_temp.sid(4)::text),0,'real cancellation suppresses original date only');
 select is((select count(*)::int from dashboard_private.timetable_effective_date_v1(dashboard_private.read_timetable_operating_reference_v1(),'2050-10-14') x where x->>'classId'=pg_temp.sid(4)::text),1,'next recurring week is preserved');
 select is((select count(*) from public.academic_events),(select calendars from before_counts),'new multi-slot approval publishes no personal calendar rows');
+-- Edit only the generated destination rows through the same authenticated
+-- plan-only save as the timetable. A competing date default makes an incorrect
+-- fallback distinguishable from a verified per-slot approval.
+create function pg_temp.clear_generated_starts(class_key uuid, request_key uuid, edit_key uuid)
+returns boolean language sql volatile security invoker as $f$
+ select public.update_class_operational_v1(c.id,jsonb_build_object('schedule_plan',
+   c.schedule_plan || jsonb_build_object('sessions',edits.sessions,
+      'sessionSchedules',coalesce(c.schedule_plan->'sessionSchedules','{}') || edits.dates)),
+   edit_key,c.schedule_plan) is not null
+ from public.classes c cross join lateral (
+   select jsonb_agg(case when dest then lesson-'startTime' else lesson end order by ord) sessions,
+          jsonb_object_agg(lesson->>'date','{"startTime":"08:17"}'::jsonb) filter(where dest) dates
+   from jsonb_array_elements(c.schedule_plan->'sessions') with ordinality v(lesson,ord)
+   cross join lateral (select lesson->>'makeupRequestId'=request_key::text and lesson->>'scheduleState'='makeup' as dest) owned
+ ) edits where c.id=class_key and edits.dates is not null
+$f$;
+
+-- Keep the dated branch under the caller's privileges. The full reader is
+-- accessed only by the test owner. Include the ordinal so swapped slots fail.
+create function pg_temp.generated_intervals(class_key uuid, request_key uuid, day date, dated boolean)
+returns jsonb language plpgsql stable security invoker as $f$
+declare rows_json jsonb; prefix text := 'legacy-session:'||class_key||':makeup-request:'||request_key||':';
+begin
+ if dated then
+   rows_json:=public.get_makeup_effective_occupancy_v1(jsonb_build_array(jsonb_build_object(
+      'startAt',to_char(day,'YYYY-MM-DD')||'T00:00:00.000Z','endAt',to_char(day,'YYYY-MM-DD')||'T14:59:00.000Z')))->'occupancies';
+ else
+   select jsonb_agg(x) into rows_json from dashboard_private.timetable_effective_date_v1(
+      dashboard_private.read_timetable_operating_reference_v1(),day) x;
+ end if;
+ return (select coalesce(jsonb_agg(jsonb_build_array(substr(x->>'id',length(prefix)+1),x->'startMinute',x->'endMinute')
+                                    order by x->>'id'),'[]'::jsonb)
+         from jsonb_array_elements(rows_json) x where x->>'classId'=class_key::text and starts_with(x->>'id',prefix));
+end $f$;
+
+savepoint sparse_generated_multi;
+set local role authenticated;
+set local request.jwt.claim.role='authenticated';
+set local request.method='POST';
+select ok(pg_temp.clear_generated_starts(pg_temp.sid(4),pg_temp.sid(3),pg_temp.sid(550)),
+ 'an authenticated plan-only save removes the explicit starts of three generated lessons');
+select ok((select count(*)=3 and bool_and(not (v ? 'startTime')
+   and c.schedule_plan#>>array['sessionSchedules',v->>'date','startTime']='08:17')
+ from public.classes c cross join lateral jsonb_array_elements(c.schedule_plan->'sessions') v
+ where c.id=pg_temp.sid(4) and v->>'scheduleState'='makeup'),
+ 'three stored lessons are sparse and have the conflicting date default');
+select is(pg_temp.generated_intervals(pg_temp.sid(4),pg_temp.sid(3),'2050-10-06',true),
+ '[["0",600,660],["1",720,780]]'::jsonb,'public dated read restores two same-day generated slots by their ordinal');
+select is(pg_temp.generated_intervals(pg_temp.sid(4),pg_temp.sid(3),'2050-10-08',true),
+ '[["2",720,780]]'::jsonb,'public dated read restores the third slot on its own date');
+reset role;
+select is(pg_temp.generated_intervals(pg_temp.sid(4),pg_temp.sid(3),'2050-10-06',false),
+ '[["0",600,660],["1",720,780]]'::jsonb,'full timetable restores both generated intervals on the first date');
+select is(pg_temp.generated_intervals(pg_temp.sid(4),pg_temp.sid(3),'2050-10-08',false),
+ '[["2",720,780]]'::jsonb,'full timetable restores only the third generated interval on its date');
+
+-- Same set of slots, other order. The receipt and approved plan keep their
+-- original order; containment alone cannot prove the first two ordinals.
+update public.makeup_requests set makeup_slots=jsonb_build_array(makeup_slots->1,makeup_slots->0,makeup_slots->2)
+where id=pg_temp.sid(3);
+set local role authenticated;
+select is(pg_temp.generated_intervals(pg_temp.sid(4),pg_temp.sid(3),'2050-10-06',true),
+ '[]'::jsonb,'the public dated read rejects a reordered live slot array as evidence for the approved starts');
+reset role;
+select is(pg_temp.generated_intervals(pg_temp.sid(4),pg_temp.sid(3),'2050-10-06',false),
+ '[]'::jsonb,'the full timetable also rejects the two mismatched ordinals');
+rollback to sparse_generated_multi;
+
 create temp table after_counts as select (select count(*) from public.academic_events) calendars,(select count(*) from public.makeup_request_events) events;
 set local role service_role;
 select lives_ok('select pg_temp.approve_fixed(510)','same mutation key replays successfully');
@@ -550,6 +618,29 @@ reset role;
 set constraints all immediate;set constraints all deferred;
 select is((select schedule_plan from public.classes where id=(f#>>'{request,class_id}')::uuid),f->'after','exact producer plan preserved for current target shape '||(f->>'n')) from effective_approval_fixtures where (f->>'n')::int<=4;
 select is((select count(*)::int from dashboard_private.timetable_effective_date_v1(dashboard_private.read_timetable_operating_reference_v1(),(f#>>'{request,cancel_date}')::date) s where s->>'classId'=f#>>'{request,class_id}'),0,'cancelled original has no occupancy for target '||(f->>'n')) from effective_approval_fixtures where (f->>'n')::int<=4;
+-- The first normal single-slot request above also has a real approval receipt.
+-- The historical fixtures deliberately own other calendar rows.
+select is((select count(*) from public.academic_events e where
+ dashboard_private.makeup_approval_event_meta_v1(e.note)->>'requestId'=pg_temp.eid(101)::text),
+ 0::bigint,'the newly approved single-slot request creates no personal academic event');
+savepoint sparse_generated_single;
+set local role authenticated;
+set local request.jwt.claim.role='authenticated';
+set local request.method='POST';
+select ok(pg_temp.clear_generated_starts(pg_temp.eid(201),pg_temp.eid(101),pg_temp.eid(2901)),
+ 'the authenticated plan-only save removes the single generated lesson start');
+select ok((select count(*)=1 and bool_and(not (v ? 'startTime')
+   and c.schedule_plan#>>array['sessionSchedules',v->>'date','startTime']='08:17')
+ from public.classes c cross join lateral jsonb_array_elements(c.schedule_plan->'sessions') v
+ where c.id=pg_temp.eid(201) and v->>'scheduleState'='makeup'),
+ 'the stored single destination is sparse and has the conflicting date default');
+select is(pg_temp.generated_intervals(pg_temp.eid(201),pg_temp.eid(101),'2026-10-15',true),
+ '[["0",900,1020]]'::jsonb,'the authenticated dated read restores the one approved 15:00–17:00 interval');
+reset role;
+select is(pg_temp.generated_intervals(pg_temp.eid(201),pg_temp.eid(101),'2026-10-15',false),
+ '[["0",900,1020]]'::jsonb,'the full timetable restores the same single generated interval');
+rollback to sparse_generated_single;
+
 create temp table effective_after_counts as select (select count(*) from public.academic_events) calendars,(select count(*) from public.makeup_request_events) events;
 set local role service_role;
 select lives_ok('select pg_temp.effective_approve(4,2104)','same approval key replays after inherited occupancy approval');

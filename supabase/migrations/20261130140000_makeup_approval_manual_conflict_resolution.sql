@@ -1089,10 +1089,14 @@ begin
          and jsonb_array_length(m.makeup_slots)<>jsonb_array_length(slots)) then
     raise exception 'class_schedule_validation' using errcode='22023';
   end if;
-  if m.request_kind <> 'makeup_only' then
+  -- Older normalized makeup-only requests can carry a real source lesson.
+  -- Keep their original versioned transition; unanchored requests add only.
+  if m.request_kind <> 'makeup_only' or m.original_lesson_session_id is not null then
     select * into original from public.class_lesson_sessions
       where id=m.original_lesson_session_id and class_id=c.id for update;
-    if not found or original.session_date is distinct from m.cancel_date
+    if not found
+       or ((m.request_kind <> 'makeup_only' or m.cancel_date is not null)
+           and original.session_date is distinct from m.cancel_date)
        or original.schedule_state not in ('active','makeup')
        or original.revision is distinct from m.original_lesson_session_revision then
       raise exception 'makeup_lesson_session_stale' using errcode='P0001';
@@ -1109,7 +1113,7 @@ begin
     teacher := original.teacher_catalog_id;
     teacher_name := original.teacher_name_snapshot;
   else
-    if m.original_lesson_session_id is not null or m.original_lesson_session_revision is not null then
+    if m.original_lesson_session_revision is not null then
       raise exception 'makeup_lesson_session_stale' using errcode='P0001';
     end if;
     select id,name into teacher,teacher_name from public.teacher_catalogs where id=m.teacher_catalog_id;
