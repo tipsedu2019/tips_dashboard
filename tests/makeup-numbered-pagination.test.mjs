@@ -487,23 +487,19 @@ test('off-page exact detail preserves editor identity and draft through page bac
   await act(async () => pendingForm.resolve({ data: [{ id: id(804), name: 'OLD PROFILE' }], error: null }));
   assert.equal(p.observed.editingRequestId, ''); assert.equal(p.observed.input.reason, '');
 });
-test('completed rows retain reservation-read errors, retry and per-page refresh', async (t) => {
-  const p = await setup(t, { search: '?view=closed' }); await act(async () => p.finish(p.numbered()[0],112,{rows:Array.from({length:10},(_,i)=>row(i+1,{status:'completed'}))})); await p.catalogs();
-  const failed = p.context().at(-1); await act(async () => failed.reject(new Error('CONTEXT FAILURE')));
-  assert.match(document.body.textContent, /예약 충돌 정보를 불러오지 못했습니다/);
+test('closed list paginates without a background reservation or calendar scan', async t => {
+  const p = await setup(t, { search: '?view=closed' });
+  await act(async () => p.finish(p.numbered()[0], 112, { rows: Array.from({ length: 10 }, (_, i) => row(i + 1, { status: 'completed' })) }));
   assert.equal(button('승인'), undefined);
-  const beforeRetry = p.requests.length;
-  await act(async () => button('예약 다시 확인').click());
-  assert.deepEqual(p.requests.slice(beforeRetry).map(request => request.table).sort(), ['academic_events', 'classes', 'classroom_catalogs']);
-  await p.catalogs();
-  const retry = p.context().at(-1); assert.notEqual(retry, failed);
-  await act(async () => retry.resolve({ data: { reservations: [], activeEventRequestIds: [] }, error: null }));
-  assert.doesNotMatch(document.body.textContent, /예약 충돌 정보를 불러오지 못했습니다/);
   await act(async () => button('2 페이지').click());
-  await act(async () => p.finish(p.numbered().at(-1), 112, { rows: Array.from({length:10}, (_,i) => row(i+11,{ status:'completed', makeupStartAt:'2026-09-02T00:00:00Z',makeupEndAt:'2026-09-02T01:00:00Z' })) }));
-  assert.notEqual(p.context().at(-1), retry);
-  assert.notDeepEqual(p.context().at(-1).args.p_slots, retry.args.p_slots);
+  const next = p.numbered().at(-1);
+  assert.equal(next.args.p_page, 2);
+  await act(async () => p.finish(next, 112, { rows: Array.from({ length: 10 }, (_, i) => row(i + 11, { status: 'completed' })) }));
+  assert.equal(p.context().length, 0);
+  assert.equal(p.requests.filter(r => r.table).length, 0);
+  assert.doesNotMatch(document.body.textContent, /예약 충돌|예약 다시 확인/);
 });
+
 test('open makeup request retries its failed reservation read without losing the draft or accepting a stale result', async t => {
   const p = await setup(t, { clock: '2026-08-31T00:00:00Z' });
   await act(async () => p.finish(p.numbered()[0], 0));
@@ -681,7 +677,7 @@ test('late collision catalogs cannot overwrite fresh normalized form sessions', 
   await act(async()=>p.finish(p.numbered()[0]));
   await act(async()=>button('휴보강 신청').click());
   const formRows=createCatalogRows({role:'admin'});
-  await act(async()=>{for(const request of p.requests.filter((r)=>r.table).slice(3)) request.resolve({data:formRows[request.table]||[],error:null});});
+  await act(async()=>{for(const request of p.requests.filter((r)=>r.table)) request.resolve({data:formRows[request.table]||[],error:null});});
   assert.equal(p.observed.catalogs.classes[0].lessonSessions[0].id,id(601));
   await act(async()=>{for(const request of p.requests.filter((r)=>r.table).slice(0,3)) request.resolve({data:request.table==='classes'?formRows.classes:[],error:null});});
   assert.equal(p.observed.catalogs.classes[0].lessonSessions[0]?.id,id(601));
@@ -704,7 +700,7 @@ for(const authority of ['logout','user','role','roleViewer']) test('delayed actu
   await act(async()=>p.finish(p.numbered()[0]));await p.catalogs();
   await act(async()=>button('휴보강 신청').click());
   const rows=createCatalogRows({role:'admin'});
-  await act(async()=>{for(const r of p.requests.filter(r=>r.table).slice(3))r.resolve({data:rows[r.table]||[],error:null});});
+  await act(async()=>{for(const r of p.requests.filter(r=>r.table))r.resolve({data:rows[r.table]||[],error:null});});
   await act(async()=>p.observed.patch(()=>({...createInput})));
   assert.equal(button('상신').disabled,false);const before=p.requests.length;
   await act(async()=>button('상신').click());
@@ -857,7 +853,7 @@ for(const authority of ['logout','user','role']) test('unsent create waits for f
  crypto.subtle.digest=(...args)=>{const pending=originalDigest(...args);digests.push(pending);return pending;};t.after(()=>{crypto.subtle.digest=originalDigest;});
  const p=await setup(t,{search:'?view=approvalPending',clock:'2026-08-31T00:00:00Z'});await act(async()=>p.finish(p.numbered()[0]));await p.catalogs();
  await act(async()=>button('휴보강 신청').click());const rows=createCatalogRows({role:'admin'});
- await act(async()=>{for(const r of p.requests.filter(r=>r.table).slice(3))r.resolve({data:rows[r.table]||[],error:null});});
+ await act(async()=>{for(const r of p.requests.filter(r=>r.table))r.resolve({data:rows[r.table]||[],error:null});});
  await act(async()=>p.observed.patch(()=>({...createInput})));const before=p.requests.length;
  await act(async()=>button('상신').click());const pending=p.requests.slice(before).filter(r=>r.table);assert.equal(pending.length,4);
  await p.auth(authority==='logout'?{user:null,role:null}:authority==='role'?{role:'teacher'}:authority==='roleViewer'?{role:'viewer'}:{user:{id:id(803)},role:'admin'});
@@ -922,7 +918,7 @@ test('makeup pending submission locks all form fields and same-tick duplicate ac
  const p=await setup(t,{search:'?view=approvalPending',clock:'2026-08-31T00:00:00Z'});
  await act(async()=>p.finish(p.numbered()[0]));await p.catalogs();await act(async()=>button('휴보강 신청').click());
  const rows=createCatalogRows({role:'admin'});
- await act(async()=>{for(const r of p.requests.filter(r=>r.table).slice(3))r.resolve({data:rows[r.table]||[],error:null});});
+ await act(async()=>{for(const r of p.requests.filter(r=>r.table))r.resolve({data:rows[r.table]||[],error:null});});
  await act(async()=>p.observed.patch(()=>({...createInput})));
  const save=button('상신');const handler=save[Object.keys(save).find(key=>key.startsWith('__reactProps'))].onClick;
  const before=p.requests.length;await act(async()=>{handler();handler();});
