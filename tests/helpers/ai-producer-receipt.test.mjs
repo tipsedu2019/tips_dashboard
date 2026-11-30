@@ -1734,12 +1734,20 @@ test('context pgTAP embeds the exact published DO blocks and verified lifecycle 
   assert.equal(fragments[1],migrationDo(artifact));
  }
  const start=sql.indexOf('create function pg_temp.context_migration_sql(');
- const end=sql.indexOf('create temporary table context_lifecycle_results',start);
- assert.ok(start>=0&&end>start,'the lifecycle core precedes its pgTAP execution');
+ const checker=sql.indexOf('create function pg_temp.context_lifecycle_checks(',start);
+ const delimiter='end $function$;';
+ const finish=sql.indexOf(delimiter,checker);
+ const execution=sql.indexOf('create temporary table context_lifecycle_results',finish);
+ assert.ok(start>=0&&checker>start&&finish>checker&&execution>finish,
+  'the two exact lifecycle functions precede their pgTAP execution');
+ const end=finish+delimiter.length;
  // Same source as the completed 19-check isolated lifecycle, with one final LF.
  // The CI test uses only committed files; no private workspace artifact is read.
  assert.equal(hash(sql.slice(start,end).trimEnd()+'\n'),'f47d04db47001e9d4ba5e4de320f2cfd4dea134fbb813e5db965efe5983e3f1f');
- assert.ok(sql.includes('create temporary table context_lifecycle_results on commit drop as select * from pg_temp.context_lifecycle_checks();'));
+ assert.ok(sql.includes('create temporary table context_lifecycle_results(passed boolean,label text) on commit drop;'));
+ const historical=sql.split('$historical_context$');
+ assert.equal(historical.length,3,'one historical lifecycle execution block');
+ assert.match(historical[1],/execute replace\(live_definition,live_body,original_body\);\s+execute pg_temp\.context_migration_sql\('forward'\);\s+insert into context_lifecycle_results select \* from pg_temp\.context_lifecycle_checks\(\);\s+execute live_definition;/);
  assert.ok(sql.includes("select is((select count(*) from context_lifecycle_results),19::bigint,'all nineteen context lifecycle checks execute');"));
  assert.ok(sql.includes('select ok(passed,label) from context_lifecycle_results;'));
  assert.ok(!sql.includes('LIFECYCLE_CHECKS_INSERT_HERE'));
