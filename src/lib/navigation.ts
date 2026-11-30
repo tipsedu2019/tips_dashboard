@@ -65,8 +65,8 @@ const workspaceMetaEntries: Array<{
     match: "/admin/statistics",
     meta: {
       section: "관리",
-      title: "통계",
-      summary: "학생, 수업, 일정 충돌, 교재 운영 지표를 필요할 때 확인합니다.",
+      title: "충돌 경고",
+      summary: "교사, 강의실, 시험 일정의 충돌을 확인합니다.",
     },
   },
   {
@@ -367,7 +367,7 @@ export function buildAdminNavGroups({
   )
 
   if (!canUseAssistantOperations && (!canReadOperations || canManageAll)) {
-    managementItems.push({ title: "통계", url: "/admin/statistics", icon: ChartNoAxesCombined })
+    managementItems.push({ title: "충돌 경고", url: "/admin/statistics", icon: ChartNoAxesCombined })
   }
 
   const groups: NavGroup[] = [

@@ -281,8 +281,8 @@ test("admin statistics route stays in the dashboard navigation role boundary", a
   const navigationSource = await readSource("src/lib/navigation.ts");
   const statisticsPage = await readSource("src/app/admin/statistics/page.tsx");
 
-  assert.match(statisticsPage, /StatisticsWorkspace/);
-  assert.match(navigationSource, /title: "통계", url: "\/admin\/statistics"/);
+  assert.match(statisticsPage, /ConflictWarningWorkspace/);
+  assert.match(navigationSource, /title: "충돌 경고", url: "\/admin\/statistics"/);
   assert.match(navigationSource, /resolveAdminWorkspaceMeta/);
 });
 

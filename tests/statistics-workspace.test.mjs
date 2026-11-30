@@ -14,9 +14,9 @@ test("statistics has its own dashboard-authorized route and is discoverable outs
     source("src/lib/navigation.ts"),
   ]);
 
-  assert.match(page, /StatisticsWorkspace/);
+  assert.match(page, /ConflictWarningWorkspace/);
   assert.match(navigation, /match: "\/admin\/statistics"/);
-  assert.match(navigation, /title: "통계"[\s\S]*url: "\/admin\/statistics"/);
+  assert.match(navigation, /title: "충돌 경고"[\s\S]*url: "\/admin\/statistics"/);
   const assistantItems = navigation.slice(
     navigation.indexOf("const assistantOverviewItems"),
     navigation.indexOf("const fullOverviewItems"),
@@ -36,7 +36,7 @@ test("only the schedule-conflict panel mounts conflict monitoring and the textbo
     workspace.indexOf("function ScheduleConflictsPanel"),
     workspace.indexOf("function TextbookStatisticsPanel"),
   );
-  const textbooks = workspace.slice(workspace.indexOf("function TextbookStatisticsPanel"));
+  const textbooks = workspace.slice(workspace.indexOf("function TextbookStatisticsPanel"), workspace.indexOf("export function StatisticsWorkspace"));
 
   assert.match(conflicts, /ConflictWarning/);
   assert.match(conflicts, /DASHBOARD_STATISTICS_RANGE_PRESETS\.schedule_conflicts/);
