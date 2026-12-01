@@ -999,6 +999,16 @@
       "fileName": "20261110140429_timetable_reader_weekly_arrays.sql",
       "status": "final",
       "sha256": "615db840b31c7653182893d159374b4d91a550940472a1fe1c152fd3c6c1ecac"
+    },
+    {
+      "fileName": "20261130123000_current_dated_conflict_reads.sql",
+      "status": "final",
+      "sha256": "2656a64440ddbd8123604874c3ac2892d2624b265ac082fc007cc3eb6eae6fd1"
+    },
+    {
+      "fileName": "20261130131900_current_schedule_warnings.sql",
+      "status": "final",
+      "sha256": "585ed7f8a88a23236857484ddd5f53a3def21a4e7e0f6c68db143218eee78501"
     }
   ]
 }
