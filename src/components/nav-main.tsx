@@ -28,37 +28,8 @@ function normalizePath(path: string) {
   return normalized === "" ? "/" : normalized
 }
 
-const LEGACY_TODO_VIEW_SEARCH: Record<string, { list: string; sort?: string; due?: string; status?: string }> = {
-  all: { list: "inbox" },
-  inbox: { list: "inbox" },
-  today: { list: "inbox", sort: "due" },
-  upcoming: { list: "inbox", sort: "due" },
-  board: { list: "inbox", sort: "status" },
-  calendar: { list: "inbox", sort: "due" },
-  completed: { list: "completed" },
-  sent: { list: "sent" },
-  overdue: { list: "inbox", due: "overdue" },
-  mine: { list: "inbox" },
-  priority: { list: "inbox" },
-  unassigned: { list: "inbox", due: "unscheduled" },
-  confirmation: { list: "inbox", status: "review_requested" },
-}
-
-function normalizeSearch(path: string, search: string) {
+function normalizeSearch(search: string) {
   const params = new URLSearchParams(search.replace(/^\?/, ""))
-  if (path === "/admin/tasks") {
-    const legacyView = params.get("view") || ""
-    const legacyRoute = LEGACY_TODO_VIEW_SEARCH[legacyView]
-    if (!params.get("list") && legacyRoute) {
-      params.set("list", legacyRoute.list)
-      if (legacyRoute.sort) params.set("sort", legacyRoute.sort)
-      if (legacyRoute.due) params.set("due", legacyRoute.due)
-      if (legacyRoute.status) params.set("status", legacyRoute.status)
-      params.delete("filter")
-      params.delete("view")
-      params.delete("focus")
-    }
-  }
   params.sort()
   const normalized = params.toString()
 
@@ -71,7 +42,7 @@ function splitInternalHref(url: string) {
 
     return {
       path: normalizePath(parsed.pathname),
-      search: normalizeSearch(normalizePath(parsed.pathname), parsed.search),
+      search: normalizeSearch(parsed.search),
     }
   } catch {
     const [path = "/", search = ""] = url.split("?")
@@ -79,7 +50,7 @@ function splitInternalHref(url: string) {
 
     return {
       path: normalizedPath,
-      search: normalizeSearch(normalizedPath, search),
+      search: normalizeSearch(search),
     }
   }
 }

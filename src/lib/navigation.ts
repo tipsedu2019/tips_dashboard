@@ -272,14 +272,6 @@ const workspaceMetaEntries: Array<{
       summary: "휴강 신청부터 보강 강의실 확인, 결재, 관리팀 최종 반영까지 처리합니다.",
     },
   },
-  {
-    match: "/admin/tasks",
-    meta: {
-      section: "운영",
-      title: "할 일",
-      summary: "받은함, 보낸함, 완료 큐로 팀 할 일의 다음 액션을 정리합니다.",
-    },
-  },
 ]
 
 export function resolveAdminWorkspaceMeta(pathname: string): AdminWorkspaceMeta {

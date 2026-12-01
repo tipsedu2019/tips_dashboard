@@ -82,7 +82,7 @@ test("sidebar keeps fallback permission status compact", async () => {
   assert.doesNotMatch(source, /leading-relaxed/);
 });
 
-test("todo navigation stays undiscoverable while legacy direct links keep query normalization", async () => {
+test("standalone task navigation is retired while active links keep query normalization", async () => {
   const [navigationSource, navMainSource] = await Promise.all([
     readSource("src/lib/navigation.ts"),
     readSource("src/components/nav-main.tsx"),
@@ -109,12 +109,8 @@ test("todo navigation stays undiscoverable while legacy direct links keep query 
 
   assert.match(navMainSource, /useSearchParams/);
   assert.match(navMainSource, /function normalizeHref/);
-  assert.match(navMainSource, /const LEGACY_TODO_VIEW_SEARCH: Record<string, \{ list: string; sort\?: string; due\?: string; status\?: string \}>/);
-  assert.match(navMainSource, /const legacyRoute = LEGACY_TODO_VIEW_SEARCH\[legacyView\]/);
-  assert.match(navMainSource, /params\.set\("list", legacyRoute\.list\)/);
-  assert.match(navMainSource, /params\.set\("sort", legacyRoute\.sort\)/);
-  assert.match(navMainSource, /params\.set\("due", legacyRoute\.due\)/);
-  assert.match(navMainSource, /params\.set\("status", legacyRoute\.status\)/);
+  assert.doesNotMatch(navMainSource, /LEGACY_TODO_VIEW_SEARCH|\/admin\/tasks/);
+  assert.match(navMainSource, /params\.sort\(\)/);
   assert.match(navMainSource, /const currentHref = React\.useMemo/);
   assert.match(navMainSource, /navigationTargetId\(url: string\)[\s\S]*normalizeHref\(url\)/);
   assert.match(navMainSource, /target\.search && target\.path === current\.path/);
