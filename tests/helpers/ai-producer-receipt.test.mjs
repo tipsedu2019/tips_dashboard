@@ -1940,7 +1940,7 @@ test('weekly arrays pin historical artifacts, dependency rebind and exact lifecy
 test('textbook purchase summary pins the exact new migration and PR-only return regression',async()=>{
  const source=await snapshotAiSource(),pin=receiptProtocol.TEXTBOOK_PURCHASE_SUMMARY_SINGLE_SOURCE_MIGRATION;
  const manifest=JSON.parse(await readFile('supabase/test-baselines/dashboard-free-tier-v1.manifest.json'));
- assert.deepEqual(pin,{"fileName":"20261129001200_textbook_purchase_summary_single_source.sql","status":"final","sha256":"4df97c50e03d6810371a275cf752b45838839477b0582e33d1cfb8126be01147"});
+ assert.deepEqual(pin,{"fileName":"20261129001200_textbook_purchase_summary_single_source.sql","status":"final","sha256":"48c4ef565ce4f6eca625f595ac6975fbc2dbfafb5e13e6b16bfd7a2b7dc59aed"});
  assert.deepEqual(manifest.orderedNewMigrations[199],pin);
  assert.equal(hash(JSON.stringify(manifest.orderedNewMigrations.slice(0,199))),'a476ef2dc3e0bc04543db2afd8d5adaf10200848f056049e1a3c0b415e4d8a32');
  const migration='supabase/migrations/'+pin.fileName;

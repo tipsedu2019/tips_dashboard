@@ -1,6 +1,9 @@
 -- #265: summarize textbook purchase requests and orders from one narrow read source.
 -- Preserve the existing SECURITY INVOKER, caller RLS, filters, and response contract.
 -- This migration replaces only the aggregate RPC definition; it does not write purchase data.
+begin;
+set local lock_timeout='5s';
+set local statement_timeout='30s';
 create or replace function public.get_textbook_purchase_summary_v1(p_filters jsonb) returns jsonb
 language plpgsql stable security invoker set search_path='' as $$ declare result jsonb; v_mode text; begin
   if public.current_dashboard_role()='teacher' then
@@ -69,3 +72,4 @@ language plpgsql stable security invoker set search_path='' as $$ declare result
     'boardScopeCounts',(select jsonb_object_agg(v,(select count(*)from source s where dashboard_private.textbook_workflow_purchase_match_v1(s.r,p_filters||jsonb_build_object('boardScope',v),false)))from unnest(array['active','recent','all'])v)) into result from totals t;
   return result;
 end $$;
+commit;
