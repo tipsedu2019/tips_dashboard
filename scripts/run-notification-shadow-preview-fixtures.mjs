@@ -16,7 +16,6 @@ import {
 } from "./verify-notification-workflow-cutover.mjs"
 
 export const NOTIFICATION_SHADOW_PREVIEW_SCOPES = Object.freeze([
-  "tasks",
   "word_retests",
   "transfer",
   "withdrawal",
@@ -39,7 +38,7 @@ function contentIdentityKey(identity) {
 
 const CONTENT_COVERAGE = listNotificationContentCoverage()
 const IN_SCOPE_CONTENT_IDENTITIES = CONTENT_COVERAGE
-  .filter((entry) => entry.scopeState === "in_scope" && entry.workflowKey !== "approvals")
+  .filter((entry) => entry.scopeState === "in_scope" && !["tasks", "approvals"].includes(entry.workflowKey))
   .map((entry) => Object.freeze({
     workflowKey: entry.workflowKey,
     eventKey: entry.eventKey,
@@ -199,12 +198,6 @@ function canonicalMakeupVariables() {
 // Repository-side canonical source. These values mirror the current
 // notification_seed_template_payload_v1 and registration fixed-rule seeds.
 const CANONICAL_SEED_TEMPLATES = Object.freeze({
-  tasks: canonicalSeedTemplate(
-    "[{workflow_label}] {event_label}",
-    "{event_label} · {occurred_at}\n{deep_link}",
-    canonicalGenericVariables(),
-    1,
-  ),
   word_retests: canonicalSeedTemplate(
     "[{workflow_label}] {event_label}",
     "{event_label} · {occurred_at}\n{deep_link}",
@@ -444,38 +437,6 @@ function baseFixture(scopeKey, input) {
 
 function buildFixtures() {
   const fixtures = []
-
-  {
-    const scopeKey = "tasks"
-    const taskId = deterministicUuid(scopeKey, "task")
-    const recipient = deterministicUuid(scopeKey, "recipient")
-    const legacyTemplate = legacyTemplateDeclaration(
-      "[{workflow_label}] {event_label}",
-      "{event_label} · {occurred_at}\n{deep_link}",
-      legacyGenericVariables(),
-      1,
-    )
-    const href = `/admin/tasks?taskId=${taskId}`
-    fixtures.push(baseFixture(scopeKey, {
-      workflowKey: "tasks",
-      eventKey: "task.created",
-      sourceType: "ops_task_event",
-      payloadSchemaVersion: 1,
-      payload: { task_id: taskId, primary_assignee_profile_id: recipient, occurred_at: FIXED_OCCURRED_AT },
-      rule: { audienceKey: "primary_assignee", channelKey: "in_app" },
-      legacy: {
-        template: legacyTemplate,
-        context: {
-          workflow_label: "할 일",
-          event_label: "할 일 생성",
-          occurred_at: FIXED_OCCURRED_AT,
-          deep_link: href,
-        },
-        href,
-        targets: [profileTarget(recipient)],
-      },
-    }))
-  }
 
   {
     const scopeKey = "word_retests"
@@ -812,7 +773,6 @@ function renderLegacyTemplate(templateSnapshot, context, href) {
 
 function identityHref(identity) {
   const id = deterministicUuid(contentIdentityKey(identity), "content-entity")
-  if (identity.workflowKey === "tasks") return `/admin/tasks?taskId=${id}`
   if (identity.workflowKey === "word_retests") return `/admin/word-retests?taskId=${id}`
   if (identity.workflowKey === "transfer") return `/admin/transfer?flow=operations&taskId=${id}`
   if (identity.workflowKey === "withdrawal") return `/admin/withdrawal?flow=operations&taskId=${id}`

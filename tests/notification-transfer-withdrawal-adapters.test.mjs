@@ -15,10 +15,6 @@ const settingsSeedUrl = new URL(
   "../supabase/migrations/20260716112500_notification_workflow_settings_seed.sql",
   import.meta.url,
 )
-const tasksAdapterUrl = new URL(
-  "../src/features/notifications/server/adapters/tasks-notification-adapter.ts",
-  import.meta.url,
-)
 const wordRetestsAdapterUrl = new URL(
   "../src/features/notifications/server/adapters/word-retests-notification-adapter.ts",
   import.meta.url,
@@ -271,12 +267,11 @@ test("legacy route excludes task and word retest plans and preserves registratio
   assert.match(load, /get_registration_core_legacy_dispatch_plan_v1/)
 })
 
-test("tasks·word_retests legacy 계획은 허용 이벤트·canonical 원본·딥링크를 즉시 어댑터와 동일하게 고정한다", async () => {
-  const [sql, producerSql, settingsSeed, tasksAdapter, wordRetestsAdapter, immediateAdapter] = await Promise.all([
+test("historical task and surviving word-retest seed events retain their original labels and source evidence", async () => {
+  const [sql, producerSql, settingsSeed, wordRetestsAdapter, immediateAdapter] = await Promise.all([
     source(migrationUrl),
     source(opsTaskProducerMigrationUrl),
     source(settingsSeedUrl),
-    source(tasksAdapterUrl),
     source(wordRetestsAdapterUrl),
     source(immediateAdapterUrl),
   ])
@@ -310,8 +305,7 @@ test("tasks·word_retests legacy 계획은 허용 이벤트·canonical 원본·�
   ]
   for (const [eventKey, eventLabel] of [...taskEvents, ...wordEvents]) {
     assert.ok(plan.includes(`'${eventKey}'`), `legacy 계획 이벤트 누락: ${eventKey}`)
-    const adapter = eventKey.startsWith("task.") ? tasksAdapter : wordRetestsAdapter
-    assert.ok(adapter.includes(`"${eventKey}": "${eventLabel}"`), `즉시 어댑터 라벨 불일치: ${eventKey}`)
+    if (eventKey.startsWith("word_retest.")) assert.ok(wordRetestsAdapter.includes(`"${eventKey}": "${eventLabel}"`), `즉시 어댑터 라벨 불일치: ${eventKey}`)
     assert.ok(settingsSeed.includes(`'${eventKey}', '${eventLabel}'`), `설정 registry 라벨 불일치: ${eventKey}`)
   }
 
@@ -319,7 +313,6 @@ test("tasks·word_retests legacy 계획은 허용 이벤트·canonical 원본·�
   assert.match(plan, /when 'general' then 'tasks'[\s\S]*when 'word_retest' then 'word_retests'/)
   assert.match(plan, /when 'general' then '\/admin\/tasks\?taskId='/)
   assert.match(plan, /when 'word_retest' then '\/admin\/word-retests\?taskId='/)
-  assert.match(tasksAdapter, /workflowKey: "tasks"[\s\S]*linkRoot: "\/admin\/tasks"[\s\S]*workflowLabel: "할 일"/)
   assert.match(wordRetestsAdapter, /workflowKey: "word_retests"[\s\S]*linkRoot: "\/admin\/word-retests"[\s\S]*workflowLabel: "영어 단어 재시험"/)
 
   assert.match(plan, /when v_source\.event_type = 'task\.comment_added' then 'ops_task_comment'/)
