@@ -293,9 +293,10 @@ test("mounted create closes saved draft, refreshes the list and visibly warns af
   })
   await act(async () => p.finish(p.numbered()[0]))
   await p.catalogs()
+  const dialogStart = p.requests.length
   await act(async () => button("휴보강 신청").click())
   const rows = catalogRows()
-  await act(async () => { for (const request of p.requests.filter((request) => request.table).slice(3)) request.resolve({ data: rows[request.table] || [], error: null }) })
+  await act(async () => { for (const request of p.requests.slice(dialogStart).filter((request) => request.table)) request.resolve({ data: rows[request.table] || [], error: null }) })
   await act(async () => p.observed.patch(() => ({ ...createInput })))
   const before = p.requests.length, previousReads = p.numbered().length
   await act(async () => button("상신").click())
@@ -356,10 +357,11 @@ test("mounted resubmit closes the committed revision and exposes notification wa
   })
   await act(async () => p.finish(p.numbered()[0], 1, { rows: [detail] }))
   await p.catalogs()
+  const dialogStart = p.requests.length
   await act(async () => button("보완").click())
   await act(async () => p.finish(p.numbered().at(-1), 1, { rows: [detail] }))
   const rows = catalogRows()
-  await act(async () => { for (const request of p.requests.filter((request) => request.table).slice(3)) request.resolve({ data: rows[request.table] || [], error: null }) })
+  await act(async () => { for (const request of p.requests.slice(dialogStart).filter((request) => request.table)) request.resolve({ data: rows[request.table] || [], error: null }) })
   await act(async () => p.observed.patch(() => ({ ...createInput })))
   const before = p.requests.length
   assert.equal(button("재상신").disabled, false, document.body.textContent)
