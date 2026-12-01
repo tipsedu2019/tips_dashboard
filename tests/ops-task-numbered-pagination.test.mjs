@@ -523,6 +523,9 @@ test('workspace restores nondefault local filters sort and page atomically on de
   const page = await workspace(t, { search: '?list=sent&sort=priority&taskPage=7&taskPageType=general', historyState: { __NA: true, tipsOpsTaskList: saved } });
   let requests = page.requests.filter((r) => r.name === 'list_ops_task_numbered_page_v1');
   assert.equal(requests.length, 1); assert.equal(requests[0].args.p_page, 7); assert.deepEqual(requests[0].args.p_filters, filters);
+  const stats = page.requests.filter(r => r.name === 'get_ops_task_list_stats_v1');
+  assert.deepEqual(stats.map(r => r.args.p_filters), [{ ...filters, sort: 'due' }],
+    'a restored screen requests stats exactly once and only for the restored filter scope');
   await act(async () => page.finish(page.requests.indexOf(requests[0]), 61, [{ title: '복원 검색 결과' }]));
   assert.equal(window.history.state.__NA, true);
   const open = [...document.querySelectorAll('button')].find((button) => button.textContent.includes('복원 검색 결과'));
