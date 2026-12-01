@@ -729,16 +729,31 @@ select set_config('test.native_override_patch',jsonb_build_object(
    'note','[[TIPS_MAKEUP]] '||jsonb_build_object('kind','makeup','requestId',pg_temp.ndid(3),'className','Native override adoption','subject','영어',
     'classroom','Native override adoption room','startAt','2050-10-06T18:00:00+09:00','endAt','2050-10-06T20:00:00+09:00','slotIndex',0,'reason','')::text)))::text,true)
 from date_override_initial_request;
-select set_config('request.jwt.claim.sub',pg_temp.ndid(801)::text,true),
- set_config('request.jwt.claim.role','service_role',true),
- set_config('request.jwt.claims',jsonb_build_object('sub',pg_temp.ndid(801),'role','service_role')::text,true);
-set local role service_role;
-select lives_ok($$select public.transition_makeup_request_v2(pg_temp.ndid(3),'approve',
- current_setting('test.native_override_patch')::jsonb,'approval_pending',pg_temp.ndid(210))$$,
- 'actual final approval writer admits the synthetic legacy pair');
-reset role;
+-- Import a completed, calendar-backed history row. The current writer no
+-- longer emits those calendar links; browser roles never run this fixture.
+create function pg_temp.nd_install_calendar_history(patch jsonb) returns void language plpgsql as $fixture$
+declare r public.makeup_requests; event_id uuid:=gen_random_uuid();
+begin
+  insert into public.academic_events(id,title,date,type,grade,note)
+    select e.id,e.title,e.date,e.type,e.grade,e.note
+    from jsonb_to_recordset(patch->'calendar_events') e(id uuid,title text,date date,type text,grade text,note text);
+  update public.makeup_requests set status='completed',approved_by=(patch->>'actor_profile_id')::uuid,
+    approved_at=statement_timestamp(),final_note=patch->>'final_note',
+    schedule_plan_before=patch->'schedule_plan_before',schedule_plan_after=patch->'schedule_plan_after',
+    cancel_academic_event_id=(patch->>'cancel_academic_event_id')::uuid,
+    makeup_academic_event_id=(patch->>'makeup_academic_event_id')::uuid,
+    makeup_academic_event_ids=patch->'makeup_academic_event_ids'
+  where id=pg_temp.ndid(3) returning * into strict r;
+  insert into public.makeup_request_events(id,request_id,actor_id,event_type,before_value,after_value,note)
+    values(event_id,r.id,r.approved_by,'approved','approval_pending','completed',r.final_note);
+  update public.makeup_request_events set payload=jsonb_build_object('makeup_request_id',r.id,'teacher_name',t.name,'approved_at',r.approved_at)
+    from public.teacher_catalogs t where public.makeup_request_events.id=event_id and t.id=pg_temp.ndid(1);
+  update public.classes set schedule_plan=r.schedule_plan_after where id=r.class_id;
+end $fixture$;
+select lives_ok($$select pg_temp.nd_install_calendar_history(current_setting('test.native_override_patch')::jsonb)$$,
+ 'the baseline historical store admits the synthetic calendar-backed legacy pair');
 select is((select schedule_plan from public.classes where id=pg_temp.ndid(4)),
- (select pg_temp.nd_expected(value) from date_override_initial_request),'actual approval preserves the independently expected adoption plan');
+ (select pg_temp.nd_expected(value) from date_override_initial_request),'historical fixture preserves the independently expected adoption plan');
 
 -- Sparse current scalar fields retain the exact adopted binding. The current
 -- helper intentionally compares identity/provenance, so approval supplies them.

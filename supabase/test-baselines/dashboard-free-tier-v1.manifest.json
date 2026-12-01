@@ -1009,6 +1009,16 @@
       "fileName": "20261130131900_current_schedule_warnings.sql",
       "status": "final",
       "sha256": "585ed7f8a88a23236857484ddd5f53a3def21a4e7e0f6c68db143218eee78501"
+    },
+    {
+      "fileName": "20261130140000_makeup_approval_manual_conflict_resolution.sql",
+      "status": "final",
+      "sha256": "acb666eb2562d02979aa28256ce91c8e1c5c53414b652ae14886357b6bcc0189"
+    },
+    {
+      "fileName": "20261130140001_validate_makeup_approval_actor_binding.sql",
+      "status": "final",
+      "sha256": "f0e918883c4962429b29afc418271a4505e319550c3d2ad34a73febaf745cffc"
     }
   ]
 }

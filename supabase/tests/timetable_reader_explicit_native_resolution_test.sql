@@ -305,8 +305,8 @@ select jsonb_build_object('nativeInput',(select case when is_called then last_va
  'approvalResolver',(select case when is_called then last_value else 0 end from pg_temp.approval_resolver_calls))
 $p$;
 
--- Actual server approval, calendar proof and source freshness; setup payload
--- bootstrap is restored exactly before all reader captures.
+-- Historical calendar-backed proof and source freshness. Use the old
+-- producer encoding only on the synthetic archived event below.
 set local role postgres;
 
 create function pg_temp.ebr_approval_id(n int) returns uuid
@@ -326,8 +326,8 @@ create temp table ebr_approval_original_claims as
 create temp table ebr_approval_deliveries_before as
  select count(*) n from dashboard_private.notification_deliveries;
 
--- BEGIN CURRENT MAKEUP PAYLOAD WRITER
-create or replace function dashboard_private.notification_makeup_payload_v1(
+-- BEGIN HISTORICAL MAKEUP PAYLOAD FIXTURE
+create function pg_temp.ebr_historical_payload(
   p_request_id uuid,
   p_source_event_id uuid,
   p_event_key text
@@ -543,7 +543,7 @@ as $$
   left join public.teacher_catalogs approver on approver.id = request.approver_teacher_catalog_id
   where request.id = p_request_id;
 $$;
--- END CURRENT MAKEUP PAYLOAD WRITER
+-- END HISTORICAL MAKEUP PAYLOAD FIXTURE
 
 
 insert into auth.users(id,instance_id,aud,role,email) values
@@ -629,24 +629,69 @@ update dashboard_private.timetable_operating_write_baselines
  where transaction_id=txid_current();
 set constraints all immediate;
 set constraints all deferred;
-grant select on ebr_approval_fixture to service_role;
-create function pg_temp.ebr_approve() returns jsonb language sql as $approve$
- select public.transition_makeup_request_v2(pg_temp.ebr_approval_id(910040),'approve',
-  patch,'approval_pending',pg_temp.ebr_approval_id(910060)) from ebr_approval_fixture
-$approve$;
+-- The same pending input still goes through the real calendar-free writer
+-- when its ordinary plan uses the explicit fields emitted by the new producer.
+-- The historical sparse row below is a read contract, not that new draft.
+savepoint ebr_calendar_free_ordinary;
+create temp table ebr_current_draft as
+select jsonb_set(patch,'{schedule_plan_after}',jsonb_set(after_plan-'sessionSchedules','{sessions,1}',
+  (after_plan#>'{sessions,1}')-'makeupRequestRole'||jsonb_build_object(
+    'startTime','15:00','endTime','17:00','teacherCatalogId',pg_temp.ebr_approval_id(910011),
+    'teacherName','EBR requested teacher','classroomCatalogId',pg_temp.ebr_approval_id(910021),
+    'classroomName','EBR approved room','sessionNumber',null,'publicNote','','teacherNote',''))) patch
+from ebr_approval_fixture;
+grant select on ebr_current_draft, ebr_approval_fixture to service_role;
 select set_config('request.jwt.claim.sub',pg_temp.ebr_approval_id(910001)::text,true);
 select set_config('request.jwt.claim.role','service_role',true);
 select set_config('request.jwt.claims',jsonb_build_object('sub',pg_temp.ebr_approval_id(910001),'role','service_role')::text,true);
 set local role service_role;
-select lives_ok('select pg_temp.ebr_approve()','real server transition approves sparse request-owned makeup');
+select throws_ok($$select public.transition_makeup_request_v2(pg_temp.ebr_approval_id(910040),'approve',
+  patch,'approval_pending',pg_temp.ebr_approval_id(910060)) from ebr_approval_fixture$$,
+  '22023','makeup_approval_schedule_incomplete','under-specified old draft is not an authorized new schedule write');
+select lives_ok($$select public.transition_makeup_request_v2(pg_temp.ebr_approval_id(910040),'approve',
+  patch,'approval_pending',pg_temp.ebr_approval_id(910060)) from ebr_current_draft$$,
+  'same pending legacy request is accepted by the real writer with exact explicit ordinary occupancy');
 reset role;
+select ok(exists(
+  select from public.makeup_requests r join public.classes c on c.id=r.class_id cross join ebr_current_draft
+  where r.id=pg_temp.ebr_approval_id(910040) and r.status='completed'
+    and r.schedule_plan_after=patch->'schedule_plan_after' and r.schedule_plan_after=c.schedule_plan
+    and r.cancel_academic_event_id is null and r.makeup_academic_event_id is null
+    and r.makeup_academic_event_ids='[]'::jsonb
+    and not exists(select from public.academic_events where id in (pg_temp.ebr_approval_id(910050),pg_temp.ebr_approval_id(910051)))),
+  'real new ordinary writer saves the exact schedule and does not create calendar events');
+rollback to ebr_calendar_free_ordinary;
+release savepoint ebr_calendar_free_ordinary;
+
+-- Import a completed, calendar-backed history row. The current writer no
+-- longer emits those calendar links; browser roles never run this fixture.
+create function pg_temp.ebr_install_calendar_history(patch jsonb) returns void language plpgsql as $fixture$
+declare r public.makeup_requests; event_id uuid:=gen_random_uuid();
+begin
+  insert into public.academic_events(id,title,date,type,grade,note)
+    select e.id,e.title,e.date,e.type,e.grade,e.note
+    from jsonb_to_recordset(patch->'calendar_events') e(id uuid,title text,date date,type text,grade text,note text);
+  update public.makeup_requests set status='completed',approved_by=(patch->>'actor_profile_id')::uuid,
+    approved_at=statement_timestamp(),final_note=patch->>'final_note',
+    schedule_plan_before=patch->'schedule_plan_before',schedule_plan_after=patch->'schedule_plan_after',
+    cancel_academic_event_id=(patch->>'cancel_academic_event_id')::uuid,
+    makeup_academic_event_id=(patch->>'makeup_academic_event_id')::uuid,
+    makeup_academic_event_ids=patch->'makeup_academic_event_ids'
+  where id=pg_temp.ebr_approval_id(910040) returning * into strict r;
+  insert into public.makeup_request_events(id,request_id,actor_id,event_type,before_value,after_value,note)
+    values(event_id,r.id,r.approved_by,'approved','approval_pending','completed',r.final_note);
+  update public.makeup_request_events set payload=pg_temp.ebr_historical_payload(r.id,event_id,'makeup.approved')
+    from public.teacher_catalogs t where public.makeup_request_events.id=event_id and t.id=pg_temp.ebr_approval_id(910011);
+  update public.classes set schedule_plan=r.schedule_plan_after where id=r.class_id;
+end $fixture$;
+select lives_ok('select pg_temp.ebr_install_calendar_history(patch) from ebr_approval_fixture',
+ 'the baseline historical store admits sparse request-owned makeup');
 set constraints all immediate;
 set constraints all deferred;
-do $restore_writer$ begin execute (select ddl from ebr_approval_original_writer);end $restore_writer$;
 select is(pg_get_functiondef('dashboard_private.notification_makeup_payload_v1(uuid,uuid,text)'::regprocedure),
- (select ddl from ebr_approval_original_writer),'approval fixture restores exact original payload writer');
+ (select ddl from ebr_approval_original_writer),'the historical fixture leaves the installed payload writer unchanged');
 select is((select status from public.makeup_requests where id=pg_temp.ebr_approval_id(910040)),
- 'completed','real request is completed rather than fabricated context flags');
+ 'completed','archived request is completed rather than fabricated context flags');
 select is((select schedule_plan from public.classes where id=pg_temp.ebr_approval_id(910030)),
  (select after_plan from ebr_approval_fixture),'approval preserves exact sparse owned row and conflicting date map');
 
