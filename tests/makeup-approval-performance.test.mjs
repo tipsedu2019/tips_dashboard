@@ -27,36 +27,23 @@ for (const timezone of ['UTC', 'Asia/Seoul']) test(`issue241 follow-up: unverifi
   assert.equal(hasMakeupRequestRoomCollision(request, ready(context([], [{ ...request, id: id(242), status: 'canceled' }]))), false, 'canceled request is not an active reservation');
 });
 
-for (const timezone of ['UTC', 'Asia/Seoul']) test(`issue241 follow-up: list and detail keep approval gated through context error and recovery in ${timezone}`, async t => {
+for (const timezone of ['UTC', 'Asia/Seoul']) test(`issue241: list and detail keep Seoul times without fetching collision data in ${timezone}`, async t => {
   const previous = process.env.TZ; process.env.TZ = timezone;
   t.after(() => { if (previous === undefined) delete process.env.TZ; else process.env.TZ = previous; });
-  const p = await setupWorkspace(t, { search: '?view=approvalPending' });
-  const request = row(241, { canDecideSubject: true, className: '합성 보강', makeupStartAt: '2026-11-14T09:00:00Z', makeupEndAt: '2026-11-14T11:00:00Z' });
-  const catalogs = () => act(async () => {
-    for (const r of p.requests.filter(r => r.table)) r.resolve({ error: null, data: r.table === 'classes'
-      ? [{ id: id(601), name: '합성 종료 수업', subject: '영어', schedule: '토 18:00-20:00', classroom: 'A', status: '종강' }]
-      : r.table === 'classroom_catalogs' ? [{ name: 'A' }] : [] });
-  });
-  const assertUnverified = () => {
-    assert.doesNotMatch(document.body.textContent, /충돌 있음/, 'loading/error is not a confirmed collision on either list layout');
-    const approvals = [...document.querySelectorAll('button')].filter(node => node.textContent.trim() === '승인');
-    assert.ok(approvals.length > 0); assert.ok(approvals.every(node => node.disabled), 'approval remains disabled until the context is verified');
-  };
+  const p = await setupWorkspace(t, { search: '?view=makeupPending' });
+  const request = row(241, { status: 'makeup_pending', className: '합성 보강', makeupStartAt: '2026-11-14T09:00:00Z', makeupEndAt: '2026-11-14T11:00:00Z' });
   await act(async () => p.finish(p.numbered()[0], 1, { rows: [request] }));
-  await catalogs();
-  assert.match(document.body.textContent, /예약 충돌 정보 확인 중/); assertUnverified();
-  await act(async () => p.context().at(-1).resolve({ data: null, error: { code: 'XX000', message: 'synthetic context unavailable' } }));
-  assert.ok(button('예약 다시 확인')); assertUnverified();
+  assert.match(document.body.textContent, /2026-11-14 18:00 - 2026-11-14 20:00/);
   await act(async () => button('휴보강 신청 상세 열기').click());
   await act(async () => p.requests.filter(r => r.name === 'get_makeup_detail_v1').at(-1).resolve({ data: request, error: null }));
-  assert.match(document.querySelector('[role="dialog"]').textContent, /2026-11-14 18:00 - 2026-11-14 20:00/); assertUnverified();
-  await act(async () => document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
-  await act(async () => button('예약 다시 확인').click()); await catalogs();
-  assertUnverified();
-  await act(async () => p.context().at(-1).resolve({ data: { reservations: [request], activeEventRequestIds: [] }, error: null }));
+  assert.match(document.querySelector('[role="dialog"]').textContent, /2026-11-14 18:00 - 2026-11-14 20:00/);
+  assert.equal(p.requests.filter(r => r.name === 'get_makeup_detail_v1').length, 1, 'detail only reads the selected request');
+  assert.equal(p.context().length, 0, 'neither list nor detail fetches a reservation context');
+  assert.equal(p.requests.filter(r => /collision|occupancy/.test(r.name || '') || r.table === 'academic_events').length, 0);
   assert.doesNotMatch(document.body.textContent, /충돌 있음|예약 충돌 정보 확인 중|예약 충돌 정보를 불러오지 못했습니다/);
-  assert.equal(button('승인').disabled, false, 'verified empty effective occupancy and own reservation are clear');
-  assert.equal(p.requests.filter(r => /transition|create|approve/.test(r.name || '')).length, 0, 'checking and retrying never submits an approval');
+  assert.equal(button('예약 다시 확인'), undefined);
+  assert.equal(button('승인'), undefined);
+  assert.equal(p.requests.filter(r => /transition|create|approve/.test(r.name || '')).length, 0, 'opening an out-of-scope request never writes or approves');
 });
 
 for (const timezone of ['UTC', 'Asia/Seoul']) test(`issue241: teacher UTC slots retain Seoul display and collision instants in ${timezone}`, t => {
@@ -109,18 +96,18 @@ test('issue241: reread slots preserve overnight end dates and precise instants w
   }
 });
 
-for (const [start, end, blocked] of [['09:00', '10:00', false], ['18:30', '19:30', true]]) test(`issue241: real workspace keeps UTC reservation query and ${start} collision decision`, async t => {
-  const p = await setupWorkspace(t, { search: '?view=approvalPending' });
-  const request = row(241, { canDecideSubject: true, makeupStartAt: '2026-11-14T09:00:00Z', makeupEndAt: '2026-11-14T11:00:00Z', makeupSlots: [] });
+for (const [startAt, endAt] of [
+  ['2026-11-14T09:00:00Z', '2026-11-14T11:00:00Z'],
+  ['2026-11-14T18:00:00+09:00', '2026-11-14T20:00:00+09:00'],
+]) test(`issue241: mounted workspace renders ${startAt} without a reservation lookup`, async t => {
+  const p = await setupWorkspace(t, { search: '?view=makeupPending' });
+  const request = row(241, { status: 'makeup_pending', makeupStartAt: startAt, makeupEndAt: endAt, makeupSlots: [] });
   await act(async () => p.finish(p.numbered()[0], 1, { rows: [request] }));
-  await p.catalogs();
-  const context = p.context().at(-1);
-  assert.deepEqual(context.args.p_slots, [{ startAt: '2026-11-14T09:00:00.000Z', endAt: '2026-11-14T11:00:00.000Z' }]);
-  assert.equal(button('승인').disabled, true, 'context must finish before any approval');
-  await act(async () => context.resolve({ error: null, data: { reservations: [row(900, { makeupStartAt: `2026-11-14T${start}:00+09:00`, makeupEndAt: `2026-11-14T${end}:00+09:00`, makeupSlots: [] })], activeEventRequestIds: [] } }));
   assert.match(document.body.textContent, /2026-11-14 18:00 - 2026-11-14 20:00/);
-  assert.equal(button('승인').disabled, blocked);
-  assert.equal(p.requests.filter(r => /transition|create|approve/.test(r.name || '')).length, 0, 'render/reload never writes or approves');
+  assert.equal(p.context().length, 0);
+  assert.equal(p.numbered().length, 1, 'rendering does not refetch the list');
+  assert.equal(button('승인'), undefined);
+  assert.equal(p.requests.filter(r => /transition|create|approve/.test(r.name || '')).length, 0, 'render never writes or approves');
 });
 
 test('approval reads exact detail and preserves labels without loading workspace tables', async t => {
@@ -183,7 +170,7 @@ function routeFixture({ role = "admin", approverId = id(804), kind = 'cancel_onl
   const handler = modules(null, { '@supabase/supabase-js': { createClient: () => client } })('src/app/api/makeup-requests/approve/route.ts').POST;
   return { calls, run: () => handler(new Request('https://fixture.invalid/api/makeup-requests/approve', { method: 'POST', headers: { authorization: 'Bearer fixture' }, body: JSON.stringify({ requestId: id(1), mutationRequestId: id(2), expectedStatus: 'approval_pending', note: '' }) })) };
 }
-for (const kind of ['cancel_only', 'cancel_makeup']) test(`server ${kind} keeps collision checks and only reads required projections`, async t => {
+for (const kind of ['cancel_only', 'cancel_makeup']) test(`server ${kind} reads only the records needed to build its effects`, async t => {
   const keys = ['NEXT_PUBLIC_SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_ANON_KEY', 'SUPABASE_SERVICE_ROLE_KEY'];
   const previous = keys.map(key => process.env[key]);
   keys.forEach(key => process.env[key] = key.includes('URL') ? 'https://fixture.invalid' : 'fixture');
@@ -196,18 +183,11 @@ for (const kind of ['cancel_only', 'cancel_makeup']) test(`server ${kind} keeps 
     assert.equal(collections.length, 1, 'only the bounded room-name lookup');
     assert.equal(collections[0].table, 'classroom_catalogs');
     assert.deepEqual(collections[0].steps.find(step => step.method === 'in').args, ['name', ['A']]);
-    const context = fixture.calls.filter(c => c.name === 'get_makeup_approval_collision_context_v1');
-    assert.equal(context.length, 1);
-    assert.equal(context[0].args.p_slots[0].startAt, '2026-10-02T09:00:00+09:00');
-    assert.ok(context[0].signal instanceof AbortSignal);
-    assert.equal(context[0].retry, false);
-    const conflicting = routeFixture({ kind, collision: true });
-    assert.notEqual((await conflicting.run()).status, 200);
-    assert.equal(conflicting.calls.filter(c => c.name === 'transition_makeup_request_v2').length, 1, 'no approval write after collision');
-    for (const failure of [{ contextError: { message: 'timeout', code: '57014' } }, { invalidContext: true }]) {
-      const failed = routeFixture({ kind, ...failure });
-      assert.notEqual((await failed.run()).status, 200);
-      assert.equal(failed.calls.filter(c => c.name === 'transition_makeup_request_v2').length, 1, 'failed collision read never permits approval');
+    for (const options of [{ collision: true }, { contextError: { code: '57014' } }, { invalidContext: true }]) {
+      const approved = routeFixture({ kind, ...options });
+      assert.equal((await approved.run()).status, 200);
+      assert.equal(approved.calls.some(c => c.name === 'get_makeup_approval_collision_context_v1' || c.name === 'get_makeup_effective_occupancy_v1'), false);
+      assert.equal(approved.calls.filter(c => c.name === 'transition_makeup_request_v2').length, 2, 'same-key receipt probe and one prepared write');
     }
   }
   const denied = routeFixture({ denied: true }); assert.equal((await denied.run()).status, 403);
@@ -292,19 +272,17 @@ test('effective collision consumer rechecks envelope gaps, later days, fractiona
   assert.equal(check([daySlot('2026-10-01')],[occupancy('2026-10-01',{startMinute:null,endMinute:null,classroom:null,uncertain:true,allRooms:true})]).available,false);
 });
 
-test('approval keeps one request-context read and never saves after a late batch failure or true late-date conflict', async t => {
+test('multi-date approval prepares all slots without fetching any dated or global occupancy', async t => {
   const keys=['NEXT_PUBLIC_SUPABASE_URL','NEXT_PUBLIC_SUPABASE_ANON_KEY','SUPABASE_SERVICE_ROLE_KEY'],previous=keys.map(key=>process.env[key]);
   keys.forEach(key=>process.env[key]=key.includes('URL')?'https://fixture.invalid':'fixture');
   t.after(()=>keys.forEach((key,i)=>previous[i]===undefined?delete process.env[key]:process.env[key]=previous[i]));
-  for (const fail of [true,false]) {
-    const fixture=routeFixture({kind:'makeup_only',makeupSlots:spanSlots(),effectiveRead:(_batch,n)=> n===2&&fail
-      ? {data:null,error:{code:'57014',message:'synthetic chunk failure'}}
-      : {data:{version:1,occupancies:n===3?[occupancy('2026-10-29')]:[]},error:null}});
-    assert.notEqual((await fixture.run()).status,200);
-    assert.equal(fixture.calls.filter(c=>c.name==='get_makeup_approval_collision_context_v1').length,1);
-    assert.equal(fixture.calls.filter(c=>c.name==='get_makeup_effective_occupancy_v1').length,fail?2:3);
-    assert.equal(fixture.calls.filter(c=>c.name==='transition_makeup_request_v2').length,1,'only initial idempotent replay probe; no save');
-  }
+  const slots = spanSlots();
+  const fixture = routeFixture({ kind: 'makeup_only', makeupSlots: slots, effectiveRead() { throw Error('unexpected occupancy query'); } });
+  assert.equal((await fixture.run()).status, 200);
+  assert.equal(fixture.calls.some(c => c.name === 'get_makeup_approval_collision_context_v1' || c.name === 'get_makeup_effective_occupancy_v1'), false);
+  const writes = fixture.calls.filter(c => c.name === 'transition_makeup_request_v2');
+  assert.equal(writes.length, 2);
+  assert.equal(writes[1].args.p_patch.schedule_plan_after.sessions.length, slots.length);
 });
 
 

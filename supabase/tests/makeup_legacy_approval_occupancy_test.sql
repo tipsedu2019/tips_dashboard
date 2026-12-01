@@ -28,7 +28,7 @@ create function pg_temp.approve_fixed(key_number int) returns jsonb language sql
 create temp table before_counts as select (select count(*) from public.academic_events) calendars,(select count(*) from public.makeup_request_events) events,(select count(*) from dashboard_private.notification_deliveries) deliveries;
 
 set local role service_role;
-select throws_ok($$select pg_temp.approve(pg_temp.fixture()->'baseline',501)$$,'23P01','timetable_resource_conflict','baseline JS producer fails the actual final approval consumer');
+select throws_ok($$select pg_temp.approve(pg_temp.fixture()->'baseline',501)$$,'22023','makeup_approval_schedule_incomplete','noncanonical producer cannot replace unrelated plan data');
 reset role;
 select is((select status from public.makeup_requests where id=pg_temp.sid(3)),'approval_pending','failed approval rolls back request state');
 select is((select schedule_plan from public.classes where id=pg_temp.sid(4)),pg_temp.fixture()->'plan','failed approval rolls back the complete plan');
@@ -36,30 +36,64 @@ select is((select count(*) from public.academic_events),(select calendars from b
 select is((select count(*) from public.makeup_request_events),(select events from before_counts),'failed approval rolls back request events');
 
 set local role service_role;
-select throws_ok($$select pg_temp.approve(jsonb_set(pg_temp.fixture()->'after','{sessions,2}',(pg_temp.fixture()#>'{after,sessions,2}')||'{"teacherCatalogId":null,"teacherName":null}'::jsonb),502)$$,'23P01','timetable_resource_conflict','explicitly cleared teacher metadata stays blocked by real DB guard');
-savepoint nullable_approved_room;
-select lives_ok($$select pg_temp.approve(jsonb_set(pg_temp.fixture()->'after','{sessions,2}',(pg_temp.fixture()#>'{after,sessions,2}')||'{"classroomCatalogId":null,"classroomName":null}'::jsonb),503)$$,'explicitly cleared classroom is allowed with known teacher and time');
-rollback to savepoint nullable_approved_room;
-select throws_ok($$select pg_temp.approve(jsonb_set(pg_temp.fixture()->'after','{sessions,2,id}','"original"'),504)$$,'23P01','timetable_resource_conflict','ambiguous session identity stays blocked');
+select throws_ok($$select pg_temp.approve(jsonb_set(pg_temp.fixture()->'after','{sessions,2}',(pg_temp.fixture()#>'{after,sessions,2}')||'{"teacherCatalogId":null,"teacherName":null}'::jsonb),502)$$,'22023','makeup_approval_schedule_incomplete','the approved slot must retain its requested teacher');
+select throws_ok($$select pg_temp.approve(jsonb_set(pg_temp.fixture()->'after','{sessions,2}',(pg_temp.fixture()#>'{after,sessions,2}')||'{"classroomCatalogId":null,"classroomName":null}'::jsonb),503)$$,'22023','makeup_approval_schedule_incomplete','the approved slot must retain its requested classroom');
+select throws_ok($$select pg_temp.approve(jsonb_set(pg_temp.fixture()->'after','{sessions,2,id}','"original"'),504)$$,'22023','makeup_approval_schedule_incomplete','duplicate destination identity cannot replace a different lesson');
 reset role;
 
--- A valid distinct class overlapping only the room is independently rejected.
+select is((select count(*) from dashboard_private.notification_request_ledger
+ where request_id in (pg_temp.sid(501),pg_temp.sid(502),pg_temp.sid(503),pg_temp.sid(504))),0::bigint,
+ 'invalid plans produce no command receipts');
+select is((select schedule_plan from public.classes where id=pg_temp.sid(4)),pg_temp.fixture()->'plan','invalid approved slots leave the source plan intact');
+select is((select status from public.makeup_requests where id=pg_temp.sid(3)),'approval_pending','invalid slots leave the request pending');
+
+-- The ordinary class is committed to the test baseline before approval.
+-- Force deferred checks after the public writer, before undoing each scenario.
 savepoint room_conflict;
 insert into public.classes(id,name,subject,teacher,room,schedule,status,schedule_storage_mode,schedule_plan)
 values(pg_temp.sid(20),'Synthetic room conflict','영어','Synthetic historical teacher','Synthetic requested room','목 10:00-11:00','수강','legacy','{}');
 set constraints all immediate;set constraints all deferred;
 set local role service_role;
-select throws_ok('select pg_temp.approve_fixed(505)','23P01','timetable_resource_conflict','real room overlap stays blocked');
+select lives_ok('select pg_temp.approve_fixed(505)','approval accepts a real room-only overlap');
 reset role;
+set constraints all immediate;set constraints all deferred;
+select is((select schedule_plan from public.classes where id=pg_temp.sid(4)),pg_temp.fixture()->'after','room overlap preserves the exact approved slots');
+select is((select count(*) from dashboard_private.notification_request_ledger where request_id=pg_temp.sid(505)),1::bigint,'room overlap approval has one receipt');
+select is((select count(*) from public.academic_events),(select calendars from before_counts),'room overlap approval adds no personal calendar rows');
 rollback to room_conflict;
 savepoint teacher_conflict;
 insert into public.classes(id,name,subject,teacher,room,schedule,status,schedule_storage_mode,schedule_plan)
 values(pg_temp.sid(21),'Synthetic teacher conflict','영어','Synthetic requested teacher','Synthetic historical room','목 10:00-11:00','수강','legacy','{}');
 set constraints all immediate;set constraints all deferred;
 set local role service_role;
-select throws_ok('select pg_temp.approve_fixed(506)','23P01','timetable_resource_conflict','real teacher overlap stays blocked');
+select lives_ok('select pg_temp.approve_fixed(506)','approval accepts a real teacher-only overlap');
 reset role;
+set constraints all immediate;set constraints all deferred;
+select is((select schedule_plan from public.classes where id=pg_temp.sid(4)),pg_temp.fixture()->'after','teacher overlap preserves the exact approved slots');
+select is((select count(*) from dashboard_private.notification_request_ledger where request_id=pg_temp.sid(506)),1::bigint,'teacher overlap approval has one receipt');
+select is((select count(*) from public.academic_events),(select calendars from before_counts),'teacher overlap approval adds no personal calendar rows');
 rollback to teacher_conflict;
+
+-- An ordinary schedule insert and this approval share a transaction. The
+-- original deferred validator owns the strict writer's pre-write reference.
+savepoint mixed_ordinary_write;
+insert into public.classes(id,name,subject,teacher,room,schedule,status,schedule_storage_mode,schedule_plan)
+values(pg_temp.sid(22),'Synthetic earlier ordinary class','영어','Synthetic historical teacher',
+       'Synthetic historical room','화 06:00-07:00','수강','legacy','{}');
+create temp table prior_ordinary_baseline as
+ select transaction_id,reference from dashboard_private.timetable_operating_write_baselines where transaction_id=txid_current();
+set local role service_role;
+select lives_ok('select pg_temp.approve_fixed(507)','valid approval may follow an ordinary class insert');
+reset role;
+select ok(exists(
+ select 1 from dashboard_private.timetable_operating_write_baselines b
+ join prior_ordinary_baseline prior using(transaction_id)
+ where b.transaction_id=txid_current() and b.reference=prior.reference
+),'approval retains the ordinary writer''s exact pre-write reference for deferred validation');
+set constraints all immediate;
+select is((select count(*) from dashboard_private.timetable_operating_write_baselines where transaction_id=txid_current()),
+ 0::bigint,'the existing deferred validator consumes the earlier writer''s reference');
+rollback to mixed_ordinary_write;
 
 set local role service_role;
 select lives_ok('select pg_temp.approve_fixed(510)','fixed JS producer passes final approval consumer with three makeups');
@@ -74,6 +108,75 @@ select is((select count(*)::int from dashboard_private.timetable_effective_date_
 select is((select count(*)::int from dashboard_private.timetable_effective_date_v1(dashboard_private.read_timetable_operating_reference_v1(),'2050-10-08') x where x->>'classId'=pg_temp.sid(4)::text),1,'real occupancy reader retains the other-date makeup');
 select is((select count(*)::int from dashboard_private.timetable_effective_date_v1(dashboard_private.read_timetable_operating_reference_v1(),'2050-10-07') x where x->>'classId'=pg_temp.sid(4)::text),0,'real cancellation suppresses original date only');
 select is((select count(*)::int from dashboard_private.timetable_effective_date_v1(dashboard_private.read_timetable_operating_reference_v1(),'2050-10-14') x where x->>'classId'=pg_temp.sid(4)::text),1,'next recurring week is preserved');
+select is((select count(*) from public.academic_events),(select calendars from before_counts),'new multi-slot approval publishes no personal calendar rows');
+-- Edit only the generated destination rows through the same authenticated
+-- plan-only save as the timetable. A competing date default makes an incorrect
+-- fallback distinguishable from a verified per-slot approval.
+create function pg_temp.clear_generated_starts(class_key uuid, request_key uuid, edit_key uuid)
+returns boolean language sql volatile security invoker as $f$
+ select public.update_class_operational_v1(c.id,jsonb_build_object('schedule_plan',
+   c.schedule_plan || jsonb_build_object('sessions',edits.sessions,
+      'sessionSchedules',coalesce(c.schedule_plan->'sessionSchedules','{}') || edits.dates)),
+   edit_key,c.schedule_plan) is not null
+ from public.classes c cross join lateral (
+   select jsonb_agg(case when dest then lesson-'startTime' else lesson end order by ord) sessions,
+          jsonb_object_agg(lesson->>'date','{"startTime":"08:17"}'::jsonb) filter(where dest) dates
+   from jsonb_array_elements(c.schedule_plan->'sessions') with ordinality v(lesson,ord)
+   cross join lateral (select lesson->>'makeupRequestId'=request_key::text and lesson->>'scheduleState'='makeup' as dest) owned
+ ) edits where c.id=class_key and edits.dates is not null
+$f$;
+
+-- Keep the dated branch under the caller's privileges. The full reader is
+-- accessed only by the test owner. Include the ordinal so swapped slots fail.
+create function pg_temp.generated_intervals(class_key uuid, request_key uuid, day date, dated boolean)
+returns jsonb language plpgsql stable security invoker as $f$
+declare rows_json jsonb; prefix text := 'legacy-session:'||class_key||':makeup-request:'||request_key||':';
+begin
+ if dated then
+   rows_json:=public.get_makeup_effective_occupancy_v1(jsonb_build_array(jsonb_build_object(
+      'startAt',to_char(day,'YYYY-MM-DD')||'T00:00:00.000Z','endAt',to_char(day,'YYYY-MM-DD')||'T14:59:00.000Z')))->'occupancies';
+ else
+   select jsonb_agg(x) into rows_json from dashboard_private.timetable_effective_date_v1(
+      dashboard_private.read_timetable_operating_reference_v1(),day) x;
+ end if;
+ return (select coalesce(jsonb_agg(jsonb_build_array(substr(x->>'id',length(prefix)+1),x->'startMinute',x->'endMinute')
+                                    order by x->>'id'),'[]'::jsonb)
+         from jsonb_array_elements(rows_json) x where x->>'classId'=class_key::text and starts_with(x->>'id',prefix));
+end $f$;
+
+savepoint sparse_generated_multi;
+set local role authenticated;
+set local request.jwt.claim.role='authenticated';
+set local request.method='POST';
+select ok(pg_temp.clear_generated_starts(pg_temp.sid(4),pg_temp.sid(3),pg_temp.sid(550)),
+ 'an authenticated plan-only save removes the explicit starts of three generated lessons');
+select ok((select count(*)=3 and bool_and(not (v ? 'startTime')
+   and c.schedule_plan#>>array['sessionSchedules',v->>'date','startTime']='08:17')
+ from public.classes c cross join lateral jsonb_array_elements(c.schedule_plan->'sessions') v
+ where c.id=pg_temp.sid(4) and v->>'scheduleState'='makeup'),
+ 'three stored lessons are sparse and have the conflicting date default');
+select is(pg_temp.generated_intervals(pg_temp.sid(4),pg_temp.sid(3),'2050-10-06',true),
+ '[["0",600,660],["1",720,780]]'::jsonb,'public dated read restores two same-day generated slots by their ordinal');
+select is(pg_temp.generated_intervals(pg_temp.sid(4),pg_temp.sid(3),'2050-10-08',true),
+ '[["2",720,780]]'::jsonb,'public dated read restores the third slot on its own date');
+reset role;
+select is(pg_temp.generated_intervals(pg_temp.sid(4),pg_temp.sid(3),'2050-10-06',false),
+ '[["0",600,660],["1",720,780]]'::jsonb,'full timetable restores both generated intervals on the first date');
+select is(pg_temp.generated_intervals(pg_temp.sid(4),pg_temp.sid(3),'2050-10-08',false),
+ '[["2",720,780]]'::jsonb,'full timetable restores only the third generated interval on its date');
+
+-- Same set of slots, other order. The receipt and approved plan keep their
+-- original order; containment alone cannot prove the first two ordinals.
+update public.makeup_requests set makeup_slots=jsonb_build_array(makeup_slots->1,makeup_slots->0,makeup_slots->2)
+where id=pg_temp.sid(3);
+set local role authenticated;
+select is(pg_temp.generated_intervals(pg_temp.sid(4),pg_temp.sid(3),'2050-10-06',true),
+ '[]'::jsonb,'the public dated read rejects a reordered live slot array as evidence for the approved starts');
+reset role;
+select is(pg_temp.generated_intervals(pg_temp.sid(4),pg_temp.sid(3),'2050-10-06',false),
+ '[]'::jsonb,'the full timetable also rejects the two mismatched ordinals');
+rollback to sparse_generated_multi;
+
 create temp table after_counts as select (select count(*) from public.academic_events) calendars,(select count(*) from public.makeup_request_events) events;
 set local role service_role;
 select lives_ok('select pg_temp.approve_fixed(510)','same mutation key replays successfully');
@@ -389,10 +492,34 @@ select public.transition_makeup_request_v2((f#>>'{request,id}')::uuid,'approval_
 $$;
 grant select on effective_approval_fixtures to service_role;
 create temp table effective_before as select (select count(*) from dashboard_private.notification_deliveries) deliveries;
+-- Two archived plans contain source-only makeup rows. They are valid old read
+-- and cancellation fixtures, while new approvals must supply exact lesson effects.
 set local role service_role;
-select lives_ok('select pg_temp.effective_approve(5,2005)','historical source-only makeup resolves during actual approval without repairing its row');
-select lives_ok('select pg_temp.effective_approve(6,2006)','historical source-only midnight endpoint approves without moving the date');
+select throws_ok(format('select pg_temp.effective_approve(%s,%s)',n,2000+n),'22023','makeup_approval_schedule_incomplete',
+ 'a new approval cannot submit a historical source-only patch: '||n) from generate_series(5,6)n;
 reset role;
+select is((select count(*) from dashboard_private.notification_request_ledger where request_id in(pg_temp.eid(2005),pg_temp.eid(2006))),0::bigint,'rejected source-only patches produce no receipt');
+select is((select count(*) from public.makeup_requests where id in(pg_temp.eid(105),pg_temp.eid(106)) and status='approval_pending'),2::bigint,'both historical-only inputs remain pending');
+
+-- Materialize the retained old storage layout from its pinned producer output.
+-- Use the existing historical effects and event writers to keep the original
+-- snapshots, links and source payloads together for the actual reader below.
+do $history$
+declare f jsonb; p jsonb; actor uuid:=pg_temp.eid(901); cmd uuid;
+begin
+ for f in select fixtures.f from effective_approval_fixtures fixtures where fixtures.f->>'n' in ('5','6') loop
+   p:=f->'patch'; cmd:=pg_temp.eid(3000+(f->>'n')::int);
+   perform dashboard_private.notification_apply_makeup_calendar_effects_v1(
+     (f#>>'{request,id}')::uuid,(f#>>'{request,class_id}')::uuid,f->'plan',f->'after',
+     (p->>'cancel_academic_event_id')::uuid,(p->>'makeup_academic_event_id')::uuid,p->'makeup_academic_event_ids',p->'calendar_events');
+   update public.makeup_requests set status='completed',approved_by=actor,approved_at=now(),completed_by=actor,completed_at=now(),
+     final_note=p->>'final_note',schedule_plan_before=f->'plan',schedule_plan_after=f->'after',
+     cancel_academic_event_id=(p->>'cancel_academic_event_id')::uuid,makeup_academic_event_id=(p->>'makeup_academic_event_id')::uuid,
+     makeup_academic_event_ids=p->'makeup_academic_event_ids' where id=(f#>>'{request,id}')::uuid;
+   perform dashboard_private.record_makeup_notification_source_v2(
+     (f#>>'{request,id}')::uuid,'approved','approval_pending','completed',p->>'final_note',cmd,actor);
+ end loop;
+end $history$;
 set constraints all immediate;set constraints all deferred;
 select is((select schedule_plan from public.classes where id=pg_temp.eid(205)),(select f->'after' from effective_approval_fixtures where f->>'n'='5'),'source-only approval preserves exact raw row and after snapshot');
 select is((select x->>'startMinute' from dashboard_private.timetable_effective_date_v1(dashboard_private.read_timetable_operating_reference_v1(),'2026-10-15') x where x->>'classId'=pg_temp.eid(205)::text),'900','approved historical makeup uses explicit 15:00, not current 19:30 basic');
@@ -466,17 +593,23 @@ update public.teacher_catalogs set name='Renamed inheritance teacher 2' where id
 select is((select (dashboard_private.legacy_effective_context_v1(c)#>>'{approvedByIdentity,historical-approved-makeup,approvedOverrideVerified}')::boolean from public.classes c where id=pg_temp.eid(205)),true,'approved teacher UUID remains verified after current label changes');
 rollback to renamed_teacher;
 
--- Real same-room/teacher overlaps remain errors; failed approval is atomic.
+-- The approval adds its requested occupancy even when another class uses the room.
 savepoint effective_conflict;
 insert into public.classes(id,name,subject,status,schedule_storage_mode,schedule_plan)
 values(pg_temp.eid(401),'Synthetic genuine dated conflict','영어','개강 준비','legacy',jsonb_build_object('sessions',jsonb_build_array(jsonb_build_object('id','true-conflict','date','2026-10-15','scheduleState','active','startTime','15:00','endTime','17:00','teacherCatalogId',pg_temp.eid(2),'classroomCatalogId',pg_temp.eid(11)))));
 update dashboard_private.timetable_operating_write_baselines set reference=dashboard_private.read_timetable_operating_reference_v1() where transaction_id=txid_current();
 set constraints all immediate;set constraints all deferred;
 set local role service_role;
-select throws_ok('select pg_temp.effective_approve(1,2401)','23P01','timetable_resource_conflict','true dated room conflict still blocks actual approval');
+select lives_ok('select pg_temp.effective_approve(1,2401)','actual approval accepts a dated room overlap');
 reset role;
-select is((select status from public.makeup_requests where id=pg_temp.eid(101)),'approval_pending','failed true conflict leaves request pending');
-select is((select schedule_plan from public.classes where id=pg_temp.eid(201)),(select f->'plan' from effective_approval_fixtures where f->>'n'='1'),'failed conflict leaves complete raw plan unchanged');
+set constraints all immediate;set constraints all deferred;
+select is((select status from public.makeup_requests where id=pg_temp.eid(101)),'completed','overlapping approval completes');
+select is((select schedule_plan from public.classes where id=pg_temp.eid(201)),(select f->'after' from effective_approval_fixtures where f->>'n'='1'),'overlapping approval stores the requested plan');
+select is((select count(distinct x->>'classId') from dashboard_private.timetable_effective_date_v1(
+ dashboard_private.read_timetable_operating_reference_v1(),'2026-10-15') x
+ where x->>'classId' in(pg_temp.eid(201)::text,pg_temp.eid(401)::text)
+ and x->>'classroomId'=pg_temp.eid(11)::text and (x->>'startMinute')::int=900 and (x->>'endMinute')::int=1020),
+ 2::bigint,'both classes occupy the same room and interval in the independent reader');
 rollback to effective_conflict;
 
 set local role service_role;
@@ -485,6 +618,29 @@ reset role;
 set constraints all immediate;set constraints all deferred;
 select is((select schedule_plan from public.classes where id=(f#>>'{request,class_id}')::uuid),f->'after','exact producer plan preserved for current target shape '||(f->>'n')) from effective_approval_fixtures where (f->>'n')::int<=4;
 select is((select count(*)::int from dashboard_private.timetable_effective_date_v1(dashboard_private.read_timetable_operating_reference_v1(),(f#>>'{request,cancel_date}')::date) s where s->>'classId'=f#>>'{request,class_id}'),0,'cancelled original has no occupancy for target '||(f->>'n')) from effective_approval_fixtures where (f->>'n')::int<=4;
+-- The first normal single-slot request above also has a real approval receipt.
+-- The historical fixtures deliberately own other calendar rows.
+select is((select count(*) from public.academic_events e where
+ dashboard_private.makeup_approval_event_meta_v1(e.note)->>'requestId'=pg_temp.eid(101)::text),
+ 0::bigint,'the newly approved single-slot request creates no personal academic event');
+savepoint sparse_generated_single;
+set local role authenticated;
+set local request.jwt.claim.role='authenticated';
+set local request.method='POST';
+select ok(pg_temp.clear_generated_starts(pg_temp.eid(201),pg_temp.eid(101),pg_temp.eid(2901)),
+ 'the authenticated plan-only save removes the single generated lesson start');
+select ok((select count(*)=1 and bool_and(not (v ? 'startTime')
+   and c.schedule_plan#>>array['sessionSchedules',v->>'date','startTime']='08:17')
+ from public.classes c cross join lateral jsonb_array_elements(c.schedule_plan->'sessions') v
+ where c.id=pg_temp.eid(201) and v->>'scheduleState'='makeup'),
+ 'the stored single destination is sparse and has the conflicting date default');
+select is(pg_temp.generated_intervals(pg_temp.eid(201),pg_temp.eid(101),'2026-10-15',true),
+ '[["0",900,1020]]'::jsonb,'the authenticated dated read restores the one approved 15:00–17:00 interval');
+reset role;
+select is(pg_temp.generated_intervals(pg_temp.eid(201),pg_temp.eid(101),'2026-10-15',false),
+ '[["0",900,1020]]'::jsonb,'the full timetable restores the same single generated interval');
+rollback to sparse_generated_single;
+
 create temp table effective_after_counts as select (select count(*) from public.academic_events) calendars,(select count(*) from public.makeup_request_events) events;
 set local role service_role;
 select lives_ok('select pg_temp.effective_approve(4,2104)','same approval key replays after inherited occupancy approval');

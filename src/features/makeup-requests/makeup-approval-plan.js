@@ -32,7 +32,7 @@ function slotOccupancy(slot, teacher, classrooms) {
 // Approval is a bounded edit, not a regeneration of billing/history/defaults.
 // Resources are fetched server-side from the request's IDs/names, never inferred
 // from current weekly defaults or copied from a historical exception.
-export function buildLegacyMakeupApprovalPlan(rawPlan, request, { teacher = null, classrooms = [], legacyBinding = null } = {}) {
+export function buildLegacyMakeupApprovalPlan(rawPlan, request, { teacher = null, classrooms = [], legacyBinding = null, pendingRequestUpdatedAt = null } = {}) {
   if (!record(rawPlan) || !UUID.test(text(request.id))
     || (rawPlan.sessions !== undefined && !Array.isArray(rawPlan.sessions))) invalid();
   const before = rawPlan.sessions || [];
@@ -57,8 +57,15 @@ export function buildLegacyMakeupApprovalPlan(rawPlan, request, { teacher = null
   if (canceled.some(row => !['active', ''].includes(text(row.scheduleState || row.state)))) {
     const binding = matchingLegacyMakeupBinding(request, slots, legacyBinding ? [legacyBinding] : []);
     const pair = occupancies.length === 1 ? findLegacyMakeupPair(rawPlan, cancelDate, occupancies[0].date) : null;
-    if (!binding || binding.mode !== 'reuse' || !pair || pair.original.id !== binding.originalId || pair.makeup.id !== binding.makeupId) invalid();
-    const adoption = { version: 1, requestUpdatedAt: binding.requestUpdatedAt, originalId: pair.original.id, makeupId: pair.makeup.id };
+    if (!pair) invalid();
+    // A server-loaded pending revision can propose adoption without reading other
+    // classes. The locked SQL writer verifies this exact pair and its ownership.
+    const currentPendingRevision = pendingRequestUpdatedAt && pendingRequestUpdatedAt === request.updated_at
+      && request.status === 'approval_pending' && request.request_kind === 'cancel_makeup'
+      && !request.original_lesson_session_id && Number.isFinite(Date.parse(pendingRequestUpdatedAt));
+    if (!currentPendingRevision && (!binding || binding.mode !== 'reuse'
+      || pair.original.id !== binding.originalId || pair.makeup.id !== binding.makeupId)) invalid();
+    const adoption = { version: 1, requestUpdatedAt: request.updated_at, originalId: pair.original.id, makeupId: pair.makeup.id };
     return { ...rawPlan, sessions: before.map(row => row === pair.original
       ? { ...row, makeupRequestId: request.id, makeupRequestRole: 'cancel' }
       : row === pair.makeup ? { ...row, ...occupancies[0], makeupRequestId: request.id, makeupRequestRole: 'makeup', makeupAdoption: adoption } : row) };

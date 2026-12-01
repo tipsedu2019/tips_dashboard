@@ -6,8 +6,15 @@ create function pg_temp.wid(n integer) returns uuid language sql immutable as $$
 create function pg_temp.pf(p jsonb default '{}') returns jsonb language sql immutable as $$ select '{"mode":"order","search":"fixture265returned","boardScope":"all","requestFilter":"all","orderFilter":"all"}'::jsonb||p $$;
 insert into auth.users(id,instance_id,aud,role,email,encrypted_password,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
 select pg_temp.wid(n),'00000000-0000-0000-0000-000000000000','authenticated','authenticated','task3b-'||n||'@example.invalid',crypt('local-only',gen_salt('bf')),now(),'{"provider":"email","providers":["email"]}','{}',now(),now() from (values (901)) as ids(n);
-insert into public.profiles(id,role,name,email) values
-(pg_temp.wid(901),'admin','합성 관리자','task3b-901@example.invalid');
+-- The auth.users insert creates this profile via the normal signup trigger.
+do $fixture_profile$
+begin
+  update public.profiles set role='admin',name='합성 관리자',email='task3b-901@example.invalid'
+    where id=pg_temp.wid(901);
+  if not found then
+    raise exception 'synthetic_signup_profile_missing';
+  end if;
+end $fixture_profile$;
 insert into public.textbooks(id,title,name,subject,price,sale_price,school_level,grade_level,school_levels,grade_levels,sub_subject,status)
 values(pg_temp.wid(201),'fixture265returned','fixture265returned','english',100,100,'middle','m2',array['middle'],array['m2'],'독해','active');
 insert into public.textbook_purchase_orders(id,requested_by,order_date,status,created_at,updated_at,received_at)
