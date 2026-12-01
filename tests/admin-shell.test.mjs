@@ -277,14 +277,12 @@ test("the retired dashboard redirects without mounting statistics sources", asyn
   }
 });
 
-test("admin statistics route stays in the dashboard navigation role boundary", async () => {
+test("retired statistics bookmark redirects and is absent from navigation", async () => {
   const navigationSource = await readSource("src/lib/navigation.ts");
   const statisticsPage = await readSource("src/app/admin/statistics/page.tsx");
 
-  const currentWarnings = await readSource("src/features/dashboard/current-dated-conflict-warnings.tsx");
-  assert.match(statisticsPage, /<CurrentDatedConflictWarnings\s*\/>/);
-  assert.match(currentWarnings, /<ConflictWarningWorkspace\s+state=/);
-  assert.match(navigationSource, /title: "충돌 경고", url: "\/admin\/statistics"/);
+  assert.match(statisticsPage, /redirect\("\/admin"\)/);
+  assert.doesNotMatch(navigationSource, /\/admin\/statistics/);
   assert.match(navigationSource, /resolveAdminWorkspaceMeta/);
 });
 

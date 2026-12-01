@@ -5,7 +5,6 @@ import {
   CalendarClock,
   ExternalLink,
   GraduationCap,
-  ChartNoAxesCombined,
   LayoutGrid,
   NotebookPen,
   PanelsTopLeft,
@@ -60,14 +59,6 @@ const workspaceMetaEntries: Array<{
   {
     match: "/admin/recruiting",
     meta: { section: "관리", title: "채용 지원서", summary: "인재풀 지원서를 확인하고 삭제 요청을 처리합니다." },
-  },
-  {
-    match: "/admin/statistics",
-    meta: {
-      section: "관리",
-      title: "충돌 경고",
-      summary: "교사, 강의실, 시험 일정의 충돌을 확인합니다.",
-    },
   },
   {
     match: "/admin/settings/subjects",
@@ -365,10 +356,6 @@ export function buildAdminNavGroups({
     { title: "홈페이지 관리", url: "/admin/public-content", icon: PanelsTopLeft },
     { title: "채용 지원서", url: "/admin/recruiting", icon: UserPlus },
   )
-
-  if (!canUseAssistantOperations && (!canReadOperations || canManageAll)) {
-    managementItems.push({ title: "충돌 경고", url: "/admin/statistics", icon: ChartNoAxesCombined })
-  }
 
   const groups: NavGroup[] = [
     overview,

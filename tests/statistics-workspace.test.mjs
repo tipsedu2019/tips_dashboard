@@ -8,25 +8,6 @@ async function source(pathname) {
   return readFile(new URL(pathname, root), "utf8");
 }
 
-test("statistics has its own dashboard-authorized route and is discoverable outside assistant navigation", async () => {
-  const [page, navigation, currentWarnings] = await Promise.all([
-    source("src/app/admin/statistics/page.tsx"),
-    source("src/lib/navigation.ts"),
-    source("src/features/dashboard/current-dated-conflict-warnings.tsx"),
-  ]);
-
-  assert.match(page, /<CurrentDatedConflictWarnings\s*\/>/);
-  assert.match(currentWarnings, /<ConflictWarningWorkspace\s+state=/);
-  assert.doesNotMatch(page, /StatisticsWorkspace|useStatisticsSnapshot/);
-  assert.match(navigation, /match: "\/admin\/statistics"/);
-  assert.match(navigation, /title: "충돌 경고"[\s\S]*url: "\/admin\/statistics"/);
-  const assistantItems = navigation.slice(
-    navigation.indexOf("const assistantOverviewItems"),
-    navigation.indexOf("const fullOverviewItems"),
-  );
-  assert.doesNotMatch(assistantItems, /\/admin\/statistics/);
-});
-
 test("dashboard home remains independent from the statistics workspace", async () => {
   const dashboard = await source("src/app/admin/dashboard/page.tsx");
 
@@ -39,7 +20,7 @@ test("only the schedule-conflict panel mounts conflict monitoring and the textbo
     workspace.indexOf("function ScheduleConflictsPanel"),
     workspace.indexOf("function TextbookStatisticsPanel"),
   );
-  const textbooks = workspace.slice(workspace.indexOf("function TextbookStatisticsPanel"), workspace.indexOf("export function StatisticsWorkspace"));
+  const textbooks = workspace.slice(workspace.indexOf("function TextbookStatisticsPanel"));
 
   assert.match(conflicts, /ConflictWarning/);
   assert.match(conflicts, /DASHBOARD_STATISTICS_RANGE_PRESETS\.schedule_conflicts/);
