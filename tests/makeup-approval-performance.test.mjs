@@ -27,35 +27,23 @@ for (const timezone of ['UTC', 'Asia/Seoul']) test(`issue241 follow-up: unverifi
   assert.equal(hasMakeupRequestRoomCollision(request, ready(context([], [{ ...request, id: id(242), status: 'canceled' }]))), false, 'canceled request is not an active reservation');
 });
 
-for (const timezone of ['UTC', 'Asia/Seoul']) test(`issue241 follow-up: non-approval list and detail retain warning feedback on context error and recovery in ${timezone}`, async t => {
+for (const timezone of ['UTC', 'Asia/Seoul']) test(`issue241: list and detail keep Seoul times without fetching collision data in ${timezone}`, async t => {
   const previous = process.env.TZ; process.env.TZ = timezone;
   t.after(() => { if (previous === undefined) delete process.env.TZ; else process.env.TZ = previous; });
   const p = await setupWorkspace(t, { search: '?view=makeupPending' });
   const request = row(241, { status: 'makeup_pending', className: '합성 보강', makeupStartAt: '2026-11-14T09:00:00Z', makeupEndAt: '2026-11-14T11:00:00Z' });
-  const catalogs = () => act(async () => {
-    for (const r of p.requests.filter(r => r.table)) r.resolve({ error: null, data: r.table === 'classes'
-      ? [{ id: id(601), name: '합성 종료 수업', subject: '영어', schedule: '토 18:00-20:00', classroom: 'A', status: '종강' }]
-      : r.table === 'classroom_catalogs' ? [{ name: 'A' }] : [] });
-  });
-  const assertUnverified = () => {
-    assert.doesNotMatch(document.body.textContent, /충돌 있음/, 'loading/error is not a confirmed collision on either list layout');
-    assert.equal(button('승인'), undefined);
-  };
   await act(async () => p.finish(p.numbered()[0], 1, { rows: [request] }));
-  await catalogs();
-  assert.match(document.body.textContent, /예약 충돌 정보 확인 중/); assertUnverified();
-  await act(async () => p.context().at(-1).resolve({ data: null, error: { code: 'XX000', message: 'synthetic context unavailable' } }));
-  assert.ok(button('예약 다시 확인')); assertUnverified();
+  assert.match(document.body.textContent, /2026-11-14 18:00 - 2026-11-14 20:00/);
   await act(async () => button('휴보강 신청 상세 열기').click());
   await act(async () => p.requests.filter(r => r.name === 'get_makeup_detail_v1').at(-1).resolve({ data: request, error: null }));
-  assert.match(document.querySelector('[role="dialog"]').textContent, /2026-11-14 18:00 - 2026-11-14 20:00/); assertUnverified();
-  await act(async () => document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
-  await act(async () => button('예약 다시 확인').click()); await catalogs();
-  assertUnverified();
-  await act(async () => p.context().at(-1).resolve({ data: { reservations: [request], activeEventRequestIds: [] }, error: null }));
+  assert.match(document.querySelector('[role="dialog"]').textContent, /2026-11-14 18:00 - 2026-11-14 20:00/);
+  assert.equal(p.requests.filter(r => r.name === 'get_makeup_detail_v1').length, 1, 'detail only reads the selected request');
+  assert.equal(p.context().length, 0, 'neither list nor detail fetches a reservation context');
+  assert.equal(p.requests.filter(r => /collision|occupancy/.test(r.name || '') || r.table === 'academic_events').length, 0);
   assert.doesNotMatch(document.body.textContent, /충돌 있음|예약 충돌 정보 확인 중|예약 충돌 정보를 불러오지 못했습니다/);
+  assert.equal(button('예약 다시 확인'), undefined);
   assert.equal(button('승인'), undefined);
-  assert.equal(p.requests.filter(r => /transition|create|approve/.test(r.name || '')).length, 0, 'checking and retrying never submits an approval');
+  assert.equal(p.requests.filter(r => /transition|create|approve/.test(r.name || '')).length, 0, 'opening an out-of-scope request never writes or approves');
 });
 
 for (const timezone of ['UTC', 'Asia/Seoul']) test(`issue241: teacher UTC slots retain Seoul display and collision instants in ${timezone}`, t => {
@@ -108,19 +96,18 @@ test('issue241: reread slots preserve overnight end dates and precise instants w
   }
 });
 
-for (const [start, end, blocked] of [['09:00', '10:00', false], ['18:30', '19:30', true]]) test(`issue241: real workspace keeps the non-approval UTC reservation query and ${start} collision decision`, async t => {
+for (const [startAt, endAt] of [
+  ['2026-11-14T09:00:00Z', '2026-11-14T11:00:00Z'],
+  ['2026-11-14T18:00:00+09:00', '2026-11-14T20:00:00+09:00'],
+]) test(`issue241: mounted workspace renders ${startAt} without a reservation lookup`, async t => {
   const p = await setupWorkspace(t, { search: '?view=makeupPending' });
-  const request = row(241, { status: 'makeup_pending', makeupStartAt: '2026-11-14T09:00:00Z', makeupEndAt: '2026-11-14T11:00:00Z', makeupSlots: [] });
+  const request = row(241, { status: 'makeup_pending', makeupStartAt: startAt, makeupEndAt: endAt, makeupSlots: [] });
   await act(async () => p.finish(p.numbered()[0], 1, { rows: [request] }));
-  await p.catalogs();
-  const context = p.context().at(-1);
-  assert.deepEqual(context.args.p_slots, [{ startAt: '2026-11-14T09:00:00.000Z', endAt: '2026-11-14T11:00:00.000Z' }]);
-  assert.equal(button('승인'), undefined);
-  await act(async () => context.resolve({ error: null, data: { reservations: [row(900, { makeupStartAt: `2026-11-14T${start}:00+09:00`, makeupEndAt: `2026-11-14T${end}:00+09:00`, makeupSlots: [] })], activeEventRequestIds: [] } }));
   assert.match(document.body.textContent, /2026-11-14 18:00 - 2026-11-14 20:00/);
-  assert.equal(document.body.textContent.includes('충돌 있음'), blocked);
+  assert.equal(p.context().length, 0);
+  assert.equal(p.numbered().length, 1, 'rendering does not refetch the list');
   assert.equal(button('승인'), undefined);
-  assert.equal(p.requests.filter(r => /transition|create|approve/.test(r.name || '')).length, 0, 'render/reload never writes or approves');
+  assert.equal(p.requests.filter(r => /transition|create|approve/.test(r.name || '')).length, 0, 'render never writes or approves');
 });
 
 test('approval reads exact detail and preserves labels without loading workspace tables', async t => {
