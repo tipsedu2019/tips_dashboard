@@ -126,11 +126,11 @@ const CORE_ADMIN_PUBLIC_SMOKE_ROUTES = [
     expectedReturnPath: "/admin/dashboard",
   },
   {
-    path: "/admin/tasks?taskId=missing-task-for-smoke",
-    name: "protected-tasks-redirect",
+    path: "/admin/registration?taskId=missing-task-for-smoke",
+    name: "protected-registration-detail-redirect",
     expectedTexts: SIGN_IN_EXPECTED_TEXTS,
     expectedPath: "/sign-in",
-    expectedSearchIncludes: "next=%2Fadmin%2Ftasks%3FtaskId%3Dmissing-task-for-smoke",
+    expectedSearchIncludes: "next=%2Fadmin%2Fregistration%3FtaskId%3Dmissing-task-for-smoke",
   },
   {
     path: "/admin/registration",
@@ -424,9 +424,6 @@ const AUTHENTICATED_CORE_SMOKE_ROUTES = [
 ]
 
 const ROUTES = [
-  { path: "/admin/tasks?list=inbox", name: "todo-inbox", expectedTexts: ["할 일", "받은함", "추가"], interaction: "quick-add" },
-  { path: "/admin/tasks?list=sent", name: "todo-sent", expectedTexts: ["할 일", "보낸함"] },
-  { path: "/admin/tasks?list=completed", name: "todo-completed", expectedTexts: ["할 일", "완료"] },
   { path: "/admin/registration", name: "registration", expectedTexts: ["등록", "등록 추가"], interaction: "open-create" },
   { path: "/admin/registration?fixture=registration-subject-tracks&fixtureRole=english_admin", name: "registration-subject-track-fixture", expectedTexts: ["등록", "합성인물14"], interaction: "registration-subject-track-fixture" },
   { path: "/admin/transfer", name: "transfer", expectedTexts: ["전반", "전반 신청"], interaction: "open-create" },

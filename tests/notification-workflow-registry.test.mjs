@@ -95,18 +95,19 @@ const MAKEUP_ALLOWED_VARIABLES = [
   ["fallback_body", "본문", "none"],
 ].map(([key, token, piiClass]) => ({ key, token, piiClass }))
 
-test("registry has seven exclusive ordered workflow owners", async () => {
+test("registry keeps the five remaining ordered adapters without retired standalone tasks", async () => {
   const source = await readFile(registryUrl, "utf8")
   assert.deepEqual(
     [...source.matchAll(/^\s{2}(tasks|word_retests|registration|transfer|withdrawal|makeup_requests):/gm)]
       .map((match) => match[1]),
-    ["tasks", "word_retests", "registration", "transfer", "withdrawal", "makeup_requests"],
+    ["word_retests", "registration", "transfer", "withdrawal", "makeup_requests"],
   )
   assert.match(source, /registrationNotificationAdapter/)
   assert.match(source, /return adapters\[workflowKey as NotificationWorkflowKey\] \?\? null/)
 
   const registry = await import(registryUrl.href)
   assert.equal(registry.getNotificationWorkflowAdapter("unknown"), null)
+  assert.equal(registry.getNotificationWorkflowAdapter("tasks"), null)
   assert.equal(registry.getNotificationWorkflowAdapter("registration")?.workflowKey, "registration")
 })
 
@@ -127,7 +128,7 @@ test("registration workflow registry owns the exact seven observation event keys
   ])
 })
 
-test("six immediate adapters render the installed seed templates with canonical variables and links", async () => {
+test("remaining immediate adapters render the installed seed templates with canonical variables and links", async () => {
   const [registry, worker, settingsSeed, makeupTemplateSeed] = await Promise.all([
     import(registryUrl.href),
     import(workerUrl.href),
@@ -141,21 +142,6 @@ test("six immediate adapters render the installed seed templates with canonical 
 
   const occurredAt = "2026-07-17T10:00:00.000Z"
   const cases = [
-    {
-      workflowKey: "tasks",
-      eventKey: "task.created",
-      sourceType: "ops_task_event",
-      payload: { task_id: PROFILE_A, occurred_at: occurredAt },
-      template: {
-        titleTemplate: "[{workflow_label}] {event_label}",
-        bodyTemplate: "{event_label} · {occurred_at}\n{deep_link}",
-        allowedVariables: STANDARD_ALLOWED_VARIABLES,
-        payloadSchemaVersion: 1,
-      },
-      title: "[할 일] 할 일 생성",
-      body: `할 일 생성 · ${occurredAt}\n/admin/tasks?taskId=${PROFILE_A}`,
-      href: `/admin/tasks?taskId=${PROFILE_A}`,
-    },
     {
       workflowKey: "word_retests",
       eventKey: "word_retest.created",
@@ -274,9 +260,9 @@ test("six immediate adapters render the installed seed templates with canonical 
   }
 })
 
-test("six immediate adapters resolve one deterministic sorted target set and own no reconciler", async () => {
+test("remaining immediate adapters resolve one deterministic sorted target set and own no reconciler", async () => {
   const registry = await import(registryUrl.href)
-  const immediateKeys = ["tasks", "word_retests", "transfer", "withdrawal", "makeup_requests"]
+  const immediateKeys = ["word_retests", "transfer", "withdrawal", "makeup_requests"]
   for (const workflowKey of immediateKeys) {
     const adapter = registry.getNotificationWorkflowAdapter(workflowKey)
     assert.equal(adapter?.workflowKey, workflowKey)
@@ -284,30 +270,31 @@ test("six immediate adapters resolve one deterministic sorted target set and own
     assert.equal(adapter?.reconcileTargets, undefined)
   }
 
-  const adapter = registry.getNotificationWorkflowAdapter("tasks")
-  const targets = await adapter.resolveTargets(resolveInput())
+  const adapter = registry.getNotificationWorkflowAdapter("word_retests")
+  const input = resolveInput({ workflowKey: "word_retests", eventKey: "word_retest.created" })
+  const targets = await adapter.resolveTargets(input)
   assert.equal(targets.targetGeneration, "0")
   assert.deepEqual(targets.targets.map((target) => target.targetKey), [
     `profile:${PROFILE_A}`,
     `profile:${PROFILE_B}`,
   ])
   assert.match(targets.targetSetHash, /^[0-9a-f]{64}$/)
-  assert.equal(targets.targetSetHash, (await adapter.resolveTargets(resolveInput())).targetSetHash)
+  assert.equal(targets.targetSetHash, (await adapter.resolveTargets(input)).targetSetHash)
 
   const renderInput = {
-    ...resolveInput(),
+    ...input,
     targetGeneration: targets.targetGeneration,
     target: targets.targets[0],
   }
   assert.deepEqual(await adapter.buildRenderContext(renderInput), {
-    workflow_label: "할 일",
-    event_label: "할 일 생성",
+    workflow_label: "영어 단어 재시험",
+    event_label: "재시험 생성",
     occurred_at: "2026-07-17T10:00:00.000Z",
-    deep_link: "/admin/tasks?taskId=00000000-0000-4000-8000-000000000040",
+    deep_link: "/admin/word-retests?taskId=00000000-0000-4000-8000-000000000040",
   })
   assert.equal(
     await adapter.buildDeepLink(renderInput),
-    "/admin/tasks?taskId=00000000-0000-4000-8000-000000000040",
+    "/admin/word-retests?taskId=00000000-0000-4000-8000-000000000040",
   )
 
 })
@@ -505,7 +492,7 @@ test("UUID immediate event sources require null sourceRevision before every adap
   assert.equal(authoritativeReads, 0)
 })
 
-test("six immediate adapters resolve only their exact profile and Chat audiences", async () => {
+test("remaining immediate adapters resolve only their exact profile and Chat audiences", async () => {
   const registry = await import(registryUrl.href)
   const payload = {
     task_id: "00000000-0000-4000-8000-000000000060",
@@ -523,18 +510,12 @@ test("six immediate adapters resolve only their exact profile and Chat audiences
     approval_group: "math_middle",
   }
   const sourceTypes = {
-    tasks: "ops_task_event",
     word_retests: "ops_task_event",
     transfer: "ops_task_event",
     withdrawal: "ops_task_event",
     makeup_requests: "makeup_request_event",
   }
   const cases = [
-    ["tasks", "requester_profile", "in_app", [`profile:${PROFILE_A}`]],
-    ["tasks", "primary_assignee", "in_app", [`profile:${PROFILE_B}`]],
-    ["tasks", "secondary_assignee", "in_app", [`profile:${PROFILE_C}`, `profile:${PROFILE_D}`]],
-    ["tasks", "management_team", "in_app", [`profile:${PROFILE_A}`, `profile:${PROFILE_D}`]],
-    ["tasks", "management_team", "google_chat", ["connection:google_chat.management"]],
     ["word_retests", "requesting_teacher", "in_app", [`profile:${PROFILE_A}`]],
     ["word_retests", "assigned_assistant", "in_app", [`profile:${PROFILE_B}`]],
     ["word_retests", "secondary_assignee", "in_app", [`profile:${PROFILE_C}`, `profile:${PROFILE_D}`]],
@@ -583,8 +564,10 @@ test("six immediate adapters resolve only their exact profile and Chat audiences
 
 test("immediate adapters preserve no-recipient evidence with one canonical audience target", async () => {
   const registry = await import(registryUrl.href)
-  const tasks = registry.getNotificationWorkflowAdapter("tasks")
-  const noProfiles = await tasks.resolveTargets(resolveInput({
+  const wordRetest = registry.getNotificationWorkflowAdapter("word_retests")
+  const wordRetestEvent = { workflowKey: "word_retests", eventKey: "word_retest.created" }
+  const noProfiles = await wordRetest.resolveTargets(resolveInput({
+    ...wordRetestEvent,
     payload: {
       task_id: "00000000-0000-4000-8000-000000000060",
       management_profile_ids: ["not-a-profile-id"],
@@ -598,7 +581,8 @@ test("immediate adapters preserve no-recipient evidence with one canonical audie
     targetSnapshot: { audience_key: "management_team" },
   }
   assert.deepEqual(noProfiles.targets, [audienceTarget])
-  assert.equal(noProfiles.targetSetHash, (await tasks.resolveTargets(resolveInput({
+  assert.equal(noProfiles.targetSetHash, (await wordRetest.resolveTargets(resolveInput({
+    ...wordRetestEvent,
     payload: {
       task_id: "00000000-0000-4000-8000-000000000060",
       management_profile_ids: ["not-a-profile-id"],

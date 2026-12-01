@@ -2,7 +2,6 @@ import { readFile, readdir } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
 
 export const NOTIFICATION_WORKFLOW_ENTRYPOINTS = Object.freeze([
-  { workflowKey: "tasks", route: "/admin/tasks", page: "src/app/admin/tasks/page.tsx", workspace: "todo" },
   { workflowKey: "word_retests", route: "/admin/word-retests", page: "src/app/admin/word-retests/page.tsx", workspace: "word_retest" },
   { workflowKey: "registration", route: "/admin/registration", page: "src/app/admin/registration/page.tsx", workspace: "registration" },
   { workflowKey: "transfer", route: "/admin/transfer", page: "src/app/admin/transfer/page.tsx", workspace: "transfer" },
