@@ -60,8 +60,10 @@ $$select coalesce(sum(calls),0)::bigint from pg_stat_xact_user_functions
 create temp table proof_gateway_before as select pg_temp.proof_calls() reader_calls,
  (select coalesce(sum(calls),0) from pg_stat_xact_user_functions where funcid='dashboard_private.validate_timetable_operating_reference_v1()'::regprocedure) validator_calls,
  (select coalesce(sum(calls),0) from pg_stat_xact_user_functions where funcid='dashboard_private.assert_timetable_operational_conflicts_v1()'::regprocedure) assertion_calls;
+-- The strict branch changes the actual schedule as well as closing; an
+-- unchanged wide payload is now deliberately eligible for remove-only close.
 select set_config('test.proof_gateway_patch',jsonb_build_object('name',name,'class_type',class_type,'subject',subject,'subject_area_key',subject_area_key,
- 'grade',grade,'teacher',teacher,'room',room,'schedule',schedule,'capacity',capacity,'fee',fee,
+ 'grade',grade,'teacher',teacher,'room',room,'schedule','월 10:00-11:00','capacity',capacity,'fee',fee,
  'status','종강','textbook_ids',textbook_ids,'textbook_usage',textbook_usage)::text,true)
 from public.classes where id=pg_temp.proof_id(1);
 create function pg_temp.assert_stable_gateway() returns jsonb language plpgsql as $gateway$
@@ -73,7 +75,7 @@ begin
   'status',answer#>>'{classRow,status}','receiptStatus',answer#>>'{closeResult,status}',
   'proofs',(select count(*) from dashboard_private.timetable_validation_reuse_proofs where transaction_id=txid_current()))
  into evidence from pg_temp.proof_gateway_before b;
- if evidence is distinct from '{"reads":2,"validations":3,"assertions":2,"status":"종강","receiptStatus":"종강","proofs":0}'::jsonb
+ if evidence is distinct from '{"reads":3,"validations":3,"assertions":2,"status":"종강","receiptStatus":"종강","proofs":0}'::jsonb
  then raise exception 'direct authenticated gateway boundary mismatch: %',evidence;end if;
  return evidence;
 end $gateway$;
@@ -111,6 +113,7 @@ begin
   'status',current_setting('test.proof_gateway_result')::jsonb#>>'{classRow,status}',
   'receiptStatus',current_setting('test.proof_gateway_result')::jsonb#>>'{closeResult,status}',
   'savedStatus',(select status from public.classes where id=pg_temp.proof_id(1)),
+  'savedSchedule',(select schedule from public.classes where id=pg_temp.proof_id(1)),
   'closedInTransaction',(select closed_at=transaction_timestamp() from public.classes where id=pg_temp.proof_id(1)),
   'rosterAndWaitlistEmpty',(select student_ids='[]'::jsonb and waitlist_ids='[]'::jsonb from public.classes where id=pg_temp.proof_id(1)),
   'receipts',(select count(*) from dashboard_private.class_schedule_mutation_receipts where request_key='fe101234-0000-4000-8000-000000000801'))

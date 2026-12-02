@@ -16,10 +16,11 @@ reset role;
 select 'BEFORE:'||pg_temp.gateway_observation('gateway')::text;
 `;
 const counters = value => [value.reads, value.validations, value.assertions];
-function requireClosed(value) {
+function requireClosed(value, expectedSchedule) {
   assert.equal(value.status, '종강');
   assert.equal(value.receiptStatus, '종강');
   assert.equal(value.savedStatus, '종강');
+  assert.equal(value.savedSchedule, expectedSchedule);
   assert.equal(value.closedInTransaction, true);
   assert.equal(value.rosterAndWaitlistEmpty, true);
   assert.equal(value.receipts, 2, 'inner and outer receipts retained');
@@ -60,17 +61,29 @@ end$$;commit;
 select jsonb_build_object('paused',(select count(*) from ${schema}.jobs_before where active),
  'allInactive',not exists(select 1 from cron.job where active));`));
     assert.equal(paused.allInactive, true);
-    for (const mode of ['stable', 'committed-drift']) {
+    for (const mode of ['stable', 'committed-drift', 'pure-close']) {
+      const pure = mode === 'pure-close';
+      const expectedSchedule = pure ? '월 09:00-10:00' : '월 10:00-11:00';
+      const patch = pure ? `select set_config('test.proof_gateway_patch','{"status":"종강"}',true);\n` : '';
       const session = runtime.session(35_000), deadlineAt = Date.now() + 25_000;
       const read = async label => JSON.parse((await lineBefore(session, new RegExp(`^${label}:(.*)$`, 'mu'), deadlineAt))[1]);
       try {
         // No finalizer is queued until its explicit checkpoint has been checked.
-        session.write(`begin isolation level read committed;\n${fixture}\n${gateway}`);
+        session.write(`begin isolation level read committed;\n${fixture}\n${patch}${gateway}`);
         const before = await read('BEFORE');
-        requireScope(before); requireClosed(before); requireProof(before);
+        requireScope(before);
         assert.equal(before.snapshotStable, true);
-        assert.equal(before.snapshotMatchesProof, true, 'gateway token snapshot already drifted');
-        assert.deepEqual(counters(before), [2, 2, 2]);
+        if (pure) {
+          assert.equal(before.proofExists, false);
+          assert.equal(before.baselineExists, false);
+          assert.equal(before.snapshotMatchesProof, null);
+          assert.deepEqual(counters(before), [0, 0, 0]);
+        } else {
+          requireProof(before);
+          assert.equal(before.snapshotMatchesProof, true, 'gateway token snapshot already drifted');
+          assert.deepEqual(counters(before), [3, 2, 2]);
+        }
+        requireClosed(before, expectedSchedule);
         if (mode === 'committed-drift') {
           // A distinct backend must exit successfully AFTER COMMIT. A fresh
           // session verifies its row is visible before releasing the finalizer.
@@ -78,24 +91,26 @@ select jsonb_build_object('paused',(select count(*) from ${schema}.jobs_before w
           assert.equal(await runtime.query(`select count(*) from ${schema}.unrelated;`), '1');
           session.write("select 'CHANGED:'||pg_temp.gateway_observation('after-commit')::text;\n");
           const changed = await read('CHANGED');
-          requireScope(changed); requireClosed(changed); requireProof(changed);
+          requireScope(changed); requireClosed(changed, expectedSchedule); requireProof(changed);
           assert.equal(changed.snapshotStable, false, 'commit must actually change snapshot');
           assert.equal(changed.snapshotMatchesProof, false);
-          assert.deepEqual(counters(changed), [2, 2, 2], 'observer never runs reader/validator');
+          assert.deepEqual(counters(changed), [3, 2, 2], 'observer never runs reader/validator');
         }
         session.write("set local role authenticated;set constraints all immediate;reset role;select 'FINAL:'||pg_temp.gateway_observation('finalizer')::text;\n");
         const final = await read('FINAL');
-        requireScope(final); requireClosed(final);
+        requireScope(final); requireClosed(final, expectedSchedule);
         assert.equal(final.baselineExists, false);
         assert.equal(final.proofExists, false);
         const drift = mode === 'committed-drift';
         assert.equal(final.snapshotStable, !drift, 'unexpected snapshot boundary fails the case');
-        assert.equal(final.snapshotMatchesProof, !drift);
-        assert.deepEqual(counters(final), drift ? [3, 3, 2] : [2, 3, 2]);
-        if (!drift) {
+        assert.equal(final.snapshotMatchesProof, pure ? null : !drift);
+        // Strict edits retain the finalizer: a stable proof avoids its reference
+        // read, while independently committed drift forces exactly one fresh read.
+        assert.deepEqual(counters(final), pure ? [0, 0, 0] : drift ? [4, 3, 2] : [3, 3, 2]);
+        if (!pure && !drift) {
           session.write("select 'ORIGINAL:'||pg_temp.assert_stable_gateway()::text;\n");
           assert.deepEqual(await read('ORIGINAL'), {
-            reads: 2, validations: 3, assertions: 2, status: '종강', receiptStatus: '종강', proofs: 0,
+            reads: 3, validations: 3, assertions: 2, status: '종강', receiptStatus: '종강', proofs: 0,
           });
         }
         session.end('rollback;\n');
@@ -118,7 +133,7 @@ select jsonb_build_object('paused',(select count(*) from ${schema}.jobs_before w
       assert.equal(await runtime.query(metadataSql), metadataBefore, 'product functions and ACL unchanged');
     }
     return { status: 'passed', cases, activeFixtureJobsPaused: paused.paused,
-      productFunctionsUnchanged: true, gatewayInvocations: 2 };
+      productFunctionsUnchanged: true, gatewayInvocations: cases.length };
   } finally {
     await runtime.query(`begin;do $$declare j record;begin
  for j in select jobid,active from ${schema}.jobs_before where active loop
