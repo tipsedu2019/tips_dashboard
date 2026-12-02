@@ -169,6 +169,7 @@ const EXPECTED_PR_CI_SQL_TESTS = Object.freeze([
   "supabase/tests/legacy_adoption_pair_reuse_test.sql",
   "supabase/tests/timetable_close_validation_proof_test.sql",
   "supabase/tests/timetable_reader_weekly_arrays_test.sql",
+  "supabase/tests/textbook_purchase_summary_return_ledger_test.sql",
 ])
 const EXPECTED_CI_PROBES = Object.freeze([
   "tests/probe-agent-class-edit-dto.mjs",
@@ -199,9 +200,12 @@ const EXPECTED_CI_PROBES = Object.freeze([
   "tests/probe-ai-agent-thread-replies-concurrency.mjs",
   "tests/probe-timetable-nullable-room-concurrency.mjs",
 ])
-const EXPECTED_PR_CI_PROBES = Object.freeze(EXPECTED_CI_PROBES.flatMap(path =>
-  path === "tests/probe-makeup-approval-collision-dto.mjs"
-    ? ["tests/probe-makeup-legacy-adoption-concurrency.mjs", path] : [path]))
+const EXPECTED_PR_CI_PROBES = Object.freeze([
+  "tests/probe-timetable-close-proof-phases.mjs",
+  ...EXPECTED_CI_PROBES.flatMap(path =>
+    path === "tests/probe-makeup-approval-collision-dto.mjs"
+      ? ["tests/probe-makeup-legacy-adoption-concurrency.mjs", path] : [path]),
+])
 
 const PINNED_SUPABASE_CLI_VERSION = "2.115.0"
 const PINNED_SUPABASE_CLI_ARCHIVE_SHA256 =
@@ -1451,7 +1455,7 @@ test("approved manual production workflow requires its exact path and complete r
   for (const [name, expectedHash] of [
     ["free-tier-guardrails.yml", "b7eaa1de3620b7f486bb9fcf17ce9e8fd91820d4dfc491d21ab3a3fe38a0f923"],
     ["supabase-db-push.yml", REQUIRED_DB_PUSH_WORKFLOW_SHA256],
-    ["supabase-sql-review.yml", "6b36a398ad935eb2e8b1b50f6a680f7f4161fa3e06aa71a85157e34b57dae994"],
+    ["supabase-sql-review.yml", "69936d070868cba6da380b9b4f06f5ec7854633a40dbec6f11f99d71c398a3d4"],
     [APPROVED_MANUAL_PRODUCTION_WORKFLOW, APPROVED_MANUAL_PRODUCTION_WORKFLOW_SHA256],
     [APPROVED_INHERITANCE_PRODUCTION_WORKFLOW, APPROVED_INHERITANCE_PRODUCTION_WORKFLOW_SHA256],
   ]) {

@@ -270,18 +270,25 @@ test('actual makeup workspace direct page11, failed view retention and coherent 
   await act(async () => p.finish(p.numbered()[2]));
   assert.match(document.body.textContent, /111–112번째/);
 });
-test('actual page1 approval waits for independent context and detects page11 conflict; failed catalogs/context never enable approval', async (t) => {
+test('pending approvals use the row capability without a collision context or off-page reads', async t => {
   const p = await setup(t, { search: '?view=approvalPending' });
-  assert.equal(p.numbered().length, 1, 'workspace must use numbered reads');
-  await act(async () => p.finish(p.numbered()[0], 112, { rows: Array.from({ length: 10 }, (_, i) => row(i + 1, { makeupSlots: [{ startAt: '2026-08-31T09:00:00+09:00', endAt: '2026-08-31T10:00:00+09:00', classroom: 'A' }] })) }));
-  assert.ok([...document.querySelectorAll('button')].filter((b) => b.textContent.trim()==='승인').every((b) => b.disabled));
+  const rows = Array.from({ length: 10 }, (_, index) => row(index + 1, {
+    canDecideSubject: index === 0,
+    makeupSlots: [{ startAt: stamp, endAt: '2026-08-31T01:00:00+00:00', classroom: 'A' }],
+  }));
+  await act(async () => p.finish(p.numbered()[0], 112, { rows }));
+  const rowControls = [...document.querySelectorAll('[role="table"] [role="row"]')]
+    .flatMap(node => [...node.querySelectorAll('button')].filter(item => item.textContent.trim() === '승인'));
+  assert.equal(rowControls.length, 1, 'only the subject director has an approval control');
+  assert.equal(rowControls[0].disabled, false);
   await p.catalogs();
-  assert.ok(p.context().length);
-  const context = p.context().at(-1);
-  await act(async () => context.resolve({ data: { reservations: [{ id: id(111), status: 'completed', className: '충돌 수업', makeupStartAt: stamp, makeupEndAt: '2026-08-31T01:00:00+00:00', makeupClassroom: 'A', makeupSlots: [] }], activeEventRequestIds: [] }, error: null }));
-  assert.match(document.body.textContent, /충돌 있음/);
-  assert.ok([...document.querySelectorAll('button')].filter((b) => b.textContent.trim()==='승인').every((b) => b.disabled));
-  assert.equal(p.requests.filter((r) => ['makeup_requests','makeup_request_events'].includes(r.table)).length, 0);
+  await act(async () => rowControls[0].click());
+  assert.ok(document.querySelector('[role="dialog"]'), 'the director can open the approval dialog');
+  assert.equal(p.numbered().length, 1);
+  assert.equal(p.context().length, 0);
+  assert.equal(p.requests.some(request => request.name === 'get_makeup_effective_occupancy_v1'), false);
+  assert.doesNotMatch(document.body.textContent, /충돌 있음|예약 충돌 정보 확인 중/);
+  assert.equal(p.requests.filter(request => ['makeup_requests', 'makeup_request_events'].includes(request.table)).length, 0);
 });
 test('unresolved auth and same-ID assistant role revoke page detail catalogs and draft authority', async (t) => {
   const p = await setup(t, { search: `?requestId=${id(999)}`, auth: { loading: true, role: null } });
@@ -480,25 +487,51 @@ test('off-page exact detail preserves editor identity and draft through page bac
   await act(async () => pendingForm.resolve({ data: [{ id: id(804), name: 'OLD PROFILE' }], error: null }));
   assert.equal(p.observed.editingRequestId, ''); assert.equal(p.observed.input.reason, '');
 });
-test('context errors retain approval safety, explicit retry succeeds and old context cannot replace a new scope', async (t) => {
-  const p = await setup(t, { search: '?view=approvalPending' }); await act(async () => p.finish(p.numbered()[0],112,{rows:Array.from({length:10},(_,i)=>row(i+1,{canDecideSubject:true}))})); await p.catalogs();
-  const failed = p.context().at(-1); await act(async () => failed.reject(new Error('CONTEXT FAILURE')));
-  assert.match(document.body.textContent, /예약 충돌 정보를 불러오지 못했습니다/);
-  assert.ok([...document.querySelectorAll('button')].filter((b) => b.textContent.trim()==='승인').every((b) => b.disabled));
-  await act(async () => button('예약 다시 확인').click()); await p.catalogs();
-  const retry = p.context().at(-1); assert.notEqual(retry, failed);
-  await act(async () => retry.resolve({ data: { reservations: [], activeEventRequestIds: [] }, error: null }));
-  assert.ok([...document.querySelectorAll('button')].some((b) => b.textContent.trim()==='승인' && !b.disabled));
+test('closed list paginates without a background reservation or calendar scan', async t => {
+  const p = await setup(t, { search: '?view=closed' });
+  await act(async () => p.finish(p.numbered()[0], 112, { rows: Array.from({ length: 10 }, (_, i) => row(i + 1, { status: 'completed' })) }));
+  assert.equal(button('승인'), undefined);
   await act(async () => button('2 페이지').click());
-  await act(async () => p.finish(p.numbered().at(-1), 112, { rows: Array.from({length:10}, (_,i) => row(i+11,{ canDecideSubject:true, makeupStartAt:'2026-09-02T00:00:00Z',makeupEndAt:'2026-09-02T01:00:00Z' })) }));
-  assert.ok([...document.querySelectorAll('button')].filter((b) => b.textContent.trim()==='승인').every((b) => b.disabled));
+  const next = p.numbered().at(-1);
+  assert.equal(next.args.p_page, 2);
+  await act(async () => p.finish(next, 112, { rows: Array.from({ length: 10 }, (_, i) => row(i + 11, { status: 'completed' })) }));
+  assert.equal(p.context().length, 0);
+  assert.equal(p.requests.filter(r => r.table).length, 0);
+  assert.doesNotMatch(document.body.textContent, /예약 충돌|예약 다시 확인/);
 });
-test('required collision catalog failure cannot become empty confirmed availability', async (t) => {
-  const p = await setup(t, { search:'?view=approvalPending' }); await act(async () => p.finish(p.numbered()[0]));
-  const catalog = p.requests.find((r) => r.table==='academic_events'); await act(async () => catalog.resolve({data:null,error:{code:'42501',message:'CATALOG DENIED'}}));
-  assert.equal(p.context().length,0); assert.match(document.body.textContent,/처리 권한 또는 로그인 상태/);
-  assert.ok([...document.querySelectorAll('button')].filter((b) => b.textContent.trim()==='승인').every((b) => b.disabled));
+
+test('form catalog failure retries only the form, preserves the draft, and time changes need no scan', async t => {
+  const p = await setup(t, { clock: '2026-08-31T00:00:00Z' });
+  await act(async () => p.finish(p.numbered()[0], 0));
+  assert.equal(p.requests.filter(r => r.table).length, 0);
+  await act(async () => button('휴보강 신청').click());
+  const catalogs = { ...createCatalogRows({ role: 'admin' }), classroom_catalogs: [{ name: 'A' }, { name: 'B' }] };
+  const first = p.requests.filter(r => r.table);
+  assert.deepEqual(first.map(r => r.table).sort(), ['class_lesson_sessions', 'classes', 'classroom_catalogs', 'profiles', 'teacher_catalogs']);
+  const slot = { id: 'draft-slot', date: '2026-09-03', startTime: '09:00', endTime: '11:00', classroom: 'A' };
+  const draft = { ...createInput, cancelDate: '', makeupSlots: [slot] };
+  await act(async () => p.observed.patch(() => draft));
+  await act(async () => {
+    for (const request of first) request.resolve(request.table === 'classroom_catalogs'
+      ? { data: null, error: { message: 'synthetic room catalog error' } } : { data: catalogs[request.table] || [], error: null });
+  });
+  assert.equal(button('상신').disabled, true);
+  const before = p.requests.length;
+  await act(async () => button('기준정보 다시 불러오기').click());
+  const retry = p.requests.slice(before);
+  assert.deepEqual(retry.map(r => r.table).sort(), first.map(r => r.table).sort());
+  assert.deepEqual(p.observed.input, draft);
+  await act(async () => { for (const request of retry) request.resolve({ data: catalogs[request.table] || [], error: null }); });
+  assert.equal(button('상신').disabled, false);
+  const reads = p.requests.length;
+  await act(async () => p.observed.patch(input => ({ ...input, makeupSlots: [{ ...slot, endTime: slot.startTime }] })));
+  assert.equal(button('상신').disabled, true, 'zero-length intervals remain invalid');
+  await act(async () => p.observed.patch(input => ({ ...input, makeupSlots: [{ ...slot, endTime: '10:30' }] })));
+  assert.equal(button('상신').disabled, false);
+  assert.equal(p.requests.length, reads, 'editing slot times does not read reservation data');
+  assert.equal(p.context().length, 0);
 });
+
 test('service rejects invalid filters, malformed page/detail/context, caller cancellation and missing RPC without fallback', async () => {
   for (const patch of [{period:'today'}, {period:'custom',dateFrom:'2026-02-30'}, {sortColumn:'className',sortDirection:null}, {filterColumn:'action'}, {role:'admin'}]) {
     const io=transport(), service=modules(io.supabase)(servicePath); await assert.rejects(service.readMakeupNumberedPage({filters:{...filters,...patch},page:1,pageSize:10})); assert.equal(io.requests.length,0);
@@ -587,7 +620,7 @@ test('late collision catalogs cannot overwrite fresh normalized form sessions', 
   await act(async()=>p.finish(p.numbered()[0]));
   await act(async()=>button('휴보강 신청').click());
   const formRows=createCatalogRows({role:'admin'});
-  await act(async()=>{for(const request of p.requests.filter((r)=>r.table).slice(3)) request.resolve({data:formRows[request.table]||[],error:null});});
+  await act(async()=>{for(const request of p.requests.filter((r)=>r.table)) request.resolve({data:formRows[request.table]||[],error:null});});
   assert.equal(p.observed.catalogs.classes[0].lessonSessions[0].id,id(601));
   await act(async()=>{for(const request of p.requests.filter((r)=>r.table).slice(0,3)) request.resolve({data:request.table==='classes'?formRows.classes:[],error:null});});
   assert.equal(p.observed.catalogs.classes[0].lessonSessions[0]?.id,id(601));
@@ -610,7 +643,7 @@ for(const authority of ['logout','user','role','roleViewer']) test('delayed actu
   await act(async()=>p.finish(p.numbered()[0]));await p.catalogs();
   await act(async()=>button('휴보강 신청').click());
   const rows=createCatalogRows({role:'admin'});
-  await act(async()=>{for(const r of p.requests.filter(r=>r.table).slice(3))r.resolve({data:rows[r.table]||[],error:null});});
+  await act(async()=>{for(const r of p.requests.filter(r=>r.table))r.resolve({data:rows[r.table]||[],error:null});});
   await act(async()=>p.observed.patch(()=>({...createInput})));
   assert.equal(button('상신').disabled,false);const before=p.requests.length;
   await act(async()=>button('상신').click());
@@ -653,24 +686,48 @@ test('private loose-date wire uses the original slot normalizer and never leaks 
  }
 });
 
-test('unmaterializable accepted request target is an explicit disabled state, never empty confirmed availability',async(t)=>{
- const p=await setup(t,{search:'?view=approvalPending'});
- await act(async()=>p.finish(p.numbered()[0],1,{rows:[row(1,{makeupStartAt:'bad',makeupEndAt:'also bad'})]}));await p.catalogs();
- assert.equal(p.context().length,0);assert.match(document.body.textContent,/예약 대상 일시/);
- assert.ok([...document.querySelectorAll('button')].filter(b=>b.textContent.trim()==='승인').every(b=>b.disabled));
+test('completed history with malformed legacy times remains read-only without a collision fetch', async t => {
+  const p = await setup(t, { search: '?view=closed' });
+  await act(async () => p.finish(p.numbered()[0], 1, { rows: [row(1, {
+    status: 'completed', makeupStartAt: 'bad', makeupEndAt: 'also bad',
+  })] }));
+  assert.match(document.body.textContent, /수업 1/);
+  assert.equal(button('승인'), undefined);
+  assert.equal(p.context().length, 0);
+  assert.ok(p.requests.every(request => !request.name || /^(list|get)_/.test(request.name)));
 });
 
-test('draft time change aborts old context while room changes reuse complete all-room evidence',async(t)=>{
- const p=await setup(t,{search:'?view=approvalPending'});await act(async()=>p.finish(p.numbered()[0],0));await p.catalogs();
- await act(async()=>button('휴보강 신청').click());const rows=createCatalogRows({role:'admin'});
- await act(async()=>{for(const r of p.requests.filter(r=>r.table).slice(3))r.resolve({data:rows[r.table]||[],error:null});});
- const input={...createInput,cancelDate:'',makeupSlots:[{id:'draft',date:'2026-09-01',startTime:'09:00',endTime:'10:00',classroom:'A'}]};
- await act(async()=>p.observed.patch(()=>input));const old=p.context().at(-1);assert.equal(button('상신').disabled,true);
- await act(async()=>p.observed.patch(v=>({...v,makeupSlots:[{...v.makeupSlots[0],date:'2026-09-02'}]})));const current=p.context().at(-1);assert.notEqual(old,current);assert.equal(old.signal.aborted,true);
- await act(async()=>old.resolve({data:{reservations:[],activeEventRequestIds:[]},error:null}));assert.equal(button('상신').disabled,true);
- await act(async()=>current.resolve({data:{reservations:[{id:id(777),status:'completed',className:'다른 방',makeupStartAt:'2026-09-02T00:00:00Z',makeupEndAt:'2026-09-02T01:00:00Z',makeupClassroom:'B',makeupSlots:[]}],activeEventRequestIds:[]},error:null}));
- assert.equal(button('상신').disabled,false);const count=p.context().length;
- await act(async()=>p.observed.patch(v=>({...v,makeupSlots:[{...v.makeupSlots[0],classroom:'B'}]})));assert.equal(p.context().length,count);assert.equal(button('상신').disabled,true);
+test('changing or revisiting a makeup slot validates only its local inputs without reloading', async t => {
+  const p = await setup(t, { search: '?view=approvalPending' });
+  await act(async () => p.finish(p.numbered()[0], 0));
+  await act(async () => button('휴보강 신청').click());
+  const rows = createCatalogRows({ role: 'admin' });
+  await act(async () => {
+    for (const read of p.requests.filter(request => request.table)) {
+      read.resolve({ data: rows[read.table] || [], error: null });
+    }
+  });
+  const input = { ...createInput, cancelDate: '', makeupSlots: [{
+    id: 'draft', date: '2026-09-01', startTime: '09:00', endTime: '10:00', classroom: 'A',
+  }] };
+  await act(async () => p.observed.patch(() => input));
+  const submit = button('상신');
+  assert.equal(submit.disabled, false);
+  const count = p.requests.length;
+  const change = patch => act(async () => p.observed.patch(v => ({
+    ...v, makeupSlots: [{ ...v.makeupSlots[0], ...patch }],
+  })));
+  await change({ date: '2026-09-02', endTime: '09:00' });
+  assert.equal(submit.disabled, true, 'zero duration is invalid');
+  await change({ endTime: '11:00', classroom: '' });
+  assert.equal(submit.disabled, true, 'a classroom is still required');
+  await change({ classroom: 'A' });
+  assert.equal(submit.disabled, false);
+  await change({ date: '2026-09-01', endTime: '10:00' });
+  assert.equal(submit.disabled, false);
+  assert.equal(document.querySelector('#makeup-reason').value, input.reason);
+  assert.equal(p.requests.length, count, 'draft changes do not issue a request');
+  assert.equal(p.context().length, 0);
 });
 
 test('actual refund mutation retains complete-purpose reads then refreshes and clamps accepted page',async(t)=>{
@@ -693,10 +750,12 @@ test('actual refund mutation retains complete-purpose reads then refreshes and c
  assert.match(document.body.textContent,/101–110번째/);assert.equal(new URLSearchParams(window.location.search).get('page'),'11');assert.equal(document.querySelector('[role="dialog"]'),null);
 });
 
-test('calendar context trims valid tagged IDs and ignores impossible IDs without blocking unrelated availability',async(t)=>{
- const p=await setup(t,{search:'?view=approvalPending'});await act(async()=>p.finish(p.numbered()[0],1));
- await act(async()=>{for(const r of p.requests.filter(r=>r.table))r.resolve({data:r.table==='academic_events'?[{note:'[[TIPS_MAKEUP]] '+JSON.stringify({kind:'makeup',requestId:' '+id(777)+' '})},{note:'[[TIPS_MAKEUP]] '+JSON.stringify({kind:'makeup',requestId:'not-a-request'})}]:[],error:null});});
- const context=p.context().at(-1);assert.ok(context);assert.deepEqual(context.args.p_event_request_ids,[id(777)]);
+test('opening completed history does not fetch academic events or collision context', async t => {
+  const p = await setup(t, { search: '?view=closed' });
+  await act(async () => p.finish(p.numbered()[0], 1, { rows: [row(1, { status: 'completed' })] }));
+  assert.match(document.body.textContent, /수업 1/);
+  assert.equal(p.requests.some(r => r.table === 'academic_events'), false);
+  assert.equal(p.context().length, 0);
 });
 
 for(const authority of ['logout','user','role']) test('unsent create waits for fresh catalogs but cannot dispatch after '+authority,async(t)=>{
@@ -704,7 +763,7 @@ for(const authority of ['logout','user','role']) test('unsent create waits for f
  crypto.subtle.digest=(...args)=>{const pending=originalDigest(...args);digests.push(pending);return pending;};t.after(()=>{crypto.subtle.digest=originalDigest;});
  const p=await setup(t,{search:'?view=approvalPending',clock:'2026-08-31T00:00:00Z'});await act(async()=>p.finish(p.numbered()[0]));await p.catalogs();
  await act(async()=>button('휴보강 신청').click());const rows=createCatalogRows({role:'admin'});
- await act(async()=>{for(const r of p.requests.filter(r=>r.table).slice(3))r.resolve({data:rows[r.table]||[],error:null});});
+ await act(async()=>{for(const r of p.requests.filter(r=>r.table))r.resolve({data:rows[r.table]||[],error:null});});
  await act(async()=>p.observed.patch(()=>({...createInput})));const before=p.requests.length;
  await act(async()=>button('상신').click());const pending=p.requests.slice(before).filter(r=>r.table);assert.equal(pending.length,4);
  await p.auth(authority==='logout'?{user:null,role:null}:authority==='role'?{role:'teacher'}:authority==='roleViewer'?{role:'viewer'}:{user:{id:id(803)},role:'admin'});
@@ -769,7 +828,7 @@ test('makeup pending submission locks all form fields and same-tick duplicate ac
  const p=await setup(t,{search:'?view=approvalPending',clock:'2026-08-31T00:00:00Z'});
  await act(async()=>p.finish(p.numbered()[0]));await p.catalogs();await act(async()=>button('휴보강 신청').click());
  const rows=createCatalogRows({role:'admin'});
- await act(async()=>{for(const r of p.requests.filter(r=>r.table).slice(3))r.resolve({data:rows[r.table]||[],error:null});});
+ await act(async()=>{for(const r of p.requests.filter(r=>r.table))r.resolve({data:rows[r.table]||[],error:null});});
  await act(async()=>p.observed.patch(()=>({...createInput})));
  const save=button('상신');const handler=save[Object.keys(save).find(key=>key.startsWith('__reactProps'))].onClick;
  const before=p.requests.length;await act(async()=>{handler();handler();});

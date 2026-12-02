@@ -999,6 +999,31 @@
       "fileName": "20261110140429_timetable_reader_weekly_arrays.sql",
       "status": "final",
       "sha256": "615db840b31c7653182893d159374b4d91a550940472a1fe1c152fd3c6c1ecac"
+    },
+    {
+      "fileName": "20261129001200_textbook_purchase_summary_single_source.sql",
+      "status": "final",
+      "sha256": "48c4ef565ce4f6eca625f595ac6975fbc2dbfafb5e13e6b16bfd7a2b7dc59aed"
+    },
+    {
+      "fileName": "20261130123000_current_dated_conflict_reads.sql",
+      "status": "final",
+      "sha256": "2656a64440ddbd8123604874c3ac2892d2624b265ac082fc007cc3eb6eae6fd1"
+    },
+    {
+      "fileName": "20261130131900_current_schedule_warnings.sql",
+      "status": "final",
+      "sha256": "585ed7f8a88a23236857484ddd5f53a3def21a4e7e0f6c68db143218eee78501"
+    },
+    {
+      "fileName": "20261130140000_makeup_approval_manual_conflict_resolution.sql",
+      "status": "final",
+      "sha256": "acb666eb2562d02979aa28256ce91c8e1c5c53414b652ae14886357b6bcc0189"
+    },
+    {
+      "fileName": "20261130140001_validate_makeup_approval_actor_binding.sql",
+      "status": "final",
+      "sha256": "f0e918883c4962429b29afc418271a4505e319550c3d2ad34a73febaf745cffc"
     }
   ]
 }

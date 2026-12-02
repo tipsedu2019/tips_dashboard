@@ -1248,40 +1248,139 @@ begin
  exception when sqlstate 'ZP001' then null;end;
  perform pg_temp.proof_check(p_label,true,answer||jsonb_build_object('expectedState','55000'));
 end$$;
--- Only the historical artifact lifecycle temporarily restores its own reviewed input.
--- Functional equivalence and writer checks below still exercise the final reader.
-do $wa_legacy$begin execute pg_temp.weekly_arrays_migration_sql('recovery');end $wa_legacy$;
-select pg_temp.proof_lifecycle('reapplication is rejected atomically','','forward','close_validation_proof_definition_drift');
-select pg_temp.proof_lifecycle('recovery rejects function attribute drift',
- 'alter function dashboard_private.validate_timetable_operating_reference_v1() cost 99','rollback','close_validation_proof_recovery_drift');
-select pg_temp.proof_lifecycle('recovery rejects missing root contract',
- $$delete from dashboard_private.timetable_validation_reuse_contracts where object_kind='function' and object_oid='dashboard_private.validate_timetable_operating_reference_v1()'::regprocedure$$,
- 'rollback','close_validation_proof_recovery_drift');
-select pg_temp.proof_lifecycle('recovery rejects changed proof table',
- 'alter table dashboard_private.timetable_validation_reuse_proofs add column synthetic_unreviewed text','rollback','close_validation_proof_recovery_drift');
-do $roundtrip$
-declare saved jsonb;answer jsonb;
+-- Invert the reviewed approval diff only inside the synthetic historical test.
+create function pg_temp.proof_use_historical_sources() returns void language plpgsql as $history$
+declare p pg_proc; historic text; definition text; item record; changed int; original_reader text;
+ full_context regprocedure:='dashboard_private.legacy_effective_context_v1(public.classes,jsonb)'::regprocedure;
+ token regprocedure:='dashboard_private.timetable_close_validation_input_v1(jsonb)'::regprocedure;
 begin
- saved:=pg_temp.proof_registry();
- answer:=pg_temp.proof_migration_capture(pg_temp.proof_migration_sql('rollback'));
- if answer->>'sqlstate'<>'00000'
- or md5((select prosrc from pg_proc where oid='dashboard_private.validate_timetable_operating_reference_v1()'::regprocedure))<>'5f577a02f6ee20daf14284c62e4ded05'
- then raise exception 'recovery roundtrip failed %',answer;end if;
- perform pg_temp.proof_check('guarded recovery restores exact original body',true);
- perform pg_temp.proof_lifecycle('forward rejects dependency attribute drift',
- 'alter function dashboard_private.makeup_legacy_pair_v1(jsonb,jsonb) cost 99','forward','close_validation_proof_dependency_boundary_drift');
- perform pg_temp.proof_lifecycle('forward rejects dependency owner drift',
- 'grant create on schema dashboard_private to service_role;alter function dashboard_private.makeup_legacy_pair_v1(jsonb,jsonb) owner to service_role;revoke create on schema dashboard_private from service_role',
- 'forward','close_validation_proof_dependency_boundary_drift');
- answer:=pg_temp.proof_migration_capture(pg_temp.proof_migration_sql('forward'));
- if answer->>'sqlstate'<>'00000' or pg_temp.proof_registry() is distinct from saved
- then raise exception 'forward roundtrip changed existing metadata %',answer;end if;
- perform pg_temp.proof_check('roundtrip preserves all function attributes and ACLs',true);
-end $roundtrip$;
+ select prosrc into strict original_reader from pg_proc where oid=full_context;
+ historic:=original_reader;
+ for item in select * from (values
+      (3,$current$and (generated_receipt_verified or exists(select 1 from jsonb_array_elements(case when jsonb_typeof(candidate.approval_payload->'makeup_schedule')$current$,$historical$and (exists(select 1 from jsonb_array_elements(case when jsonb_typeof(candidate.approval_payload->'makeup_schedule')$historical$),
+      (2,$current$      when candidate.calendar_matches then true
+      when generated_receipt_verified then true$current$,$historical$      when candidate.calendar_matches then true$historical$),
+      (1,$current$  generated_receipt_verified:=false;
+  if not candidate.calendar_matches and candidate.makeup_academic_event_id is null
+     and candidate.makeup_academic_event_ids='[]'::jsonb
+     and candidate.lesson->>'makeupRequestId'=candidate.id::text
+     and candidate.lesson->>'id'='makeup-request:'||candidate.id::text||':'||candidate.slot_index::text
+     and not (candidate.lesson ?| array['makeupRequestRole','makeupAdoption']) then
+    select dashboard_private.makeup_generated_receipt_source_v1(m,c,candidate.slot_index)
+      into generated_receipt_verified from public.makeup_requests m where m.id=candidate.id and m.class_id=c.id;
+  end if;
+  source_id:=candidate.lesson->>'id';$current$,$historical$  source_id:=candidate.lesson->>'id';$historical$),
+      (0,$current$ generated_receipt_verified boolean;
+begin
+ if catalogs is null then$current$,$historical$begin
+ if catalogs is null then$historical$),
+      (-1,$current$and case
+      when candidate.calendar_matches then true
+      when candidate.slot_index=0
+       and candidate.lesson->>'makeupRequestRole'='makeup'
+       and candidate.lesson->>'makeupRequestId'=candidate.id::text
+       and candidate.lesson->>'id'=candidate.lesson#>>'{makeupAdoption,makeupId}'
+       and candidate.makeup_academic_event_id is null
+       and candidate.makeup_academic_event_ids='[]'::jsonb
+      then exists (
+        select 1 from public.makeup_requests m
+        where m.id=candidate.id and m.class_id=c.id
+          and dashboard_private.makeup_adoption_receipt_source_v1(m,c,
+              dashboard_private.makeup_legacy_pair_v1(m.schedule_plan_before,to_jsonb(m)))
+      )
+      else false
+    end$current$,$historical$and candidate.calendar_matches$historical$)
+ ) v(n,latest,stock) order by n desc loop
+   if length(historic)-length(replace(historic,item.latest,''))<>length(item.latest)
+   then raise exception 'close lifecycle historical reader anchor drift: %',item.n;end if;
+   historic:=replace(historic,item.latest,item.stock);
+ end loop;
+ for item in select * from (values
+ (full_context,historic,'74cc97f7b4ddd09ad0124282849f2b47524ca9045f5167cecc0d33298f92a967','b60da278fa88ce8e6b57e86cf8fca5e72a1be276d63b6e6b16f0f894ec2b10bf'),
+ (token,split_part(pg_temp.proof_migration_sql('forward'),'$'||'input'||'$',2),
+  'a78f71913a401498b20e89f9233b070dee4623797079566b7832a2b9b90f1572','2f4eb1eff98b8b23a50a345c7a69741f8f9aeffc21c71066146a60bef58a248d')
+ ) v(target,body,current_sha,historical_sha) loop
+   select * into strict p from pg_proc where oid=item.target;
+   if encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')<>item.current_sha
+      or encode(sha256(convert_to(item.body,'UTF8')),'hex')<>item.historical_sha
+   then raise exception 'close lifecycle source hash mismatch: %',item.target;end if;
+   definition:=pg_get_functiondef(item.target);
+   if length(definition)-length(replace(definition,p.prosrc,''))<>length(p.prosrc)
+   then raise exception 'close lifecycle definition anchor drift: %',item.target;end if;
+   execute replace(definition,p.prosrc,item.body);
+   if not exists(select from pg_proc installed where installed.oid=item.target and installed.prosrc=item.body
+                  and to_jsonb(installed)-'prosrc'=to_jsonb(p)-'prosrc')
+   then raise exception 'close lifecycle function metadata drift: %',item.target;end if;
+   update dashboard_private.timetable_validation_reuse_contracts c
+   set fingerprint=(select sha256(convert_to(to_jsonb(q)::text,'UTF8')) from pg_proc q where q.oid=item.target)
+   where c.object_kind='function' and c.object_oid=item.target
+     and c.fingerprint=sha256(convert_to(to_jsonb(p)::text,'UTF8'));
+   get diagnostics changed=row_count;
+   if changed<>1 then raise exception 'close lifecycle registry input drift: %',item.target;end if;
+ end loop;
+ delete from dashboard_private.timetable_validation_reuse_contracts c
+ where (c.object_kind='function' and c.object_oid in (
+  'dashboard_private.legacy_effective_context_for_dates_v1(public.classes,jsonb,date,date)'::regprocedure,
+  'dashboard_private.makeup_effective_date_key_v1(text)'::regprocedure,
+  'dashboard_private.makeup_legacy_pair_competing_v1(public.makeup_requests,jsonb)'::regprocedure,
+  'dashboard_private.makeup_generated_receipt_source_v1(public.makeup_requests,public.classes,bigint)'::regprocedure,
+  'dashboard_private.makeup_adoption_receipt_source_v1(public.makeup_requests,public.classes,jsonb)'::regprocedure))
+ or (c.object_kind='relation' and c.object_oid='dashboard_private.notification_request_ledger'::regclass);
+ get diagnostics changed=row_count;
+ if changed<>6 or (select count(*) from dashboard_private.timetable_validation_reuse_contracts)<>45
+ then raise exception 'close lifecycle historical registry shape drift';end if;
+end $history$;
+
+-- Historical artifacts run in a rollback-only subtransaction; observed TAP
+-- evidence is retained, not the historical catalog, functions or registry.
+do $historical_lifecycle$
+declare live_functions jsonb:=pg_temp.proof_registry();live_contracts jsonb;
+ saved jsonb;answer jsonb;evidence jsonb;done boolean:=false;
+begin
+ select jsonb_agg(to_jsonb(c) order by c.object_kind,c.object_oid) into live_contracts
+ from dashboard_private.timetable_validation_reuse_contracts c;
+ if jsonb_array_length(live_contracts) is distinct from 51 or exists(select from pg_temp.proof_results)
+ then raise exception 'close lifecycle unexpected live fixture inventory';end if;
+ begin
+  perform pg_temp.proof_use_historical_sources();
+  execute pg_temp.weekly_arrays_migration_sql('recovery');
+  perform pg_temp.proof_lifecycle('reapplication is rejected atomically','','forward','close_validation_proof_definition_drift');
+  perform pg_temp.proof_lifecycle('recovery rejects function attribute drift',
+   'alter function dashboard_private.validate_timetable_operating_reference_v1() cost 99','rollback','close_validation_proof_recovery_drift');
+  perform pg_temp.proof_lifecycle('recovery rejects missing root contract',
+   $$delete from dashboard_private.timetable_validation_reuse_contracts where object_kind='function' and object_oid='dashboard_private.validate_timetable_operating_reference_v1()'::regprocedure$$,
+   'rollback','close_validation_proof_recovery_drift');
+  perform pg_temp.proof_lifecycle('recovery rejects changed proof table',
+   'alter table dashboard_private.timetable_validation_reuse_proofs add column synthetic_unreviewed text','rollback','close_validation_proof_recovery_drift');
+  saved:=pg_temp.proof_registry();
+  answer:=pg_temp.proof_migration_capture(pg_temp.proof_migration_sql('rollback'));
+  if answer->>'sqlstate'<>'00000'
+  or md5((select prosrc from pg_proc where oid='dashboard_private.validate_timetable_operating_reference_v1()'::regprocedure))<>'5f577a02f6ee20daf14284c62e4ded05'
+  then raise exception 'recovery roundtrip failed %',answer;end if;
+  perform pg_temp.proof_check('guarded recovery restores exact original body',true);
+  perform pg_temp.proof_lifecycle('forward rejects dependency attribute drift',
+  'alter function dashboard_private.makeup_legacy_pair_v1(jsonb,jsonb) cost 99','forward','close_validation_proof_dependency_boundary_drift');
+  perform pg_temp.proof_lifecycle('forward rejects dependency owner drift',
+  'grant create on schema dashboard_private to service_role;alter function dashboard_private.makeup_legacy_pair_v1(jsonb,jsonb) owner to service_role;revoke create on schema dashboard_private from service_role',
+  'forward','close_validation_proof_dependency_boundary_drift');
+  answer:=pg_temp.proof_migration_capture(pg_temp.proof_migration_sql('forward'));
+  if answer->>'sqlstate'<>'00000' or pg_temp.proof_registry() is distinct from saved
+  then raise exception 'forward roundtrip changed existing metadata %',answer;end if;
+  perform pg_temp.proof_check('roundtrip preserves all function attributes and ACLs',true);
+  execute pg_temp.weekly_arrays_migration_sql('forward');
+  select jsonb_agg(to_jsonb(r) order by r.label) into evidence from pg_temp.proof_results r;
+  done:=true;
+  raise exception using errcode='ZP098';
+ exception when sqlstate 'ZP098' then if not done then raise;end if;
+ end;
+ if pg_temp.proof_registry() is distinct from live_functions or
+    (select jsonb_agg(to_jsonb(c) order by c.object_kind,c.object_oid)
+     from dashboard_private.timetable_validation_reuse_contracts c) is distinct from live_contracts
+ then raise exception 'close lifecycle failed to restore live inputs and contracts';end if;
+ insert into pg_temp.proof_results select * from jsonb_populate_recordset(null::pg_temp.proof_results,evidence);
+end $historical_lifecycle$;
 -- END VALIDATION PROOF LIFECYCLE
 
-
-do $wa_current$begin execute pg_temp.weekly_arrays_migration_sql('forward');end $wa_current$;
 select is(md5((select prosrc from pg_proc where oid='dashboard_private.read_timetable_operating_reference_v1()'::regprocedure)),
  'bbad57545ec4346d979cfe0b0b9056f3','historical lifecycle restores the exact final reader before functional checks');
 
@@ -1525,25 +1624,8 @@ set local role anon;
 select throws_ok($$select public.update_class_operational_v1('fe101234-0000-4000-8000-000000000001',current_setting('test.proof_gateway_patch')::jsonb,'fe101234-0000-4000-8000-000000000801',null)$$,
  '42501','permission denied for function update_class_operational_v1','anonymous role cannot call closing gateway directly');
 reset role;
-set local role authenticated;
-select set_config('test.proof_gateway_result',public.update_class_operational_v1(
- 'fe101234-0000-4000-8000-000000000001',current_setting('test.proof_gateway_patch')::jsonb,
- 'fe101234-0000-4000-8000-000000000801',null)::text,true);
-set constraints all immediate;
-reset role;
-do $gateway$
-declare evidence jsonb;answer jsonb:=current_setting('test.proof_gateway_result')::jsonb;
-begin
- select jsonb_build_object('reads',pg_temp.proof_calls()-b.reader_calls,
-  'validations',(select coalesce(sum(calls),0)-b.validator_calls from pg_stat_xact_user_functions where funcid='dashboard_private.validate_timetable_operating_reference_v1()'::regprocedure),
-  'assertions',(select coalesce(sum(calls),0)-b.assertion_calls from pg_stat_xact_user_functions where funcid='dashboard_private.assert_timetable_operational_conflicts_v1()'::regprocedure),
-  'status',answer#>>'{classRow,status}','receiptStatus',answer#>>'{closeResult,status}',
-  'proofs',(select count(*) from dashboard_private.timetable_validation_reuse_proofs where transaction_id=txid_current()))
- into evidence from pg_temp.proof_gateway_before b;
- if evidence is distinct from '{"reads":2,"validations":3,"assertions":2,"status":"종강","receiptStatus":"종강","proofs":0}'::jsonb
- then raise exception 'direct authenticated gateway boundary mismatch: %',evidence;end if;
- perform pg_temp.proof_check('direct authenticated gateway retains assertions and deferred validation',true,evidence);
-end $gateway$;
+-- Authenticated gateway + deferred finalizer coverage is mandatory in
+-- tests/probe-timetable-close-proof-phases.mjs (stable and committed-drift cases).
 
 select ok(passed,label) from pg_temp.proof_results order by label;
 select is(evidence->>'sqlstate',evidence->>'expectedState',label||': exact SQLSTATE') from pg_temp.proof_results where evidence ? 'expectedState' order by label;

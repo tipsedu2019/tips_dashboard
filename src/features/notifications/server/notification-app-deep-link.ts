@@ -7,7 +7,6 @@ export type NotificationAppLink = Readonly<{
 }>
 
 type StaticNotificationPath =
-  | "/admin/tasks"
   | "/admin/word-retests"
   | "/admin/registration"
   | "/admin/transfer"
@@ -24,7 +23,6 @@ const UNSAFE_LINK_TEXT_PATTERN = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\
 const ENCODED_PATH_SEPARATOR_OR_TRAVERSAL = /%(?:2e|2f|5c)/iu
 const RAW_PATH_SEPARATOR_OR_TRAVERSAL = /(?:\\|(?:^|\/)\.{1,2}(?:\/|$))/u
 const STATIC_QUERY_KEYS: Readonly<Record<StaticNotificationPath, ReadonlySet<string>>> = Object.freeze({
-  "/admin/tasks": new Set(["taskId", "focus"]),
   "/admin/word-retests": new Set(["taskId"]),
   "/admin/registration": new Set(["taskId", "trackId", "appointmentId", "observationId", "view"]),
   "/admin/transfer": new Set(["flow", "taskId"]),
@@ -33,7 +31,6 @@ const STATIC_QUERY_KEYS: Readonly<Record<StaticNotificationPath, ReadonlySet<str
 })
 
 const WORKFLOW_BY_STATIC_PATH: Readonly<Record<StaticNotificationPath, NotificationWorkflowKey>> = Object.freeze({
-  "/admin/tasks": "tasks",
   "/admin/word-retests": "word_retests",
   "/admin/registration": "registration",
   "/admin/transfer": "transfer",

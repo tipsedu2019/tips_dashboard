@@ -188,6 +188,36 @@ async function counts(database) {
   return JSON.parse(await query(database, `select jsonb_build_object('events',(select count(*) from public.makeup_request_events where request_id='${id(3)}'),'calendar',(select count(*) from public.academic_events),'deliveries',(select count(*) from dashboard_private.notification_deliveries),'status',(select status from public.makeup_requests where id='${id(3)}'),'planOriginal',(select schedule_plan=${schema}.plan() from public.classes where id='${id(4)}'));`));
 }
 
+// Read the committed timetable under the fixture actor in its own transaction.
+// Both classes have distinct lesson IDs, and only the destination intervals move.
+async function committedRoomOverlap(database) {
+  const result = await query(database, `begin read only;
+    set local role authenticated;
+    select ${schema}.actor(801);
+    select public.get_makeup_effective_occupancy_v1(${schema}.windows());
+    commit;`);
+  const { occupancies } = JSON.parse(result);
+  const slot = classId => {
+    const rows = occupancies.filter(row => row.classId === classId && row.classroom === fixtureRoom
+      && row.date === '2050-10-06' && row.uncertain === false);
+    assert.equal(rows.length, 1);
+    return rows[0];
+  };
+  const target = slot(id(4)), peer = slot(id(5));
+  assert.notEqual(target.id, peer.id);
+  assert.deepEqual([peer.startMinute, peer.endMinute], [1095, 1110]);
+  return Math.max(0, Math.min(target.endMinute, peer.endMinute) - Math.max(target.startMinute, peer.startMinute));
+}
+
+function approvalResponse(result) {
+  const replies = result.stdout.split(/\r?\n/).filter(line => line.startsWith('{')).map(line => JSON.parse(line));
+  assert.equal(replies.length, 1);
+  assert.equal(replies[0].request.id, id(3));
+  assert.equal(replies[0].request.status, 'completed');
+  assert.ok(replies[0].sourceEventId);
+  return replies[0];
+}
+
 // Extract only independent fixture definitions and setup; pgTAP assertions are
 // not copied or silently skipped. Layout changes fail loudly for review.
 const source = await readFile('supabase/tests/makeup_legacy_pair_adoption_test.sql', 'utf8');
@@ -275,7 +305,15 @@ try {
   bystander = session('postgres', `set application_name='adoption-bystander-${nonce.slice(0,12)}';select pg_backend_pid();\n\\echo BYSTANDER_READY\n`, true);
   await held(bystander, 'BYSTANDER_READY');
   {
-    const database = await prepare('replay'), before = await counts(database);
+    const database = await prepare('replay');
+    // The existing legacy makeup starts at 19:30. This regular class ends
+    // at 18:30, but overlaps the requested 18:00–20:00 adoption.
+    await query(database, `insert into public.classes
+      (id,name,subject,teacher,room,schedule,status,schedule_storage_mode,schedule_plan)
+      select '${id(5)}','Synthetic overlap peer',subject,teacher,room,'목 18:15-18:30','수강','legacy','{}'::jsonb
+      from public.classes where id='${id(4)}';`);
+    assert.equal(await committedRoomOverlap(database), 0);
+    const before = await counts(database);
     const first = session(database, actor('adoption-replay-first') + approve(310) + '\\echo APPROVAL_HELD\n', true);
     await held(first, 'APPROVAL_HELD');
     const second = session(database, actor('adoption-replay-second') + approve(310) + 'commit;');
@@ -284,10 +322,17 @@ try {
     const secondResult = await second.done; assert.equal(secondResult.code, 0, secondResult.stderr);
     const after = await counts(database);
     assert.equal(after.status, 'completed'); assert.equal(after.events, before.events + 1);
-    assert.equal(after.calendar, before.calendar + 2); assert.equal(after.deliveries, before.deliveries);
+    assert.equal(after.calendar, before.calendar); assert.equal(after.deliveries, before.deliveries);
+    assert.equal(await committedRoomOverlap(database), 15);
+    const receipt = JSON.parse(await query(database, `select response_payload from dashboard_private.notification_request_ledger
+      where request_id='${id(310)}' and request_kind='transition_makeup_request_v2';`));
+    assert.deepEqual(approvalResponse(await first.done), receipt);
+    assert.deepEqual(approvalResponse(secondResult), receipt);
+    assert.equal(await query(database, `select count(*) from public.makeup_request_events where request_id='${id(3)}'
+      and event_type='approved' and mutation_request_id='${id(310)}';`), '1');
     assert.equal(await query(database, `select jsonb_array_length(schedule_plan->'sessions') from public.classes where id='${id(4)}';`), '2');
     assert.equal(await query(database, `select schedule_plan=${schema}.expected((select value from ${schema}.initial_request)) from public.classes where id='${id(4)}';`), 't');
-    console.log(JSON.stringify({ scenario: 'same-key-replay-race', passed: true, observedLockWait: true, approvedEvents: 1, calendarEffects: 2, appendedRows: 0 }));
+    console.log(JSON.stringify({ scenario: 'same-key-replay-race', passed: true, observedLockWait: true, approvedEvents: 1, calendarEffects: 0, commandReceipts: 1, committedRoomOverlapMinutes: 15, appendedRows: 0 }));
   }
   {
     const database = await prepare('generation'), before = await counts(database);
@@ -304,6 +349,8 @@ try {
     console.log(JSON.stringify({ scenario: 'request-generation-changed-during-lock-wait', passed: true, observedLockWait: true, sqlstate: 'P0001', error: 'makeup_legacy_pair_stale', effects: 0 }));
   }
   {
+    // A second claimant for the SAME already-materialized cancellation is an
+    // ownership ambiguity even though its requested destination does not overlap.
     const database = await prepare('competitor'), before = await counts(database);
     const insert = `insert into public.makeup_requests(id,status,request_kind,subject,approval_group,requester_id,class_id,class_name,teacher_catalog_id,teacher_profile_id,approver_teacher_catalog_id,approver_profile_id,cancel_date,makeup_start_at,makeup_end_at,makeup_classroom,makeup_slots)
       values('${id(30)}','approval_pending','cancel_makeup','영어','english','${id(802)}','${id(4)}',${literal(fixtureClass)},'${id(1)}','${id(801)}','${id(1)}','${id(801)}','2050-10-20','2050-10-07T00:00:00Z','2050-10-07T01:00:00Z',${literal(fixtureRoom)},${literal(JSON.stringify([{startAt:'2050-10-07T09:00:00+09:00',endAt:'2050-10-07T10:00:00+09:00',classroom:fixtureRoom}]))});\n`;

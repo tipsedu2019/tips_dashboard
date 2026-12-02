@@ -6,8 +6,10 @@ set local statement_timeout='8s';
 set local timezone='UTC';
 set local datestyle='ISO, MDY';
 select no_plan();
-select is(md5((select prosrc from pg_proc where oid='dashboard_private.legacy_effective_context_v1(public.classes,jsonb)'::regprocedure)),
- '543848851efa970fad481397db52c402','regression targets the exact final adoption-reuse context');
+select is(encode(sha256(convert_to((select prosrc from pg_proc where
+ oid='dashboard_private.legacy_effective_context_v1(public.classes,jsonb)'::regprocedure),'UTF8')),'hex'),
+ '74cc97f7b4ddd09ad0124282849f2b47524ca9045f5167cecc0d33298f92a967',
+ 'regression targets the exact installed receipt-aware adoption context');
 create temp table context_contract as
 select p.oid,to_jsonb(p) definition from pg_proc p
 where p.oid in('dashboard_private.legacy_effective_context_v1(public.classes,jsonb)'::regprocedure,
@@ -252,9 +254,6 @@ $before0$$invalid_anchor$,'$before0$missing anchor$before0$');
   'lifecycle leaves exact original candidate and metadata for following tests' from pg_proc p where oid=target;
 end $function$;
 
-create temporary table context_lifecycle_results on commit drop as select * from pg_temp.context_lifecycle_checks();
-select is((select count(*) from context_lifecycle_results),19::bigint,'all nineteen context lifecycle checks execute');
-select ok(passed,label) from context_lifecycle_results;
 
 
 -- Frozen baseline; only the function identity differs from the reviewed source.
@@ -348,6 +347,28 @@ begin
  return jsonb_build_object('version',1,'classId',c.id,'basicSlots',slots,'catalogs',catalogs,'approvedByIdentity',sources,'weekly',defaults);
 end $f$;
 
+-- Exercise the exact #234 forward/recovery pair on its own original body.
+-- The live receipt-aware reader is the subject of all domain cases below.
+create temporary table context_lifecycle_results(passed boolean,label text) on commit drop;
+do $historical_context$
+declare
+  target regprocedure:='dashboard_private.legacy_effective_context_v1(public.classes,jsonb)'::regprocedure;
+  live_body text;
+  live_definition text:=pg_get_functiondef(target);
+  original_body text;
+begin
+  select prosrc into strict original_body from pg_proc
+    where oid='pg_temp.original_adoption_context(public.classes,jsonb)'::regprocedure;
+  if md5(original_body)<>'258eb764cbff8b93ce7a8374a7d9d6b9' then
+    raise exception 'frozen context lifecycle base changed';end if;
+  select prosrc into strict live_body from pg_proc where oid=target;
+  execute replace(live_definition,live_body,original_body);
+  execute pg_temp.context_migration_sql('forward');
+  insert into context_lifecycle_results select * from pg_temp.context_lifecycle_checks();
+  execute live_definition;
+end $historical_context$;
+select is((select count(*) from context_lifecycle_results),19::bigint,'all nineteen context lifecycle checks execute');
+select ok(passed,label) from context_lifecycle_results;
 select is(md5((select prosrc from pg_proc where oid='pg_temp.original_adoption_context(public.classes,jsonb)'::regprocedure)),
  '258eb764cbff8b93ce7a8374a7d9d6b9','original alias preserves the exact baseline context body');
 select ok(p.provolatile='s' and not p.prosecdef and p.prorettype='jsonb'::regtype
@@ -374,8 +395,8 @@ exception when others then
  get stacked diagnostics s=returned_sqlstate,m=message_text,d=pg_exception_detail,h=pg_exception_hint;
  return jsonb_build_object('state',s,'message',m,'detail',d,'hint',h,'outputText',null);
 end $$;
--- Reuse the existing full-schema actual adoption writer setup, including real
--- notification producer, calendar evidence, row triggers and deferred guards.
+-- Exercise historical adoption records with calendar evidence under the full
+-- schema, including real row triggers and deferred guards.
 create function pg_temp.context_reuse_plan() returns jsonb language sql immutable as $f$ select $j${"subject":"영어","className":"Context reuse adoption","selectedDays":[3,5],"billingPeriods":[{"id":"synthetic-billing","month":10,"label":"Synthetic billing","startDate":"2050-10-01","endDate":"2050-10-31"}],"sessionStates":{"2050-10-20":{"state":"exception","makeupDate":"2050-10-06","memo":"Preserved cancellation memo"}},"sessionSchedules":{},"extension":{"keep":true},"sessions":[{"id":"legacy-original-alpha","sessionKey":"legacy-original-alpha","date":"2050-10-20","state":"exception","scheduleState":"exception","makeupDate":"2050-10-06","billingId":"synthetic-billing","teacherNote":"Preserved original note","memo":"Preserved original memo","textbookEntries":[{"textbookId":"synthetic-book","actual":{"start":8,"end":10}}],"progressStatus":"done"},{"id":"legacy-makeup-alpha","sessionKey":"legacy-makeup-alpha","date":"2050-10-06","state":"makeup","scheduleState":"makeup","originalDate":"2050-10-20","originalSessionId":"legacy-original-alpha","billingId":"synthetic-billing","teacherNote":"Preserved makeup note","memo":"Preserved makeup memo","textbookEntries":[{"textbookId":"synthetic-book","actual":{"start":11,"end":14}}],"progressStatus":"done"}]}$j$::jsonb $f$;
 
 create function pg_temp.cr_expected(p_request jsonb) returns jsonb language sql immutable as $f$
@@ -427,16 +448,31 @@ from context_initial_request;
 insert into context_captures values('pending',pg_temp.capture_context(false),pg_temp.capture_context(true));
 select is(candidate,baseline,'pending actual request retains whole context and SQLSTATE tuple parity') from context_captures where label='pending';
 select is((candidate->>'outputText')::jsonb->'approvedByIdentity','{}'::jsonb,'pending request has no approved binding') from context_captures where label='pending';
-select set_config('request.jwt.claim.sub',pg_temp.crid(801)::text,true),
- set_config('request.jwt.claim.role','service_role',true),
- set_config('request.jwt.claims',jsonb_build_object('sub',pg_temp.crid(801),'role','service_role')::text,true);
-set local role service_role;
-select lives_ok($$select public.transition_makeup_request_v2(pg_temp.crid(3),'approve',
- current_setting('test.context_reuse_patch')::jsonb,'approval_pending',pg_temp.crid(210))$$,
- 'actual final approval writer admits the synthetic legacy pair');
-reset role;
+-- Import a completed, calendar-backed history row. The current writer no
+-- longer emits those calendar links; browser roles never run this fixture.
+create function pg_temp.cr_install_calendar_history(patch jsonb) returns void language plpgsql as $fixture$
+declare r public.makeup_requests; event_id uuid:=gen_random_uuid();
+begin
+  insert into public.academic_events(id,title,date,type,grade,note)
+    select e.id,e.title,e.date,e.type,e.grade,e.note
+    from jsonb_to_recordset(patch->'calendar_events') e(id uuid,title text,date date,type text,grade text,note text);
+  update public.makeup_requests set status='completed',approved_by=(patch->>'actor_profile_id')::uuid,
+    approved_at=statement_timestamp(),final_note=patch->>'final_note',
+    schedule_plan_before=patch->'schedule_plan_before',schedule_plan_after=patch->'schedule_plan_after',
+    cancel_academic_event_id=(patch->>'cancel_academic_event_id')::uuid,
+    makeup_academic_event_id=(patch->>'makeup_academic_event_id')::uuid,
+    makeup_academic_event_ids=patch->'makeup_academic_event_ids'
+  where id=pg_temp.crid(3) returning * into strict r;
+  insert into public.makeup_request_events(id,request_id,actor_id,event_type,before_value,after_value,note)
+    values(event_id,r.id,r.approved_by,'approved','approval_pending','completed',r.final_note);
+  update public.makeup_request_events set payload=jsonb_build_object('makeup_request_id',r.id,'teacher_name',t.name,'approved_at',r.approved_at)
+    from public.teacher_catalogs t where public.makeup_request_events.id=event_id and t.id=pg_temp.crid(1);
+  update public.classes set schedule_plan=r.schedule_plan_after where id=r.class_id;
+end $fixture$;
+select lives_ok($$select pg_temp.cr_install_calendar_history(current_setting('test.context_reuse_patch')::jsonb)$$,
+ 'the baseline historical store admits the synthetic calendar-backed legacy pair');
 select is((select schedule_plan from public.classes where id=pg_temp.crid(4)),
- (select pg_temp.cr_expected(value) from context_initial_request),'actual approval preserves the independently expected adoption plan');
+ (select pg_temp.cr_expected(value) from context_initial_request),'historical fixture preserves the independently expected adoption plan');
 
 
 insert into context_captures values('approved',pg_temp.capture_context(false),pg_temp.capture_context(true));

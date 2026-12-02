@@ -31,6 +31,8 @@ async function open(h, field = 'class') {
 }
 async function escape(h, popup) {
   await h.act(() => popup.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+  // Radix queues close autofocus after unmount. Observe it after its timer, not while it is pending.
+  await h.act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
 }
 async function choose(h, field, label) {
   const popup = await open(h, field);

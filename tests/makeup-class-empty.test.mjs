@@ -32,6 +32,8 @@ async function choose(selector, label) {
 }
 async function escape(popup) {
   await act(async () => popup.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+  // Radix queues close autofocus after unmount. Observe it after its timer, not while it is pending.
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
 }
 async function start(t) {
   const p = await setup(t, { search: '?view=approvalPending' });
@@ -74,7 +76,14 @@ test('#261 selected teacher with zero classes shows non-selectable feedback and 
   await escape(popup);
   await act(async () => button('저장하지 않고 닫기').click());
   await act(async () => button('변경사항 버리기').click());
-  await finish(await open());
+  // The nested confirmation releases focus before actually closing the form.
+  for (let attempt = 0; attempt < 10 && document.querySelector('#makeup-class'); attempt += 1) {
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+  }
+  assert.equal(document.querySelector('#makeup-class'), null, 'discard closes the previous form');
+  const reopenedRequests = await open();
+  assert.ok(reopenedRequests.some(request => request.table === 'classes'), 'reopen starts a fresh class read');
+  await finish(reopenedRequests);
   assert.equal(document.querySelector('#makeup-class').disabled, true);
   await choose('#makeup-subject', '영어');
   await choose('#makeup-teacher', '합성 수업 없음');
