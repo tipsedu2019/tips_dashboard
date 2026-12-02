@@ -92,6 +92,28 @@ test("saving a class as closed commits metadata and the existing roster close th
   ]);
 });
 
+test("bulk close submits only status and does not resolve or rewrite schedule and textbooks", async () => {
+  const client = makeClassCloseClient();
+  const service = createManagementService({
+    supabase: client,
+    generateId: () => REQUEST_KEY,
+    probeRegistrationRuntime: async () => ({ mode: "ready", version: 1 }),
+    refreshPublicClassesCache: async () => ({ status: "ready" }),
+  });
+
+  await service.updateClass({
+    id: CLASS_ID, status: "종강", name: "목록의 이전 이름",
+    teacher: "목록의 이전 교사", schedule: "월 18:00-19:00", textbook_ids: ["textbook-1"],
+  }, { preserveTextbooks: true, resolveScheduleOwnership: true });
+
+  assert.deepEqual(client.calls, [
+    ["rpc", "update_class_operational_v1", {
+      p_class_id: CLASS_ID, p_request_key: REQUEST_KEY, p_expected_schedule_plan: null,
+      p_patch: { status: "종강" },
+    }],
+  ]);
+});
+
 test("legacy class archive entry point also uses the atomic close RPC", async () => {
   const client = makeClassCloseClient();
   const service = createManagementService({

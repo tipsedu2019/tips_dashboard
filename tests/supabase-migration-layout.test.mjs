@@ -170,6 +170,7 @@ const EXPECTED_PR_CI_SQL_TESTS = Object.freeze([
   "supabase/tests/timetable_close_validation_proof_test.sql",
   "supabase/tests/timetable_reader_weekly_arrays_test.sql",
   "supabase/tests/textbook_purchase_summary_return_ledger_test.sql",
+  "supabase/tests/class_close_atomic_roster_transition_test.sql",
 ])
 const EXPECTED_CI_PROBES = Object.freeze([
   "tests/probe-agent-class-edit-dto.mjs",
@@ -1455,7 +1456,7 @@ test("approved manual production workflow requires its exact path and complete r
   for (const [name, expectedHash] of [
     ["free-tier-guardrails.yml", "b7eaa1de3620b7f486bb9fcf17ce9e8fd91820d4dfc491d21ab3a3fe38a0f923"],
     ["supabase-db-push.yml", REQUIRED_DB_PUSH_WORKFLOW_SHA256],
-    ["supabase-sql-review.yml", "69936d070868cba6da380b9b4f06f5ec7854633a40dbec6f11f99d71c398a3d4"],
+    ["supabase-sql-review.yml", "db510c0a5c6d5e4a0153fac56e9b7084e9dead7e32662501b9747576817d9d66"],
     [APPROVED_MANUAL_PRODUCTION_WORKFLOW, APPROVED_MANUAL_PRODUCTION_WORKFLOW_SHA256],
     [APPROVED_INHERITANCE_PRODUCTION_WORKFLOW, APPROVED_INHERITANCE_PRODUCTION_WORKFLOW_SHA256],
   ]) {
