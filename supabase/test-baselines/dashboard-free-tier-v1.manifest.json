@@ -1001,6 +1001,11 @@
       "sha256": "615db840b31c7653182893d159374b4d91a550940472a1fe1c152fd3c6c1ecac"
     },
     {
+      "fileName": "20261129001200_textbook_purchase_summary_single_source.sql",
+      "status": "final",
+      "sha256": "48c4ef565ce4f6eca625f595ac6975fbc2dbfafb5e13e6b16bfd7a2b7dc59aed"
+    },
+    {
       "fileName": "20261130123000_current_dated_conflict_reads.sql",
       "status": "final",
       "sha256": "2656a64440ddbd8123604874c3ac2892d2624b265ac082fc007cc3eb6eae6fd1"
