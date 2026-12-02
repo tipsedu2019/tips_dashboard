@@ -70,6 +70,13 @@ create function pg_temp.gateway_patch(n int) returns jsonb language sql stable a
  'capacity','012','fee','0100000','status','종강','textbook_ids',textbook_ids,'textbook_usage',textbook_usage)
  from public.classes where id=pg_temp.gid(n)
 $$;
+-- Carry an equal but explicit schedule plan so these tests exercise the
+-- original strict gateway, not an occupancy-removal-only close.
+create function pg_temp.gateway_strict_patch(n int) returns jsonb language sql stable as $$
+ select pg_temp.gateway_patch(n)||jsonb_build_object('schedule_plan',schedule_plan)
+ from public.classes where id=pg_temp.gid(n)
+$$;
+
 create temp table gateway_probe(
  singleton boolean primary key default true,scenario text default '',
  cancel_outer boolean default false,cancel_finalizer boolean default false,
@@ -222,13 +229,12 @@ create temp table gateway_no_send as select
 grant all on gateway_evidence to authenticated;
 grant select on gateway_boundaries,gateway_no_send to authenticated;
 
--- Broad UI patch: every requested value is equal AFTER typed population. This
--- is the expected RED on baseline: two class updates, four reads, three full
--- validations. Keep both explicit assertion calls and the fresh finalizer.
+-- An explicit, unchanged schedule plan still requires verified source equality.
+-- Keep the historical strict assertion, proof reuse and fresh-finalizer budgets.
 select pg_temp.gateway_reset('wide typed no-op');
 insert into gateway_evidence values('signal-before',to_jsonb((select change_sequence from public.timetable_invalidation_signals where id='operating')));
 set local role authenticated;
-insert into gateway_evidence values('wide',public.update_class_operational_v1(pg_temp.gid(101),pg_temp.gateway_patch(101),pg_temp.gid(501)));
+insert into gateway_evidence values('wide',public.update_class_operational_v1(pg_temp.gid(101),pg_temp.gateway_strict_patch(101),pg_temp.gid(501),(select schedule_plan from public.classes where id=pg_temp.gid(101))));
 set local role postgres;
 insert into gateway_evidence values('original-baseline',(select reference from dashboard_private.timetable_operating_write_baselines where transaction_id=txid_current()));
 select is(pg_temp.gateway_counts()->>'updates','1','unchanged wide UI close performs only the nested status UPDATE');
@@ -260,7 +266,7 @@ select pg_temp.gateway_reset('outer replay');
 set local role authenticated;
 select is(public.update_class_operational_v1(pg_temp.gid(101),
  -- A replay uses the exact original producer patch, including string numbers.
- pg_temp.gateway_patch(101),pg_temp.gid(501)),(select v from gateway_evidence where k='wide'),
+ pg_temp.gateway_strict_patch(101),pg_temp.gid(501),(select schedule_plan from public.classes where id=pg_temp.gid(101))),(select v from gateway_evidence where k='wide'),
  'same actor/key/payload returns the complete original outer receipt');
 select throws_ok($q$select public.update_class_operational_v1(pg_temp.gid(101),'{"status":"종강","name":"different"}',pg_temp.gid(501))$q$,
  '22023','idempotency_key_reused','changed close payload cannot reuse an outer receipt key');
@@ -273,8 +279,8 @@ set local role authenticated;
 select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(102),'{"status":"종강"}',pg_temp.gid(502))$q$,'status-only close succeeds');
 set local role postgres;
 select pg_temp.gateway_flush();
-select is(pg_temp.gateway_counts(),'{"reads":3,"validations":2,"assertions":2,"updates":1}'::jsonb,
- 'status-only close retains the same narrow no-op budget');
+select is(pg_temp.gateway_counts(),'{"reads":0,"validations":0,"assertions":0,"updates":1}'::jsonb,
+ 'status-only close and its deferred boundary perform no full timetable work');
 
 select pg_temp.gateway_reset('equal legacy expected plan');
 set local role authenticated;
@@ -292,8 +298,8 @@ select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(108),pg
  'wide close accepts explicitly null fields already null in the locked row');
 set local role postgres;
 select pg_temp.gateway_flush();
-select is(pg_temp.gateway_counts(),'{"reads":3,"validations":2,"assertions":2,"updates":1}'::jsonb,
- 'null-safe typed equality also avoids the duplicate update');
+select is(pg_temp.gateway_counts(),'{"reads":0,"validations":0,"assertions":0,"updates":1}'::jsonb,
+ 'wide null-safe and numeric typed equality avoids both redundant UPDATE and all full timetable work');
 
 -- The initially authorized actor changes after the inner close assertion.
 -- Both actors are administrators, so the ordinary full path remains valid;
@@ -301,7 +307,7 @@ select is(pg_temp.gateway_counts(),'{"reads":3,"validations":2,"assertions":2,"u
 select pg_temp.gateway_reset('changed actor context');
 update gateway_probe set shift_actor_after_inner=true;
 set local role authenticated;
-select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(103),pg_temp.gateway_patch(103),pg_temp.gid(503))$q$,
+select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(103),pg_temp.gateway_strict_patch(103),pg_temp.gid(503),(select schedule_plan from public.classes where id=pg_temp.gid(103)))$q$,
  'a changed authorized actor takes the ordinary full validation path');
 set local role postgres;
 select pg_temp.gateway_flush();
@@ -336,7 +342,7 @@ set local role postgres;
 select pg_temp.gateway_flush();
 select pg_temp.gateway_reset('nested receipt replay');
 set local role authenticated;
-select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(105),'{"status":"종강"}',pg_temp.gid(505))$q$,
+select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(105),pg_temp.gateway_strict_patch(105),pg_temp.gid(505),(select schedule_plan from public.classes where id=pg_temp.gid(105)))$q$,
  'gateway still accepts an existing nested close receipt');
 set local role postgres;
 select is(pg_temp.gateway_counts()->>'validations','2','nested close replay and outer boundary still invoke the full validator');
@@ -410,7 +416,7 @@ set local role postgres;
 create function pg_temp.gateway_cancel(n int,key int,flush boolean) returns jsonb language plpgsql as $$
 declare code text;message text;
 begin
- perform public.update_class_operational_v1(pg_temp.gid(n),pg_temp.gateway_patch(n),pg_temp.gid(key));
+ perform public.update_class_operational_v1(pg_temp.gid(n),pg_temp.gateway_strict_patch(n),pg_temp.gid(key),(select schedule_plan from public.classes where id=pg_temp.gid(n)));
  if flush then perform pg_temp.gateway_flush();end if;
  return jsonb_build_object('code','00000');
 exception when query_canceled then
@@ -438,7 +444,7 @@ select is(pg_temp.gateway_state(),(select v from gateway_evidence where k='final
  'deferred cancellation rolls back the complete gateway operation');
 select pg_temp.gateway_reset('retry original canceled key');
 set local role authenticated;
-select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(110),pg_temp.gateway_patch(110),pg_temp.gid(510))$q$,
+select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(110),pg_temp.gateway_strict_patch(110),pg_temp.gid(510),(select schedule_plan from public.classes where id=pg_temp.gid(110)))$q$,
  'a canceled close can retry the same original key and payload successfully');
 set local role postgres;
 select pg_temp.gateway_flush();
@@ -451,7 +457,7 @@ select pg_temp.gateway_reset('changed original baseline');
 update gateway_probe set replace_baseline_after_inner=true;
 insert into gateway_evidence values('baseline-drift-before',pg_temp.gateway_state());
 set local role authenticated;
-select throws_ok($q$select public.update_class_operational_v1(pg_temp.gid(117),pg_temp.gateway_patch(117),pg_temp.gid(517))$q$,
+select throws_ok($q$select public.update_class_operational_v1(pg_temp.gid(117),pg_temp.gateway_strict_patch(117),pg_temp.gid(517),(select schedule_plan from public.classes where id=pg_temp.gid(117)))$q$,
  '23P01','timetable_resource_conflict','outer assertion revalidates when its original baseline binding changes');
 set local role postgres;
 select is(pg_temp.gateway_state(),(select v from gateway_evidence where k='baseline-drift-before'),
@@ -460,7 +466,7 @@ select is(pg_temp.gateway_state(),(select v from gateway_evidence where k='basel
 -- The deferred validator must read the final state even after a proved no-op
 -- outer boundary. A subsequent direct writer can introduce a real conflict.
 create function pg_temp.gateway_then_conflict() returns void language plpgsql as $$begin
- perform public.update_class_operational_v1(pg_temp.gid(111),pg_temp.gateway_patch(111),pg_temp.gid(511));
+ perform public.update_class_operational_v1(pg_temp.gid(111),pg_temp.gateway_strict_patch(111),pg_temp.gid(511),(select schedule_plan from public.classes where id=pg_temp.gid(111)));
  update public.classes set schedule='월 11:00-12:00' where id=pg_temp.gid(113);
  perform pg_temp.gateway_flush();
 end$$;
@@ -484,7 +490,7 @@ select is(pg_temp.gateway_counts(),'{"reads":2,"validations":1,"assertions":0,"u
 select pg_temp.gateway_reset('intervening operating statement');
 update gateway_probe set touch_operating_after_inner=true;
 set local role authenticated;
-select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(119),pg_temp.gateway_patch(119),pg_temp.gid(519))$q$,
+select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(119),pg_temp.gateway_strict_patch(119),pg_temp.gid(519),(select schedule_plan from public.classes where id=pg_temp.gid(119)))$q$,
  'intervening harmless operating writer preserves normal class-close behavior');
 set local role postgres;
 select pg_temp.gateway_flush();
@@ -562,7 +568,7 @@ select is(pg_temp.gateway_counts(),'{"reads":3,"validations":2,"assertions":1,"u
 select pg_temp.gateway_reset('identity statement between close assertions');
 update gateway_probe set touch_identity_after_inner='classes';
 set local role authenticated;
-select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(407),pg_temp.gateway_patch(407),pg_temp.gid(907))$q$,
+select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(407),pg_temp.gateway_strict_patch(407),pg_temp.gid(907),(select schedule_plan from public.classes where id=pg_temp.gid(407)))$q$,
  'class identity statement after inner close retains the ordinary gateway path');
 set local role postgres;
 select pg_temp.gateway_flush();
@@ -571,7 +577,7 @@ select is(pg_temp.gateway_counts(),'{"reads":4,"validations":3,"assertions":2,"u
 select pg_temp.gateway_reset('teacher identity statement between close assertions');
 update gateway_probe set touch_identity_after_inner='teacher_catalogs';
 set local role authenticated;
-select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(408),pg_temp.gateway_patch(408),pg_temp.gid(908))$q$,
+select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(408),pg_temp.gateway_strict_patch(408),pg_temp.gid(908),(select schedule_plan from public.classes where id=pg_temp.gid(408)))$q$,
  'teacher identity statement after inner close retains the ordinary gateway path');
 set local role postgres;
 select pg_temp.gateway_flush();
@@ -580,7 +586,7 @@ select is(pg_temp.gateway_counts(),'{"reads":4,"validations":3,"assertions":2,"u
 select pg_temp.gateway_reset('classroom identity statement between close assertions');
 update gateway_probe set touch_identity_after_inner='classroom_catalogs';
 set local role authenticated;
-select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(409),pg_temp.gateway_patch(409),pg_temp.gid(909))$q$,
+select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(409),pg_temp.gateway_strict_patch(409),pg_temp.gid(909),(select schedule_plan from public.classes where id=pg_temp.gid(409)))$q$,
  'classroom identity statement after inner close retains the ordinary gateway path');
 set local role postgres;
 select pg_temp.gateway_flush();
@@ -591,7 +597,7 @@ select pg_temp.gateway_reset('timezone context shift');
 update gateway_probe set shift_timezone_after_inner=true;
 insert into gateway_evidence values('timezone-before',pg_temp.gateway_state());
 set local role authenticated;
-select throws_ok($q$select public.update_class_operational_v1(pg_temp.gid(411),pg_temp.gateway_patch(411),pg_temp.gid(911))$q$,
+select throws_ok($q$select public.update_class_operational_v1(pg_temp.gid(411),pg_temp.gateway_strict_patch(411),pg_temp.gid(911),(select schedule_plan from public.classes where id=pg_temp.gid(411)))$q$,
  '55000','audit_chain_continuity_invalid',
  'TimeZone shift retains the ordinary outer UPDATE audit rejection instead of reusing its prior context');
 set local role postgres;
@@ -601,7 +607,7 @@ select set_config('TimeZone',(select timezone from gateway_settings),true);
 select pg_temp.gateway_reset('datestyle context shift');
 update gateway_probe set shift_datestyle_after_inner=true;
 set local role authenticated;
-select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(412),pg_temp.gateway_patch(412),pg_temp.gid(912))$q$,
+select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(412),pg_temp.gateway_strict_patch(412),pg_temp.gid(912),(select schedule_plan from public.classes where id=pg_temp.gid(412)))$q$,
  'DateStyle shift after inner close preserves ordinary validation');
 set local role postgres;
 select pg_temp.gateway_flush();
@@ -628,7 +634,7 @@ select ok(exists(select 1 from jsonb_array_elements(dashboard_private.read_timet
  'unrelated retained makeup fixture has real resolved historical occupancy');
 select pg_temp.gateway_reset('global legacy makeup');
 set local role authenticated;
-select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(402),pg_temp.gateway_patch(402),pg_temp.gid(902))$q$,
+select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(402),pg_temp.gateway_strict_patch(402),pg_temp.gid(902),(select schedule_plan from public.classes where id=pg_temp.gid(402)))$q$,
  'unrelated legacy makeup retains normal close behavior');
 set local role postgres;
 select pg_temp.gateway_flush();
@@ -638,7 +644,7 @@ update public.classes set schedule_plan=jsonb_set(schedule_plan,'{sessions,0,sch
 select pg_temp.gateway_flush();
 select pg_temp.gateway_reset('empty primary makeup state');
 set local role authenticated;
-select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(403),pg_temp.gateway_patch(403),pg_temp.gid(903))$q$,
+select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(403),pg_temp.gateway_strict_patch(403),pg_temp.gid(903),(select schedule_plan from public.classes where id=pg_temp.gid(403)))$q$,
  'empty primary scheduleState with secondary makeup still closes normally');
 set local role postgres;
 select pg_temp.gateway_flush();
@@ -650,7 +656,7 @@ set reference=dashboard_private.read_timetable_operating_reference_v1() where tr
 select pg_temp.gateway_flush();
 select pg_temp.gateway_reset('global malformed legacy history');
 set local role authenticated;
-select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(404),pg_temp.gateway_patch(404),pg_temp.gid(904))$q$,
+select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(404),pg_temp.gateway_strict_patch(404),pg_temp.gid(904),(select schedule_plan from public.classes where id=pg_temp.gid(404)))$q$,
  'retained malformed history keeps normal close semantics');
 set local role postgres;
 select pg_temp.gateway_flush();
@@ -676,7 +682,7 @@ select ok(exists(select 1 from jsonb_array_elements(dashboard_private.read_timet
  'normalized slot NULL UUIDs really resolve through known unique snapshot names');
 select pg_temp.gateway_reset('global normalized slot fallback');
 set local role authenticated;
-select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(405),pg_temp.gateway_patch(405),pg_temp.gid(905))$q$,
+select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(405),pg_temp.gateway_strict_patch(405),pg_temp.gid(905),(select schedule_plan from public.classes where id=pg_temp.gid(405)))$q$,
  'known normalized name fallback retains normal unrelated close behavior');
 set local role postgres;
 select pg_temp.gateway_flush();
@@ -699,7 +705,7 @@ select ok(exists(select 1 from jsonb_array_elements(dashboard_private.read_timet
  'normalized session NULL UUIDs really resolve through known unique snapshot names');
 select pg_temp.gateway_reset('global normalized session fallback');
 set local role authenticated;
-select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(410),pg_temp.gateway_patch(410),pg_temp.gid(910))$q$,
+select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(410),pg_temp.gateway_strict_patch(410),pg_temp.gid(910),(select schedule_plan from public.classes where id=pg_temp.gid(410)))$q$,
  'known normalized session fallback retains normal unrelated close behavior');
 set local role postgres;
 select pg_temp.gateway_flush();
