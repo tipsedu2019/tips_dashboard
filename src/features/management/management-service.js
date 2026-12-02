@@ -1752,8 +1752,11 @@ export function createManagementService(options = {}) {
         generateId,
         candidateMembershipContext: options.candidateMembershipContext,
       };
+      // A bulk status change owns only status, not stale schedule or metadata
+      // copied from the list. Send a genuinely remove-only close to the server.
+      const bulkCloseOnly = options.preserveTextbooks && trimText(record.status) === ARCHIVED_CLASS_STATUS;
       let scheduleOwnership = options.scheduleOwnership;
-      if (options.resolveScheduleOwnership) {
+      if (options.resolveScheduleOwnership && !bulkCloseOnly) {
         const { data: defaults, error } = await client.rpc("get_class_schedule_defaults_v1", {
           p_class_id: trimText(record.id),
         }).abortSignal(AbortSignal.timeout(8_000)).retry(false);
@@ -1763,9 +1766,11 @@ export function createManagementService(options = {}) {
         }
         scheduleOwnership = defaults.storageMode === "normalized" ? "normalized" : undefined;
       }
-      const payload = scheduleOwnership === "normalized"
-        ? buildClassMetadataPayload(record, payloadOptions)
-        : buildClassPayload(record, payloadOptions);
+      const payload = bulkCloseOnly
+        ? { id: trimText(record.id), status: ARCHIVED_CLASS_STATUS }
+        : scheduleOwnership === "normalized"
+          ? buildClassMetadataPayload(record, payloadOptions)
+          : buildClassPayload(record, payloadOptions);
       const operationalFields = ["status", "teacher", "teacherName", "teacher_name", "schedule", "room", "classroom"];
       if (operationalFields.some((key) => Object.hasOwn(record, key))) {
         const patch = stripPayloadFields(payload, ["id", "student_ids", "waitlist_ids"]);

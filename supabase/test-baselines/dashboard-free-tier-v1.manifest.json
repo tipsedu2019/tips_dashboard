@@ -1024,6 +1024,11 @@
       "fileName": "20261130140001_validate_makeup_approval_actor_binding.sql",
       "status": "final",
       "sha256": "f0e918883c4962429b29afc418271a4505e319550c3d2ad34a73febaf745cffc"
+    },
+    {
+      "fileName": "20261202130000_class_close_remove_only_validation.sql",
+      "status": "final",
+      "sha256": "a99c6e09e9346f3cd0b1b4c355763f11459d1301d29963f8b477e0fc29b0d027"
     }
   ]
 }

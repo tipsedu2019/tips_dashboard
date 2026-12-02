@@ -366,9 +366,15 @@ rollback to german_dates;release german_dates;
 set local datestyle='ISO, MDY';
 
 -- Separate semantic instrumentation verifies actual RPC boundaries, never a
--- timed benchmark. Both assertions and fresh deferred validation remain real.
+-- timed benchmark. An earlier strict timetable write makes close retain both
+-- assertions and fresh deferred validation, even for a status-only payload.
 savepoint real_public_close;
 create temp table rpc_counts_before as select pg_temp.guard_counts() n;
+set local role authenticated;
+update public.teacher_catalogs set id=id where id=pg_temp.hid(101);
+reset role;
+select is((select count(*) from dashboard_private.timetable_operating_write_baselines where transaction_id=txid_current() and ready),
+ 1::bigint,'the earlier strict writer captures a baseline before the gateway');
 set local role authenticated;
 create temp table rpc_close as select public.update_class_operational_v1(pg_temp.hid(301),'{"status":"종강"}',pg_temp.hid(701)) value;
 reset role;
@@ -404,6 +410,37 @@ select is((select count(*) from dashboard_private.class_schedule_mutation_receip
 rollback to real_public_close;release real_public_close;
 select is((select count(*) from dashboard_private.class_schedule_mutation_receipts where actor_profile_id=pg_temp.hid(901)),0::bigint,'rollback removes real inner and outer receipts');
 select is((select status from public.classes where id=pg_temp.hid(301)),'수강','rollback restores original open class');
+
+-- On the same normalized target, a status-only close with no prior strict
+-- work must perform zero timetable validation, including any deferred work.
+savepoint pure_public_close;
+create temp table pure_counts_before as select pg_temp.guard_counts() n;
+create temp table pure_class_before as select to_jsonb(c) row from public.classes c where id=pg_temp.hid(301);
+set local role authenticated;
+create temp table pure_close as select public.update_class_operational_v1(pg_temp.hid(301),'{"status":"종강"}',pg_temp.hid(703)) value;
+reset role;
+select is(pg_temp.guard_counts(),(select n from pure_counts_before),'pure close invokes no timetable reader, validator or assertion');
+select is((select count(*) from dashboard_private.timetable_operating_write_baselines where transaction_id=txid_current()),
+ 0::bigint,'pure close never captures an operating baseline');
+select is((select count(*) from dashboard_private.timetable_close_validation_proofs where transaction_id=txid_current()),
+ 0::bigint,'pure close never leaves a one-use validation proof');
+select is((select to_jsonb(c)-array['status','closed_at','closed_by','updated_at'] from public.classes c where id=pg_temp.hid(301)),
+ (select row-array['status','closed_at','closed_by','updated_at'] from pure_class_before),'pure close preserves normalized schedule and all unrelated class fields');
+select is((select status from public.classes where id=pg_temp.hid(301)),'종강','pure close updates the normalized class status');
+select ok((select closed_at is not null and closed_by=pg_temp.hid(901) from public.classes where id=pg_temp.hid(301)),
+ 'pure close records the expected actor and closing time');
+set constraints all immediate;set constraints all deferred;
+select is(pg_temp.guard_counts(),(select n from pure_counts_before),'pure close has no deferred timetable work');
+set local role authenticated;
+create temp table pure_replay as select public.update_class_operational_v1(pg_temp.hid(301),'{"status":"종강"}',pg_temp.hid(703)) value;
+reset role;
+select is((select value from pure_replay),(select value from pure_close),'pure close replays the exact response');
+select is(pg_temp.guard_counts(),(select n from pure_counts_before),'pure close and replay retain the zero-validation budget');
+select is((select count(*) from dashboard_private.class_schedule_mutation_receipts where actor_profile_id=pg_temp.hid(901) and request_key=pg_temp.hid(703)),
+ 2::bigint,'pure close and replay retain exactly the inner and outer receipts');
+rollback to pure_public_close;release pure_public_close;
+select is((select count(*) from dashboard_private.class_schedule_mutation_receipts where actor_profile_id=pg_temp.hid(901)),0::bigint,'rollback removes both pure-close receipts');
+select is((select status from public.classes where id=pg_temp.hid(301)),'수강','rollback restores the class after pure close');
 
 -- Legacy future exposure is deliberately arranged as grandfathered conflicting
 -- occupancy. Only fixture arrangement advances its baseline; tested writes do
