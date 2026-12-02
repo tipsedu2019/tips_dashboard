@@ -264,10 +264,13 @@ test("management metadata failures settle without discarding a loaded page", asy
   assert.equal(metadata.error.message, "stats unavailable");
 });
 
-test("same-scope class reads with different caller signals keep independent in-flight transports", async () => {
+async function assertIndependentInitialClassTransports(callerOrder) {
   const calls = [];
   const requestSignals = [];
   const listGates = [deferred(), deferred()];
+  const defaultPeriodGates = [deferred(), deferred()];
+  const listStarted = [deferred(), deferred()];
+  let defaultPeriodCallCount = 0;
   let listCallCount = 0;
   const defaultPeriodId = "30000000-0000-4000-8000-000000000003";
   const client = {
@@ -283,7 +286,12 @@ test("same-scope class reads with different caller signals keep independent in-f
               ? { data: { periods: [] }, error: null }
               : null;
       if (!result) throw new Error(`unexpected rpc ${name}`);
-      const pending = name === "list_management_page_v1" ? listGates[listCallCount++] : null;
+      const listIndex = name === "list_management_page_v1" ? listCallCount++ : null;
+      const pending = listIndex !== null
+        ? listGates[listIndex]
+        : name === "get_management_default_class_period_v1"
+          ? defaultPeriodGates[defaultPeriodCallCount++]
+          : null;
       return {
         abortSignal(signal) {
           requestSignals.push({ name, signal });
@@ -291,6 +299,7 @@ test("same-scope class reads with different caller signals keep independent in-f
         },
         retry(value) {
           calls.push(["retry", value]);
+          if (listIndex !== null) listStarted[listIndex].resolve();
           return pending ? pending.promise.then(() => result) : Promise.resolve(result);
         },
       };
@@ -306,8 +315,11 @@ test("same-scope class reads with different caller signals keep independent in-f
 
   const first = service.loadInitialPage({ kind: "classes", filters, cursor: null, limit: 10, signal: firstController.signal });
   const second = service.loadInitialPage({ kind: "classes", filters, cursor: null, limit: 10, signal: secondController.signal });
-  for (let attempt = 0; attempt < 20 && calls.filter(([name]) => name === "list_management_page_v1").length !== 2; attempt += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(defaultPeriodCallCount, 2);
+  // Resolve each caller's period lookup and let its list transport start before releasing the next.
+  for (const [transportIndex, callerIndex] of callerOrder.entries()) {
+    defaultPeriodGates[callerIndex].resolve();
+    await listStarted[transportIndex].promise;
   }
 
   assert.equal(calls.filter(([name]) => name === "list_management_page_v1").length, 2);
@@ -321,9 +333,17 @@ test("same-scope class reads with different caller signals keep independent in-f
   await firstCancelled;
   assert.equal(primarySignals.filter(({ signal }) => signal.aborted).length, 3);
   assert.equal(primarySignals.filter(({ signal }) => !signal.aborted).length, 3);
+  const listSignals = primarySignals.filter(({ name }) => name === "list_management_page_v1");
+  assert.equal(listSignals[callerOrder.indexOf(0)].signal.aborted, true);
+  assert.equal(listSignals[callerOrder.indexOf(1)].signal.aborted, false);
   for (const gate of listGates) gate.resolve();
   const current = await second;
-  assert.deepEqual(current.page.rows, [{ id: "class-2" }], "one cancelled consumer must not cancel another");
+  assert.deepEqual(current.page.rows, [{ id: `class-${callerOrder.indexOf(1) + 1}` }], "one cancelled consumer must not cancel another");
+}
+
+test("same-scope class reads with different caller signals keep independent in-flight transports", async (t) => {
+  await t.test("first caller starts list first", () => assertIndependentInitialClassTransports([0, 1]));
+  await t.test("second caller starts list first", () => assertIndependentInitialClassTransports([1, 0]));
 });
 
 test("canonical class replay gives a new caller independently cancellable metadata", async () => {
