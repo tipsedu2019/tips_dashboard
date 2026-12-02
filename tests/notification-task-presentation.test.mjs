@@ -5,10 +5,7 @@ const presentationUrl = new URL(
   "../src/features/notifications/server/presentation/task-notification-presentation.ts",
   import.meta.url,
 )
-const adapterUrl = new URL(
-  "../src/features/notifications/server/adapters/tasks-notification-adapter.ts",
-  import.meta.url,
-)
+const registryUrl = new URL("../src/features/notifications/server/notification-workflow-registry.ts", import.meta.url)
 
 const UUID = "71000000-0000-4000-8000-000000000001"
 const OCCURRED_AT = "2026-08-03T01:00:00.000Z"
@@ -216,46 +213,9 @@ test("기존 template이 새 변수를 요청하지 않으면 additive snapshot 
   )
 })
 
-test("tasks adapter는 확정된 단체방 목적지에서 presentation context를 실제로 합친다", async () => {
-  const { tasksNotificationAdapter } = await import(adapterUrl)
-  const eventKey = "task.due_changed"
-  const payload = input(eventKey, {
-    current_assignee_name: null,
-    before_due_at: null,
-    after_due_at: "2026-08-07T08:00:00.000Z",
-  }, []).payload
-  const context = await tasksNotificationAdapter.buildRenderContext({
-    eventId: UUID,
-    workflowKey: "tasks",
-    eventKey,
-    sourceType: "ops_task_event",
-    sourceId: UUID,
-    sourceRevision: null,
-    payloadSchemaVersion: 1,
-    payload,
-    rule: {
-      ruleId: UUID,
-      ruleRevision: "1",
-      templateId: UUID,
-      audienceKey: "management_team",
-      channelKey: "google_chat",
-      connectionKey: "google_chat.management",
-      ruleVariantKey: "immediate",
-    },
-    scheduledFor: OCCURRED_AT,
-    targetGeneration: "0",
-    target: {
-      targetKind: "connection",
-      targetKey: "connection:google_chat.management",
-      targetProfileId: null,
-      connectionKey: "google_chat.management",
-      targetSnapshot: { connection_key: "google_chat.management" },
-    },
-    requestedContextKeys: ["task_title", "before_schedule", "after_schedule", "progress_line"],
-  })
-
-  assert.equal(context.task_title, "2학기 수학 교재 주문")
-  assert.equal(context.before_schedule, "일정 없음")
-  assert.equal(context.after_schedule, "8월 7일(금)")
-  assert.equal(context.progress_line, "[진행] 관리팀의 변경 일정 확인을 기다리고 있어요.")
+test("historical task presentation does not register an active task adapter", async () => {
+  const { getNotificationWorkflowAdapter } = await import(registryUrl.href)
+  assert.equal(getNotificationWorkflowAdapter("tasks"), null)
+  assert.equal(getNotificationWorkflowAdapter("word_retests")?.workflowKey, "word_retests")
+  assert.equal(getNotificationWorkflowAdapter("makeup_requests")?.workflowKey, "makeup_requests")
 })

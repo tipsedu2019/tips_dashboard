@@ -22,7 +22,7 @@ const identityKey = ({ workflowKey, eventKey, audienceKey, channelKey, ruleVaria
   [workflowKey, eventKey, audienceKey, channelKey, ruleVariantKey].join("|")
 
 const EXPECTED_IDENTITIES = coverageFixture.ruleGroups
-  .filter((group) => group.scopeState === "in_scope" && group.workflowKey !== "approvals")
+  .filter((group) => group.scopeState === "in_scope" && !["tasks", "approvals"].includes(group.workflowKey))
   .flatMap((group) => group.eventKeys.flatMap((eventKey) => (
     group.cells.flatMap((cell) => cell.ruleVariantKeys.map((ruleVariantKey) => ({
       workflowKey: group.workflowKey,
@@ -36,7 +36,7 @@ const EXPECTED_IDENTITIES = coverageFixture.ruleGroups
   .sort((left, right) => identityKey(left).localeCompare(identityKey(right)))
 
 const EXPECTED_IDENTITY_KEYS = EXPECTED_IDENTITIES.map(identityKey)
-const EXPECTED_IDENTITY_COUNT = 164
+const EXPECTED_IDENTITY_COUNT = 124
 
 test("preview fixture runner는 전체 in-scope identity를 exact content와 단일 destination으로 독립 비교한다", async () => {
   const originalFetch = globalThis.fetch
@@ -125,12 +125,8 @@ test("preview fixture runner는 전체 in-scope identity를 exact content와 단
     assert.match(first.manifest.digest, /^[a-f0-9]{64}$/)
     assert.equal(runner.verifyNotificationShadowPreviewManifest(first), true)
 
-    const taskCycle = first.cycles.find((cycle) => cycle.identity.eventKey === "task.created")
-    assert.ok(taskCycle, "할 일 legacy custom preview 증거가 필요합니다")
-    assert.equal(taskCycle.comparison.matched, true)
-    assert.equal(taskCycle.recordedLegacyIntents, 1)
-    assert.equal(taskCycle.externalRequests, 0)
-    assert.equal(taskCycle.databaseOperations, 0)
+    assert.equal(runner.NOTIFICATION_SHADOW_PREVIEW_SCOPES.includes("tasks"), false)
+    assert.equal(first.cycles.some((cycle) => cycle.identity.workflowKey === "tasks"), false)
 
     const wordRetestCycle = first.cycles.find((cycle) => cycle.identity.eventKey === "word_retest.created")
     assert.ok(wordRetestCycle, "단어 재시험 legacy custom preview 증거가 필요합니다")
@@ -151,7 +147,7 @@ test("canonical target가 변하면 독립 legacy 결과와의 불일치를 탐�
     runner.runNotificationShadowPreviewFixtures({
       getAdapter(workflowKey) {
         const adapter = registry.getNotificationWorkflowAdapter(workflowKey)
-        if (workflowKey !== "tasks" || !adapter) return adapter
+        if (workflowKey !== "word_retests" || !adapter) return adapter
         return {
           ...adapter,
           async resolveTargets(input) {
@@ -167,7 +163,7 @@ test("canonical target가 변하면 독립 legacy 결과와의 불일치를 탐�
         }
       },
     }),
-    /notification_shadow_preview_mismatch:tasks/,
+    /notification_shadow_preview_mismatch:word_retests/,
   )
 })
 
@@ -177,14 +173,14 @@ test("canonical seed 템플릿만 drift하면 legacy 선언과의 불일치를 �
   await assert.rejects(
     runner.runNotificationShadowPreviewFixtures({
       canonicalTemplateTransform(template, scopeKey) {
-        if (scopeKey !== "tasks") return template
+        if (scopeKey !== "word_retests") return template
         return {
           ...template,
           titleTemplate: `${template.titleTemplate} [canonical-drift]`,
         }
       },
     }),
-    /notification_shadow_preview_mismatch:tasks/,
+    /notification_shadow_preview_mismatch:word_retests/,
   )
 })
 
@@ -194,7 +190,7 @@ test("legacy 체크섬 입력만 drift하면 렌더 결과가 같아도 불일�
   await assert.rejects(
     runner.runNotificationShadowPreviewFixtures({
       legacyTemplateTransform(template, scopeKey) {
-        if (scopeKey !== "tasks") return template
+        if (scopeKey !== "word_retests") return template
         return {
           ...template,
           allowedVariables: [
@@ -204,7 +200,7 @@ test("legacy 체크섬 입력만 drift하면 렌더 결과가 같아도 불일�
         }
       },
     }),
-    /notification_shadow_preview_mismatch:tasks/,
+    /notification_shadow_preview_mismatch:word_retests/,
   )
 })
 

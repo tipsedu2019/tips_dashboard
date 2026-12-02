@@ -1,6 +1,7 @@
 import { withReadDeadline } from "../../lib/read-deadline.ts";
 import { createTimetableOperationalMutation } from "../academic/timetable-operational-service.ts";
 import { createClassCloseConfirmation, isUncertainClassWrite } from "./class-close-confirmation.ts";
+import { withClassCloseWriteDeadline } from "./class-close-write-deadline.ts";
 import { buildClassTextbookUsage } from "./class-textbook-usage.ts";
 import { supabase as sharedSupabase, supabaseConfigError } from "../../lib/supabase.ts";
 import {
@@ -1768,12 +1769,23 @@ export function createManagementService(options = {}) {
       const operationalFields = ["status", "teacher", "teacherName", "teacher_name", "schedule", "room", "classroom"];
       if (operationalFields.some((key) => Object.hasOwn(record, key))) {
         const patch = stripPayloadFields(payload, ["id", "student_ids", "waitlist_ids"]);
+        if (options.preserveTextbooks) {
+          // A bulk status edit does not own textbook fields, even if the list row contains them.
+          delete patch.textbook_ids;
+          delete patch.textbook_usage;
+        }
         const body = JSON.stringify({ classId: payload.id, patch });
         const requestKey = options.requestKey || operationalRequestKeys.get(body) || generateId();
         operationalRequestKeys.set(body, requestKey);
         const action = createTimetableOperationalMutation({ requestKey,
-          rpc: (_name, args) => client.rpc("update_class_operational_v1", args)
-            .abortSignal(AbortSignal.timeout(8_000)).retry(false), refresh: () => refreshPublicClassesCache("class") });
+          rpc: (_name, args) => {
+            const deadline = AbortSignal.timeout(8_000);
+            const write = () => client.rpc("update_class_operational_v1", args)
+              .abortSignal(deadline).retry(false);
+            return patch.status === ARCHIVED_CLASS_STATUS
+              ? withClassCloseWriteDeadline(write, deadline)
+              : write();
+          }, refresh: () => refreshPublicClassesCache("class") });
         let outcome;
         try {
           outcome = await action.save({ classId: payload.id, patch });

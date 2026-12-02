@@ -4,16 +4,13 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js"
 import {
   applyMakeupRequestToSchedulePlan,
   buildMakeupCalendarDrafts,
-  buildRoomAvailability,
   extractMakeupCalendarMeta,
   hasMakeupPart,
   normalizeMakeupSlots,
-  type MakeupEffectiveSchedule,
 } from "@/features/makeup-requests/makeup-request-model.js"
 import { buildAcademicEventMutationPayload } from "@/features/operations/academic-event-utils.js"
 import { attemptMakeupApprovalReplay } from "@/features/makeup-requests/makeup-approval-replay.js"
 import { buildLegacyMakeupApprovalPlan } from "@/features/makeup-requests/makeup-approval-plan.js"
-import { readMakeupEffectiveSchedule } from "@/features/makeup-requests/makeup-effective-occupancy"
 
 export const runtime = "nodejs"
 
@@ -131,7 +128,7 @@ async function buildApprovalEffects(client: SupabaseClient, requestRow: JsonReco
       teacher = isRecord(teacherResult.data) ? teacherResult.data : null
       classrooms = asArray(roomResult.data).filter(isRecord)
     }
-    schedulePlanAfter = buildLegacyMakeupApprovalPlan(schedulePlanBefore, requestRow, { teacher, classrooms })
+    schedulePlanAfter = buildLegacyMakeupApprovalPlan(schedulePlanBefore, requestRow, { teacher, classrooms, pendingRequestUpdatedAt: text(requestRow.updated_at) })
   }
   const calendarDrafts = buildMakeupCalendarDrafts(requestRow)
   const calendarEvents = calendarDrafts.map((draft) => (
@@ -162,35 +159,6 @@ function assertCurrentSource(requestRow: JsonRecord, classRow: JsonRecord) {
     || text(requestRow.subject) !== text(classRow.subject)
   ) {
     throw new Error("makeup_request_source_changed")
-  }
-}
-
-function assertNoRoomCollision(
-  requestRow: JsonRecord,
-  classes: JsonRecord[],
-  requests: JsonRecord[],
-  academicEvents: JsonRecord[],
-  classrooms: JsonRecord[],
-  effectiveSchedule?: MakeupEffectiveSchedule | null,
-) {
-  if (!hasMakeupPart(requestRow)) return
-  const slots = normalizeMakeupSlots(requestRow, text(requestRow.makeup_classroom))
-  const availability = buildRoomAvailability({
-    classrooms,
-    classes,
-    requests,
-    academicEvents,
-    slots,
-    currentRequestId: text(requestRow.id),
-    subject: text(requestRow.subject),
-    effectiveSchedule,
-  })
-  for (const slot of slots) {
-    const room = text(slot.classroom || requestRow.makeup_classroom)
-    const target = availability.find((item) => item.name === room)
-    if (target && target.collisions.length > 0) {
-      throw new Error("makeup_room_collision")
-    }
   }
 }
 
@@ -269,24 +237,6 @@ export async function POST(request: Request) {
       final_note: note,
     }
     if (!isRefundApproval(eventRows)) {
-      if (hasMakeupPart(requestRow)) {
-        // Keep legacy schedule parsing and pending reservations in the preflight;
-        // locked database guards still make the final concurrency decision.
-        const slots = normalizeMakeupSlots(requestRow, text(requestRow.makeup_classroom))
-        const signal = AbortSignal.any([request.signal, AbortSignal.timeout(8_000)])
-        const { data: context, error: contextError } = await serverClient.rpc("get_makeup_approval_collision_context_v1", {
-          p_slots: slots,
-        }).abortSignal(signal).retry(false)
-        signal.throwIfAborted()
-        if (contextError) throw contextError
-        if (!isRecord(context) || ![context.classes, context.requests, context.academicEvents].every(
-          (rows) => Array.isArray(rows) && rows.every(isRecord),
-        )) throw new Error("makeup_approval_context_invalid")
-        const effectiveSchedule = await readMakeupEffectiveSchedule({ slots, signal,
-          readBatch: (batch) => serverClient.rpc("get_makeup_effective_occupancy_v1", { p_slots: batch }).abortSignal(signal).retry(false),
-        })
-        assertNoRoomCollision(requestRow, context.classes as JsonRecord[], context.requests as JsonRecord[], context.academicEvents as JsonRecord[], [], effectiveSchedule)
-      }
       Object.assign(patch, await buildApprovalEffects(serverClient, requestRow, classRow))
     }
 
@@ -310,6 +260,8 @@ export async function POST(request: Request) {
       ? "보강 강의실 충돌이 있어 승인하지 못했습니다."
       : message === "makeup_request_source_changed"
         ? "신청 후 수업 정보가 변경되어 다시 확인해야 합니다."
+        : message === "makeup_legacy_pair_stale" || message === "makeup_legacy_pair_invalid"
+          ? "기존 휴강·보강 일정과 신청의 연결을 다시 확인해야 합니다. 최신 내용을 불러온 후 확인해 주세요."
         : message === "makeup_lesson_session_stale"
           ? "승인 후 수업 회차가 변경되어 승인 취소할 수 없습니다."
         : "휴보강 승인을 완료하지 못했습니다."

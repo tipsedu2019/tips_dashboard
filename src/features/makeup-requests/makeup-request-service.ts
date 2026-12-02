@@ -642,13 +642,14 @@ async function readMakeupCatalog(table: string, select: string, signal?: AbortSi
 
 /** Form catalogs stay independent of table filters and numbered request rows. */
 export async function loadMakeupFormCatalogs({ signal }: { signal?: AbortSignal } = {}) {
-  const rows = await Promise.all([
+  const [profiles, teachers, classes, lessons, classrooms] = await Promise.all([
     readMakeupCatalog("profiles", "id,email,name,role,login_id,teacher_catalog_id", signal),
     readMakeupCatalog("teacher_catalogs", "id,name,subjects,is_visible,sort_order,profile_id,account_email,dashboard_role", signal),
     readMakeupCatalog("classes", MAKEUP_CLASS_LIST_SELECT, signal),
     readMakeupCatalog("class_lesson_sessions", "id,class_id,session_date,schedule_state", signal),
+    readMakeupCatalog("classroom_catalogs", "id,name,is_visible,subjects,sort_order", signal),
   ])
-  return mapMakeupFormCatalogs(...rows as [Row[], Row[], Row[], Row[]])
+  return { ...mapMakeupFormCatalogs(profiles, teachers, classes, lessons), classrooms }
 }
 
 /** Required collision catalogs must fail explicitly, not become empty optional reads. */

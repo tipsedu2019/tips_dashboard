@@ -76,14 +76,9 @@ function assertInOrder(source, values) {
   }
 }
 
-test("/admin/tasks is a focused team task inbox workspace", async () => {
-  const [pageSource, workspaceSource] = await Promise.all([
-    readSource("src/app/admin/tasks/page.tsx"),
-    readSource("src/features/tasks/ops-task-workspace.tsx"),
-  ]);
-
-  assert.match(pageSource, /<OpsTaskWorkspace workspace="todo" \/>/);
-  assert.doesNotMatch(pageSource, /redirect\(/);
+test("shared workspace retains its task contracts when the standalone route is retired", async () => {
+  const workspaceSource = await readSource("src/features/tasks/ops-task-workspace.tsx");
+  assert.equal(await pathExists("src/app/admin/tasks/page.tsx"), false);
 
   assertIncludesAll(workspaceSource, [
     'type TodoViewKey = "inbox" | "sent" | "completed"',
@@ -739,10 +734,9 @@ test("navigation removes todo queues for every role and preserves operation menu
   const source = await readSource("src/lib/navigation.ts");
   const fullOverviewBlock = source.slice(source.indexOf("const fullOverviewItems"), source.indexOf("const overview: NavGroup"));
   const assistantOverviewBlock = source.slice(
-    source.indexOf("const assistantOverviewItems"),
+    source.indexOf("if (canUseAssistantOperations)"),
     source.indexOf("const fullOverviewItems"),
   );
-  const dashboardIndex = fullOverviewBlock.indexOf('title: "대시보드"');
 
   assertIncludesAll(source, [
     'items: [',
@@ -750,18 +744,12 @@ test("navigation removes todo queues for every role and preserves operation menu
     `{ title: "${ko.transfer}", url: "/admin/transfer", icon: Repeat2 }`,
     `{ title: "${ko.withdrawal}", url: "/admin/withdrawal", icon: UserMinus }`,
     `{ title: "${ko.wordRetest}", url: "/admin/word-retests", icon: SpellCheck }`,
-    'match: "/admin/tasks"',
   ]);
 
-  assert.notEqual(dashboardIndex, -1);
-  assert.doesNotMatch(fullOverviewBlock, /url: "\/admin\/tasks/);
-  assert.doesNotMatch(assistantOverviewBlock, /url: "\/admin\/tasks/);
-  assert.match(
-    fullOverviewBlock,
-    /const fullOverviewItems: NavItem\[\] = \[\s*\{ title: "대시보드", url: "\/admin\/dashboard"/,
-  );
-  assert.doesNotMatch(assistantOverviewBlock, /title: "대시보드"/);
-  assert.ok(fullOverviewBlock.indexOf(`title: "${ko.wordRetest}"`) < fullOverviewBlock.indexOf(`title: "${ko.registration}"`));
+  assert.match(fullOverviewBlock, /const fullOverviewItems: NavItem\[\] = \[\s*\{ title: "등록", url: "\/admin\/registration"/);
+  assert.doesNotMatch(fullOverviewBlock, /url: "\/admin\/(?:tasks|dashboard)"/);
+  assert.doesNotMatch(assistantOverviewBlock, /url: "\/admin\/(?:tasks|dashboard|registration)"/);
+  assert.match(assistantOverviewBlock, /url: "\/admin\/word-retests"/);
   assert.doesNotMatch(source, new RegExp(`title: "${ko.taskbox}"`));
 });
 
@@ -4599,9 +4587,6 @@ test("browser workflow scripts target the operation surfaces", async () => {
 	  ]);
 
   assertIncludesAll(scriptSource, [
-    "/admin/tasks?list=inbox",
-    "/admin/tasks?list=sent",
-    "/admin/tasks?list=completed",
     "/admin/dashboard",
     "/admin/registration",
     "/admin/transfer",
@@ -4622,7 +4607,7 @@ test("browser workflow scripts target the operation surfaces", async () => {
     "/admin/settings/classrooms",
     "/admin/settings/textbook-suppliers",
     "management-students",
-    "dashboard",
+    "dashboard-bookmark",
     "management-classes",
     "management-textbooks",
     "curriculum-planning",
@@ -4714,8 +4699,8 @@ test("browser workflow scripts target the operation surfaces", async () => {
     "ADMIN_ALIAS_PUBLIC_SMOKE_ROUTES",
     "runPublicSmoke",
     'authMode: "public-smoke"',
-    "landing-alias-redirect",
-    "next=%2Fadmin%2Fdashboard",
+    "home-alias-redirect",
+    'expectedReturnPath: "/admin/dashboard"',
     "admin-root-redirect",
     "admin-calendar-alias-redirect",
     "admin-manual-alias-redirect",
@@ -4730,7 +4715,7 @@ test("browser workflow scripts target the operation surfaces", async () => {
     "admin-settings-notifications-redirect",
     "admin-settings-terms-redirect",
     "admin-settings-user-redirect",
-    "protected-tasks-redirect",
+    "protected-registration-detail-redirect",
     "protected-dashboard-redirect",
     "protected-registration-redirect",
     "protected-transfer-redirect",
@@ -4747,7 +4732,7 @@ test("browser workflow scripts target the operation surfaces", async () => {
     "legacy-sign-up-2",
     "legacy-forgot-password-2",
     "expectedSearchIncludes",
-    "next=%2Fadmin%2Ftasks%3FtaskId%3Dmissing-task-for-smoke",
+    "next=%2Fadmin%2Fregistration%3FtaskId%3Dmissing-task-for-smoke",
     "next=%2Fadmin%2Fcalendar",
     "next=%2Fadmin%2Fmanual",
     "next=%2Fadmin%2Fsettings%2Fschools",
@@ -4772,7 +4757,6 @@ test("browser workflow scripts target the operation surfaces", async () => {
     'Todo detail leaked workflow status',
     'teacherButton.innerText()).includes("선생님")',
     'assistantButton.innerText()).includes("조교")',
-    `expectedTexts: ["${ko.todo}", "${ko.inbox}", "${ko.add}"]`,
     `expectedTexts: ["${ko.registration}", "${ko.registration} ${ko.add}"]`,
   ]);
 
