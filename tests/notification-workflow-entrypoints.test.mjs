@@ -11,7 +11,6 @@ async function createEntrypointFixture(t, overrides = {}) {
   const root = await mkdtemp(join(tmpdir(), "notification-entrypoints-"))
   t.after(() => rm(root, { recursive: true, force: true }))
   const files = {
-    "src/app/admin/tasks/page.tsx": '<OpsTaskWorkspace workspace="todo" />',
     "src/app/admin/word-retests/page.tsx": '<OpsTaskWorkspace workspace="word_retest" />',
     "src/app/admin/registration/page.tsx": '<OpsTaskWorkspace workspace="registration" />',
     "src/app/admin/transfer/page.tsx": '<OpsTaskWorkspace workspace="transfer" />',
@@ -43,7 +42,7 @@ async function createEntrypointFixture(t, overrides = {}) {
   return pathToFileURL(`${root}/`)
 }
 
-test("여섯 업무 화면은 공통 설정 surface와 고정 adapter key를 정확히 한 번 사용한다", async () => {
+test("다섯 업무 화면은 공통 설정 surface와 고정 adapter key를 정확히 한 번 사용한다", async () => {
   const verifier = await import(verifierUrl.href)
   const evidence = verifier.NOTIFICATION_WORKFLOW_ENTRYPOINTS.map((entry) => ({
     ...entry,
@@ -52,7 +51,7 @@ test("여섯 업무 화면은 공통 설정 surface와 고정 adapter key를 정
     providerPostCount: 0,
     legacySourceBridgeCount: 0,
   }))
-  assert.equal(verifier.NOTIFICATION_WORKFLOW_ENTRYPOINTS.length, 6)
+  assert.equal(verifier.NOTIFICATION_WORKFLOW_ENTRYPOINTS.length, 5)
   assert.deepEqual(verifier.verifyNotificationWorkflowEntrypoints(evidence), {
     passed: true,
     blockers: [],
@@ -65,13 +64,13 @@ test("설정 열기·저장 evidence에 provider 또는 source bridge가 있으�
     ...entry,
     commonPanelCount: 1,
     routeLocalDialogCount: 0,
-    providerPostCount: entry.workflowKey === "tasks" ? 1 : 0,
+    providerPostCount: entry.workflowKey === "registration" ? 1 : 0,
     legacySourceBridgeCount: entry.workflowKey === "makeup_requests" ? 1 : 0,
   }))
   assert.deepEqual(verifier.verifyNotificationWorkflowEntrypoints(evidence), {
     passed: false,
     blockers: [
-      "settings_provider_call:tasks",
+      "settings_provider_call:registration",
       "settings_legacy_bridge_call:makeup_requests",
     ],
   })
@@ -81,7 +80,7 @@ test("정적 entry-point scan은 provider POST와 route-local 알림 dialog를 �
   const verifier = await import(verifierUrl.href)
   const result = await verifier.scanNotificationWorkflowEntrypoints(new URL("../", import.meta.url))
   assert.deepEqual(result.blockers, [])
-  assert.equal(result.entrypoints.length, 6)
+  assert.equal(result.entrypoints.length, 5)
 
   const script = await readFile(verifierUrl, "utf8")
   assert.match(script, /--base-url/)
@@ -184,7 +183,7 @@ test("runtime request observer는 provider endpoint 호출을 실제로 기록�
     return new Response("{}", { status: 200 })
   })
 
-  await observer.fetch("http://127.0.0.1:3012/admin/tasks")
+  await observer.fetch("http://127.0.0.1:3012/admin/registration")
   await observer.fetch("https://chat.googleapis.com/v1/spaces/example/messages", { method: "POST" })
 
   assert.equal(calls.length, 2)

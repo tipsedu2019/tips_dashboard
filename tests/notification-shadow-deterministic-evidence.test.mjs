@@ -92,6 +92,35 @@ function taskPlan() {
   }
 }
 
+function wordRetestPlan() {
+  const plan = taskPlan()
+  const href = `/admin/word-retests?taskId=${UUIDS.task}`
+  plan.scopeKey = "word_retests"
+  plan.fixture.occurrenceKey = "notification-shadow-deterministic:word-retests:v1"
+  Object.assign(plan.fixture.canonical, {
+    workflowKey: "word_retests",
+    eventKey: "word_retest.assigned",
+  })
+  Object.assign(plan.fixture.canonical.rule, { audienceKey: "secondary_assignee" })
+  Object.assign(plan.fixture.canonical.payload, {
+    secondary_assignee_profile_id: UUIDS.recipient,
+    secondary_assignee_profile_ids: [UUIDS.recipient],
+  })
+  Object.assign(plan.fixture.legacy, {
+    workflowKey: "word_retests",
+    eventKey: "word_retest.assigned",
+    audienceKey: "secondary_assignee",
+    context: {
+      ...plan.fixture.legacy.context,
+      workflow_label: "영어 단어 재시험",
+      event_label: "배정",
+      deep_link: href,
+    },
+    href,
+  })
+  return plan
+}
+
 function taskBatch(batchRequestId, plans = [taskPlan()]) {
   return {
     schemaVersion: 1,
@@ -173,7 +202,7 @@ test("후속 SQL은 새 템플릿 SHA-256과 과거 MD5 자연 비교를 함께 
 
 test("결정적 증거 계산기는 실제 adapter·renderer와 별도 legacy 계산만 반환한다", async () => {
   const evaluator = await import(`${evaluatorUrl.href}?success=${Date.now()}`)
-  const artifact = await evaluator.evaluateNotificationShadowDeterministicPlan(taskPlan())
+  const artifact = await evaluator.evaluateNotificationShadowDeterministicPlan(wordRetestPlan())
 
   assert.deepEqual(Object.keys(artifact).sort(), [
     "canonicalIntents",
@@ -207,7 +236,7 @@ test("결정적 증거 계산기는 실제 adapter·renderer와 별도 legacy �
 
 test("정규 template만 바뀌면 결정적 증거 계산이 실패한다", async () => {
   const evaluator = await import(`${evaluatorUrl.href}?drift=${Date.now()}`)
-  const plan = taskPlan()
+  const plan = wordRetestPlan()
   plan.fixture.canonical.template = {
     ...plan.fixture.canonical.template,
     titleTemplate: `${plan.fixture.canonical.template.titleTemplate} [drift]`,
@@ -215,13 +244,13 @@ test("정규 template만 바뀌면 결정적 증거 계산이 실패한다", asy
   }
   await assert.rejects(
     evaluator.evaluateNotificationShadowDeterministicPlan(plan),
-    /notification_shadow_deterministic_mismatch:tasks/,
+    /notification_shadow_deterministic_mismatch:word_retests/,
   )
 })
 
 test("과거 32자리 template checksum plan도 실행기 입력 형식으로 허용한다", async () => {
   const evaluator = await import(`${evaluatorUrl.href}?md5-template=${Date.now()}`)
-  const plan = taskPlan()
+  const plan = wordRetestPlan()
   plan.fixture.canonical.template.checksum = "a".repeat(32)
   plan.fixture.legacy.template.checksum = "a".repeat(32)
 
@@ -243,8 +272,8 @@ test("동시에 계산해도 외부 요청 차단 fetch가 먼저 복구되거�
   let releaseSecond
   const secondStarted = new Promise((resolve) => { markSecondStarted = resolve })
   const secondReleased = new Promise((resolve) => { releaseSecond = resolve })
-  const first = taskPlan()
-  const second = taskPlan()
+  const first = wordRetestPlan()
+  const second = wordRetestPlan()
   second.fixture.canonical.eventId = UUIDS.cycleTwo
   const targetSet = {
     targetGeneration: "0",
@@ -360,12 +389,19 @@ test("휴보강 subject_team 결정적 계산은 영어와 수학 연결을 모�
   assert.deepEqual(artifact.canonicalIntents, artifact.legacyIntents)
 })
 
-test("댓글 sourceType과 scalar·array 다중 수신자 중복 제거를 실제 adapter로 검증한다", async () => {
-  const evaluator = await import(`${evaluatorUrl.href}?comment-recipients=${Date.now()}`)
+test("retired task comment has no active deterministic adapter", async () => {
+  const evaluator = await import(`${evaluatorUrl.href}?retired-comment=${Date.now()}`)
   const plan = taskPlan()
-  const recipientTwo = UUIDS.cycleTwo
-  plan.fixture.canonical.eventKey = "task.comment_added"
   plan.fixture.canonical.sourceType = "ops_task_comment"
+  plan.fixture.canonical.eventKey = "task.comment_added"
+  await assert.rejects(evaluator.evaluateNotificationShadowDeterministicPlan(plan),
+    /notification_shadow_deterministic_adapter_missing/)
+})
+
+test("word retest adapter deduplicates scalar and array audience inputs", async () => {
+  const evaluator = await import(`${evaluatorUrl.href}?comment-recipients=${Date.now()}`)
+  const plan = wordRetestPlan()
+  const recipientTwo = UUIDS.cycleTwo
   plan.fixture.canonical.payload = {
     task_id: UUIDS.task,
     secondary_assignee_profile_id: UUIDS.recipient,
@@ -373,9 +409,7 @@ test("댓글 sourceType과 scalar·array 다중 수신자 중복 제거를 실�
     occurred_at: "2026-07-17T03:00:00.000Z",
   }
   plan.fixture.canonical.rule.audienceKey = "secondary_assignee"
-  plan.fixture.legacy.eventKey = "task.comment_added"
   plan.fixture.legacy.audienceKey = "secondary_assignee"
-  plan.fixture.legacy.context.event_label = "댓글"
   plan.fixture.legacy.targets = [UUIDS.recipient, recipientTwo]
     .sort()
     .map((profileId) => ({

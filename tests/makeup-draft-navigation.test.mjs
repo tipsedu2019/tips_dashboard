@@ -4,11 +4,11 @@ import { act } from 'react';
 import { requestAppNavigation } from '../src/lib/guarded-navigation.ts';
 import { setup, button, row } from './helpers/makeup-numbered-harness.mjs';
 const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 25)); });
-async function ready(t, refund = false) {
+async function ready(t, refund = false, status = 'approval_pending') {
   const p = await setup(t, refund ? { search:'?view=refundPending' } : {});
   window.navigation = Object.assign(new window.EventTarget(), { traverseTo() {} });
   window.HTMLElement.prototype.getClientRects = () => [{width:20,height:20}];
-  await act(async () => p.finish(p.numbered()[0], 1, {rows:[row(1, refund ? {status:'refund_pending'} : {})]}));
+  await act(async () => p.finish(p.numbered()[0], 1, {rows:[row(1, {status: refund ? 'refund_pending' : status})]}));
   await p.catalogs();return p;
 }
 const confirm = () => document.querySelector('[data-testid="draft-navigation-confirm-dialog"]');
@@ -29,6 +29,55 @@ test('request close keeps draft on cancel and discards only after confirmation',
   await click('저장하지 않고 닫기');assert.ok(confirm());await click('변경사항 버리기');
   assert.equal(document.querySelector('#makeup-reason'),null);assert.equal(p.observed.input.reason,'');
   assert.equal(p.requests.some(r=>/create_makeup|transition_makeup/.test(r.name||'')),false);
+});
+
+async function openDraftOnPendingList(t) {
+  const p = await ready(t, false, 'makeup_pending');
+  await click('휴보강 신청');
+  await p.catalogs();
+  const empty = structuredClone(p.observed.input);
+  const slot = { id: 'discard-slot', date: '2026-09-03', startTime: '09:00', endTime: '10:00', classroom: 'B' };
+  await act(async () => p.observed.patch(input => ({ ...input, reason: '버릴 합성 초안', makeupSlots: [slot] })));
+  return { p, empty, slot };
+}
+
+function assertDraftDoesNotReadOrWrite(p) {
+  assert.equal(p.context().length, 0, 'the list and draft never fetch reservations');
+  assert.equal(p.requests.some(r => /occupancy|collision|create_makeup|transition_makeup|resubmit_makeup/.test(r.name || '') || r.table === 'academic_events'), false);
+  assert.equal(button('예약 다시 확인'), undefined);
+}
+
+test('discarding a slot draft leaves the pending list in place without rereading or writing', async t => {
+  const { p, empty } = await openDraftOnPendingList(t);
+  const count = p.numbered().length;
+  await click('저장하지 않고 닫기');
+  assert.ok(confirm());
+  await click('변경사항 버리기');
+  assert.equal(document.querySelector('[role="dialog"]'), null);
+  assert.deepEqual(p.observed.input, empty);
+  assert.equal(p.numbered().length, count);
+  assertDraftDoesNotReadOrWrite(p);
+});
+
+test('continuing a slot draft keeps its reason and slot without rereading or writing', async t => {
+  const { p, slot } = await openDraftOnPendingList(t);
+  await click('저장하지 않고 닫기');
+  assert.ok(confirm());
+  await click('계속 편집');
+  assert.ok(document.querySelector('[role="dialog"]'));
+  assert.equal(p.observed.input.reason, '버릴 합성 초안');
+  assert.deepEqual(p.observed.input.makeupSlots, [slot]);
+  assertDraftDoesNotReadOrWrite(p);
+});
+
+test('reopening after discarding a slot draft shows clean inputs without reviving an old lookup', async t => {
+  const { p, empty } = await openDraftOnPendingList(t);
+  await click('저장하지 않고 닫기');
+  await click('변경사항 버리기');
+  await click('휴보강 신청');
+  await p.catalogs();
+  assert.deepEqual(p.observed.input, empty);
+  assertDraftDoesNotReadOrWrite(p);
 });
 
 test('quick search intent and unload protect a request until explicitly discarded', async t => {

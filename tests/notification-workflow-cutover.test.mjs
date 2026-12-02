@@ -88,7 +88,7 @@ function exactFlags(enabledOwners = []) {
   return flags
 }
 
-function rollbackState(enabledOwners = ["tasks", "word_retests"]) {
+function rollbackState(enabledOwners = ["transfer", "word_retests"]) {
   const flags = exactFlags(enabledOwners)
   flags.notification_control_plane_settings_ui_enabled = true
   return {
@@ -102,7 +102,7 @@ function rollbackState(enabledOwners = ["tasks", "word_retests"]) {
       { id: "sent", owner: "word_retests", status: "sent", providerReference: "provider-ref" },
       { id: "failed", owner: "word_retests", status: "failed" },
       { id: "unknown", owner: "word_retests", status: "delivery_unknown", providerReference: "unknown-ref" },
-      { id: "other-owner", owner: "tasks", status: "pending" },
+      { id: "other-owner", owner: "transfer", status: "pending" },
     ],
     cancelRequests: [],
     workerStopLatch: false,
@@ -113,14 +113,27 @@ test("cutover registry and owner order are exact and all flags remain false", as
   const verifier = await import(verifierUrl.href)
   assert.equal(verifier.NOTIFICATION_RUNTIME_FLAG_KEYS.length, 12)
   assert.deepEqual(verifier.NOTIFICATION_CUTOVER_ORDER, [
-    "tasks", "word_retests", "transfer", "withdrawal", "makeup_requests",
+    "word_retests", "transfer", "withdrawal", "makeup_requests",
     "registration", "registration_phone", "registration_visit", "registration_solapi",
   ])
   assert.deepEqual(verifier.verifyNotificationCutoverReadiness(healthyEvidence()), {
     ready: true,
     blockers: [],
-    nextOwner: "tasks",
+    nextOwner: "word_retests",
   })
+})
+
+test("cutover refuses to reenable a retired tasks flag or choose it as an owner", async () => {
+  const verifier = await import(verifierUrl.href)
+  const healthy = healthyEvidence({ flags: exactFlags(["tasks"]) })
+  const result = verifier.verifyNotificationCutoverReadiness(healthy)
+  assert.equal(result.ready, false)
+  assert.deepEqual(result.blockers, ["tasks_retired"])
+  assert.equal(result.nextOwner, "word_retests")
+  assert.deepEqual(verifier.verifyExclusiveNotificationOwnership({
+    canonicalOwners: ["tasks"],
+    legacyOwners: verifier.NOTIFICATION_CUTOVER_ORDER,
+  }), { passed: false, blockers: ["ownership_unknown"] })
 })
 
 test("readiness fails closed on stale heartbeats, latch, flags, markers, and stop metrics", async () => {
@@ -207,15 +220,15 @@ test("every simulated rollout and rollback point has exactly one side-effect own
     }), { passed: true, blockers: [] })
   }
   assert.deepEqual(verifier.verifyExclusiveNotificationOwnership({
-    canonicalOwners: ["tasks", "transfer"],
-    legacyOwners: verifier.NOTIFICATION_CUTOVER_ORDER.filter((owner) => owner !== "tasks" && owner !== "transfer"),
+    canonicalOwners: ["word_retests", "transfer"],
+    legacyOwners: verifier.NOTIFICATION_CUTOVER_ORDER.filter((owner) => owner !== "word_retests" && owner !== "transfer"),
   }), { passed: true, blockers: [] })
   const duplicate = verifier.verifyExclusiveNotificationOwnership({
-    canonicalOwners: ["tasks"],
+    canonicalOwners: ["word_retests"],
     legacyOwners: verifier.NOTIFICATION_CUTOVER_ORDER,
   })
   assert.equal(duplicate.passed, false)
-  assert.deepEqual(duplicate.blockers, ["ownership_duplicate:tasks"])
+  assert.deepEqual(duplicate.blockers, ["ownership_duplicate:word_retests"])
 })
 
 test("partial rollback disables one owner and preserves canonical owners plus terminal delivery evidence", async () => {
@@ -228,7 +241,8 @@ test("partial rollback disables one owner and preserves canonical owners plus te
   })
   assert.equal(result.ok, true)
   assert.equal(result.mode, "partial")
-  assert.equal(result.state.flags.notification_control_plane_dispatch_tasks_enabled, true)
+  assert.equal(result.state.flags.notification_control_plane_dispatch_tasks_enabled, false)
+  assert.equal(result.state.flags.notification_control_plane_dispatch_transfer_enabled, true)
   assert.equal(result.state.flags.notification_control_plane_dispatch_word_retests_enabled, false)
   assert.equal(result.state.flags.notification_control_plane_shadow_write_enabled, false)
   assert.deepEqual(result.counts, { canceled: 2, cancelRequested: 1, awaitingClaimClosure: 1 })
@@ -246,8 +260,8 @@ test("all-owner rollback alone may restore shadow and invalid rollback is exactl
   const state = rollbackState()
   const all = verifier.rehearseNotificationRollback({
     state,
-    affectedOwners: ["tasks", "word_retests"],
-    expectedRevisions: { tasks: 4, word_retests: 4 },
+    affectedOwners: ["transfer", "word_retests"],
+    expectedRevisions: { transfer: 4, word_retests: 4 },
     reenableShadow: true,
   })
   assert.equal(all.ok, true)
@@ -296,7 +310,7 @@ test("ownership transfer waits for closure and rejects any started or provider-k
 
 test("shadow side effect aborts with every flag false, stop latch set, and no automatic shadow restore", async () => {
   const verifier = await import(verifierUrl.href)
-  const state = rollbackState(["tasks"])
+  const state = rollbackState(["transfer"])
   state.flags.notification_control_plane_shadow_write_enabled = true
   const aborted = verifier.rehearseNotificationShadowAbort(state)
   assert.equal(Object.values(aborted.flags).every((value) => value === false), true)
@@ -306,12 +320,12 @@ test("shadow side effect aborts with every flag false, stop latch set, and no au
 
 test("fault classification chooses shadow abort, all-owner rollback, or one partial rollback", async () => {
   const verifier = await import(verifierUrl.href)
-  assert.deepEqual(verifier.classifyNotificationCutoverFault({ phase: "shadow", code: "canonical_provider_in_shadow", owner: "tasks" }), {
+  assert.deepEqual(verifier.classifyNotificationCutoverFault({ phase: "shadow", code: "canonical_provider_in_shadow", owner: "transfer" }), {
     action: "abort_shadow",
     scope: "all",
     raiseStopLatch: true,
   })
-  assert.deepEqual(verifier.classifyNotificationCutoverFault({ phase: "cutover", code: "worker_heartbeat_missed", owner: "tasks" }), {
+  assert.deepEqual(verifier.classifyNotificationCutoverFault({ phase: "cutover", code: "worker_heartbeat_missed", owner: "transfer" }), {
     action: "rollback_all_owners",
     scope: "all",
     raiseStopLatch: true,

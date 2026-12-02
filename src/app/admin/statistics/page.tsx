@@ -1,5 +1,5 @@
-import { StatisticsWorkspace } from "@/features/dashboard/statistics-workspace"
+import { redirect } from "next/navigation"
 
-export default function Page() {
-  return <StatisticsWorkspace />
+export default function StatisticsBookmarkPage() {
+  redirect("/admin")
 }
