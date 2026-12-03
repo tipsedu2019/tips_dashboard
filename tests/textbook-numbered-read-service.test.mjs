@@ -591,7 +591,9 @@ test('final workflow SQL wire provenance binds immutable migration, pgTAP, actor
   const digest = value => createHash('sha256').update(value).digest('hex');
   const migration = '20260831152429_textbook_workflow_numbered_reads.sql';
   assert.equal(digest(readFileSync(new URL('../supabase/migrations/' + migration, import.meta.url))), '50106bd78e9ac61d1bc45b78f82309bf10abbd545187d47736823a707796e27e');
-  assert.equal(digest(readFileSync(new URL('../supabase/tests/textbook_workflow_numbered_reads_test.sql', import.meta.url))), '76ef47e13348274289497e8bbf28df520c1664906dc0b930bb08a3d66b2cb64e');
+  // Preserve the exact historical SQL that produced the captured DTOs. The live
+  // regression suite can evolve independently as the current RPC contract changes.
+  assert.equal(digest(readFileSync(new URL('../supabase/test-baselines/fixtures/textbook-workflow-wire-20260901.sql', import.meta.url))), '76ef47e13348274289497e8bbf28df520c1664906dc0b930bb08a3d66b2cb64e');
   const manifest = JSON.parse(readFileSync(new URL('../supabase/test-baselines/dashboard-free-tier-v1.manifest.json', import.meta.url), 'utf8'));
   assert.deepEqual(manifest.orderedNewMigrations.find(entry => entry.fileName === migration), {
     fileName: migration, status: 'final', sha256: '50106bd78e9ac61d1bc45b78f82309bf10abbd545187d47736823a707796e27e',
