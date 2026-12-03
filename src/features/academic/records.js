@@ -1844,10 +1844,10 @@ export function buildTimetableGridPanels({
     .filter((panel) => panel.columns.length > 0);
 
   // All panels share the same axis, cropped to the actual teaching hours.
-  // Start from midnight so morning classes are never clamped into the 11 AM slot.
+  // Keep the crop on whole half-hour rows without snapping the lessons themselves.
   const blocks = panels.flatMap((panel) => panel.blocks);
-  const firstSlot = blocks.length ? Math.max(0, Math.min(...blocks.map((block) => block.startSlot)) - 1) : 22;
-  const lastSlot = blocks.length ? Math.min(48, Math.max(...blocks.map((block) => block.endSlot)) + 1) : 48;
+  const firstSlot = blocks.length ? Math.max(0, Math.floor(Math.min(...blocks.map((block) => block.startSlot))) - 1) : 22;
+  const lastSlot = blocks.length ? Math.min(48, Math.ceil(Math.max(...blocks.map((block) => block.endSlot))) + 1) : 48;
   return {
     view,
     axisMode,
