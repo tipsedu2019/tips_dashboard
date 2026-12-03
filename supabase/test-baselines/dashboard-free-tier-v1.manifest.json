@@ -1044,6 +1044,11 @@
       "fileName": "20261203190020_agent_compact_class_directory.sql",
       "status": "final",
       "sha256": "6ec89b681f036b9b73afab379ef1a81d9ffcd7ec66d119f6f56a937d20c495e9"
+    },
+    {
+      "fileName": "20261203190021_agent_narrow_legacy_class_directory.sql",
+      "status": "final",
+      "sha256": "f9b137eabd65b8972f4a62e29702fb5c6951ec6b4b12991964b1063c52fd31a2"
     }
   ]
 }
