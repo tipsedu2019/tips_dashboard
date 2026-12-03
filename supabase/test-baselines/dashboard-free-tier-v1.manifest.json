@@ -1049,6 +1049,11 @@
       "fileName": "20261203190021_agent_narrow_legacy_class_directory.sql",
       "status": "final",
       "sha256": "f9b137eabd65b8972f4a62e29702fb5c6951ec6b4b12991964b1063c52fd31a2"
+    },
+    {
+      "fileName": "20261203223000_textbook_purchase_range_display_counts.sql",
+      "status": "final",
+      "sha256": "e65407b7752c701fb81ed1d3ab8fd451e87964acac41939d24393947496e3c07"
     }
   ]
 }

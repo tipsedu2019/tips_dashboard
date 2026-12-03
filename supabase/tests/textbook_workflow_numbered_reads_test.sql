@@ -203,8 +203,20 @@ values(pg_temp.wid(13001),pg_temp.wid(12001),pg_temp.wid(201),2,0,0,'student',nu
 (pg_temp.wid(13003),pg_temp.wid(12003),pg_temp.wid(201),4,4,2,'student',null,null),
 (pg_temp.wid(13004),pg_temp.wid(12004),pg_temp.wid(201),5,5,5,'student',null,null),
 (pg_temp.wid(13005),pg_temp.wid(12005),pg_temp.wid(201),6,6,6,'student',null,null);
+-- Same terminal status; only the event timestamp varies around the recent boundary.
+insert into public.textbooks(id,title,name,subject,price,sale_price,school_level,grade_level,school_levels,grade_levels,sub_subject,status)
+values(pg_temp.wid(207),'Recent date sample','Recent date sample','english',100,100,'middle','m2',array['middle'],array['m2'],'독해','active');
+insert into public.textbook_purchase_orders(id,requested_by,order_date,status,created_at,updated_at)
+select pg_temp.wid(12100+n),'__range_boundary_271__'||n,'2026-08-01','received',null,t
+from (values (1,null::timestamptz),(2,'infinity'::timestamptz),(3,'-infinity'::timestamptz),
+ (4,now()-interval '30 days'),(5,now()-interval '30 days 1 microsecond')) f(n,t);
+insert into public.textbook_purchase_order_lines(id,purchase_order_id,textbook_id,requested_quantity,ordered_quantity,received_quantity,copy_scope,created_at,updated_at)
+select pg_temp.wid(13100+n),pg_temp.wid(12100+n),pg_temp.wid(207),1,1,1,'student',null,null
+from generate_series(1,5) n;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','3b000000-0000-4000-8000-000000000901',true);
+select is(public.get_textbook_purchase_summary_v1(pg_temp.pf('{"search":"__range_boundary_271__"}'))->'boardScopeCounts',
+ '{"active":0,"recent":4,"all":5}'::jsonb,'recent includes null, both infinities and exactly 30 days, not one microsecond older');
 select is(dashboard_private.textbook_workflow_book_id_v1(pg_temp.wid(202)::text),pg_temp.wid(202),'exact textual ID precedes another book title and retains inactive identity');
 select is(dashboard_private.textbook_workflow_book_id_v1(upper(pg_temp.wid(202)::text)),pg_temp.wid(206),'nonexact uppercase ID uses normalized alias, not UUID coercion');
 select is(dashboard_private.textbook_workflow_book_id_v1(' Alias   Reader '),pg_temp.wid(202),'NFKC/whitespace alias ties use ID without active preference');
@@ -217,7 +229,7 @@ select is(dashboard_private.textbook_workflow_book_id_v1('--'),null::uuid,'empty
 select is(dashboard_private.textbook_workflow_book_id_v1(' '),null::uuid,'empty textual reference cannot match');
 select is(public.get_textbook_purchase_summary_v1(pg_temp.pf('{"search":"Facet","orderFilter":"partial"}'))->>'totalCount','1','partial displayed group restricts parents');
 select is(public.get_textbook_purchase_summary_v1(pg_temp.pf('{"search":"Facet","orderFilter":"partial"}'))#>>'{requestCounts,all}','5','request facet keeps broader mode groups');
-select is(public.get_textbook_purchase_summary_v1(pg_temp.pf('{"search":"Facet","orderFilter":"partial"}'))#>>'{boardScopeCounts,all}','5','board facet keeps broader mode groups');
+select is(public.get_textbook_purchase_summary_v1(pg_temp.pf('{"search":"Facet","orderFilter":"partial"}'))#>>'{boardScopeCounts,all}','1','board facet uses displayed parents and the current order filter');
 select is(public.get_textbook_purchase_summary_v1(pg_temp.pf('{"search":"Facet","orderFilter":"partial"}'))#>>'{orderCounts,partial}','1','order facet does apply candidate group restriction');
 select is(public.get_textbook_purchase_summary_v1(pg_temp.pf('{"search":"Facet","orderFilter":"returnable"}'))->>'totalCount','2','returnable display admits partial/received only');
 select is(public.get_textbook_purchase_summary_v1(pg_temp.pf('{"search":"Facet","orderFilter":"returnable"}'))#>>'{requestCounts,all}','3','broader facet also includes ordered positive receipt');
@@ -225,6 +237,21 @@ select is(public.get_textbook_purchase_summary_v1(pg_temp.pf('{"search":"Facet",
 select is(public.get_textbook_purchase_summary_v1(pg_temp.pf('{"search":"Facet","boardScope":"active"}'))->>'totalCount','3','active excludes terminal statuses');
 select is(public.get_textbook_purchase_summary_v1(pg_temp.pf('{"search":"Facet","requestFilter":"orderable"}'))->>'rawLineCount','1','order request filter only requested source even when other books registered');
 select is(public.get_textbook_purchase_detail_v1(pg_temp.wid(13003),'request'),'{"row":null}'::jsonb,'request detail never exposes an order-mode-only member');
+-- Compare all range labels to their own paginated display count, retaining every other filter.
+select is(
+  public.get_textbook_purchase_summary_v1(f.filters||jsonb_build_object('boardScope',current_scope.v))->'boardScopeCounts'->>scope.v,
+  public.list_textbook_purchase_page_v1(f.filters||jsonb_build_object('boardScope',scope.v),'status-event',1,10)->>'totalCount',
+  format('board label matches display count: %s, selected %s, option %s',f.label,current_scope.v,scope.v))
+from (values
+  ('paired and duplicate lines',pg_temp.pf()),
+  ('partial',pg_temp.pf('{"search":"Facet","orderFilter":"partial"}')),
+  ('returnable',pg_temp.pf('{"search":"Facet","orderFilter":"returnable"}')),
+  ('recent expiry',pg_temp.pf('{"search":"Facet"}')),
+  ('request scope',pg_temp.pf('{"mode":"request","requestFilter":"orderable"}')),
+  ('empty',pg_temp.pf('{"search":"__no_match_271__"}'))
+) f(label,filters)
+cross join unnest(array['active','recent','all']) current_scope(v)
+cross join unnest(array['active','recent','all']) scope(v);
 select throws_ok($$select public.list_textbook_purchase_page_v1(pg_temp.pf('{"extra":true}'),'status-event',1,10)$$,'22023','textbook_filters_invalid','unknown purchase filter rejected');
 select throws_ok($$select public.list_textbook_sale_page_v1(pg_temp.sf('{"status":"fake"}'),'status-event',1,10)$$,'22023','textbook_filters_invalid','unknown sale status rejected');
 select is(public.get_textbook_sale_history_summary_v1(pg_temp.hf('{"year":"2026"}'))->'monthOptions','["2026-08"]'::jsonb,'month options constrained only by selected year');
