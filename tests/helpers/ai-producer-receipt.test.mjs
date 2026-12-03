@@ -308,10 +308,10 @@ test('registration final plans and copied candidate refusals launch no external 
  assert.deepEqual(await readFile(manifestPath),before);
   await fixture.assertRealSourcesUnchanged();
 });
-test('isolated workflows retain main108/27 and exact PR121/29 inventories',async()=>{
+test('isolated workflows retain main108/27 and exact PR120/29 inventories',async()=>{
  assert.equal(AI_SQL_TESTS.length,108);
- assert.deepEqual(receiptProtocol.PR_AI_SQL_TESTS,[...AI_SQL_TESTS.flatMap(path=>path===legacyOccupancyTest?[path,'supabase/tests/makeup_legacy_pair_adoption_test.sql']:[path]),'supabase/tests/dashboard_audit_predecessor_lookup_test.sql','supabase/tests/timetable_date_override_native_reader_test.sql','supabase/tests/legacy_context_adoption_reuse_test.sql','supabase/tests/legacy_adoption_pair_reuse_test.sql','supabase/tests/timetable_close_validation_proof_test.sql','supabase/tests/timetable_reader_weekly_arrays_test.sql','supabase/tests/textbook_purchase_summary_return_ledger_test.sql','supabase/tests/class_close_atomic_roster_transition_test.sql','supabase/tests/agent_api_class_students_test.sql','supabase/tests/agent_textbook_dynamic_scope_test.sql','supabase/tests/agent_compact_class_directory_test.sql','supabase/tests/agent_legacy_class_directory_parity_test.sql']);
- assert.equal(receiptProtocol.PR_AI_SQL_TESTS.length,121);
+ assert.deepEqual(receiptProtocol.PR_AI_SQL_TESTS,[...AI_SQL_TESTS.flatMap(path=>path===legacyOccupancyTest?[path,'supabase/tests/makeup_legacy_pair_adoption_test.sql']:[path]),'supabase/tests/dashboard_audit_predecessor_lookup_test.sql','supabase/tests/timetable_date_override_native_reader_test.sql','supabase/tests/legacy_context_adoption_reuse_test.sql','supabase/tests/legacy_adoption_pair_reuse_test.sql','supabase/tests/timetable_close_validation_proof_test.sql','supabase/tests/timetable_reader_weekly_arrays_test.sql','supabase/tests/textbook_purchase_summary_return_ledger_test.sql','supabase/tests/class_close_atomic_roster_transition_test.sql','supabase/tests/agent_api_class_students_test.sql','supabase/tests/agent_compact_class_directory_test.sql','supabase/tests/agent_legacy_class_directory_parity_test.sql']);
+ assert.equal(receiptProtocol.PR_AI_SQL_TESTS.length,120);
  assert.equal(receiptProtocol.PR_AI_PROBES.length,29);
  assert.ok(Object.isFrozen(receiptProtocol.PR_AI_PROBES));
  assert.deepEqual(receiptProtocol.PR_AI_PROBES,['tests/probe-timetable-close-proof-phases.mjs',...AI_PROBES.flatMap(path=>path==='tests/probe-makeup-approval-collision-dto.mjs'?['tests/probe-makeup-legacy-adoption-concurrency.mjs',path]:[path])]);
@@ -2029,6 +2029,10 @@ test('textbook dynamic roster appends one reviewed migration and preserves its p
  assert.equal(hash(JSON.stringify(manifest.orderedNewMigrations.slice(0,209))),"e802ee8dad67a1817efc382ba81dd781915fc6c389a2e468f05cdb25fda1231c");
  const source=await snapshotAiSource();
  assert.equal(source.closure.find(row=>row.path==='supabase/migrations/'+pin.fileName)?.sha256,pin.sha256);
- assert.equal(receiptProtocol.PR_AI_SQL_TESTS.filter(path=>path==="supabase/tests/agent_textbook_dynamic_scope_test.sql").length,1);
- assert.equal(source.closure.find(row=>row.path==="supabase/tests/agent_textbook_dynamic_scope_test.sql")?.sha256,hash(await readFile("supabase/tests/agent_textbook_dynamic_scope_test.sql")));
+ assert.equal(receiptProtocol.PR_AI_SQL_TESTS.filter(path=>path==="supabase/tests/agent_api_class_students_test.sql").length,1);
+ assert.equal(source.closure.find(row=>row.path==="supabase/tests/agent_api_class_students_test.sql")?.sha256,hash(await readFile("supabase/tests/agent_api_class_students_test.sql")));
+ const rosterSql=await readFile("supabase/tests/agent_api_class_students_test.sql","utf8");
+ assert.match(rosterSql,/select plan\(67\);/u);
+ assert.match(rosterSql,/newly created ready class roster is immediately readable/u);
+ assert.match(rosterSql,/revoked key denied/u);
 });

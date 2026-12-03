@@ -304,7 +304,6 @@ jobs:
             --test supabase/tests/textbook_purchase_summary_return_ledger_test.sql \
             --test supabase/tests/class_close_atomic_roster_transition_test.sql \
             --test supabase/tests/agent_api_class_students_test.sql \
-            --test supabase/tests/agent_textbook_dynamic_scope_test.sql \
             --test supabase/tests/agent_compact_class_directory_test.sql \
             --test supabase/tests/agent_legacy_class_directory_parity_test.sql \
             --probe tests/probe-ai-agent-auth-concurrency.mjs \

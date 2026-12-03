@@ -106,7 +106,7 @@ export const AI_SOURCE_CLOSURE=Object.freeze([
  'supabase/migrations/20261203190020_agent_compact_class_directory.sql',
  'supabase/migrations/20261203190021_agent_narrow_legacy_class_directory.sql',
  'supabase/migrations/20261203214500_agent_textbook_dynamic_roster.sql',
- 'supabase/tests/agent_textbook_dynamic_scope_test.sql',
+ 'supabase/tests/agent_api_class_students_test.sql',
  'supabase/rollbacks/20261202130000_class_close_remove_only_validation.sql',
  'supabase/tests/class_close_atomic_roster_transition_test.sql',
  'supabase/tests/dashboard_audit_predecessor_lookup_test.sql',
@@ -554,7 +554,6 @@ export const PR_AI_SQL_TESTS = Object.freeze([
   "supabase/tests/textbook_purchase_summary_return_ledger_test.sql",
   "supabase/tests/class_close_atomic_roster_transition_test.sql",
   "supabase/tests/agent_api_class_students_test.sql",
-  "supabase/tests/agent_textbook_dynamic_scope_test.sql",
   "supabase/tests/agent_compact_class_directory_test.sql",
   "supabase/tests/agent_legacy_class_directory_parity_test.sql",
 ]);
