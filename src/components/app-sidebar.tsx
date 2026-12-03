@@ -3,7 +3,7 @@
 import * as React from "react"
 import Image from "next/image"
 import Link from "next/link"
-import { Lock } from "lucide-react"
+import { ListTodo, Lock } from "lucide-react"
 
 import { sidebarBrand } from "@/components/brand-assets"
 import { NavMain } from "@/components/nav-main"
@@ -14,6 +14,7 @@ import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
+  SidebarGroup,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
@@ -93,6 +94,18 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           </SidebarMenu>
         </SidebarHeader>
         <SidebarContent className="gap-3 px-2 pb-4 group-data-[collapsible=icon]:px-0">
+          <SidebarGroup>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild tooltip="TIPS To Do">
+                  <a href="https://tipsedu.co.kr/todo">
+                    <ListTodo aria-hidden="true" />
+                    <span>TIPS To Do</span>
+                  </a>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarGroup>
           {navGroups.map((group) => (
             <NavMain key={group.label} label={group.label} items={group.items} />
           ))}
