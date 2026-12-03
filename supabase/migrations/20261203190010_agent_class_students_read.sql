@@ -1,5 +1,6 @@
 begin;
 set local lock_timeout='5s';
+set local statement_timeout='30s';
 
 -- The only caller is the existing service-only business-key gateway. The
 -- helper also validates the row's explicit grant before touching a roster.
