@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {evaluateSchedulePush as evaluate,parseSchedulePush as parse,buildPresetValidationPush as build} from "../src/features/academic/timetable-validation-engine/index.ts";
+import {evaluateSchedulePush as evaluate,parseSchedulePush as parse} from "../src/features/academic/timetable-validation-engine/index.ts";
+import {buildPresetValidationPush as build} from "../src/features/academic/timetable-validation-engine/preset-push.ts";
 import {u,P,I,J,T,T2,R,R2,S,Y,C,C2,REQ,SRC,day,slot,catalog,data,presetCases,op,week,ses,block,makeup} from "./fixtures/schedule-engine-data.mjs";
 const fixed=()=>new Date("2030-02-04T00:00:00.000Z");
 for(const [name,src,expected] of presetCases)test("preset: "+name,()=>{

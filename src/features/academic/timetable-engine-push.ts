@@ -1,4 +1,4 @@
-import { buildPresetValidationPush } from "./timetable-validation-engine/index.ts";
+import { buildPresetValidationPush } from "./timetable-validation-engine/preset-push.ts";
 import { planPlacements } from "./timetable-plan-placements.ts";
 import type { PlanSnapshot } from "./timetable-plan-contract.ts";
 import type { TimetableItemEdit } from "./timetable-plan-model.ts";

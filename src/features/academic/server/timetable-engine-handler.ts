@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import type { EngineResult } from "./timetable-engine-transport.ts";
+import type { Result as EngineResult } from "../timetable-validation-engine/contract.ts";
 
 const MAX_INPUT = 1024 * 1024;
 const MAX_OUTPUT = 256 * 1024;

@@ -3,7 +3,6 @@ import {checkPreset} from "./preset.ts";
 import {checkOperating} from "./operating.ts";
 import {inspect} from "./validate.ts";
 export * from "./contract.ts";
-export {buildPresetValidationPush} from "./preset.ts";
 export {inspect as parseSchedulePush} from "./validate.ts";
 /** A synchronous, stateless function. Errors never become an empty conflict list. */
 export function evaluateSchedulePush(input:unknown, now:()=>Date=()=>new Date()):Result{

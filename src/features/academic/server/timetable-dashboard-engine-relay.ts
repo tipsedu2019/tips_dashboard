@@ -1,5 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-import { parseSchedulePush } from "../timetable-validation-engine/index.ts";
+import { inspect as parseSchedulePush } from "../timetable-validation-engine/validate.ts";
 import { createTimetableEngineTransport } from "./timetable-engine-transport.ts";
 
 type RelayEnvironment = Readonly<Record<string, string | undefined>>;
