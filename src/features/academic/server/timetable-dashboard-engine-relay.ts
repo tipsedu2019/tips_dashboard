@@ -2,8 +2,9 @@ import { createClient } from "@supabase/supabase-js";
 import { parseSchedulePush } from "../timetable-validation-engine/index.ts";
 import { createTimetableEngineTransport } from "./timetable-engine-transport.ts";
 
+type RelayEnvironment = Readonly<Record<string, string | undefined>>;
 type RuntimeOptions = {
-  env?: NodeJS.ProcessEnv;
+  env?: RelayEnvironment;
   authorize?: (userToken: string, planId: string, signal: AbortSignal) => Promise<boolean>;
   fetcher?: typeof fetch;
 };
@@ -79,7 +80,7 @@ export function createTimetableDashboardEngineRelay({ env = process.env, authori
   };
 }
 
-async function permitsPlan(token: string, planId: string, signal: AbortSignal, env: NodeJS.ProcessEnv): Promise<boolean> {
+async function permitsPlan(token: string, planId: string, signal: AbortSignal, env: RelayEnvironment): Promise<boolean> {
   const supabaseUrl = env.NEXT_PUBLIC_SUPABASE_URL || env.VITE_SUPABASE_URL;
   const publicKey = env.NEXT_PUBLIC_SUPABASE_ANON_KEY || env.VITE_SUPABASE_ANON_KEY;
   if (!supabaseUrl || !publicKey) throw Error("configuration");
