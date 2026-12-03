@@ -1801,7 +1801,9 @@ test("textbook service blocks writes when request title column is missing from s
 test("textbook workspace puts pending work in workflow tabs without a duplicate task menu", async () => {
   const workspaceSource = await readFile(new URL("src/features/textbooks/textbook-operations-workspace.tsx", root), "utf8");
   assert.match(workspaceSource, /const operationMetrics = numbered\.operations\.value/);
-  assert.match(workspaceSource, /value=\{operationMetrics\.requestCount\}/);
+  assert.match(workspaceSource, /activeTab === "requests" \? <TabCountBadge value=\{acceptedPurchaseTabTotal\}/);
+  assert.match(workspaceSource, /\? activePurchaseList\.totalCount : null/);
+  assert.doesNotMatch(workspaceSource, /value=\{operationMetrics\.requestCount\}/);
   assert.match(workspaceSource, /value=\{operationMetrics\.issueWaitingCount\}/);
   assert.doesNotMatch(workspaceSource, /TextbookOpsCommandCenter|openTextbookOpsQueue|operationQueueTotal|교재관리 할 일/);
 });
@@ -2030,7 +2032,7 @@ test("textbook workspace reduces idle clutter and exposes group totals", async (
   assert.match(workspaceSource, /label=\{loading \? "목록 불러오는 중…" : readError \? "출고 목록을 불러오지 못했습니다" : getSalesProcessEmptyLabel\(emptyGroupId, statusFilter, searchQuery\)\}/);
   assert.match(workspaceSource, /return "주문 필요 건이 없습니다"/);
   assert.match(workspaceSource, /return "요청에서 확정된 교재가 주문 대기 목록에 올라옵니다\."/);
-  assert.match(workspaceSource, /requestedTotal > 0 \? `요청 \$\{formatQuantity\(requestedTotal\)\}` : ""/);
+  assert.match(workspaceSource, /requestedTotal > 0 \? `요청 \$\{formatQuantity\(requestedTotal\)\}권` : ""/);
   assert.match(workspaceSource, /수량 \{formatQuantity\(totalQuantity\)\}/);
 });
 
