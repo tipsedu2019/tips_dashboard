@@ -8366,11 +8366,12 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       restoreScrollRef.current = null
     }
   }, [navigationActorScope, pathname])
+  const numberedScopeReady = numberedServerPage && !authLoading && Boolean(currentUserId && user?.role) && navigationRestore.ready && filtersReady
   const numberedPage = useOpsTaskNumberedPage({
     viewerId: currentUserId,
     viewerRole: resolvedViewerRole,
     filters: taskPageFilters,
-    enabled: numberedServerPage && !authLoading && Boolean(currentUserId && user?.role) && navigationRestore.ready && filtersReady,
+    enabled: numberedScopeReady,
     restoredPage: navigationRestore.page,
     restorationKey: String(navigationRestore.key),
     onPageCommit: commitListPage,
@@ -8490,7 +8491,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   }, [refreshNumberedPage, registrationFixtureEnabled, registrationFixtureRequested, wordRetestFixtureRequested, wordRetestFixtureViewer])
 
   useEffect(() => {
-    if (!numberedServerPage || authLoading || !currentUserId || commonReadDenied) {
+    if (!numberedScopeReady || commonReadDenied) {
       if (commonReadDenied) acceptedOperationStatsRef.current = null
       operationStatsRetryLockRef.current = false
       return
@@ -8531,7 +8532,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       if (registrationRuntime && current()) setData((data) => mergeOpsTaskPageSupplement(data || emptyOpsTaskWorkspaceData, { registrationRuntime }))
     })
     return () => { controller.abort(); workspaceLoadGenerationRef.current += 1; operationStatsRetryLockRef.current = false }
-  }, [authLoading, commonReadDenied, currentUserId, numberedServerPage, supplementRevision, taskStatsRequestFilters, taskStatsRequestScope, recoverOperationStats, operationStatsRetryRevision])
+  }, [commonReadDenied, currentUserId, numberedScopeReady, supplementRevision, taskStatsRequestFilters, taskStatsRequestScope, recoverOperationStats, operationStatsRetryRevision])
 
   const refreshFirstTaskPageAfterMutation = useCallback(async () => {
     await reload(true, false)

@@ -488,5 +488,90 @@ end $$;
 select * from pg_temp.assert_time_boundary_readers();
 select is((select count(*) from dashboard_private.class_lesson_input_scopes),0::bigint,'PR161: successful and rejected time saves leave no scope');
 select lives_ok('set constraints all immediate','PR161: time-boundary saves finalize with actual guards');
+
+-- Compare the native approval and ordinary scope issuers with the same exact
+-- legacy row. The temporary harness observes the private actor before the real
+-- UPDATE callbacks consume the scope. A changed subject models issuer/consumer drift.
+set constraints all deferred;
+insert into public.teacher_catalogs(id,name,subjects,profile_id)
+select pg_temp.input_id(103),'Synthetic input director',array['영어'],pg_temp.input_id(901)
+where not exists(select from public.teacher_catalogs where profile_id=pg_temp.input_id(901));
+update public.profiles set teacher_catalog_id=(select id from public.teacher_catalogs where profile_id=pg_temp.input_id(901))
+where id=pg_temp.input_id(901);
+insert into dashboard_private.makeup_subject_directors_v1(subject,profile_id,teacher_catalog_id)
+select '영어',profile_id,id from public.teacher_catalogs where profile_id=pg_temp.input_id(901);
+insert into public.makeup_requests(id,status,subject,approval_group,requester_id,class_id,cancel_date,makeup_start_at,makeup_end_at,makeup_classroom)
+values(pg_temp.input_id(801),'approval_pending','영어','english',pg_temp.input_id(902),pg_temp.input_id(301),
+ '2026-10-06','2026-10-07 09:00+09','2026-10-07 10:00+09','Synthetic input room');
+
+create function pg_temp.exercise_lesson_scope(is_approval boolean,actor uuid,write_subject uuid)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare
+ m public.makeup_requests;
+ c public.classes;
+ key_id uuid:=pg_temp.input_id(802);
+ op text:=case when is_approval then 'makeup_approve' else 'update_class_operational_v1' end;
+ expected jsonb;
+ issued jsonb;
+begin
+ select * into strict m from public.makeup_requests where id=pg_temp.input_id(801);
+ select * into strict c from public.classes where id=m.class_id for update;
+ expected:=jsonb_build_object(c.id::text,jsonb_build_object('before',to_jsonb(c)-'updated_at','after',to_jsonb(c)-'updated_at'));
+ perform set_config('app.class_schedule_request_operation',op,true),
+         set_config('app.class_schedule_class_id',c.id::text,true),
+         set_config('app.class_schedule_request_key',key_id::text,true);
+ if is_approval then
+  perform dashboard_private.begin_makeup_approval_input_v1(m,actor,key_id,'public.classes'::regclass,'UPDATE',expected);
+ else
+  perform dashboard_private.begin_class_lesson_input_scope_v1(c.id,key_id,op,'public.classes'::regclass,'UPDATE',expected);
+ end if;
+ select jsonb_build_object('actor',s.actor_id,'subject',s.approval_jwt_subject,'request',s.approval_request_id)
+ into strict issued from dashboard_private.class_lesson_input_scopes s where s.transaction_id=txid_current();
+ perform set_config('request.jwt.claim.sub',coalesce(write_subject::text,''),true),
+         set_config('request.jwt.claims',jsonb_strip_nulls(jsonb_build_object('role',auth.role(),'sub',write_subject))::text,true);
+ update public.classes set schedule_plan=schedule_plan where id=c.id;
+ perform dashboard_private.end_class_lesson_input_scope_v1();
+ return issued;
+end $$;
+-- The CI connection creates fixtures as supabase_admin. The native approval
+-- writer that invokes this security-invoker issuer is owned by postgres.
+alter function pg_temp.exercise_lesson_scope(boolean,uuid,uuid) owner to postgres;
+revoke all on function pg_temp.exercise_lesson_scope(boolean,uuid,uuid) from public;
+grant execute on function pg_temp.exercise_lesson_scope(boolean,uuid,uuid) to authenticated,service_role;
+
+select ok(dashboard_private.makeup_request_director_v1(pg_temp.input_id(901),pg_temp.input_id(801)),
+ 'the fixture director has current authority over this class and request');
+set local role service_role;
+set local request.jwt.claim.role='service_role';
+set local request.jwt.claim.sub='';
+set local request.jwt.claims='{"role":"service_role"}';
+select ok(auth.uid() is null and auth.role()='service_role','approval comes from a service JWT with no subject');
+select is(pg_temp.exercise_lesson_scope(true,pg_temp.input_id(901),null),
+ jsonb_build_object('actor',pg_temp.input_id(901),'subject',null,'request',pg_temp.input_id(801)),
+ 'service approval retains the verified director and request through exact-row scope completion');
+select throws_ok($$select pg_temp.exercise_lesson_scope(true,pg_temp.input_id(902),null)$$,
+ '42501','makeup_request_transition_forbidden','the same service JWT cannot issue an approval scope for the non-director');
+select throws_ok($$select pg_temp.exercise_lesson_scope(true,pg_temp.input_id(901),pg_temp.input_id(901))$$,
+ '42501','class_lesson_input_scope_invalid','adding even the verified director as JWT subject after issuance rejects the write');
+select set_config('request.jwt.claim.sub',pg_temp.input_id(902)::text,true),
+       set_config('request.jwt.claims',jsonb_build_object('role','service_role','sub',pg_temp.input_id(902))::text,true);
+select throws_ok($$select pg_temp.exercise_lesson_scope(true,pg_temp.input_id(901),pg_temp.input_id(902))$$,
+ '42501','makeup_request_transition_forbidden','a service JWT with another subject cannot act for the director');
+reset role;
+
+set local role authenticated;
+set local request.jwt.claim.role='authenticated';
+select set_config('request.jwt.claim.sub',pg_temp.input_id(901)::text,true),
+       set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',pg_temp.input_id(901))::text,true);
+select is(pg_temp.exercise_lesson_scope(false,null,pg_temp.input_id(901)),
+ jsonb_build_object('actor',pg_temp.input_id(901),'subject',null,'request',null),
+ 'ordinary lesson scope preserves the signed-in actor and completes under that subject');
+select throws_ok($$select pg_temp.exercise_lesson_scope(false,null,pg_temp.input_id(902))$$,
+ '42501','class_lesson_input_scope_invalid','ordinary lesson scope rejects a different signed-in writer');
+select throws_ok($$select pg_temp.exercise_lesson_scope(true,pg_temp.input_id(901),pg_temp.input_id(901))$$,
+ '42501','makeup_request_transition_forbidden','an authenticated director cannot issue the service-only approval scope');
+reset role;
+select is((select count(*) from dashboard_private.class_lesson_input_scopes where transaction_id=txid_current()),0::bigint,
+ 'successful and rejected actor checks leave no capability to reuse');
 select * from finish();
 rollback;

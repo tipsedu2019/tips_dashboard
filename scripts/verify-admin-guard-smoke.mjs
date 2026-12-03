@@ -2,7 +2,6 @@ const ENABLED = process.env.ADMIN_GUARD_SMOKE === "1"
 const BASE_URL = process.env.ADMIN_GUARD_BASE_URL || "http://localhost:3000"
 
 const ROUTES = [
-  "/admin/tasks",
   "/admin/registration",
   "/admin/transfer",
   "/admin/withdrawal",

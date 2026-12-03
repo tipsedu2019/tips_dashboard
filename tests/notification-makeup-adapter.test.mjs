@@ -733,7 +733,7 @@ test("클라이언트는 원자적 RPC 성공 뒤 sourceEventId 후처리를 완
   assert.match(approvalRoute, /calendar_events: calendarEvents/)
   assert.match(approvalRoute, /applyMakeupRequestToSchedulePlan/)
   assert.match(approvalRoute, /buildMakeupCalendarDrafts/)
-  assert.match(approvalRoute, /buildRoomAvailability/)
+  assert.doesNotMatch(approvalRoute, /buildRoomAvailability/)
   assert.match(approvalRoute, /p_command: "approve"/)
   assert.match(dispatch, /\/api\/notifications\/legacy\/makeup/)
   assert.match(dispatch, /JSON\.stringify\(\{ sourceEventId \}\)/)
@@ -773,10 +773,8 @@ test("승인 일정 효과는 인증된 서버가 원본에서 계산하고 공�
   assert.match(approvalRoute, /readOne\(serverClient, "makeup_requests", requestId\)/)
   assert.match(approvalRoute, /readOne\(serverClient, "classes", classId\)/)
   assert.match(approvalRoute, /assertCurrentSource\(requestRow, classRow\)/)
-  assert.match(approvalRoute, /assertNoRoomCollision/)
-  assert.match(approvalRoute, /get_makeup_approval_collision_context_v1/)
-  assert.match(approvalRoute, /const slots = normalizeMakeupSlots\(requestRow, text\(requestRow\.makeup_classroom\)\)/)
-  assert.match(approvalRoute, /rpc\("get_makeup_approval_collision_context_v1", \{\s*p_slots: slots,/)
+  assert.doesNotMatch(approvalRoute, /get_makeup_approval_collision_context_v1|get_makeup_effective_occupancy_v1|assertNoRoomCollision/)
+  assert.match(approvalRoute, /buildApprovalEffects\(serverClient, requestRow, classRow\)/)
   assert.ok(
     approvalRoute.indexOf("const replay = await attemptMakeupApprovalReplay")
       < approvalRoute.indexOf('readOne(serverClient, "makeup_requests", requestId)'),
