@@ -26,6 +26,11 @@ const studentPageResponse = z.object({
 }).strict();
 
 const query = z.object({ search: z.string().max(100).optional(), status: z.enum(["수강", "개강 준비", "종강"]).optional(), page: z.coerce.number().int().min(1).max(10000).default(1) }).strict();
+const compactClassQuery = z.object({
+  view: z.literal("compact"),
+  page: z.string().regex(/^(?:[1-9]\d?|100)$/).transform(Number).default(1),
+  after: uuid.optional(),
+}).strict().refine(v => (v.page === 1) === (v.after === undefined));
 const preview = z.object({ expectedVersion: z.string().regex(/^[a-f0-9]{64}$/), slotId: z.string().min(1).max(160), startMinute: z.number().int().min(0).max(1439), endMinute: z.number().int().min(1).max(1440), reason: z.string().trim().min(1).max(300) }).strict().refine(v => v.endMinute > v.startMinute);
 const commit = z.object({ previewToken: uuid, sourceReference: z.string().max(500).optional() }).strict();
 const headers = { "Cache-Control": "no-store", "Vary": "Authorization", "X-Content-Type-Options": "nosniff" };
@@ -73,7 +78,7 @@ export function createAgentApiHandler(dependencies: { enabled: () => boolean; rp
       const rawQuery = Object.fromEntries(url.searchParams);
       let action: string; let input: Record<string, unknown>;
       if (request.method === "GET" && path.length === 1 && path[0] === "health") { z.object({}).strict().parse(rawQuery); action = "health"; input = {}; }
-      else if (request.method === "GET" && path.length === 1 && path[0] === "classes") { action = "classes"; input = query.parse(rawQuery); }
+      else if (request.method === "GET" && path.length === 1 && path[0] === "classes") { action = "classes"; input = rawQuery.view === "compact" ? compactClassQuery.parse(rawQuery) : query.parse(rawQuery); }
       else if (request.method === "GET" && path.length === 3 && path[0] === "classes" && path[2] === "students") {
         action = "students"; input = { classId: uuid.parse(path[1]).toLowerCase(), ...studentPageQuery.parse(rawQuery) };
       }

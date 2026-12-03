@@ -1034,6 +1034,16 @@
       "fileName": "20261203180200_agent_business_non_expiring.sql",
       "status": "final",
       "sha256": "00df813ede24676db0f26e62ab4b88c4d4818758f05b2416a996371b8383876b"
+    },
+    {
+      "fileName": "20261203190010_agent_class_students_read.sql",
+      "status": "final",
+      "sha256": "406ca70c16fdc19a9ee2e30f1ac381f71e93a4d7d1fc5374f7c3741b3eafc0be"
+    },
+    {
+      "fileName": "20261203190020_agent_compact_class_directory.sql",
+      "status": "final",
+      "sha256": "6ec89b681f036b9b73afab379ef1a81d9ffcd7ec66d119f6f56a937d20c495e9"
     }
   ]
 }
