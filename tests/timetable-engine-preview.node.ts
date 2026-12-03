@@ -78,3 +78,31 @@ test("no-change or display-only edit never pushes; permission/PII/feature-off fa
   const off = createTimetableDashboardEngineRelay({ env: {}, authorize: async () => true, fetcher });
   assert.equal((await off(input(JSON.stringify(payload)))).status, 503);
 });
+
+test("default relay checks the exact visible plan ID using caller RLS, never loads a plan list", async () => {
+  const payload = presetEditPush(snapshot, edit);
+  assert.ok(payload);
+  let reads = 0;
+  let sends = 0;
+  let visible = false;
+  const relay = createTimetableDashboardEngineRelay({
+    env: { ...env, NEXT_PUBLIC_SUPABASE_URL: "https://supabase.invalid", NEXT_PUBLIC_SUPABASE_ANON_KEY: "synthetic-public-key" },
+    supabaseFetcher: async (input, init) => {
+      reads++;
+      const url = new URL(String(input));
+      assert.equal(url.pathname, "/rest/v1/timetable_plans");
+      assert.deepEqual(Object.fromEntries(url.searchParams), { select: "id", id: `eq.${planId}` });
+      assert.equal(new Headers(init?.headers).get("authorization"), "Bearer viewer-session-token");
+      assert.ok(init?.signal);
+      return Response.json(visible ? [{ id: planId }] : []);
+    },
+    fetcher: async () => { sends++; return Response.json({ conflicts: [], checkedAt: time }); },
+  });
+  assert.equal((await relay(input(JSON.stringify(payload)))).status, 403);
+  assert.equal(reads, 1);
+  assert.equal(sends, 0);
+  visible = true;
+  assert.equal((await relay(input(JSON.stringify(payload)))).status, 200);
+  assert.equal(reads, 2);
+  assert.equal(sends, 1);
+});

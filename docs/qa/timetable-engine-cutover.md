@@ -19,5 +19,5 @@
 
 ## 격리 실행
 - 독립 엔진: Node 22에서 `node --experimental-strip-types scripts/run-timetable-validator.mjs`. 기본 `127.0.0.1:8787`, `POST /api/v1/timetable/validate`. 격리 토큰으로 시작하며 외부 환경에서는 승인된 HTTPS 종단을 앞에 둔다.
-- 대시보드 검증 프리뷰: 서버 `TIMETABLE_VALIDATION_PREVIEW=true`, 클라이언트 빌드 `NEXT_PUBLIC_TIMETABLE_VALIDATION_PREVIEW=true`, 서버 전용 발신 URL·토큰을 설정한다. 기존 프리셋 편집창의 ‘변경 배치 미리 검사’는 사용자가 눌렀을 때 한 번만 요청하며 저장·편성 미리보기와 분리된다. 프리셋 권한 RPC 외에 추가 DB 스냅샷 조회는 없다.
+- 대시보드 검증 프리뷰: 서버 `TIMETABLE_VALIDATION_PREVIEW=true`, 클라이언트 빌드 `NEXT_PUBLIC_TIMETABLE_VALIDATION_PREVIEW=true`, 서버 전용 발신 URL·토큰을 설정한다. 기존 프리셋 편집창의 ‘변경 배치 미리 검사’는 사용자가 눌렀을 때 한 번만 요청하며 저장·편성 미리보기와 분리된다. 기존 읽기 권한이 적용되는 프리셋 ID 한 건만 확인하며, 추가 DB 스냅샷 조회는 없다.
 - 운영 날짜 검사 모드는 동일한 푸시 계약으로 합성 검사하되, 아직 운영 화면이나 승인/종강 경로에는 연결하지 않는다. 전체 실운영 RPC와의 동등성을 주장하지 않는다.

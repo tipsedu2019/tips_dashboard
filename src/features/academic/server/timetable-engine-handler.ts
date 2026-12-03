@@ -23,8 +23,9 @@ export function createTimetableEngineHandler({
   return async function validate(request: Request): Promise<Response> {
     if (request.method !== "POST") return fail("method_not_allowed", 405);
     if (!token || token.length < 32 || /\s/.test(token)) return fail("validation_unavailable", 503);
-    const actual = Buffer.from(request.headers.get("authorization") ?? "", "utf8");
-    const expected = Buffer.from(`Bearer ${token}`, "utf8");
+    const encoder = new TextEncoder();
+    const actual = encoder.encode(request.headers.get("authorization") ?? "");
+    const expected = encoder.encode(`Bearer ${token}`);
     if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return fail("unauthorized", 401);
     if (new URL(request.url).search) return fail("invalid_request", 400);
     if (!/^application\/json(?:\s*;|\s*$)/i.test(request.headers.get("content-type") ?? "")) return fail("unsupported_media_type", 415);

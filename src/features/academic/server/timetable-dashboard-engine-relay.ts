@@ -7,6 +7,7 @@ type RuntimeOptions = {
   env?: RelayEnvironment;
   authorize?: (userToken: string, planId: string, signal: AbortSignal) => Promise<boolean>;
   fetcher?: typeof fetch;
+  supabaseFetcher?: typeof fetch;
 };
 const UUID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const LIMIT = 1024 * 1024;
@@ -43,7 +44,7 @@ async function readIncome(request: Request): Promise<unknown> {
 /** Never a generic proxy: only one preset scope, membership checked by the
  * existing RPC, only parsed DTO forwarded, and service credential stays here.
  */
-export function createTimetableDashboardEngineRelay({ env = process.env, authorize, fetcher }: RuntimeOptions = {}) {
+export function createTimetableDashboardEngineRelay({ env = process.env, authorize, fetcher, supabaseFetcher }: RuntimeOptions = {}) {
   return async (request: Request): Promise<Response> => {
     if (request.method !== "POST") return fail("method_not_allowed", 405);
     if (env.TIMETABLE_VALIDATION_PREVIEW !== "true") return fail("validation_unavailable", 503);
@@ -70,7 +71,7 @@ export function createTimetableDashboardEngineRelay({ env = process.env, authori
       const signal = AbortSignal.any([request.signal, AbortSignal.timeout(1500)]);
       const hasPermission = authorize
         ? await authorize(userToken, payload.scope.planId, signal)
-        : await permitsPlan(userToken, payload.scope.planId, signal, env);
+        : await permitsPlan(userToken, payload.scope.planId, signal, env, supabaseFetcher);
       if (!hasPermission) return fail("forbidden", 403);
       if (signal.aborted) return fail("validation_unavailable", 503);
       return json(await send(JSON.stringify(payload)), 200);
@@ -80,18 +81,20 @@ export function createTimetableDashboardEngineRelay({ env = process.env, authori
   };
 }
 
-async function permitsPlan(token: string, planId: string, signal: AbortSignal, env: RelayEnvironment): Promise<boolean> {
+async function permitsPlan(token: string, planId: string, signal: AbortSignal, env: RelayEnvironment, fetcher?: typeof fetch): Promise<boolean> {
   const supabaseUrl = env.NEXT_PUBLIC_SUPABASE_URL || env.VITE_SUPABASE_URL;
   const publicKey = env.NEXT_PUBLIC_SUPABASE_ANON_KEY || env.VITE_SUPABASE_ANON_KEY;
   if (!supabaseUrl || !publicKey) throw Error("configuration");
   const db = createClient(supabaseUrl, publicKey, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-    global: { headers: { authorization: `Bearer ${token}` } },
+    global: { headers: { authorization: `Bearer ${token}` }, ...(fetcher ? { fetch: fetcher } : {}) },
   });
-  // PostgREST verifies the user token. No additional auth call or reference load.
-  const { data, error, status } = await db.rpc("can_read_timetable_plan_v1", { p_plan_id: planId })
-    .abortSignal(signal).retry(false);
+  // The existing timetable_plans_read RLS policy calls
+  // can_read_timetable_plan_v1(id). Retrieve only this primary-key identity.
+  // The caller's stricter deadline and cancellation remain in the combined signal.
+  const { data, error, status } = await db.from("timetable_plans").select("id").eq("id", planId)
+    .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8000)])).retry(false).maybeSingle();
   if (status === 401 || status === 403) return false;
   if (error) throw Error("authorization_unavailable");
-  return data === true;
+  return data?.id === planId;
 }
