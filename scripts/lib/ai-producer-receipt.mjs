@@ -250,7 +250,7 @@ export const MAKEUP_SNAPSHOT_OWNERSHIP_MIGRATION=Object.freeze({"fileName":"2026
 export const TIMETABLE_READER_WEEKLY_ARRAYS_MIGRATION=Object.freeze({"fileName":"20261110140429_timetable_reader_weekly_arrays.sql","status":"final","sha256":"615db840b31c7653182893d159374b4d91a550940472a1fe1c152fd3c6c1ecac"});
 export const TEXTBOOK_PURCHASE_SUMMARY_SINGLE_SOURCE_MIGRATION=Object.freeze({"fileName":"20261129001200_textbook_purchase_summary_single_source.sql","status":"final","sha256":"48c4ef565ce4f6eca625f595ac6975fbc2dbfafb5e13e6b16bfd7a2b7dc59aed"});
 export const CLASS_CLOSE_REMOVE_ONLY_MIGRATION=Object.freeze({"fileName":"20261202130000_class_close_remove_only_validation.sql","status":"final","sha256":"a99c6e09e9346f3cd0b1b4c355763f11459d1301d29963f8b477e0fc29b0d027"});
-export const TEXTBOOK_DYNAMIC_ROSTER_MIGRATION=Object.freeze({"fileName":"20261203214500_agent_textbook_dynamic_roster.sql","status":"final","sha256":"d37a6611f3f1a71bc0eb967ea4a4cdef33553146d49505eb34f2fff6fdebc067"});
+export const TEXTBOOK_DYNAMIC_ROSTER_MIGRATION=Object.freeze({"fileName":"20261203214500_agent_textbook_dynamic_roster.sql","status":"final","sha256":"788082c2b06b9fc5e43df81b5c2a4bd3d949ff27bbc7c68d20a928fb62970599"});
 export const TEXTBOOK_API_RELEASE_MIGRATIONS=Object.freeze([
  Object.freeze({"fileName":"20261203180200_agent_business_non_expiring.sql","status":"final","sha256":"00df813ede24676db0f26e62ab4b88c4d4818758f05b2416a996371b8383876b"}),
  Object.freeze({"fileName":"20261203190010_agent_class_students_read.sql","status":"final","sha256":"1fb98fbb4bc12e0aa1e74a20cd26929e0b4726df5bd7a1f1dd01702a33e3f702"}),

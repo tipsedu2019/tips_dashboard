@@ -28,8 +28,18 @@ $$;
 revoke all on function dashboard_private.agent_textbook_dynamic_roster_v1(dashboard_private.agent_credentials)
   from public, anon, authenticated, service_role;
 
--- Deliberately use the existing UUID primary-key cursor. The row predicate is
--- identical to the roster gate; process at most 21 qualifying rows per page.
+-- New pagination must not scan through historical closed classes. Keep the
+-- partial index atomic with the reader contract, with a short lock/build budget;
+-- operational rollout requires a quiet window and measured relation/lock preflight.
+set local lock_timeout = '1s';
+set local statement_timeout = '5s';
+-- squawk-ignore require-concurrent-index-creation
+create index classes_textbook_roster_open_id_idx on public.classes (id) include (name)
+ where closed_at is null and status in ('수강','개강 준비');
+set local statement_timeout = '30s';
+
+-- The row predicate is identical to the roster gate and partial index;
+-- process at most 21 qualifying rows per page.
 create function dashboard_private.agent_textbook_class_page_v1(p_input jsonb)
 returns jsonb
 language plpgsql stable security invoker set search_path = '' as $$
@@ -106,8 +116,8 @@ begin
  end if;$new$),
     ('public.agent_api_v1(text,text,jsonb)',
       $old$where (cardinality(cred.class_ids)=0 or cl.id=any(cred.class_ids))$old$,
-      $new$where ((dynamic_roster and cl.closed_at is null and cl.status in ('수강','개강 준비'))
-          or (not dynamic_roster and (cardinality(cred.class_ids)=0 or cl.id=any(cred.class_ids))))$new$)
+      $new$where (cardinality(cred.class_ids)=0 or cl.id=any(cred.class_ids))
+     and (not dynamic_roster or (cl.closed_at is null and cl.status in ('수강','개강 준비')))$new$)
   ) as edits(signature,before_text,after_text)
   loop
     routine:=replacement.signature::regprocedure;

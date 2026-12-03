@@ -122,15 +122,14 @@ select is(pg_temp.health('1'), '{"mode":"textbook_active","includesFutureClasses
   'health advertises only the approved operating class mode and future classes');
 select is(pg_temp.health('2'), '{"mode":"selected","includesFutureClasses":false}'::jsonb,
   'health never labels an unbound same-name key as dynamic');
-insert into evidence
-  select 'legacy'||p,public.agent_api_v1(repeat('1',64),'classes',jsonb_build_object('page',p))->'data' from generate_series(1,6) p;
+insert into evidence values ('legacy',public.agent_api_v1(repeat('1',64),'classes',jsonb_build_object('page',1))->'data');
 select is((select jsonb_agg(item->'id' order by item->>'id') from evidence
-    cross join lateral jsonb_array_elements(v->'items') item where k like 'legacy%'),
-  (select jsonb_agg(pg_temp.fxid(i) order by i) from generate_series(1,105) i),
-  'legacy numbered directory and compact directory grant exactly the same operating IDs');
-select ok((select bool_and(v->'total'='105'::jsonb and v->'pageSize'='20'::jsonb
-    and jsonb_array_length(v->'items') between 1 and 20) from evidence where k like 'legacy%'),
-  'default directory remains numbered with exact total and page size');
+    cross join lateral jsonb_array_elements(v->'items') item where k='legacy'),
+  jsonb_build_array(pg_temp.fxid(2)),
+  'legacy full directory only exposes original explicit class IDs, not dynamic timetable data');
+select ok((select v->'total'='1'::jsonb and v->'pageSize'='20'::jsonb
+    and jsonb_array_length(v->'items')=1 and (v->'items'->0)?'weeklySlots' from evidence where k='legacy'),
+  'explicit class retains legacy numbered shape without widening weeklySlots');
 select is(public.agent_api_v1(repeat('1',64),'classes','{"status":"종강"}')#>'{data,items}','[]'::jsonb,
   'legacy status filter cannot override the granted operating-only boundary');
 select throws_ok($q$select public.agent_api_v1(repeat('1',64),'preview',jsonb_build_object('classId',pg_temp.fxid(103)))$q$,
@@ -239,5 +238,29 @@ set local role service_role;
 select throws_ok($q$select pg_temp.directory()$q$,'28000','agent_unauthorized','revocation stops dynamic discovery');
 select throws_ok($q$select pg_temp.roster('1',pg_temp.fxid(103))$q$,'28000','agent_unauthorized','revocation stops dynamic roster');
 reset role;
+-- Put a long closed-history tail before the active fixture in UUID order.
+-- This block tests query shape only; bypass fixture triggers only to populate
+-- synthetic historical rows and restore them before planning the query.
+set local session_replication_role=replica;
+insert into public.classes(id,name,subject,status,schedule_storage_mode)
+select ('dac00000-0000-4000-8000-'||lpad(i::text,12,'0'))::uuid,
+  'Synthetic closed history '||i,'영어','종강','legacy'
+from generate_series(1,3000) i;
+set local session_replication_role=origin;
+analyze public.classes;
+create function pg_temp.textbook_open_tail_explain() returns jsonb language plpgsql as $plan$
+declare p jsonb;
+begin
+  explain (analyze,buffers,format json)
+  select c.id,c.name from public.classes c
+   where c.id >= 'dac00000-0000-4000-8000-000000000000'::uuid
+     and c.id is distinct from 'dac00000-0000-4000-8000-000000000000'::uuid
+     and c.closed_at is null and c.status in ('수강','개강 준비')
+   order by c.id limit 21 into p;
+  return p;
+end
+$plan$;
+select ok(strpos(pg_temp.textbook_open_tail_explain()::text,'classes_textbook_roster_open_id_idx')>0,
+  'compact keyset uses the active-only index rather than scanning the closed history');
 select * from finish();
 rollback;
