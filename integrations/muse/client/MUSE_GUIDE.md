@@ -26,7 +26,7 @@ description: Tips academy operations API (classes & academic calendar): read cla
    - `TIPS_API_BASE_URL=https://<검증 호스트>/api/v1`
    - `TIPS_API_ALLOWED_HOSTS=<연결 때 고정한 베어 호스트명>` (필수. 임의의 --base-url은 이 목록과 교차 검증되며, 목록에 없는 호스트는 거부된다)
    (`TIPS_API_CREDENTIAL`은 기본값 `custom.tips-admin-api` 그대로 두면 된다.)
-4. 연결 확인: `bin/tips-admin health` → `credentialId, executor, scopes, classIds, expiresAt, timezone` 응답으로 주입 여부 검증.
+4. 연결 확인: `bin/tips-admin health` → `credentialId, executor, scopes, classIds, expiresAt, timezone` 응답으로 주입 여부 검증. 업무 키의 `expiresAt: null`은 명시적 무제한이다. 폐기 여부와 발급자 권한은 호출마다 검사하며, preview 만료 시각은 별도다.
 
 ## Tooling
 
