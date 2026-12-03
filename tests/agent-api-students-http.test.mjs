@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { test } from 'node:test';
+import { createAgentApiHandler } from '../src/features/agent-api/server/http.ts';
+
+const id = 'a1290000-0000-4000-8000-000000000001';
+const student = 'a1290000-0000-4000-8000-000000000002';
+const token = 'tips_agent_'+'a'.repeat(64);
+const path = ['classes', id, 'students'];
+const row = { studentId: student, name: 'Synthetic student', class: { id, name: 'Synthetic class' }, school: null, grade: '중3', registrationStatus: 'enrolled' };
+const good = { items: [row], page: 1, pageSize: 20, nextCursor: null };
+function harness(response = { data: { data: good }, error: null }) {
+ const calls = [];
+ return { calls, run: createAgentApiHandler({ enabled: () => true, rpc: async (...args) => { calls.push(args); return response; } }) };
+}
+function req(q = '', method = 'GET', auth = true) {
+ return new Request('https://tips.invalid/api/v1/'+path.join('/')+q, { method, headers: auth ? { Authorization:'Bearer '+token } : {} });
+}
+test('authorized one-class roster sends only digest, exact class and keyset page', async () => {
+ const h = harness();
+ const response = await h.run(req(), path);
+ assert.equal(response.status, 200); assert.equal(response.headers.get('Cache-Control'), 'no-store');
+ assert.deepEqual((await response.json()).data, good);
+ assert.deepEqual(h.calls,[['agent_api_v1',{p_token_hash:createHash('sha256').update(token).digest('hex'), p_action:'students',p_input:{classId:id,page:1}}]]);
+});
+test('roster rejects arbitrary filtering, offset and page without cursor before RPC', async () => {
+ for (const q of ['?page=101','?page=2','?page=1&page=2','?limit=100','?offset=20','?search=X','?after='+student]) {
+  const h=harness(); assert.equal((await h.run(req(q),path)).status,400,q); assert.equal(h.calls.length,0);
+ }
+ const h=harness({data:{data:{...good,page:2}},error:null});
+ assert.equal((await h.run(req('?page=2&after='+student),path)).status,200);
+ assert.deepEqual(h.calls[0][1].p_input,{classId:id,page:2,after:student});
+});
+test('no token, no write route, and no single student lookup', async () => {
+ const h=harness();
+ assert.equal((await h.run(req('', 'GET', false),path)).status,401);
+ assert.equal((await h.run(req('', 'POST'),path)).status,404);
+ assert.equal((await h.run(req(),[...path,student])).status,404);
+ assert.equal(h.calls.length,0);
+});
+test('unexpected sensitive or out-of-class response fails closed', async () => {
+ for (const item of [{...row,contact:'do-not-return'},{...row,class:{id:student,name:'Out of scope'}}]) {
+  const h=harness({data:{data:{...good,items:[item]}},error:null});
+  const res=await h.run(req(),path); assert.equal(res.status,503);
+  assert.doesNotMatch(await res.text(),/do-not-return|Out of scope/);
+ }
+});

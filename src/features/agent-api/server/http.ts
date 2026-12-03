@@ -7,6 +7,24 @@ type Result = { data: unknown; error: unknown };
 export type AgentRpc = (name: string, input: Record<string, unknown>) => PromiseLike<Result>;
 const uuid = z.string().uuid();
 const date = z.iso.date();
+const studentPageQuery = z.object({
+  page: z.string().regex(/^(?:[1-9][0-9]?|100)$/).default("1").transform(Number),
+  after: uuid.optional(),
+}).strict().refine(v => (v.page === 1) === (v.after === undefined));
+const studentPageResponse = z.object({
+  items: z.array(z.object({
+    studentId: uuid,
+    name: z.string(),
+    class: z.object({ id: uuid, name: z.string() }).strict(),
+    school: z.string().nullable(),
+    grade: z.string().nullable(),
+    registrationStatus: z.literal("enrolled"),
+  }).strict()).max(20),
+  page: z.number().int().min(1).max(100),
+  pageSize: z.literal(20),
+  nextCursor: uuid.nullable(),
+}).strict();
+
 const query = z.object({ search: z.string().max(100).optional(), status: z.enum(["수강", "개강 준비", "종강"]).optional(), page: z.coerce.number().int().min(1).max(10000).default(1) }).strict();
 const preview = z.object({ expectedVersion: z.string().regex(/^[a-f0-9]{64}$/), slotId: z.string().min(1).max(160), startMinute: z.number().int().min(0).max(1439), endMinute: z.number().int().min(1).max(1440), reason: z.string().trim().min(1).max(300) }).strict().refine(v => v.endMinute > v.startMinute);
 const commit = z.object({ previewToken: uuid, sourceReference: z.string().max(500).optional() }).strict();
@@ -56,6 +74,9 @@ export function createAgentApiHandler(dependencies: { enabled: () => boolean; rp
       let action: string; let input: Record<string, unknown>;
       if (request.method === "GET" && path.length === 1 && path[0] === "health") { z.object({}).strict().parse(rawQuery); action = "health"; input = {}; }
       else if (request.method === "GET" && path.length === 1 && path[0] === "classes") { action = "classes"; input = query.parse(rawQuery); }
+      else if (request.method === "GET" && path.length === 3 && path[0] === "classes" && path[2] === "students") {
+        action = "students"; input = { classId: uuid.parse(path[1]).toLowerCase(), ...studentPageQuery.parse(rawQuery) };
+      }
       else if (request.method === "GET" && path.length === 2 && path[0] === "classes") { z.object({}).strict().parse(rawQuery); action = "class"; input = { classId: uuid.parse(path[1]) }; }
       else if (request.method === "GET" && path.join("/") === "calendar/events") { action = "calendar"; input = z.object({ from: date, to: date }).strict().parse(rawQuery); }
       else if (request.method === "GET" && path.length === 2 && path[0] === "operations") { z.object({}).strict().parse(rawQuery); action = "operation"; input = { requestKey: uuid.parse(path[1]) }; }
@@ -81,6 +102,14 @@ export function createAgentApiHandler(dependencies: { enabled: () => boolean; rp
       // The durable business receipt remains authoritative if cache refresh fails.
       // Receipt lookup/replay can safely recover this separate, idempotent effect.
       let outgoing = data;
+      if (action === "students") {
+        const parsed = studentPageResponse.safeParse(data);
+        if (!parsed.success || parsed.data.page !== input.page || parsed.data.items.some(item => item.class.id !== input.classId)) {
+          throw new HttpError(503, "agent_api_unavailable");
+        }
+        outgoing = parsed.data;
+      }
+
       if (data.state === "applied" && ["commit", "operation"].includes(action)) {
         let cacheState = "pending";
         try {

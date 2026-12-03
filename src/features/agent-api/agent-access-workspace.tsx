@@ -54,6 +54,7 @@ function AgentConnectionWorkspace({ apiEnabled }: { apiEnabled: boolean }) {
   const [label, setLabel] = useState("뮤즈AI");
   const [mode, setMode] = useState("read");
   const [edits, setEdits] = useState<string[]>([]);
+  const [includeRoster, setIncludeRoster] = useState(false);
   const [days, setDays] = useState("1");
   const [calendar, setCalendar] = useState("none");
   const [classAccess, setClassAccess] = useState("all");
@@ -117,7 +118,7 @@ function AgentConnectionWorkspace({ apiEnabled }: { apiEnabled: boolean }) {
 
   const closeCreate = useCallback(() => { if (!busyRef.current) { setCreateOpen(false); setError(""); } }, []);
   const beginCreate = () => {
-    setLabel("뮤즈AI"); setMode("read"); setEdits([]); setDays("1"); setCalendar("none"); setClassAccess("all"); setSelected([]); setQuery(""); setOptions([]); setError(""); setMutationError(""); setCreateOpen(true);
+    setLabel("뮤즈AI"); setMode("read"); setEdits([]); setIncludeRoster(false); setDays("1"); setCalendar("none"); setClassAccess("all"); setSelected([]); setQuery(""); setOptions([]); setError(""); setMutationError(""); setCreateOpen(true);
   };
   const create = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -125,7 +126,7 @@ function AgentConnectionWorkspace({ apiEnabled }: { apiEnabled: boolean }) {
     busyRef.current = true; setBusy(true); setError("");
     const current = generation.current;
     try {
-      const scopes = ["classes:read", "class-details:read", ...(calendar !== "none" ? ["calendar:read"] : []), ...(calendar === "write" ? ["calendar:write"] : []), ...(mode === "write" ? edits : []), ...(mode === "write" && edits.includes("weekly-plan:write") ? ["schedule:preview", "schedule:write"] : [])];
+      const scopes = ["classes:read", "class-details:read", ...(includeRoster && classAccess === "selected" ? ["students:read"] : []), ...(calendar !== "none" ? ["calendar:read"] : []), ...(calendar === "write" ? ["calendar:write"] : []), ...(mode === "write" ? edits : []), ...(mode === "write" && edits.includes("weekly-plan:write") ? ["schedule:preview", "schedule:write"] : [])];
       // Allow minor browser clock skew without relaxing the server's 30-day cap.
       const expiresAt = new Date(Date.now() + Number(days) * 86400000 - 60_000).toISOString();
       const { data, error: failure } = await supabase.rpc("create_agent_credential_v2", { p_label: label.trim(), p_scopes: scopes, p_class_ids: classAccess === "all" ? [] : selected.map((item) => item.id), p_expires_at: expiresAt, p_all_classes: classAccess === "all" }).abortSignal(AbortSignal.timeout(15_000)).retry(false);
@@ -164,7 +165,7 @@ function AgentConnectionWorkspace({ apiEnabled }: { apiEnabled: boolean }) {
         const status = row.revokedAt ? "폐기됨" : Date.parse(row.expiresAt) <= Date.now() ? "만료됨" : "사용 가능";
         return <TableRow key={row.id}>
           <TableCell className={settingsTableCellClass}>{row.label}<span className="block text-xs text-muted-foreground">{status}</span></TableCell>
-          <TableCell className={settingsTableCellClass}>{["조회", ...(row.scopes.includes("class-info:write") ? ["기본 정보"] : []), ...(row.scopes.includes("weekly-plan:write") ? ["주간 일정"] : row.scopes.includes("schedule:write") ? ["주간 시간 변경"] : []), ...(row.scopes.includes("lesson-plan:write") ? ["날짜별 일정·휴보강"] : [])].join(" · ")}{row.scopes.includes("calendar:write") ? " · 학사일정 수정" : row.scopes.includes("calendar:read") ? " · 학사일정 조회" : ""}</TableCell>
+          <TableCell className={settingsTableCellClass}>{["조회", ...(row.scopes.includes("students:read") ? ["학생 명단"] : []), ...(row.scopes.includes("class-info:write") ? ["기본 정보"] : []), ...(row.scopes.includes("weekly-plan:write") ? ["주간 일정"] : row.scopes.includes("schedule:write") ? ["주간 시간 변경"] : []), ...(row.scopes.includes("lesson-plan:write") ? ["날짜별 일정·휴보강"] : [])].join(" · ")}{row.scopes.includes("calendar:write") ? " · 학사일정 수정" : row.scopes.includes("calendar:read") ? " · 학사일정 조회" : ""}</TableCell>
           <TableCell className={settingsTableCellClass}>{row.classAccess?.mode === "all" ? "전체 수업 (신규 포함)" : row.classIds.length ? `${row.classIds.length}개 수업` : "전체 조회"}</TableCell>
           <TableCell className={settingsTableCellClass}>{dateLabel(row.expiresAt)}</TableCell><TableCell className={settingsTableCellClass}>{dateLabel(row.lastUsedAt)}</TableCell>
           <TableCell className={settingsTableActionCellClass}><Button variant="outline" size="sm" disabled={status !== "사용 가능" || busy} aria-label={`${row.label} 연결 키 폐기`} onClick={() => { setError(""); setRevokeTarget(row); }}>폐기</Button></TableCell>
@@ -183,10 +184,11 @@ function AgentConnectionWorkspace({ apiEnabled }: { apiEnabled: boolean }) {
         ["lesson-plan:write", "날짜별 일정·휴강·보강"],
       ].map(([scope, title]) => <div className="flex items-center gap-2" key={scope}><Checkbox id={`agent-${scope}`} checked={edits.includes(scope)} onCheckedChange={(checked) => setEdits((values) => checked ? [...values.filter(value => value !== scope), scope] : values.filter(value => value !== scope))} disabled={busy} /><Label htmlFor={`agent-${scope}`}>{title}</Label></div>)}</fieldset> : null}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="grid gap-2"><Label htmlFor="agent-class-access">수업 범위</Label><NativeSelect id="agent-class-access" value={classAccess} onChange={(event) => setClassAccess(event.target.value)} disabled={busy}><option value="all">전체 수업 (앞으로 생길 수업 포함)</option><option value="selected">선택한 수업</option></NativeSelect></div>
+        <div className="grid gap-2"><Label htmlFor="agent-class-access">수업 범위</Label><NativeSelect id="agent-class-access" value={classAccess} onChange={(event) => { setClassAccess(event.target.value); if (event.target.value !== "selected") setIncludeRoster(false); }} disabled={busy}><option value="all">전체 수업 (앞으로 생길 수업 포함)</option><option value="selected">선택한 수업</option></NativeSelect></div>
         <div className="grid gap-2"><Label htmlFor="agent-calendar">학사일정</Label><NativeSelect id="agent-calendar" value={calendar} onChange={(event) => setCalendar(event.target.value)} disabled={busy}><option value="none">허용 안 함</option><option value="read">조회</option>{mode === "write" ? <option value="write">조회 + 추가·수정</option> : null}</NativeSelect></div>
       </div>
       {classAccess === "selected" ? <>
+      <div className="flex items-center gap-2"><Checkbox id="agent-student-roster" checked={includeRoster} onCheckedChange={(checked) => setIncludeRoster(checked === true)} disabled={busy} /><Label htmlFor="agent-student-roster">학생 명단 조회 (선택한 수업만)</Label></div>
       <div className="grid gap-2"><Label htmlFor="agent-classes">대상 수업 ({selected.length}/50)</Label><Input id="agent-classes" placeholder="수업 이름 검색" value={query} onChange={(event) => setQuery(event.target.value)} disabled={busy} maxLength={100} />
         <ul className="flex flex-wrap gap-2" aria-label="선택한 수업">{selected.map((item) => <li key={item.id}><Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => setSelected((items) => items.filter((entry) => entry.id !== item.id))} aria-label={`${item.name} 선택 해제`}>{item.name}<X /></Button></li>)}</ul>
         <p className="text-xs text-muted-foreground">수강 중인 수업 최대 20개 표시 · 찾는 수업이 없으면 이름을 입력하세요.</p>
