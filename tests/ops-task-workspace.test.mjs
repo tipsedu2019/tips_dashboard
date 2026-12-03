@@ -3340,7 +3340,7 @@ test("transfer workspace inherits withdrawal layout while preserving transfer fi
     "추가 납부",
     "attention?: boolean",
     "border-primary/60 bg-primary/5",
-    "border-amber-300 bg-amber-50",
+    'disabledPlaceholder="전 수업 먼저"',
   ]);
   assert.doesNotMatch(source, /전 항목은 전 선생님이 직접 입력하거나 후 선생님에게 대신 입력요청/);
   assert.doesNotMatch(source, /영어 원장\([^)]*\)/);

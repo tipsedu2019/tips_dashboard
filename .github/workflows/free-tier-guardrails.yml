@@ -67,6 +67,7 @@ jobs:
             tests/sidebar-brand.test.mjs \
             tests/premium-semantic-contrast.test.mjs \
             tests/common-controls-ui.test.mjs \
+            tests/teacher-shared-request-forms.test.mjs \
             tests/data-table-surface.test.mjs \
             tests/data-table-selection-actions.test.mjs \
             tests/data-table-pagination.test.mjs \
