@@ -1049,6 +1049,11 @@
       "fileName": "20261203190021_agent_narrow_legacy_class_directory.sql",
       "status": "final",
       "sha256": "f9b137eabd65b8972f4a62e29702fb5c6951ec6b4b12991964b1063c52fd31a2"
+    },
+    {
+      "fileName": "20261203201510_ops_transfer_withdrawal_stats_reuse.sql",
+      "status": "final",
+      "sha256": "9669ad1dd382e257e381232c0afcd4e42effda1a3ef40693eecc085a49a4f369"
     }
   ]
 }
