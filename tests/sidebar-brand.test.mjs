@@ -32,16 +32,17 @@ test("sidebar brand keeps the logo size and only repositions it in icon collapse
   assert.match(source, /size-\[var\(--shell-logo-size\)\]/);
 });
 
-test("the sidebar brand links directly to each signed-in role's home", () => {
+test("the sidebar keeps role homes and puts TIPS To Do first in the menu", () => {
   const { getRoleCapabilities } = loadNotificationComponent("src/lib/auth-utils.ts");
   let capabilities;
   const childrenOnly = ({ children }) => children;
+  const section = ({ children }) => createElement("nav", null, children);
   const { AppSidebar } = loadNotificationComponent("src/components/app-sidebar.tsx", new Map([
     ["@/providers/auth-provider", { useAuth: () => capabilities }],
-    ["@/components/nav-main", { NavMain: () => null }],
+    ["@/components/nav-main", { NavMain: ({ items }) => items.map(({ title, url }) => createElement("a", { key: url, href: url }, title)) }],
     ["@/components/nav-user", { NavUser: () => null }],
     ["@/components/ui/sidebar", {
-      Sidebar: childrenOnly, SidebarContent: childrenOnly, SidebarFooter: childrenOnly,
+      Sidebar: childrenOnly, SidebarContent: section, SidebarFooter: childrenOnly, SidebarGroup: childrenOnly,
       SidebarHeader: childrenOnly, SidebarMenu: childrenOnly, SidebarMenuButton: childrenOnly,
       SidebarMenuItem: childrenOnly, SidebarRail: () => null, useSidebar: () => ({ isMobile: false }),
     }],
@@ -55,5 +56,11 @@ test("the sidebar brand links directly to each signed-in role's home", () => {
     const logo = sidebar.querySelector('a[aria-label="첫 화면으로 이동"]');
     assert.equal(logo?.getAttribute("href"), home, role);
     assert.equal(logo?.getAttribute("title"), "첫 화면");
+    const menuLinks = [...sidebar.querySelectorAll("nav a")];
+    const shortcuts = menuLinks.filter((link) => link.textContent.trim() === "TIPS To Do");
+    assert.equal(shortcuts.length, 1, role);
+    assert.equal(menuLinks[0], shortcuts[0], role);
+    assert.equal(shortcuts[0].getAttribute("href"), "https://tipsedu.co.kr/todo", role);
+    assert.ok(menuLinks.slice(1).some((link) => link.getAttribute("href") === home), role);
   }
 });
