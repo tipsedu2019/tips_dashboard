@@ -237,10 +237,15 @@ select is(public.get_textbook_purchase_summary_v1(pg_temp.pf('{"search":"Facet",
 select is(public.get_textbook_purchase_summary_v1(pg_temp.pf('{"search":"Facet","boardScope":"active"}'))->>'totalCount','3','active excludes terminal statuses');
 select is(public.get_textbook_purchase_summary_v1(pg_temp.pf('{"search":"Facet","requestFilter":"orderable"}'))->>'rawLineCount','1','order request filter only requested source even when other books registered');
 select is(public.get_textbook_purchase_detail_v1(pg_temp.wid(13003),'request'),'{"row":null}'::jsonb,'request detail never exposes an order-mode-only member');
--- Compare all range labels to their own paginated display count, retaining every other filter.
-select is(
-  public.get_textbook_purchase_summary_v1(f.filters||jsonb_build_object('boardScope',current_scope.v))->'boardScopeCounts'->>scope.v,
-  public.list_textbook_purchase_page_v1(f.filters||jsonb_build_object('boardScope',scope.v),'status-event',1,10)->>'totalCount',
+-- Each parity case gets its own existing 30-second timeout rather than putting
+-- 54 summary + list pairs into one statement on smaller CI runners.
+select format(
+  $case$select is(
+    public.get_textbook_purchase_summary_v1(%L::jsonb)->'boardScopeCounts'->>%L,
+    public.list_textbook_purchase_page_v1(%L::jsonb,'status-event',1,10)->>'totalCount',
+    %L);$case$,
+  f.filters||jsonb_build_object('boardScope',current_scope.v), scope.v,
+  f.filters||jsonb_build_object('boardScope',scope.v),
   format('board label matches display count: %s, selected %s, option %s',f.label,current_scope.v,scope.v))
 from (values
   ('paired and duplicate lines',pg_temp.pf()),
@@ -251,7 +256,8 @@ from (values
   ('empty',pg_temp.pf('{"search":"__no_match_271__"}'))
 ) f(label,filters)
 cross join unnest(array['active','recent','all']) current_scope(v)
-cross join unnest(array['active','recent','all']) scope(v);
+cross join unnest(array['active','recent','all']) scope(v)
+\gexec
 select throws_ok($$select public.list_textbook_purchase_page_v1(pg_temp.pf('{"extra":true}'),'status-event',1,10)$$,'22023','textbook_filters_invalid','unknown purchase filter rejected');
 select throws_ok($$select public.list_textbook_sale_page_v1(pg_temp.sf('{"status":"fake"}'),'status-event',1,10)$$,'22023','textbook_filters_invalid','unknown sale status rejected');
 select is(public.get_textbook_sale_history_summary_v1(pg_temp.hf('{"year":"2026"}'))->'monthOptions','["2026-08"]'::jsonb,'month options constrained only by selected year');
