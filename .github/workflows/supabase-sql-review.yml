@@ -170,6 +170,9 @@ jobs:
             --test supabase/tests/agent_api_scoped_schedule_test.sql \
             --test supabase/tests/agent_api_class_changes_test.sql \
             --test supabase/tests/agent_management_calendar_test.sql \
+            --test supabase/tests/agent_api_class_students_test.sql \
+            --test supabase/tests/agent_compact_class_directory_test.sql \
+            --test supabase/tests/agent_legacy_class_directory_parity_test.sql \
             --probe tests/probe-agent-class-edit-dto.mjs \
             --probe tests/probe-agent-calendar-dto.mjs \
             --test supabase/tests/student_enrollment_status_test.sql \
