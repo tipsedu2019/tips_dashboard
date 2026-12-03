@@ -1,6 +1,7 @@
 import { withReadDeadline } from "../../lib/read-deadline.ts";
 import { createTimetableOperationalMutation } from "../academic/timetable-operational-service.ts";
 import { createClassCloseConfirmation, isUncertainClassWrite } from "./class-close-confirmation.ts";
+import { withClassCloseWriteDeadline } from "./class-close-write-deadline.ts";
 import { buildClassTextbookUsage } from "./class-textbook-usage.ts";
 import { supabase as sharedSupabase, supabaseConfigError } from "../../lib/supabase.ts";
 import {
@@ -1751,8 +1752,11 @@ export function createManagementService(options = {}) {
         generateId,
         candidateMembershipContext: options.candidateMembershipContext,
       };
+      // A bulk status change owns only status, not stale schedule or metadata
+      // copied from the list. Send a genuinely remove-only close to the server.
+      const bulkCloseOnly = options.preserveTextbooks && trimText(record.status) === ARCHIVED_CLASS_STATUS;
       let scheduleOwnership = options.scheduleOwnership;
-      if (options.resolveScheduleOwnership) {
+      if (options.resolveScheduleOwnership && !bulkCloseOnly) {
         const { data: defaults, error } = await client.rpc("get_class_schedule_defaults_v1", {
           p_class_id: trimText(record.id),
         }).abortSignal(AbortSignal.timeout(8_000)).retry(false);
@@ -1762,18 +1766,31 @@ export function createManagementService(options = {}) {
         }
         scheduleOwnership = defaults.storageMode === "normalized" ? "normalized" : undefined;
       }
-      const payload = scheduleOwnership === "normalized"
-        ? buildClassMetadataPayload(record, payloadOptions)
-        : buildClassPayload(record, payloadOptions);
+      const payload = bulkCloseOnly
+        ? { id: trimText(record.id), status: ARCHIVED_CLASS_STATUS }
+        : scheduleOwnership === "normalized"
+          ? buildClassMetadataPayload(record, payloadOptions)
+          : buildClassPayload(record, payloadOptions);
       const operationalFields = ["status", "teacher", "teacherName", "teacher_name", "schedule", "room", "classroom"];
       if (operationalFields.some((key) => Object.hasOwn(record, key))) {
         const patch = stripPayloadFields(payload, ["id", "student_ids", "waitlist_ids"]);
+        if (options.preserveTextbooks) {
+          // A bulk status edit does not own textbook fields, even if the list row contains them.
+          delete patch.textbook_ids;
+          delete patch.textbook_usage;
+        }
         const body = JSON.stringify({ classId: payload.id, patch });
         const requestKey = options.requestKey || operationalRequestKeys.get(body) || generateId();
         operationalRequestKeys.set(body, requestKey);
         const action = createTimetableOperationalMutation({ requestKey,
-          rpc: (_name, args) => client.rpc("update_class_operational_v1", args)
-            .abortSignal(AbortSignal.timeout(8_000)).retry(false), refresh: () => refreshPublicClassesCache("class") });
+          rpc: (_name, args) => {
+            const deadline = AbortSignal.timeout(8_000);
+            const write = () => client.rpc("update_class_operational_v1", args)
+              .abortSignal(deadline).retry(false);
+            return patch.status === ARCHIVED_CLASS_STATUS
+              ? withClassCloseWriteDeadline(write, deadline)
+              : write();
+          }, refresh: () => refreshPublicClassesCache("class") });
         let outcome;
         try {
           outcome = await action.save({ classId: payload.id, patch });

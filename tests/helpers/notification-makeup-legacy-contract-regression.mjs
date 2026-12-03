@@ -293,9 +293,10 @@ test("mounted create closes saved draft, refreshes the list and visibly warns af
   })
   await act(async () => p.finish(p.numbered()[0]))
   await p.catalogs()
+  const dialogStart = p.requests.length
   await act(async () => button("휴보강 신청").click())
   const rows = catalogRows()
-  await act(async () => { for (const request of p.requests.filter((request) => request.table).slice(3)) request.resolve({ data: rows[request.table] || [], error: null }) })
+  await act(async () => { for (const request of p.requests.slice(dialogStart).filter((request) => request.table)) request.resolve({ data: rows[request.table] || [], error: null }) })
   await act(async () => p.observed.patch(() => ({ ...createInput })))
   const before = p.requests.length, previousReads = p.numbered().length
   await act(async () => button("상신").click())
@@ -356,10 +357,11 @@ test("mounted resubmit closes the committed revision and exposes notification wa
   })
   await act(async () => p.finish(p.numbered()[0], 1, { rows: [detail] }))
   await p.catalogs()
+  const dialogStart = p.requests.length
   await act(async () => button("보완").click())
   await act(async () => p.finish(p.numbered().at(-1), 1, { rows: [detail] }))
   const rows = catalogRows()
-  await act(async () => { for (const request of p.requests.filter((request) => request.table).slice(3)) request.resolve({ data: rows[request.table] || [], error: null }) })
+  await act(async () => { for (const request of p.requests.slice(dialogStart).filter((request) => request.table)) request.resolve({ data: rows[request.table] || [], error: null }) })
   await act(async () => p.observed.patch(() => ({ ...createInput })))
   const before = p.requests.length
   assert.equal(button("재상신").disabled, false, document.body.textContent)
@@ -396,8 +398,7 @@ test("mounted approval closes the committed approval and shows notification warn
     return new Response(JSON.stringify({ ok: true, sent: 0, deduped: 0, failed: 1 }))
   })
   await act(async () => p.finish(p.numbered()[0], 1, { rows: [detail] }))
-  await p.catalogs()
-  await act(async () => (await p.waitFor("get_makeup_reservation_context_v1")).resolve({ data: { reservations: [], activeEventRequestIds: [] }, error: null }))
+  assert.equal(p.requests.some((request) => request.name === "get_makeup_reservation_context_v1"), false)
   assert.equal(button("승인").disabled, false)
   await act(async () => button("승인").click())
   const note = document.getElementById("makeup-approval-note")

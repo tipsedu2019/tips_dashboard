@@ -846,5 +846,186 @@ select throws_ok(
   'the final validator still rejects a malformed resource identity with exact SQLSTATE'
 );
 
+-- The new menu preserves recurring source identity. Exam reads only include
+-- today's classes; today's class can still conflict with tomorrow's exam.
+select ok(not has_function_privilege('anon', 'public.get_current_schedule_warnings_v1(date,uuid[],uuid[],boolean)', 'EXECUTE'),
+  'anonymous clients cannot read current warnings');
+select ok(not (select prosecdef from pg_proc where oid='public.get_current_schedule_warnings_v1(date,uuid[],uuid[],boolean)'::regprocedure),
+  'current warning data stays within caller RLS');
+-- This fixture changes dates only inside the rollback; never flush its writer.
+set constraints all deferred;
+update public.classes
+set schedule_plan = jsonb_set(schedule_plan, '{sessions,0,date}', to_jsonb(current_date::text))
+where id='86200000-0000-4000-8000-000000000305';
+update public.academic_event_exam_details
+set exam_date = current_date + case when subject='영어' then 0 else 1 end
+where id in ('86200000-0000-4000-8000-000000000511','86200000-0000-4000-8000-000000000512');
+
+set local role authenticated;
+create temporary table current_warning_fixture as select public.get_current_schedule_warnings_v1(
+  (statement_timestamp() at time zone 'Asia/Seoul')::date,'{}','{}',false) value;
+select ok((select value ? 'asOf' and not value ? 'range' from current_warning_fixture),
+  'current menu uses server time and exposes no arbitrary date range');
+select is((select count(*) from current_warning_fixture,
+  jsonb_array_elements((value->'teacherConflicts')||(value->'classroomConflicts')) r
+  where r->'classIds' ?& array['86200000-0000-4000-8000-000000000303','86200000-0000-4000-8000-000000000304']),
+  2::bigint, 'the current resource warning retains recurring teacher and classroom pairs');
+select ok(not exists(select from current_warning_fixture,
+  jsonb_array_elements((value->'teacherConflicts')||(value->'classroomConflicts')) r
+  where r ? 'affectedStudentIds' or r->'source'->'studentIds' <> '[]'::jsonb),
+  'a recurring resource warning never publishes class roster references');
+
+select ok(exists(select 1 from current_warning_fixture,jsonb_array_elements(value->'examConflicts') r
+  where r->>'key'='exam:v1:86200000-0000-4000-8000-000000000305:'||current_date||':same-day-subject'),
+  'today’s same-subject exam warning is retained');
+select ok(exists(select 1 from current_warning_fixture,jsonb_array_elements(value->'examConflicts') r
+  where r->>'key'='exam:v1:86200000-0000-4000-8000-000000000305:'||(current_date+1)||':day-before-other-subject'),
+  'today’s class can still conflict with tomorrow’s exam');
+select ok(not exists(select 1 from current_warning_fixture,jsonb_array_elements(value->'examConflicts') r
+  where r->>'key'='exam:v1:86200000-0000-4000-8000-000000000305:'||(current_date+31)||':day-before-other-subject'),
+  'a future-only planned class is not an exam warning in current view');
+reset role;
+
+-- Canonical today exams: keep this additive fixture in the established CI suite.
+create function pg_temp.exam_id(n integer) returns uuid language sql immutable as $$
+  select ('86210000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid
+$$;
+create function pg_temp.exam_day() returns date language sql stable as $$
+  select (statement_timestamp() at time zone 'Asia/Seoul')::date
+$$;
+
+insert into auth.users(id, aud, role, email)
+values (pg_temp.exam_id(901), 'authenticated', 'authenticated', 'current-exam-fixture@runtime.invalid');
+insert into public.profiles(id, role, name)
+values (pg_temp.exam_id(901), 'admin', 'Current exam reader')
+on conflict (id) do update set role=excluded.role;
+
+insert into public.academic_schools(id, name, category)
+values (pg_temp.exam_id(601), 'Current exam fixture school', 'high');
+insert into public.academic_events(id,title,date,type,grade,school_id)
+values (pg_temp.exam_id(501),'Current exam fixture',pg_temp.exam_day(),'영어시험일','고1',pg_temp.exam_id(601));
+
+insert into public.teacher_catalogs(id, name, subjects)
+values (pg_temp.exam_id(201), 'Current exam fixture teacher', array['영어']);
+insert into public.classroom_catalogs(id, name, subjects)
+values (pg_temp.exam_id(211), 'Current exam fixture room', array['영어']);
+
+insert into public.students(id,name,uid,school,grade,status,class_ids)
+select pg_temp.exam_id(student_no), 'Current exam fixture student ' || student_no,
+  'current-exam-fixture-' || student_no,'Current exam fixture school',case when student_no=2 then '고2' else '고1' end,'재원',
+  jsonb_build_array(pg_temp.exam_id(class_no))
+from (values (1,101),(2,101),(3,101),(4,102),(5,103),(6,104),(7,105),(8,106),(9,107)) roster(student_no,class_no);
+
+-- Fixture arrangement uses the same trusted setup context as the existing
+-- normalized-time tests. Restore it before exercising any actor reads.
+select set_config('app.class_schedule_mutation','release2-rpc',true);
+insert into public.classes(id,name,subject,status,teacher,room,schedule,schedule_plan,schedule_storage_mode,student_ids)
+select pg_temp.exam_id(n),'Current exam fixture class ' || n,'영어','수강',
+  'Current exam fixture teacher','Current exam fixture room',
+  substr('일월화수목금토',extract(dow from pg_temp.exam_day()+delta)::integer+1,1) || ' ' || bounds,
+  case when state is null then '{}'::jsonb else jsonb_build_object('sessions',jsonb_build_array(
+    jsonb_strip_nulls(jsonb_build_object('id',legacy_id,'date',pg_temp.exam_day(),'scheduleState',state)))) end,
+  mode,
+  (select jsonb_agg(pg_temp.exam_id(student_no)) from unnest(student_nos) student_no)
+from (values
+  (101,0,'08:00-09:00',null,null,'legacy',array[1,2,3]),
+  (102,1,'09:00-10:00',null,null,'normalized',array[4]),
+  (103,0,'10:00-11:00','fixture-legacy-cancel','exception','legacy',array[5]),
+  (104,1,'11:00-12:00',null,null,'legacy',array[6]),
+  (105,1,'12:00-13:00',null,'active','legacy',array[7]),
+  (106,0,'13:00-14:00',null,null,'legacy',array[8]),
+  (107,1,'14:00-15:00',null,null,'legacy',array[9])
+) fixture(n,delta,bounds,legacy_id,state,mode,student_nos);
+
+-- A cancellation is not a whole-class veto: a separately held, dated
+-- lesson that day still participates even when no weekly default is due.
+update public.classes set schedule_plan=jsonb_build_object('sessions',jsonb_build_array(
+  jsonb_build_object('id','fixture-mixed-cancelled','date',pg_temp.exam_day(),'scheduleState','exception'),
+  jsonb_build_object('id','fixture-mixed-active','date',pg_temp.exam_day(),'scheduleState','active',
+    'startTime','14:00','endTime','15:00','teacherCatalogId',pg_temp.exam_id(201),'classroomCatalogId',pg_temp.exam_id(211))
+)) where id=pg_temp.exam_id(107);
+
+insert into public.class_lesson_sessions(
+  id,class_id,session_key,session_date,schedule_state,start_time,end_time,teacher_catalog_id,classroom_catalog_id,origin
+) values (pg_temp.exam_id(301),pg_temp.exam_id(102),'fixture-private-native-exception',
+  pg_temp.exam_day(),'exception','09:00','10:00',pg_temp.exam_id(201),pg_temp.exam_id(211),'manual');
+select set_config('app.class_schedule_mutation','',true);
+
+create policy current_exam_fixture_hidden_class on public.classes as restrictive for select to authenticated
+using (id <> '86210000-0000-4000-8000-000000000106'::uuid);
+create policy current_exam_fixture_hidden_student on public.students as restrictive for select to authenticated
+using (id <> '86210000-0000-4000-8000-000000000001'::uuid);
+select set_config('request.jwt.claim.sub',pg_temp.exam_id(901)::text,true);
+select set_config('request.jwt.claim.role','authenticated',true);
+set local role authenticated;
+
+select ok(not has_function_privilege('authenticated','public.get_current_dated_conflict_rows_v1(date[],date,boolean)','EXECUTE'),
+  'authenticated cannot call the service worker');
+reset role;
+select set_config('request.jwt.claim.role','service_role',true);
+set local role service_role;
+create temporary table current_exam_worker_fixture as select public.get_current_dated_conflict_rows_v1(
+  array[pg_temp.exam_day(),pg_temp.exam_day()+2],pg_temp.exam_day(),true) value;
+grant select on current_exam_worker_fixture to authenticated;
+reset role;
+select set_config('request.jwt.claim.role','authenticated',true);
+set local role authenticated;
+create temporary table current_exam_scope_fixture as select public.get_current_dated_conflict_dates_v1(null) value;
+select ok((select value->'visibleClassIds' ? pg_temp.exam_id(101)::text
+    and not value->'visibleClassIds' ? pg_temp.exam_id(106)::text and value->'needsToday'='true'::jsonb
+  from current_exam_scope_fixture), 'initial discovery returns only authorized class IDs and identifies an exam today');
+select ok((select value#>'{today,classIds}' ?& array[pg_temp.exam_id(101)::text,pg_temp.exam_id(102)::text,pg_temp.exam_id(106)::text]
+    and not value#>'{today,classIds}' ? pg_temp.exam_id(103)::text
+    and value#>'{today,unknownClassIds}' ? pg_temp.exam_id(105)::text and not value#>'{today,classIds}' ? pg_temp.exam_id(105)::text
+    and not value::text like '%fixture-private-native-exception%' from current_exam_worker_fixture),
+  'single service snapshot projects confirmed, cancelled and uncertain memberships without raw session data');
+create temporary table current_exam_fixture_result as
+select public.get_current_schedule_warnings_v1(pg_temp.exam_day(),
+  array(select t::uuid from jsonb_array_elements_text(w.value#>'{today,classIds}') t where a.value->'visibleClassIds' ? t),
+  array(select t::uuid from jsonb_array_elements_text(w.value#>'{today,unknownClassIds}') t where a.value->'visibleClassIds' ? t),
+  (a.value->>'visibleClassOverflow')::boolean or (w.value#>>'{today,overflow}')::boolean
+) value from current_exam_worker_fixture w,current_exam_scope_fixture a;
+create temporary view current_exam_fixture_rows as
+  select r row_value from current_exam_fixture_result,jsonb_array_elements(value->'examConflicts') r;
+
+select ok(exists(select from current_exam_fixture_rows where row_value->'classIds' ? pg_temp.exam_id(101)::text),
+  'today implicit regular lesson needs a same-subject exam warning even without a stored session');
+select ok(exists(select from current_exam_fixture_rows where row_value->'classIds' ? pg_temp.exam_id(102)::text),
+  'today normalized exception is an effective lesson, unlike a legacy exception');
+select ok(not exists(select from current_exam_fixture_rows where row_value->'classIds' ? pg_temp.exam_id(103)::text),
+  'legacy cancellation suppresses a today weekly lesson and its exam warning');
+select ok(not exists(select from current_exam_fixture_rows where row_value->'classIds' ? pg_temp.exam_id(104)::text),
+  'another weekday does not acquire a today exam warning');
+select ok(exists(select from current_exam_fixture_rows where row_value->'classIds' ? pg_temp.exam_id(105)::text),
+  'previously supported date-only legacy active session retains its warning without catalog or identity inference');
+select ok(exists(select from current_exam_fixture_rows where row_value->'classIds' ? pg_temp.exam_id(107)::text),
+  'an independent dated lesson keeps its warning when another legacy entry is cancelled that day');
+select ok(not exists(select from current_exam_fixture_rows where row_value->'classIds' ? pg_temp.exam_id(106)::text),
+  'caller-hidden class cannot enter results even when canonical occupancy contains it');
+select ok(not exists(select from current_exam_fixture_result
+  where value::text like '%fixture-private-native-exception%' or value ?| array['occupancies','shadowSlots','datedSessions','today']),
+  'raw canonical data and private session keys are not exposed');
+select ok(not (public.get_current_schedule_warnings_v1(pg_temp.exam_day(),array[pg_temp.exam_id(106)],'{}',false)
+  ->'examConflicts') @> jsonb_build_array(jsonb_build_object('classIds',jsonb_build_array(pg_temp.exam_id(106)))),
+  'direct invoker scope still cannot include a caller-hidden class and its roster');
+select ok(not exists(select from jsonb_array_elements(public.get_current_schedule_warnings_v1(
+    pg_temp.exam_day(),array[pg_temp.exam_id(101)],'{}',false)->'examConflicts') row_value
+  where row_value->'affectedStudentIds' ? pg_temp.exam_id(1)::text),
+  'direct invoker scope still cannot expose a caller-hidden student of a visible class');
+select throws_ok($$select public.get_current_schedule_warnings_v1(pg_temp.exam_day()+1,'{}','{}',false)$$,
+  '22023','current_schedule_warnings_invalid_scope','incoming scope cannot change the server day');
+select is(public.get_current_schedule_warnings_v1(pg_temp.exam_day(),'{}','{}',true)->>'examCoverage','partial',
+  'known scope truncation cannot be silently marked complete');
+select ok(exists(select from current_exam_fixture_rows
+  where row_value->'classIds' ? pg_temp.exam_id(101)::text
+    and row_value->'affectedStudentIds' ? pg_temp.exam_id(3)::text
+    and not row_value->'affectedStudentIds' ? pg_temp.exam_id(2)::text),
+  'unchanged school and grade rule includes matched students only');
+select is((select count(*) from current_exam_fixture_rows
+  where row_value->'classIds' ? pg_temp.exam_id(101)::text),1::bigint,
+  'multiple roster matches for one class and exam day still form one warning');
+
+reset role;
+
 select * from finish();
 rollback;

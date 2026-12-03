@@ -226,13 +226,16 @@ test("Google Chat card button text는 현재 유효한 observation 상세 route�
     "청강 상세 보기",
   )
   assert.deepEqual(feedbackCard, { ok: false, errorCode: "render_validation_failed" })
-  assert.equal(taskCard.ok, true)
-  assert.equal(
-    taskCard.payload.cardsV2[0].card.sections[0].widgets[1].buttonList.buttons[0].text,
-    "대시보드에서 보기",
-  )
+  assert.deepEqual(taskCard, { ok: false, errorCode: "render_validation_failed" })
+  const transferCard = buildGoogleChatCardPayload(context({
+    workflow_key: "transfer",
+    href: `/admin/transfer?taskId=${TASK_ID}`,
+  }))
+  assert.equal(transferCard.ok, true)
+  assert.equal(transferCard.payload.cardsV2[0].card.sections[0].widgets[1].buttonList.buttons[0].text,
+    "대시보드에서 보기")
   assert.deepEqual(buildGoogleChatCardPayload(context({
-    workflow_key: "tasks",
+    workflow_key: "transfer",
     href: observationDetailUrl,
   })), { ok: false, errorCode: "render_validation_failed" })
 })
@@ -415,8 +418,8 @@ test("UTF-8 최종 payload는 정확히 32,000바이트까지 허용한다", asy
   const base = buildGoogleChatCardPayload(context({
     rendered_title: "경계",
     rendered_body: "a",
-    workflow_key: "tasks",
-    href: "/admin/tasks",
+    workflow_key: "withdrawal",
+    href: "/admin/withdrawal",
   }))
   assert.equal(base.ok, true)
   const renderedBody = "a".repeat(32_000 - base.byteLength + 1)
@@ -424,8 +427,8 @@ test("UTF-8 최종 payload는 정확히 32,000바이트까지 허용한다", asy
   const result = buildGoogleChatCardPayload(context({
     rendered_title: "경계",
     rendered_body: renderedBody,
-    workflow_key: "tasks",
-    href: "/admin/tasks",
+    workflow_key: "withdrawal",
+    href: "/admin/withdrawal",
   }))
 
   assert.equal(result.ok, true)

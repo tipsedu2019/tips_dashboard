@@ -235,7 +235,7 @@ export async function runNotificationContentNoSendQa() {
         audience_key: identity.audienceKey,
       }
       const expected = buildGoogleChatCardPayload(context)
-      assert.equal(expected.ok, identity.workflowKey !== "approvals")
+      assert.equal(expected.ok, !["tasks", "approvals"].includes(identity.workflowKey))
       const beforeCalls = fakeFormattingCalls.length
       const sent = await provider.send(context)
       if (["tasks", "word_retests", "approvals"].includes(identity.workflowKey)) {

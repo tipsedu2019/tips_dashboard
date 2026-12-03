@@ -55,7 +55,7 @@ test("assistant navigation contains only its approved word-retest workflow", () 
 
 test("viewer navigation is not expanded by the teacher policy", () => {
   const groups = nav("viewer");
-  assert.deepEqual(groups.map(group => group.label), ["운영", "영어", "관리"]);
-  assert.deepEqual(groups.find(group => group.label === "관리").items.map(item => item.url), ["/admin/statistics"]);
+  assert.deepEqual(groups.map(group => group.label), ["운영", "영어"]);
+  assert.ok(!groups.flatMap(group => group.items).some(item => item.url === "/admin/statistics"));
   assert.ok(!groups.flatMap(group => group.items).some(item => item.url === "/admin/curriculum" || item.url === "/admin/textbook-requests"));
 });

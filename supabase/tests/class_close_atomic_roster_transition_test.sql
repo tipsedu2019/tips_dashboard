@@ -77,7 +77,7 @@ select ok(
 select ok(
   pg_catalog.strpos(
     pg_catalog.pg_get_functiondef(
-      'public.close_class_atomic_v1(uuid,uuid)'::pg_catalog.regprocedure
+      'dashboard_private.close_class_with_validation_mode_v1(uuid,uuid,jsonb)'::pg_catalog.regprocedure
     ),
     $contract$raise exception 'class_close_refresh_required' using errcode = '23514'$contract$
   ) > 0,
@@ -1201,6 +1201,82 @@ select ok(
   'failed closed-class re-add rolls back both sides of the attempted projection change'
 );
 
+-- Probe both writer boundaries using the same real auth/roster fixture.
+set local role postgres;
+set constraints dashboard_private.timetable_operating_finalize immediate;
+set constraints dashboard_private.timetable_operating_finalize deferred;
+create temporary table close_probe_original_validator as
+select pg_get_functiondef('dashboard_private.validate_timetable_operating_reference_v1()'::regprocedure) as definition;
+create or replace function dashboard_private.validate_timetable_operating_reference_v1()
+returns jsonb language plpgsql security definer set search_path='' as $probe$
+begin raise exception using errcode='P0001',message='strict_timetable_validator_called'; end
+$probe$;
+set local role authenticated;
+select throws_ok(
+  $$select public.update_class_operational_v1('87000000-0000-4000-8000-000000000102',
+    '{"status":"종강","schedule":"수 19:00-20:00"}','87000000-0000-4000-8000-000000000908',null)$$,
+  'P0001','strict_timetable_validator_called','a mixed schedule edit still calls the strict validator'
+);
+set local role postgres;
+insert into dashboard_private.timetable_operating_write_baselines(transaction_id,reference)
+values (txid_current(),dashboard_private.read_timetable_operating_reference_v1());
+set local role authenticated;
+select throws_ok(
+  $$select public.update_class_operational_v1('87000000-0000-4000-8000-000000000102',
+    '{"status":"종강"}','87000000-0000-4000-8000-000000000909',null)$$,
+  'P0001','strict_timetable_validator_called','a pre-existing strict baseline cannot be discarded by close'
+);
+set local role postgres;
+delete from dashboard_private.timetable_operating_write_baselines where transaction_id=txid_current();
+set local role authenticated;
+select lives_ok(
+  $$select public.update_class_operational_v1('87000000-0000-4000-8000-000000000102',
+    '{"status":"종강"}','87000000-0000-4000-8000-000000000902',null)$$,
+  'a status-only gateway close succeeds even when the strict validator would fail'
+);
+select lives_ok(
+  $$select public.update_class_operational_v1('87000000-0000-4000-8000-000000000102',
+    '{"status":"종강"}','87000000-0000-4000-8000-000000000902',null)$$,
+  'gateway receipt replay does not run the strict validator'
+);
+set local role postgres;
+select lives_ok('set constraints dashboard_private.timetable_operating_finalize immediate',
+  'deferred boundary also does not run the strict validator for status-only close');
+select ok(
+  not has_function_privilege('authenticated','dashboard_private.close_class_with_validation_mode_v1(uuid,uuid,jsonb)','EXECUTE')
+  and not has_function_privilege('anon','dashboard_private.close_class_with_validation_mode_v1(uuid,uuid,jsonb)','EXECUTE')
+  and not has_function_privilege('service_role','dashboard_private.close_class_with_validation_mode_v1(uuid,uuid,jsonb)','EXECUTE'),
+  'the internal close implementation remains unavailable to API roles');
+select ok(
+  (select status='종강' and closed_at is not null and schedule='수 18:00'
+   from public.classes where id='87000000-0000-4000-8000-000000000102')
+  and not exists (select 1 from dashboard_private.class_schedule_mutation_receipts
+    where request_key='87000000-0000-4000-8000-000000000908'),
+  'mixed rejection rolled back all writes and the pure close preserved the schedule');
+do $restore_probe$
+begin execute (select definition from close_probe_original_validator); end
+$restore_probe$;
+set constraints dashboard_private.timetable_operating_finalize deferred;
+
+-- Check the reopen guard before staging the deliberately invalid asymmetric
+-- rows: their pending strict write would otherwise fail first for a different reason.
+set local role authenticated;
+select throws_ok(
+  $$select public.update_class_operational_v1(
+    '87000000-0000-4000-8000-000000000101',
+    '{"status":"수강"}'::jsonb,
+    '87000000-0000-4000-8000-000000000798', null)$$,
+  '42501', 'class_close_requires_rpc',
+  'ordinary basic status edits cannot reopen a closed class or bypass its roster guard'
+);
+select ok(
+  (select status = '종강' and closed_at is not null
+   from public.classes where id = '87000000-0000-4000-8000-000000000101'),
+  'rejected reopening leaves the completed close intact'
+);
+
+
+
 set local role postgres;
 
 insert into public.classes(
@@ -1358,20 +1434,6 @@ select ok(
     where student.id = '87000000-0000-4000-8000-000000000205'
   ),
   'student-side invalid-roster refusal leaves both asymmetric projections unchanged'
-);
-
-select throws_ok(
-  $$select public.update_class_operational_v1(
-    '87000000-0000-4000-8000-000000000101',
-    '{"status":"수강"}'::jsonb,
-    '87000000-0000-4000-8000-000000000798', null)$$,
-  '42501', 'class_close_requires_rpc',
-  'ordinary basic status edits cannot reopen a closed class or bypass its roster guard'
-);
-select ok(
-  (select status = '종강' and closed_at is not null
-   from public.classes where id = '87000000-0000-4000-8000-000000000101'),
-  'rejected reopening leaves the completed close intact'
 );
 
 select * from finish();
