@@ -31,6 +31,7 @@ export function inspect(input:unknown):SchedulePush {
     fields(t,"mode planId itemId subject changedSlotIds complete");ok(uid(t.planId)&&uid(t.itemId));
   } else if(mode==="operating"){
     fields(t,"mode asOfDate dates subject changedSlotIds currentRequestId complete");ok(date(t.asOfDate)&&maybe(uid)(t.currentRequestId));
+    ok(t.asOfDate!=="1970-01-01","engine_scope_incomplete"); // preset compatibility sentinel is never an operating reference
     ids(t.dates,14,date);const days=(t.dates as string[]).map(d=>Date.parse(d));ok(days.length>0&&Math.max(...days)-Math.min(...days)<=13*86400000,"engine_scope_incomplete");
   } else {return failedMode();}
   ok(t.complete===true,"engine_scope_incomplete");ok(subj(t.subject));ids(t.changedSlotIds,256,mode==="preset"?uid:id);
@@ -83,3 +84,5 @@ export function inspect(input:unknown):SchedulePush {
   }return input as unknown as SchedulePush;
 }
 function failedMode():never {ok(false,"engine_mode_unsupported");}
+
+export {id as isEngineSourceId, uid as isEngineUuid, date as isEngineDate, subj as isEngineSubject};
