@@ -2024,7 +2024,7 @@ test('textbook API migrations append four explicit immutable pins',async()=>{
 test('textbook dynamic roster appends one reviewed migration and preserves its predecessors',async()=>{
  const pin=receiptProtocol.TEXTBOOK_DYNAMIC_ROSTER_MIGRATION;
  const manifest=JSON.parse(await readFile('supabase/test-baselines/dashboard-free-tier-v1.manifest.json','utf8'));
- assert.deepEqual(pin,{"fileName":"20261203214500_agent_textbook_dynamic_roster.sql","status":"final","sha256":"788082c2b06b9fc5e43df81b5c2a4bd3d949ff27bbc7c68d20a928fb62970599"});
+ assert.deepEqual(pin,{"fileName":"20261203214500_agent_textbook_dynamic_roster.sql","status":"final","sha256":"299502ce6e524bdaa6c410a1153cfbaedcf0fda0b360f32baa1143b717941100"});
  assert.deepEqual(manifest.orderedNewMigrations.slice(209),[pin]);
  assert.equal(hash(JSON.stringify(manifest.orderedNewMigrations.slice(0,209))),"e802ee8dad67a1817efc382ba81dd781915fc6c389a2e468f05cdb25fda1231c");
  const source=await snapshotAiSource();

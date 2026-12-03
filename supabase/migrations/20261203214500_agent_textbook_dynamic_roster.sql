@@ -28,14 +28,61 @@ $$;
 revoke all on function dashboard_private.agent_textbook_dynamic_roster_v1(dashboard_private.agent_credentials)
   from public, anon, authenticated, service_role;
 
--- New pagination must not scan through historical closed classes. Keep the
--- partial index atomic with the reader contract, with a short lock/build budget;
--- operational rollout requires a quiet window and measured relation/lock preflight.
+-- The close-proof catalog hashes table metadata, columns, policies, and every
+-- index. In the same bounded index transaction, rebind just the classes pin
+-- after proving its old shape and that this exact index is the only delta.
 set local lock_timeout = '1s';
 set local statement_timeout = '5s';
--- squawk-ignore require-concurrent-index-creation
-create index classes_textbook_roster_open_id_idx on public.classes (id) include (name)
- where closed_at is null and status in ('수강','개강 준비');
+do $index_contract$
+declare
+  classes_oid oid:='public.classes'::regclass;
+  new_index oid;
+  before_state jsonb;
+  after_state jsonb;
+  pinned bytea;
+  observed jsonb;
+  changed integer;
+begin
+  lock table public.classes in share mode;
+  select c.fingerprint into strict pinned
+  from dashboard_private.timetable_validation_reuse_contracts c
+  where c.object_kind='relation' and c.object_oid=classes_oid for update;
+  for phase in 0..1 loop
+    select jsonb_build_object(
+      'relation',to_jsonb(r)-array['relfilenode','relpages','reltuples','relallvisible','relallfrozen','relfrozenxid','relminmxid'],
+      'columns',(select jsonb_agg(to_jsonb(a) order by a.attnum) from pg_catalog.pg_attribute a where a.attrelid=r.oid),
+      'policies',(select coalesce(jsonb_agg(to_jsonb(p) order by p.oid),'[]') from pg_catalog.pg_policy p where p.polrelid=r.oid),
+      'indexes',(select coalesce(jsonb_agg(to_jsonb(i) order by i.indexrelid),'[]') from pg_catalog.pg_index i where i.indrelid=r.oid)
+    ) into strict observed from pg_catalog.pg_class r where r.oid=classes_oid;
+    if phase=0 then
+      before_state:=observed;
+      if sha256(convert_to(before_state::text,'UTF8')) is distinct from pinned then
+        raise exception using errcode='55000',message='textbook_roster_close_pin_drift';
+      end if;
+      create index classes_textbook_roster_open_id_idx on public.classes (id) include (name)
+        where closed_at is null and status in ('수강','개강 준비');
+      new_index:='public.classes_textbook_roster_open_id_idx'::regclass;
+    else
+      after_state:=observed;
+    end if;
+  end loop;
+  if not exists(select from pg_catalog.pg_index i
+       where i.indexrelid=new_index and i.indrelid=classes_oid and i.indisvalid and i.indisready
+         and i.indislive and not i.indisunique)
+    or jsonb_array_length(after_state->'indexes')<>jsonb_array_length(before_state->'indexes')+1
+    or jsonb_set(after_state,'{indexes}',(
+         select coalesce(jsonb_agg(entry order by ordinality),'[]')
+         from jsonb_array_elements(after_state->'indexes') with ordinality as entries(entry,ordinality)
+         where entry->>'indexrelid' is distinct from new_index::text
+       )) is distinct from before_state
+  then raise exception using errcode='55000',message='textbook_roster_index_unexpected_delta';end if;
+  update dashboard_private.timetable_validation_reuse_contracts c
+  set fingerprint=sha256(convert_to(after_state::text,'UTF8'))
+  where c.object_kind='relation' and c.object_oid=classes_oid and c.fingerprint=pinned;
+  get diagnostics changed=row_count;
+  if changed<>1 then raise exception using errcode='55000',message='textbook_roster_close_pin_drift';end if;
+end
+$index_contract$;
 set local statement_timeout = '30s';
 
 -- The row predicate is identical to the roster gate and partial index;
