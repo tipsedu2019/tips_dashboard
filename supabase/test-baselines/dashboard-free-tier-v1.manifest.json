@@ -1049,6 +1049,11 @@
       "fileName": "20261203190021_agent_narrow_legacy_class_directory.sql",
       "status": "final",
       "sha256": "f9b137eabd65b8972f4a62e29702fb5c6951ec6b4b12991964b1063c52fd31a2"
+    },
+    {
+      "fileName": "20261203214500_agent_textbook_dynamic_roster.sql",
+      "status": "final",
+      "sha256": "d37a6611f3f1a71bc0eb967ea4a4cdef33553146d49505eb34f2fff6fdebc067"
     }
   ]
 }

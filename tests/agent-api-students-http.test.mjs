@@ -45,3 +45,17 @@ test('unexpected sensitive or out-of-class response fails closed', async () => {
   assert.doesNotMatch(await res.text(),/do-not-return|Out of scope/);
  }
 });
+
+test('OpenAPI describes optional textbook active scope without a client scope switch', async () => {
+ const h = harness();
+ const res = await h.run(req(), ['openapi']);
+ assert.equal(res.status, 200);
+ const api = await res.json();
+ const connection = api.components.schemas.Connection.properties.classAccess;
+ assert.ok(connection.properties.mode.enum.includes('textbook_active'));
+ assert.match(connection.description, /v1 list and roster read only/);
+ assert.match(api.paths['/classes'].get.description, /수강 and 개강 준비/);
+ assert.match(api.paths['/classes/{classId}/students'].get.description, /server-bound textbook_active/);
+ assert.equal((await h.run(req('?textbook_active=true'), path)).status, 400);
+ assert.equal(h.calls.length, 0);
+});
