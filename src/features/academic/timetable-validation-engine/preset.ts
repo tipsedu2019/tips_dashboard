@@ -22,7 +22,13 @@ export function buildPresetValidationPush(p:PresetSource):PresetInput{
     if((days.get(s.weekday)??[]).some(x=>{ok(++n<=150000,"engine_capacity");return overlaps(x,s)&&(x.teacherId===s.teacherId||x.classroomId===s.classroomId);}))selected.push(scrub(s));
   }
   const teachers=new Set(changed.map(s=>s.teacherId)),rooms=new Set(changed.map(s=>s.classroomId));
-  const pick=(rows:readonly CatalogSource[], wanted:Set<string>)=>rows.filter(r=>wanted.has(r.id)).map(r=>({id:r.id,isVisible:r.isVisible&&!r.isMissing,subjects:[...r.subjects]}));
+  const allowed = new Set(["영어", "수학", "과학", "영어팀", "수학팀", "과학팀"]);
+  const pick = (rows: readonly CatalogSource[], wanted: Set<string>) => rows.filter(r => wanted.has(r.id)).map(r => {
+    const subjects = [...new Set(r.subjects.filter(subject => allowed.has(subject)))];
+    // An empty source array is unrestricted in SQL. A nonempty array whose
+    // memberships were all outside the wire vocabulary is never unrestricted.
+    return { id: r.id, isVisible: r.isVisible && !r.isMissing && (r.subjects.length === 0 || subjects.length > 0), subjects };
+  });
   const input:PresetInput={version:1,scope:{mode:"preset",planId:p.planId,itemId:p.itemId,subject:p.subject,changedSlotIds:changed.map(s=>s.id),complete:true},
     slots:selected,sessions:[],occupancies:[],makeups:[],catalogs:{teachers:pick(p.catalogs.teachers,teachers),classrooms:pick(p.catalogs.classrooms,rooms)}};
   inspect(input);return input;
