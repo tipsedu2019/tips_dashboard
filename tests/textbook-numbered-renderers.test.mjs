@@ -1571,3 +1571,40 @@ test('catalog full view and title search keep books in removed filter classifica
   assert.deepEqual(preparedRowIds('master-desktop'), [legacy.id])
   await h.assertNoLegacyReads()
 })
+
+test("purchase tab badges count the accepted grouped list, not raw operations rows", async (t) => {
+  const h = await setup(t, { search: "?textbookTab=purchase&textbookPage=1&textbookPageSize=10" })
+  const page = h.requests.find((request) => request.name === "list_textbook_purchase_page_v1")
+  const summaryRequest = h.requests.find((request) => request.name === "get_textbook_purchase_summary_v1")
+  const metrics = h.requests.find((request) => request.name === "get_textbook_operations_summary_v1")
+  await h.resolve(metrics, { requestCount: 24, unregisteredRequestCount: 6, orderNeededCount: 12, receivingBacklogCount: 6, partialReceiptCount: 0, issueWaitingCount: 3, stockRiskCount: 0 })
+  const requestTab = document.querySelector('[role="tab"][aria-label="요청"]')
+  const purchaseTab = document.querySelector('[role="tab"][aria-label="주문·입고"]')
+  assert.equal(requestTab.textContent.trim(), "요청", "an unopened tab must not show a raw line-count as a list count")
+  assert.equal(purchaseTab.textContent.trim(), "주문·입고", "unaccepted list must not show another counting unit")
+  await h.resolve(page, { rows: Array.from({ length: 10 }, (_, index) => purchaseRow("order",index)), page: 1, pageSize: 10, totalCount: 12 })
+  const summary = purchaseSummary("order", 12)
+  const quantities = { requested: 224, ordered: 20, received: 10,
+    student: { requested: 200, ordered: 18, received: 8 }, teacher: { requested: 24, ordered: 2, received: 2 } }
+  await h.resolve(summaryRequest, {
+    ...summary, quantities, totalCount: 12,
+    groups: summary.groups.map((group) => ({ ...group, totalCount: 12, rawLineCount: 24, quantities })),
+  })
+  const badge = document.querySelector('[role="tab"][aria-label="주문·입고"] [title="현재 목록 합계"]')
+  assert.equal(badge?.textContent, "12", document.querySelector('[role="tab"][aria-label="주문·입고"]')?.outerHTML)
+  assert.match(document.querySelector('[aria-label^="주문 필요 그룹"]').getAttribute("aria-label"), /12건 · 요청 224권/)
+  assert.equal(h.requests.filter((request) => request.name === "list_textbook_purchase_page_v1").length, 1)
+  await h.assertNoLegacyReads()
+})
+
+test("request tab badge uses the same grouped count as its page, without loading operations totals", async (t) => {
+  const h = await setup(t, { search: "?textbookTab=requests&textbookPage=1&textbookPageSize=10" })
+  const page = h.requests.find((request) => request.name === "list_textbook_purchase_page_v1")
+  const summary = h.requests.find((request) => request.name === "get_textbook_purchase_summary_v1")
+  assert.equal(h.requests.some((request) => request.name === "get_textbook_operations_summary_v1"), false)
+  await h.resolve(page, { rows: Array.from({ length: 10 }, (_, index) => purchaseRow("request", index)), page: 1, pageSize: 10, totalCount: 12 })
+  await h.resolve(summary, purchaseSummary("request", 12))
+  assert.equal(document.querySelector('[role="tab"][aria-label="요청"] [title="현재 목록 합계"]')?.textContent, "12")
+  assert.equal(document.querySelector('[role="tab"][aria-label="주문·입고"]').textContent.trim(), "주문·입고")
+  await h.assertNoLegacyReads()
+})

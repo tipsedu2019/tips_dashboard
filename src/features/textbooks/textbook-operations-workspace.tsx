@@ -1720,6 +1720,18 @@ function TextbookOperationsWorkspaceContent({ requestsOnly }: { requestsOnly: bo
   const operationMetrics = numbered.operations.value || {
     requestCount: 0, unregisteredRequestCount: 0, orderNeededCount: 0, receivingBacklogCount: 0, partialReceiptCount: 0, issueWaitingCount: 0, stockRiskCount: 0,
   };
+  // Requests/order badges describe the current grouped list, not raw
+  // workflow rows. Do not fetch an inactive tab just to draw a count.
+  const activePurchaseList = activeTab === "requests" ? numbered.requests : activeTab === "purchase" ? numbered.purchase : null;
+  const activePurchaseMode = activeTab === "requests" ? "request" : "order";
+  const acceptedPurchaseTabFilters = activePurchaseList?.acceptedFilters;
+  const acceptedPurchaseTabTotal = activePurchaseList && !activePurchaseList.loading && !activePurchaseList.error
+    && acceptedPurchaseTabFilters?.mode === activePurchaseMode
+    && acceptedPurchaseTabFilters.search === purchaseFilters.search
+    && acceptedPurchaseTabFilters.boardScope === purchaseFilters.boardScope
+    && acceptedPurchaseTabFilters.requestFilter === purchaseFilters.requestFilter
+    && acceptedPurchaseTabFilters.orderFilter === purchaseFilters.orderFilter
+    ? activePurchaseList.totalCount : null;
   const operationSearchLabel = getOperationSearchLabel(activeTab);
   const operationSearchPlaceholder = getOperationSearchPlaceholder(activeTab);
   const masterGradeOptions = TEXTBOOK_GRADE_OPTIONS.filter((option) =>
@@ -4844,14 +4856,14 @@ function TextbookOperationsWorkspaceContent({ requestsOnly }: { requestsOnly: bo
           <TabsTrigger value="requests" className={textbookTabTriggerClassName} aria-label="요청">
             <Pencil className="size-4" />
             요청
-            <TabCountBadge value={operationMetrics.requestCount} />
+            {activeTab === "requests" ? <TabCountBadge value={acceptedPurchaseTabTotal} label="현재 목록 합계" /> : null}
           </TabsTrigger>
           {canManageTextbookOperations && !requestsOnly ? (
             <>
               <TabsTrigger value="purchase" className={textbookTabTriggerClassName} aria-label="주문·입고">
                 <Truck className="size-4" />
                 주문·입고
-                <TabCountBadge value={operationMetrics.unregisteredRequestCount + operationMetrics.orderNeededCount + operationMetrics.receivingBacklogCount} />
+                {activeTab === "purchase" ? <TabCountBadge value={acceptedPurchaseTabTotal} label="현재 목록 합계" /> : null}
               </TabsTrigger>
               <TabsTrigger value="sales" className={textbookTabTriggerClassName} aria-label="출고">
                 <Check className="size-4" />
@@ -5298,10 +5310,10 @@ function Metric({ label, value, tone = "default" }: { label: string; value: stri
   );
 }
 
-function TabCountBadge({ value }: { value: number }) {
-  if (value <= 0) return null;
+function TabCountBadge({ value, label }: { value: number | null; label?: string }) {
+  if (value === null || value <= 0) return null;
   return (
-    <Badge variant="secondary" className="ml-1 h-5 rounded px-1.5 text-[11px] leading-none" aria-hidden="true">
+    <Badge variant="secondary" className="ml-1 h-5 rounded px-1.5 text-[11px] leading-none" title={label} aria-hidden="true">
       {formatQuantity(value)}
     </Badge>
   );
@@ -7658,9 +7670,9 @@ function PurchaseProcessTable({
             groupSelectedActionableCount > 0 && !groupAllActionableSelected;
           const groupSummaryText = [
             aggregateGroup ? `${formatQuantity(aggregateGroup.totalCount)}건` : "집계 확인 필요",
-            requestedTotal !== null && requestedTotal > 0 ? `요청 ${formatQuantity(requestedTotal)}` : "",
-            mode === "order" && orderedTotal !== null && orderedTotal > 0 ? `주문 ${formatQuantity(orderedTotal)}` : "",
-            mode === "order" && receivedTotal !== null && receivedTotal > 0 ? `입고 ${formatQuantity(receivedTotal)}` : "",
+            requestedTotal !== null && requestedTotal > 0 ? `요청 ${formatQuantity(requestedTotal)}권` : "",
+            mode === "order" && orderedTotal !== null && orderedTotal > 0 ? `주문 ${formatQuantity(orderedTotal)}권` : "",
+            mode === "order" && receivedTotal !== null && receivedTotal > 0 ? `입고 ${formatQuantity(receivedTotal)}권` : "",
           ].filter(Boolean).join(" · ");
 
           return (

@@ -2076,7 +2076,7 @@ test("textbook workspace preserves authoritative counts without optional-field w
   assert.doesNotMatch(workspaceSource, /numbered\.closingMovements\.rows/);
 });
 
-test("textbook workspace keeps archive access, pending tab counts, and compact empty process groups", async () => {
+test("textbook workspace keeps archive access, accepted list tab counts, and compact empty process groups", async () => {
   const workspaceSource = await readFile(
     new URL("src/features/textbooks/textbook-operations-workspace.tsx", root),
     "utf8",
@@ -2104,8 +2104,8 @@ test("textbook workspace keeps archive access, pending tab counts, and compact e
   assert.match(workspaceSource, /aria-label="교재 재고"/);
   assert.match(workspaceSource, /aria-label="주문·입고"/);
   assert.match(workspaceSource, /aria-hidden="true"/);
-  assert.match(workspaceSource, /<TabCountBadge value=\{operationMetrics\.requestCount\} \/>/);
-  assert.match(workspaceSource, /<TabCountBadge value=\{operationMetrics\.unregisteredRequestCount \+ operationMetrics\.orderNeededCount \+ operationMetrics\.receivingBacklogCount\} \/>/);
+  assert.match(workspaceSource, /<TabCountBadge value=\{acceptedPurchaseTabTotal\} label="현재 목록 합계" \/>/);
+  assert.doesNotMatch(workspaceSource, /<TabCountBadge value=\{operationMetrics\.requestCount/);
   assert.doesNotMatch(workspaceSource, /data\.inventory/);
   assert.match(readModelSource, /if \(filter === "inactive"\) return !isActiveTextbook\(row\)/);
   assert.match(readModelSource, /if \(!isActiveTextbook\(row\)\) return false/);
