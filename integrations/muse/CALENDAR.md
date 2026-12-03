@@ -4,7 +4,7 @@ This contract is agent-neutral HTTP/OpenAPI; Muse is one client. The maintained 
 
 ## Grant and identity
 
-Settings → AI 연결 → 전체 수업 (앞으로 생길 수업 포함) explicitly authorizes current and future classes. Selected mode retains the previous allowlist. Existing keys do not gain new rights. A human enters the newly issued key directly into the agent provider's secure credential form; never send it through chat. The combined grant needs classes:read, class-details:read, the requested class write scopes, calendar:read and calendar:write. Read-only and one-day expiry remain the form defaults. Longer validity is an explicit setting, up to 30 days.
+Settings → AI 연결 → 전체 수업 (앞으로 생길 수업 포함) explicitly authorizes current and future classes. Selected mode retains the previous allowlist. Existing keys do not gain new rights. A human enters the newly issued key directly into the agent provider's secure credential form; never send it through chat. The combined grant needs classes:read, class-details:read, the requested class write scopes, calendar:read and calendar:write. Read-only and one-day expiry remain the form defaults. Longer validity is explicit: 7 days, 30 days, or no expiration until revoked. This does not change preview tokens: they still expire after ten minutes.
 
 Health returns `classAccess: {mode: "all", includesFutureClasses: true}` for the new whole-class grant. Empty classIds alone is not write authority. legacy_all_read is the old read-only convention. `/api/v2/health` requires class-details:read; calendar-only clients can use `/api/v1/health`. Calendar permissions are independent of class target lists and cover schools in this dashboard. The issuer must remain an active administrator. Revocation is checked on every request.
 

@@ -124,5 +124,52 @@ select public.revoke_agent_credential_v1((select (v->>'id')::uuid from ev where 
 set local role service_role;
 select throws_ok($q$select pg_temp.api('schools')$q$,'28000','agent_unauthorized','revocation blocks new calendar access');
 reset role;
+-- Only v2 business keys accept an explicitly selected *positive* infinity. UI
+-- dates stay finite by default; reads stay authenticated, revocable and bounded.
+select set_config('request.jwt.claim.sub',pg_temp.cid(10)::text,true);
+set local role authenticated;
+select throws_ok($q$select public.create_agent_credential_v2('null lifetime',array['calendar:read'],'{}',null,false)$q$,'22023','agent_invalid','null cannot silently mean forever');
+select throws_ok($q$select public.create_agent_credential_v2('past',array['calendar:read'],'{}','-infinity',false)$q$,'22023','agent_invalid','negative infinity cannot issue a key');
+select throws_ok($q$select public.create_agent_credential_v2('past finite',array['calendar:read'],'{}',now()-interval '1 day',false)$q$,'22023','agent_invalid','past date cannot issue a key');
+select throws_ok($q$select public.create_agent_credential_v2('long finite',array['calendar:read'],'{}',now()+interval '31 days',false)$q$,'22023','agent_invalid','unselected future dates above the 30-day finite ceiling are rejected');
+select throws_ok($q$select public.create_agent_credential_v1('old issuer',array['calendar:read'],'{}','infinity')$q$,'22023','agent_invalid','legacy issuer stays finite only');
+select throws_ok($q$select public.create_agent_credential_v2('invalid grant',array['classes:read'],'{}','infinity',false)$q$,'22023','agent_invalid','explicit infinite date does not bypass selected-class restrictions');
+insert into ev values('never',public.create_agent_credential_v2('No time limit',array['classes:read','class-details:read'],array[pg_temp.cid(20)],'infinity',false));
+select is((select v->'expiresAt' from ev where k='never'),'null'::jsonb,'only explicit unlimited issuance returns JSON null (not a missing field or a non-date string)');
+select is((select v#>>'{classAccess,mode}' from ev where k='never'),'selected','unlimited expiry does not widen scopes or target classes');
+select is((select e->'expiresAt' from jsonb_array_elements(public.list_agent_credentials_v1(1,20)->'items') e where e->>'id'=(select v->>'id' from ev where k='never')),'null'::jsonb,'connection inventory serializes unlimited to JSON null');
+select is((select e->'expiresAt' from jsonb_array_elements(public.list_agent_credentials_v1(1,20)->'items') e where e->>'id'=(select v->>'id' from ev where k='read')),(select v->'expiresAt' from ev where k='read'),'an existing finite key retains its exact issuance timestamp');
+reset role;
+create function pg_temp.never_hash() returns text language sql as $$select encode(sha256(convert_to(v->>'token','UTF8')),'hex') from ev where k='never'$$;
+select ok(not has_function_privilege('anon','public.create_agent_credential_v2(text,text[],uuid[],timestamptz,boolean)','execute'),'issuance still disallows anonymous role');
+set local role service_role;
+select is(public.agent_api_v1(pg_temp.never_hash(),'health')#>'{data,expiresAt}','null'::jsonb,'v1 health preserves explicit null');
+select is(public.agent_api_v2(pg_temp.never_hash(),'health')#>'{data,expiresAt}','null'::jsonb,'v2 health preserves explicit null');
+select throws_ok($q$select public.agent_calendar_api_v1(pg_temp.never_hash(),'schools')$q$,'42501','agent_scope_forbidden','unlimited key cannot use an ungranted scope');
+reset role;
+update dashboard_private.agent_credentials set rate_window=date_trunc('minute',clock_timestamp()),rate_count=60 where id=(select (v->>'id')::uuid from ev where k='never');
+set local role service_role;
+select is(public.agent_api_v1(pg_temp.never_hash(),'health')#>>'{error,code}','agent_rate_limited','unlimited keys retain the shared per-key rate limit');
+reset role;
+update dashboard_private.agent_credentials set rate_window=null,rate_count=0 where id=(select (v->>'id')::uuid from ev where k='never');
+update public.profiles set role='teacher' where id=pg_temp.cid(10);
+set local role service_role;
+select throws_ok($q$select public.agent_api_v1(pg_temp.never_hash(),'health')$q$,'42501','agent_forbidden','issuer demotion disables the unlimited key');
+reset role;
+update public.profiles set role='admin' where id=pg_temp.cid(10);
+-- Fill exactly to 20 with isolated synthetic rows. The unlimited row must count in both issuers.
+insert into dashboard_private.agent_credentials(created_by,label,token_hash,scopes,expires_at)
+select pg_temp.cid(10),'Limited fixture '||n,encode(sha256(convert_to('expiry_count_fixture_'||n,'UTF8')),'hex'),array['calendar:read'],now()+interval '1 day'
+from generate_series(1,20-(select count(*)::integer from dashboard_private.agent_credentials where created_by=pg_temp.cid(10) and revoked_at is null and expires_at>now())) n;
+set local role authenticated;
+select throws_ok($q$select public.create_agent_credential_v2('At capacity',array['calendar:read'],'{}','infinity',false)$q$,'54000','agent_credential_limit','unlimited key counts toward the issuer active maximum');
+select throws_ok($q$select public.create_agent_credential_v1('At capacity',array['calendar:read'],'{}',now()+interval '1 day')$q$,'54000','agent_credential_limit','legacy finite issuer observes the same capacity');
+select public.revoke_agent_credential_v1((select (v->>'id')::uuid from ev where k='never'));
+select lives_ok($q$select public.create_agent_credential_v2('After revoke',array['calendar:read'],'{}',now()+interval '1 day',false)$q$,'revocation frees one capacity slot for a finite key');
+set local role service_role;
+select throws_ok($q$select public.agent_api_v1(pg_temp.never_hash(),'health')$q$,'28000','agent_unauthorized','v1 immediately rejects a revoked unlimited key');
+select throws_ok($q$select public.agent_api_v2(pg_temp.never_hash(),'health')$q$,'28000','agent_unauthorized','v2 immediately rejects a revoked unlimited key');
+reset role;
+
 select * from finish();
 rollback;

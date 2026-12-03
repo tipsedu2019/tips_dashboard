@@ -1029,6 +1029,26 @@
       "fileName": "20261202130000_class_close_remove_only_validation.sql",
       "status": "final",
       "sha256": "a99c6e09e9346f3cd0b1b4c355763f11459d1301d29963f8b477e0fc29b0d027"
+    },
+    {
+      "fileName": "20261203180200_agent_business_non_expiring.sql",
+      "status": "final",
+      "sha256": "00df813ede24676db0f26e62ab4b88c4d4818758f05b2416a996371b8383876b"
+    },
+    {
+      "fileName": "20261203190010_agent_class_students_read.sql",
+      "status": "final",
+      "sha256": "1fb98fbb4bc12e0aa1e74a20cd26929e0b4726df5bd7a1f1dd01702a33e3f702"
+    },
+    {
+      "fileName": "20261203190020_agent_compact_class_directory.sql",
+      "status": "final",
+      "sha256": "6ec89b681f036b9b73afab379ef1a81d9ffcd7ec66d119f6f56a937d20c495e9"
+    },
+    {
+      "fileName": "20261203190021_agent_narrow_legacy_class_directory.sql",
+      "status": "final",
+      "sha256": "f9b137eabd65b8972f4a62e29702fb5c6951ec6b4b12991964b1063c52fd31a2"
     }
   ]
 }

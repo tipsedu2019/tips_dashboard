@@ -133,6 +133,9 @@ jobs:
         run: |
           node --test --experimental-strip-types \
             tests/agent-api-http.test.mjs \
+            tests/agent-api-students-http.test.mjs \
+            tests/agent-business-credential-lifetime.test.mjs \
+            tests/agent-classes-compact-http.test.mjs \
             tests/agent-response-contract.test.mjs \
             tests/agent-class-edit.test.mjs \
             tests/agent-class-edit-authored-values.test.mjs \
