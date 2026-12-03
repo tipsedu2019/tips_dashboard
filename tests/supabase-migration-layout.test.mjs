@@ -171,6 +171,9 @@ const EXPECTED_PR_CI_SQL_TESTS = Object.freeze([
   "supabase/tests/timetable_reader_weekly_arrays_test.sql",
   "supabase/tests/textbook_purchase_summary_return_ledger_test.sql",
   "supabase/tests/class_close_atomic_roster_transition_test.sql",
+  "supabase/tests/agent_api_class_students_test.sql",
+  "supabase/tests/agent_compact_class_directory_test.sql",
+  "supabase/tests/agent_legacy_class_directory_parity_test.sql",
 ])
 const EXPECTED_CI_PROBES = Object.freeze([
   "tests/probe-agent-class-edit-dto.mjs",
@@ -1454,9 +1457,9 @@ test("prepare ACL migration만 science 이후 protected function 참조로 허�
 test("approved manual production workflow requires its exact path and complete reviewed bytes", async () => {
   const workflowDir = join(repoRoot, ".github", "workflows")
   for (const [name, expectedHash] of [
-    ["free-tier-guardrails.yml", "b7eaa1de3620b7f486bb9fcf17ce9e8fd91820d4dfc491d21ab3a3fe38a0f923"],
+    ["free-tier-guardrails.yml", "86d3eea596c17a837e52aa015b0207901ba6dfe635be74b6f2d57bd7883958ff"],
     ["supabase-db-push.yml", REQUIRED_DB_PUSH_WORKFLOW_SHA256],
-    ["supabase-sql-review.yml", "db510c0a5c6d5e4a0153fac56e9b7084e9dead7e32662501b9747576817d9d66"],
+    ["supabase-sql-review.yml", "8925201e1f65192e67bb8d205c9fc8715ba1df82437245bce5274666e1500e7f"],
     [APPROVED_MANUAL_PRODUCTION_WORKFLOW, APPROVED_MANUAL_PRODUCTION_WORKFLOW_SHA256],
     [APPROVED_INHERITANCE_PRODUCTION_WORKFLOW, APPROVED_INHERITANCE_PRODUCTION_WORKFLOW_SHA256],
   ]) {

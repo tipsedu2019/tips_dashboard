@@ -11,6 +11,13 @@ const studentPageQuery = z.object({
   page: z.string().regex(/^(?:[1-9][0-9]?|100)$/).default("1").transform(Number),
   after: uuid.optional(),
 }).strict().refine(v => (v.page === 1) === (v.after === undefined));
+const compactClassPageResponse = z.object({
+  items: z.array(z.object({ id: uuid, name: z.string() }).strict()).max(20),
+  page: z.number().int().min(1).max(100),
+  pageSize: z.literal(20),
+  nextCursor: uuid.nullable(),
+  pageLimitReached: z.boolean(),
+}).strict();
 const studentPageResponse = z.object({
   items: z.array(z.object({
     studentId: uuid,
@@ -107,6 +114,11 @@ export function createAgentApiHandler(dependencies: { enabled: () => boolean; rp
       // The durable business receipt remains authoritative if cache refresh fails.
       // Receipt lookup/replay can safely recover this separate, idempotent effect.
       let outgoing = data;
+      if (action === "classes" && input.view === "compact") {
+        const parsed = compactClassPageResponse.safeParse(data);
+        if (!parsed.success || parsed.data.page !== input.page) throw new HttpError(503, "agent_api_unavailable");
+        outgoing = parsed.data;
+      }
       if (action === "students") {
         const parsed = studentPageResponse.safeParse(data);
         if (!parsed.success || parsed.data.page !== input.page || parsed.data.items.some(item => item.class.id !== input.classId)) {

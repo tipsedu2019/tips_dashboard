@@ -170,9 +170,6 @@ jobs:
             --test supabase/tests/agent_api_scoped_schedule_test.sql \
             --test supabase/tests/agent_api_class_changes_test.sql \
             --test supabase/tests/agent_management_calendar_test.sql \
-            --test supabase/tests/agent_api_class_students_test.sql \
-            --test supabase/tests/agent_compact_class_directory_test.sql \
-            --test supabase/tests/agent_legacy_class_directory_parity_test.sql \
             --probe tests/probe-agent-class-edit-dto.mjs \
             --probe tests/probe-agent-calendar-dto.mjs \
             --test supabase/tests/student_enrollment_status_test.sql \
@@ -306,6 +303,9 @@ jobs:
             --test supabase/tests/timetable_reader_weekly_arrays_test.sql \
             --test supabase/tests/textbook_purchase_summary_return_ledger_test.sql \
             --test supabase/tests/class_close_atomic_roster_transition_test.sql \
+            --test supabase/tests/agent_api_class_students_test.sql \
+            --test supabase/tests/agent_compact_class_directory_test.sql \
+            --test supabase/tests/agent_legacy_class_directory_parity_test.sql \
             --probe tests/probe-ai-agent-auth-concurrency.mjs \
             --probe tests/probe-ai-agent-claim-concurrency.mjs \
             --probe tests/probe-ai-agent-space-policy-concurrency.mjs \

@@ -5,11 +5,11 @@ import { agentOpenApi } from "../src/features/agent-api/server/openapi.ts";
 
 const after = "12345678-1234-4000-8000-123456789012";
 const header = { authorization: "Bearer tips_agent_" + "1".repeat(64) };
-function setup() {
+function setup(dataOverride) {
   const calls = [];
   const handler = createAgentApiHandler({ enabled: () => true, rpc: async (name, args) => {
     calls.push({name, args});
-    return { data: {data: {items: [], page: 1, pageSize: 20, nextCursor: null, pageLimitReached: false}}, error: null };
+    return { data: {data: dataOverride ?? {items: [], page: args.p_input.page, pageSize: 20, nextCursor: null, pageLimitReached: false}}, error: null };
   }});
   return {calls, get: (query, headers = header) => handler(new Request("https://fixture.invalid/api/v1/classes?" + query, {headers}), ["classes"]) };
 }
@@ -40,4 +40,11 @@ test("legacy clients keep their previous query and OpenAPI documents both respon
   assert.ok(spec.parameters.some(p => p.name === "after"));
   assert.ok(agentOpenApi.components.schemas.ClassPage.required.includes("total"));
   assert.deepEqual(agentOpenApi.components.schemas.CompactClassPage.properties.items.items.required,["id","name"]);
+});
+
+test("compact response fails closed on a legacy or unrecognized database response", async () => {
+  const {get} = setup({items:[{id:after,name:"Example",weeklySlots:[]}],total:1,page:1,pageSize:20});
+  const response=await get("view=compact");
+  assert.equal(response.status,503);
+  assert.deepEqual((await response.json()).data,null);
 });
