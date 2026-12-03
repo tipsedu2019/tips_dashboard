@@ -1,9 +1,35 @@
-// Ordering changes the page, but not the general-task aggregate. Keep a valid
-// sort in the RPC payload; unknown values must retain their validation boundary.
-export function getOpsTaskPageStatsScope(filters: Readonly<{ taskType: string; sort?: unknown }>): string {
-  const generalOrder = filters.taskType === "general"
-    && (filters.sort === "due" || filters.sort === "priority" || filters.sort === "status")
-  return JSON.stringify(generalOrder ? { ...filters, sort: "due" } : filters)
+import { isOperationalCommonColumn } from "./operational-task-access.ts"
+
+export const WORD_RETEST_SORT_COLUMNS = new Set<unknown>([
+  "status", "testAt", "expectedRetestAt", "teacher", "class", "student", "textbook",
+  "unit", "note", "total", "cutoff", "score", "result",
+])
+
+// Ordering changes row presentation, not the count/facet result. Collapse only
+// valid orderings shared by every role; leave malformed or role-sensitive
+// pairs to the existing server checks. Keep nullable wire keys in the payload.
+export function getOpsTaskPageStatsScope(filters: Readonly<{
+  taskType: string
+  sort?: unknown
+  sortColumn?: unknown
+  sortDirection?: unknown
+  tableSortColumn?: unknown
+  tableSortDirection?: unknown
+}>): string {
+  if (filters.taskType === "general" && (filters.sort === "due" || filters.sort === "priority" || filters.sort === "status")) {
+    return JSON.stringify({ ...filters, sort: "due" })
+  }
+  if ((filters.taskType === "transfer" || filters.taskType === "withdrawal") &&
+      typeof filters.sortColumn === "string" && filters.sortColumn !== "action" &&
+      isOperationalCommonColumn(filters.taskType, filters.sortColumn) &&
+      (filters.sortDirection === "asc" || filters.sortDirection === "desc")) {
+    return JSON.stringify({ ...filters, sortColumn: null, sortDirection: null })
+  }
+  if (filters.taskType === "word_retest" && WORD_RETEST_SORT_COLUMNS.has(filters.tableSortColumn) &&
+      (filters.tableSortDirection === "asc" || filters.tableSortDirection === "desc")) {
+    return JSON.stringify({ ...filters, tableSortColumn: null, tableSortDirection: null })
+  }
+  return JSON.stringify(filters)
 }
 
 type StatsCacheOptions = Readonly<{
