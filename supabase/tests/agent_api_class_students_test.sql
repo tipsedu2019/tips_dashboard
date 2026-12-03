@@ -2,7 +2,7 @@ begin;
 set local role postgres;
 set local search_path=public,extensions;
 create extension if not exists pgtap with schema extensions;
-select plan(13);
+select plan(15);
 
 create function pg_temp.id(n integer) returns uuid language sql immutable as $$
 select ('af590000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid $$;
@@ -28,10 +28,13 @@ set local role authenticated;
 select throws_ok($q$select public.create_agent_credential_v2('All blocked',array['students:read'],'{}',now()+interval '1 day',true)$q$,
  '22023','agent_invalid','roster permission cannot issue with all-class access');
 insert into fx values('roster',public.create_agent_credential_v2('Roster',array['classes:read','students:read'],array[pg_temp.id(2)],now()+interval '1 day',false));
+insert into fx values('unlimited',public.create_agent_credential_v2('Unlimited roster',array['classes:read','students:read'],array[pg_temp.id(2)],'infinity',false));
+select ok((select v->'expiresAt'='null'::jsonb from fx where k='unlimited'),'integrated unlimited roster key reports no expiry');
 insert into fx values('old',public.create_agent_credential_v2('Old',array['classes:read'],array[pg_temp.id(2)],now()+interval '1 day',false));
 select throws_ok($q$select pg_temp.call_rpc('roster',pg_temp.id(2))$q$,'42501',null,'authenticated cannot execute raw business gateway');
 reset role;
 set local role service_role;
+select is(jsonb_array_length(pg_temp.call_rpc('unlimited',pg_temp.id(2))#>'{data,items}'),20,'integrated unlimited roster key obeys the same page policy');
 select is(pg_temp.call_rpc('old',pg_temp.id(2))#>>'{error,code}','agent_scope_forbidden','legacy key without scope denied');
 select is(pg_temp.call_rpc('roster',pg_temp.id(3))#>>'{error,code}','agent_scope_forbidden','another class denied even with roster scope');
 select is(pg_temp.call_rpc('roster',pg_temp.id(2),101)#>>'{error,code}','agent_invalid','RPC enforces page ceiling');
