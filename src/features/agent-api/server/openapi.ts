@@ -12,14 +12,17 @@ const schemas = {
   Class: { type: "object", required: ["id", "name", "version", "weeklySlots", "weeklyScheduleComplete"], properties: { id: uuid, name: { type: "string" }, subject: { type: ["string", "null"] }, grade: { type: ["string", "null"] }, teacher: { type: ["string", "null"] }, room: { type: ["string", "null"] }, status: { type: "string" }, schedule: { type: ["string", "null"] }, version: { type: "string", pattern: "^[a-f0-9]{64}$", description: "Opaque fingerprint; compare equality only." }, weeklySlots: { type: "array", items: ref("WeeklySlot") }, weeklyScheduleComplete: { type: "boolean" } } },
   ClassPage: { type: "object", required: ["items", "page", "pageSize", "total"], properties: { items: { type: "array", items: ref("Class") }, page: { type: "integer" }, pageSize: { const: 20 }, total: { type: "integer" } } },
   CompactClassPage: { type: "object", additionalProperties: false, required: ["items", "page", "pageSize", "nextCursor", "pageLimitReached"], properties: {
-    items: { type: "array", maxItems: 20, items: { oneOf: [
-      { type: "object", additionalProperties: false, required: ["id", "name"], properties: { id: uuid, name: { type: "string" } } },
-      { type: "object", additionalProperties: false, required: ["id", "name", "subject", "grade"], properties: { id: uuid, name: { type: "string" }, subject: { type: ["string", "null"] }, grade: { type: ["string", "null"] } } },
-    ] } },
+    items: { type: "array", maxItems: 20, items: { type: "object", additionalProperties: false, required: ["id", "name"], properties: { id: uuid, name: { type: "string" } } } },
     page: { type: "integer", minimum: 1, maximum: 100 }, pageSize: { const: 20 },
     nextCursor: { oneOf: [uuid, { type: "null" }] }, pageLimitReached: { type: "boolean", description: "Page 100 had additional records; no continuation cursor is issued." },
   } },
-  ClassListResult: { oneOf: [ref("ClassPage"), ref("CompactClassPage")] },
+  ClassifiedCompactClassPage: { type: "object", additionalProperties: false, required: ["items", "page", "pageSize", "nextCursor", "pageLimitReached"], properties: {
+    items: { type: "array", maxItems: 20, items: { type: "object", additionalProperties: false, required: ["id", "name", "subject", "grade"], properties: { id: uuid, name: { type: "string" }, subject: { type: ["string", "null"] }, grade: { type: ["string", "null"] } } } },
+    page: { type: "integer", minimum: 1, maximum: 100 }, pageSize: { const: 20 },
+    nextCursor: { oneOf: [uuid, { type: "null" }] }, pageLimitReached: { type: "boolean", description: "Page 100 had additional records; no continuation cursor is issued." },
+  } },
+  // An empty compact page satisfies both compact variants.
+  ClassListResult: { anyOf: [ref("ClassPage"), ref("CompactClassPage"), ref("ClassifiedCompactClassPage")] },
   RosterStudent: { type: "object", additionalProperties: false, required: ["studentId", "name", "class", "school", "grade", "registrationStatus"], properties: {
     studentId: uuid, name: { type: "string" }, class: { type: "object", additionalProperties: false, required: ["id", "name"], properties: { id: uuid, name: { type: "string" } } }, school: { type: ["string", "null"] }, grade: { type: ["string", "null"] }, registrationStatus: { const: "enrolled" },
   } },
