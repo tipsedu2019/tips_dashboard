@@ -1054,6 +1054,11 @@
       "fileName": "20261203214500_agent_textbook_dynamic_roster.sql",
       "status": "final",
       "sha256": "299502ce6e524bdaa6c410a1153cfbaedcf0fda0b360f32baa1143b717941100"
+    },
+    {
+      "fileName": "20261204190000_skip_empty_legacy_makeup_context.sql",
+      "status": "final",
+      "sha256": "23211ac64c5918eb04ffe1375f74e009b768d993241a86765807ac99e71a3c72"
     }
   ]
 }

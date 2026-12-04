@@ -691,6 +691,34 @@ select ok(not exists(select 1 from jsonb_array_elements(public.get_makeup_effect
 select ok(not has_function_privilege('authenticated','dashboard_private.read_makeup_operating_reference_v1(date,date)','execute'),'raw scoped reference is not client-callable');
 select ok(not has_function_privilege('service_role','dashboard_private.legacy_effective_context_for_dates_v1(public.classes,jsonb,date,date)','execute'),'source verification remains private');
 
+-- Build the date-specific context only for rows in scope or with an unknown date.
+-- Weekly occupancy is a separate reference and must survive a date-specific skip.
+insert into public.classes(id,name,subject,status,schedule_storage_mode,teacher,room,schedule,schedule_plan)
+values
+ (pg_temp.eid(472),'Context skip proof','영어','수강','legacy','Inheritance teacher 2','Inheritance room 12','월 06:00-07:00',
+  '{"sessions":[{"id":"far-history","date":"1900-01-02","scheduleState":"active"}]}'),
+ (pg_temp.eid(473),'Malformed scope proof','영어','수강','legacy','Inheritance teacher 2','Inheritance room 12','월 06:00-07:00',
+  '{"sessions":{"unexpected":"shape"}}');
+create temp table bounded_context_original as
+ select pg_get_functiondef('dashboard_private.legacy_effective_context_for_dates_v1(public.classes,jsonb,date,date)'::regprocedure) ddl;
+do $test$begin execute replace((select ddl from bounded_context_original),
+ 'dashboard_private.legacy_effective_context_for_dates_v1','pg_temp.original_bounded_context');end $test$;
+create or replace function dashboard_private.legacy_effective_context_for_dates_v1(c public.classes,p_catalogs jsonb,p_date_from date,p_date_to date)
+returns jsonb language plpgsql stable security invoker set search_path='' as $test$
+begin
+ if c.id=pg_temp.eid(472) then raise exception 'unnecessary_date_context';end if;
+ return pg_temp.original_bounded_context(c,p_catalogs,p_date_from,p_date_to);
+end $test$;
+select lives_ok($q$select dashboard_private.read_makeup_operating_reference_v1('2050-10-10','2050-10-10')$q$,
+ 'class with no relevant or unknown dated row does not build dated context');
+select throws_ok($q$select dashboard_private.legacy_effective_context_for_dates_v1(c,null,'2050-10-10','2050-10-10')
+ from public.classes c where id=pg_temp.eid(472)$q$,'P0001','unnecessary_date_context','context invocation sentinel is active');
+select ok(exists(select from jsonb_array_elements(dashboard_private.read_makeup_operating_reference_v1('2050-10-10','2050-10-10')->'shadowSlots') x
+ where x->>'classId'=pg_temp.eid(472)::text),'date-context skip does not omit known weekly occupancy');
+select ok(exists(select from jsonb_array_elements(dashboard_private.read_makeup_operating_reference_v1('2050-10-10','2050-10-10')->'datedUnresolvedOccupancies') x
+ where x->>'classId'=pg_temp.eid(473)::text and x->>'date' is null),'malformed session list still emits a blocker with unknown date');
+do $test$begin execute (select ddl from bounded_context_original);end $test$;
+
 -- Replace only inside this rolled-back fixture: a forbidden history row proves
 -- the scoped resolver skips its interpretation, not merely its output.
 
