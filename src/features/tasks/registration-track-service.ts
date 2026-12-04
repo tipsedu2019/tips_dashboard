@@ -880,6 +880,7 @@ type QueryBuilder = PromiseLike<QueryResult> & {
   is: (column: string, value: unknown) => QueryBuilder
   neq: (column: string, value: unknown) => QueryBuilder
   gte: (column: string, value: unknown) => QueryBuilder
+  gt: (column: string, value: unknown) => QueryBuilder
   lt: (column: string, value: unknown) => QueryBuilder
   in: (column: string, values: unknown[]) => QueryBuilder
   or: (filters: string) => QueryBuilder
@@ -2077,6 +2078,10 @@ function mapRegistrationClassOptions(classRows: Row[]): OpsClassOption[] {
     } satisfies OpsClassOption))
 }
 
+// Catalog pages stay below PostgREST's default 1,000-row ceiling.
+const REGISTRATION_OPTION_PAGE_SIZE = 500
+const REGISTRATION_OPTION_MAX_PAGES = 20
+const REGISTRATION_OPTION_CACHE_TTL_MS = 5 * 60_000
 const SCIENCE_CONSULTATION_CLASS_OPTION_CACHE_TTL_MS = 60_000
 const REGISTRATION_CASE_DETAIL_REQUEST_TIMEOUT_MS = 15_000
 
@@ -2134,7 +2139,7 @@ export function createRegistrationTrackService(
     Promise<OpsRegistrationCaseDetail | OpsRegistrationObservationCaseDetail>
   >()
   const detailEpochs = new Map<string, number>()
-  const optionCache = new Map<string, OpsRegistrationWorkspaceOptionData>()
+  const optionCache = new Map<string, { data: OpsRegistrationWorkspaceOptionData; expiresAt: number }>()
   const optionInFlight = new Map<string, Promise<OpsRegistrationWorkspaceOptionData>>()
   const optionEpochs = new Map<string, number>()
   const completedClassCache = new Map<string, OpsClassOption[]>()
@@ -3027,21 +3032,41 @@ export function createRegistrationTrackService(
   async function readWithFallback(
     table: string,
     candidates: string[],
-    metrics: { queryCount: number },
+    metrics: QueryMetrics,
+    signal: AbortSignal,
   ): Promise<{ rows: Row[]; fallback: boolean; error: unknown }> {
     for (let index = 0; index < candidates.length; index += 1) {
+      const catalogRows: Row[] = []
+      const seenIds = new Set<string>()
+      let after = ""
       try {
-        return {
-          rows: await queryRows(client.from(table).select(candidates[index]), metrics),
-          fallback: index > 0,
-          error: null,
+        for (let pageNumber = 0; pageNumber <= REGISTRATION_OPTION_MAX_PAGES; pageNumber += 1) {
+          signal.throwIfAborted()
+          const limit = pageNumber === REGISTRATION_OPTION_MAX_PAGES ? 1 : REGISTRATION_OPTION_PAGE_SIZE
+          let builder = client.from(table).select(candidates[index])
+            .order("id", { ascending: true }).limit(limit).retry(false)
+          if (after) builder = builder.gt("id", after)
+          const page = await queryRows(builder, metrics, signal)
+          if (page.length > limit || (pageNumber === REGISTRATION_OPTION_MAX_PAGES && page.length)) {
+            throw new Error("선택 정보가 조회 한도를 넘었습니다. 관리자에게 문의해 주세요.")
+          }
+          for (const row of page) {
+            const id = text(value(row, "id"))
+            if (!id || seenIds.has(id)) throw new Error("선택 정보의 식별자를 확인할 수 없습니다.")
+            seenIds.add(id)
+            catalogRows.push(row)
+          }
+          if (page.length < limit) return { rows: catalogRows, fallback: index > 0, error: null }
+          after = text(value(page[page.length - 1], "id"))
         }
       } catch (error) {
-        if (index < candidates.length - 1 && missingColumnError(error)) continue
+        // A missing column is the only authorized fallback. Never return a
+        // partial first projection after a later page fails.
+        if (!signal.aborted && !catalogRows.length && index < candidates.length - 1 && missingColumnError(error)) continue
         return { rows: [], fallback: index > 0, error }
       }
     }
-    return { rows: [], fallback: true, error: null }
+    return { rows: [], fallback: true, error: new Error("선택 정보를 불러오지 못했습니다.") }
   }
 
   async function readCompletedClassRows(metrics: QueryMetrics, signal: AbortSignal): Promise<Row[]> {
@@ -3126,7 +3151,10 @@ export function createRegistrationTrackService(
       optionInFlight.delete(cacheKey)
     }
     const cached = optionCache.get(cacheKey)
-    if (cached) return measure("registration:option-summary", true, async () => cached)
+    if (cached && cached.expiresAt > (options.now?.() ?? Date.now())) {
+      return measure("registration:option-summary", true, async () => cached.data)
+    }
+    optionCache.delete(cacheKey)
     const pending = optionInFlight.get(cacheKey)
     if (pending) return pending
     // A fresh detail catalog supersedes older list-label reads for this viewer.
@@ -3136,27 +3164,32 @@ export function createRegistrationTrackService(
     const generation = cacheGeneration
     const requestEpoch = optionEpochs.get(cacheKey) || 0
 
+    const controller = new AbortController()
     const request = measure("registration:option-summary", false, async (metrics) => {
-      const [profiles, classes, textbooks, teachers, schools] = await Promise.all([
+      const [profiles, classes, textbooks, teachers, schools] = await withRegistrationRequestTimeout(Promise.all([
         readWithFallback("profiles", [
           "id,name,email,role,login_id",
           "id,name,email,role",
           "id,name,role,login_id",
           "id,name,role",
           "id,name",
-        ], metrics),
-        readWithFallback("classes", REGISTRATION_CLASS_OPTION_COLUMNS, metrics),
+        ], metrics, controller.signal),
+        readWithFallback("classes", REGISTRATION_CLASS_OPTION_COLUMNS, metrics, controller.signal),
         readWithFallback("textbooks", [
           "id,title,name,publisher,subject,status",
           "id,title,name,publisher,subject",
-        ], metrics),
+        ], metrics, controller.signal),
         readWithFallback("teacher_catalogs", [
           "id,name,subjects,is_visible,sort_order,profile_id,account_email",
           "id,name,subjects,is_visible,sort_order,profile_id",
           "id,name,subjects,is_visible,sort_order",
-        ], metrics),
-        readWithFallback("academic_schools", ["id,name,category,sort_order"], metrics),
-      ])
+        ], metrics, controller.signal),
+        readWithFallback("academic_schools", ["id,name,category,sort_order"], metrics, controller.signal),
+      ]), requestTimeoutMs, "선택 정보를 불러오는 시간이 초과되었습니다.", () => controller.abort())
+        .catch((error: unknown) => {
+          const failed = { rows: [] as Row[], fallback: false, error }
+          return [failed, failed, failed, failed, failed] as const
+        })
       const requiredErrors = [profiles.error, classes.error, textbooks.error, teachers.error].filter(Boolean)
       const profileIds = new Set(profiles.rows.map((row) => text(value(row, "id"))).filter(Boolean))
       const profileIdentityComplete = profiles.rows.every((row) => (
@@ -3236,7 +3269,11 @@ export function createRegistrationTrackService(
         if (
           generation === cacheGeneration
           && requestEpoch === (optionEpochs.get(cacheKey) || 0)
-        ) optionCache.set(cacheKey, result)
+          && result.schemaReady && result.schoolCatalogStatus === "authoritative"
+        ) optionCache.set(cacheKey, {
+          data: result,
+          expiresAt: (options.now?.() ?? Date.now()) + REGISTRATION_OPTION_CACHE_TTL_MS,
+        })
         return result
       })
       .finally(() => {

@@ -29,7 +29,7 @@ const { createRegistrationTrackService } = compile(`${sourceBetween(
   serviceSource,
   "// registration-track-service-factory:start",
   "// registration-track-service-factory:end",
-)}\nmodule.exports = { createRegistrationTrackService };`);
+)}\nmodule.exports = { createRegistrationTrackService };`, { AbortController, setTimeout, clearTimeout });
 
 // Execute the real selector's producer/consumer contract without rendering JSX.
 const directorSelectorSource = sourceBetween(actionsSource,
@@ -65,16 +65,26 @@ function harness({ missing = {}, deniedTable = "", deniedError = { code: "42501"
   let mutationCalls = 0;
   const client = {
     from(table) {
-      return {
-        async select(projection) {
+      let projection = "";
+      const query = {
+        select(value) { projection = value; return query; },
+        order() { return query; },
+        limit() { return query; },
+        gt() { return query; },
+        retry() { return query; },
+        abortSignal() { return query; },
+        then(resolve, reject) {
           queries.push({ table, projection });
-          if (table === deniedTable) return { data: null, error: deniedError };
-          const selected = projection.split(",");
-          const absent = (missing[table] || []).find((column) => selected.includes(column));
-          if (absent) return { data: null, error: { code, message: `column ${table}.${absent} does not exist` } };
-          return { data: rows[table].map((row) => Object.fromEntries(selected.filter((column) => column in row).map((column) => [column, row[column]]))), error: null };
+          return Promise.resolve().then(() => {
+            if (table === deniedTable) return { data: null, error: deniedError };
+            const selected = projection.split(",");
+            const absent = (missing[table] || []).find((column) => selected.includes(column));
+            if (absent) return { data: null, error: { code, message: `column ${table}.${absent} does not exist` } };
+            return { data: rows[table].map((row) => Object.fromEntries(selected.filter((column) => column in row).map((column) => [column, row[column]]))), error: null };
+          }).then(resolve, reject);
         },
       };
+      return query;
     },
     async rpc() { mutationCalls += 1; throw new Error("unexpected RPC"); },
   };
