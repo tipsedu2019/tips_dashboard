@@ -161,8 +161,15 @@ const EXPECTED_CI_SQL_TESTS = Object.freeze([
   "supabase/tests/ai_agent_nonexpiring_chat_test.sql",
 ])
 const EXPECTED_PR_CI_SQL_TESTS = Object.freeze([
-  ...EXPECTED_CI_SQL_TESTS.flatMap(path => path === "supabase/tests/makeup_legacy_approval_occupancy_test.sql"
-    ? [path, "supabase/tests/makeup_legacy_pair_adoption_test.sql"] : [path]),
+  ...EXPECTED_CI_SQL_TESTS.flatMap((path) => {
+    if (path === "supabase/tests/class_public_memo_test.sql") {
+      return [path, "supabase/tests/public_classes_summary_scalar_test.sql"]
+    }
+    if (path === "supabase/tests/makeup_legacy_approval_occupancy_test.sql") {
+      return [path, "supabase/tests/makeup_legacy_pair_adoption_test.sql"]
+    }
+    return [path]
+  }),
   "supabase/tests/dashboard_audit_predecessor_lookup_test.sql",
   "supabase/tests/timetable_date_override_native_reader_test.sql",
   "supabase/tests/legacy_context_adoption_reuse_test.sql",

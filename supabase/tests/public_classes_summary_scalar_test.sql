@@ -18,11 +18,15 @@ select throws_ok($$select public.read_public_classes_summary_v1()$$,'42501',
   'permission denied for function read_public_classes_summary_v1','authenticated request denied with the exact SQLSTATE');
 reset role;
 
+-- Seed an already-closed row using the same transaction-local fixture context
+-- as class_close_atomic_roster_transition_test.sql.
+set local app.class_close_mutation = 'v1';
 insert into public.classes(id,name,subject,status,student_ids,waitlist_ids,public_memo) values
  ('a7710000-0000-4000-8000-000000000001','Synthetic public summary','영어','수강',
   '["public-class-roster-canary",null,3,"public-class-roster-canary-2"]'::jsonb,
   '["public-class-waitlist-canary"]'::jsonb,'Example memo'),
  ('a7710000-0000-4000-8000-000000000002','Synthetic ended summary','영어','종강','[]','[]','Ended example');
+set local app.class_close_mutation = '';
 
 set local role service_role;
 select lives_ok($$select public.read_public_classes_summary_v1()$$,'service-role query runs with the final definition');
