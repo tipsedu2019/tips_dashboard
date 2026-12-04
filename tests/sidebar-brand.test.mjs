@@ -64,7 +64,7 @@ test("the sidebar keeps role homes and puts all independent apps first under the
     assert.deepEqual([...favorites.querySelectorAll("a")], menuLinks.slice(0, 3), role);
     assert.deepEqual(menuLinks.slice(0, 3).map((link) => [link.textContent.trim(), link.getAttribute("href")]), [
       ["TIPS To Do", "https://tipsedu.co.kr/todo"],
-      ["TIPS 교재", "https://tips-textbooks.vercel.app/textbooks"],
+      ["TIPS 교재", "https://tipsedu.co.kr/textbooks"],
       ["TIPS 북커버메이커", "https://tipsedu.co.kr/bookcovermaker"],
     ], role);
     assert.ok(menuLinks.slice(3).some((link) => link.getAttribute("href") === home), role);
