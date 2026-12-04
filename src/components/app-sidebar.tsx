@@ -94,7 +94,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           </SidebarMenu>
         </SidebarHeader>
         <SidebarContent className="gap-3 px-2 pb-4 group-data-[collapsible=icon]:px-0">
-          <SidebarFavorites />
+          <SidebarFavorites showEnglishStudio={!canUseAssistantOperations} />
           {navGroups.map((group) => (
             <NavMain key={group.label} label={group.label} items={group.items} />
           ))}

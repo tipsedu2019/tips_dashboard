@@ -2,7 +2,6 @@ import type { LucideIcon } from "lucide-react"
 import {
   CalendarDays,
   CalendarClock,
-  ExternalLink,
   GraduationCap,
   LayoutGrid,
   NotebookPen,
@@ -352,7 +351,6 @@ export function buildAdminNavGroups({
       label: "영어",
       items: [
         { title: "영어 단어 재시험", url: "/admin/word-retests", icon: SpellCheck },
-        { title: "TIPS English Studio", url: "https://tipsedu.co.kr/test-gen", icon: ExternalLink, target: "_blank" },
       ],
     },
   ]

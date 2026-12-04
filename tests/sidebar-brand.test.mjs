@@ -61,13 +61,23 @@ test("the sidebar keeps role homes and puts all independent apps first under the
     const trigger = favorites.querySelector('button[aria-label="즐겨찾기"]');
     assert.equal(trigger.getAttribute("aria-expanded"), "true", role);
     assert.ok(favorites.querySelector("[id]")?.id === trigger.getAttribute("aria-controls"), role);
-    assert.deepEqual([...favorites.querySelectorAll("a")], menuLinks.slice(0, 3), role);
-    assert.deepEqual(menuLinks.slice(0, 3).map((link) => [link.textContent.trim(), link.getAttribute("href")]), [
+    const expected = [
       ["TIPS To Do", "https://tipsedu.co.kr/todo"],
       ["TIPS 교재", "https://tips-textbooks.vercel.app/textbooks"],
       ["TIPS 북커버메이커", "https://tipsedu.co.kr/bookcovermaker"],
-    ], role);
-    assert.ok(menuLinks.slice(3).some((link) => link.getAttribute("href") === home), role);
+      ...(role === "assistant" ? [] : [["TIPS English Studio", "https://tipsedu.co.kr/test-gen"]]),
+    ];
+    const links = [...favorites.querySelectorAll("a")];
+    assert.deepEqual(links, menuLinks.slice(0, expected.length), role);
+    assert.deepEqual(links.map((link) => [link.textContent.trim(), link.getAttribute("href")]), expected, role);
+    for (const link of links) {
+      assert.equal(link.getAttribute("target"), "_blank", role);
+      assert.match(link.getAttribute("rel"), /\bnoopener\b/, role);
+      assert.match(link.getAttribute("aria-label"), /새 탭/, role);
+    }
+    const regularLinks = menuLinks.slice(expected.length);
+    assert.ok(regularLinks.some((link) => link.getAttribute("href") === home), role);
+    assert.ok(!regularLinks.some((link) => link.getAttribute("href") === "https://tipsedu.co.kr/test-gen"), role);
     assert.ok(!menuLinks.some((link) => /^\/admin\/textbook(s|-requests)$/.test(link.getAttribute("href"))), role);
   }
 });
