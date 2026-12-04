@@ -1059,6 +1059,11 @@
       "fileName": "20261204190000_skip_empty_legacy_makeup_context.sql",
       "status": "final",
       "sha256": "23211ac64c5918eb04ffe1375f74e009b768d993241a86765807ac99e71a3c72"
+    },
+    {
+      "fileName": "20261204215000_textbook_reconciliation_student_uid_index.sql",
+      "status": "final",
+      "sha256": "29f28cfffa175038bf9ee9582bbc3a759ef3cf0f2c61788dc0b47458e9569292"
     }
   ]
 }
