@@ -29,7 +29,7 @@ const { createRegistrationTrackService } = compile(`${sourceBetween(
   serviceSource,
   "// registration-track-service-factory:start",
   "// registration-track-service-factory:end",
-)}\nmodule.exports = { createRegistrationTrackService };`, { AbortController, setTimeout, clearTimeout });
+)}\nmodule.exports = { createRegistrationTrackService };`, { AbortController, AbortSignal, setTimeout, clearTimeout });
 
 // Execute the real selector's producer/consumer contract without rendering JSX.
 const directorSelectorSource = sourceBetween(actionsSource,
@@ -70,7 +70,7 @@ function harness({ missing = {}, deniedTable = "", deniedError = { code: "42501"
         select(value) { projection = value; return query; },
         order() { return query; },
         limit() { return query; },
-        gt() { return query; },
+        filter() { return query; },
         retry() { return query; },
         abortSignal() { return query; },
         then(resolve, reject) {

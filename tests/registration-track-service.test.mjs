@@ -612,6 +612,10 @@ function createClient({ queryHandler, rpcHandler } = {}) {
         query.filters.push(["gte", column, value]);
         return fluent;
       },
+      filter(column, op, value) {
+        query.filters.push([op, column, value]);
+        return fluent;
+      },
       gt(column, value) {
         query.filters.push(["gt", column, value]);
         return fluent;
@@ -5560,10 +5564,12 @@ test("registration option catalog follows ID keysets past the REST ceiling witho
   assert.equal(result.classes.length, 1_201);
   assert.equal(result.classes.at(-1).id, "class-01201");
   const reads = harness.queries.filter((query) => query.table === "classes");
-  assert.equal(harness.queries.length, 7);
-  assert.equal(reads.length, 3);
-  assert.deepEqual(reads.map((query) => query.limit), [500, 500, 500]);
-  assert.deepEqual(reads.map((query) => query.filters), [[], [["gt", "id", "class-00500"]], [["gt", "id", "class-01000"]]]);
+  assert.equal(harness.queries.length, 45);
+  assert.equal(reads.length, 41);
+  assert.deepEqual(reads.map((query) => query.limit), Array(41).fill(30));
+  assert.deepEqual(reads[0].filters, [["gte", "id", "00000000-0000-0000-0000-000000000000"]]);
+  assert.deepEqual(reads[1].filters, [["gt", "id", "class-00030"]]);
+  assert.deepEqual(reads.at(-1).filters, [["gt", "id", "class-01200"]]);
   for (const query of reads) {
     assert.deepEqual(Array.from(query.order, ([column, options]) => [column, { ...options }]), [["id", { ascending: true }]]);
     assert.equal(query.range, null);
@@ -5595,8 +5601,27 @@ test("registration option catalog fails closed on a later page or on bounded ove
   assert.match(overflow.error, /조회 한도/);
   assert.equal(overflow.classes.length, 0);
   const reads = harness.queries.filter((query) => query.table === "classes");
-  assert.equal(reads.length, 23);
-  assert.equal(reads.at(-1).limit, 1);
+  assert.equal(reads.length, 336);
+  assert.equal(reads.at(-1).limit, 30);
+});
+
+test("registration option catalog probes beyond an exactly full 30-row page", async () => {
+  const { createRegistrationTrackService } = await loadFactory();
+  const catalog = Array.from({ length: 30 }, (_, i) => ({ id: `row-${String(i + 1).padStart(2, "0")}`, name: `Class ${i + 1}` }));
+  const harness = createClient({
+    queryHandler(query) {
+      if (query.table !== "classes") return { data: [], error: null };
+      const after = query.filters.find(([op]) => op === "gt")?.[2] ?? "";
+      return { data: catalog.filter(({ id }) => id > after).slice(0, query.limit), error: null };
+    },
+  });
+  const service = createRegistrationTrackService(harness.client, readyOptions());
+  const result = await service.loadWorkspaceOptionData({ viewerId: "viewer-1" });
+  assert.equal(result.schemaReady, true);
+  assert.equal(result.classes.length, 30);
+  const reads = harness.queries.filter((query) => query.table === "classes");
+  assert.equal(reads.length, 2);
+  assert.deepEqual(reads[1].filters, [["gt", "id", "row-30"]]);
 });
 
 test("registration option cache expires after five minutes and remains viewer-scoped and refreshable", async () => {

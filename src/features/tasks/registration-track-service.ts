@@ -876,6 +876,7 @@ type QueryBuilder = PromiseLike<QueryResult> & {
   abortSignal: (signal: AbortSignal) => QueryBuilder
   retry: (enabled: boolean) => QueryBuilder
   select: (columns: string, options?: Record<string, unknown>) => QueryBuilder
+  filter: (column: string, operator: string, value: unknown) => QueryBuilder
   eq: (column: string, value: unknown) => QueryBuilder
   is: (column: string, value: unknown) => QueryBuilder
   neq: (column: string, value: unknown) => QueryBuilder
@@ -2054,12 +2055,6 @@ function isClearlyInactiveStatus(input: unknown) {
   return ["inactive", "archived", "disabled", "미사용", "비활성", "폐강", "종료", "종강"].includes(normalized)
 }
 
-const REGISTRATION_CLASS_OPTION_COLUMNS = [
-  "id,name,subject,grade,teacher,room,textbook_ids,status",
-  "id,name,subject,grade,teacher,room,textbook_ids",
-  "id,name,subject,grade,teacher,room",
-]
-
 function mapRegistrationClassOptions(classRows: Row[]): OpsClassOption[] {
   return classRows
     .filter((row) => !isClearlyInactiveStatus(value(row, "status")))
@@ -2078,9 +2073,11 @@ function mapRegistrationClassOptions(classRows: Row[]): OpsClassOption[] {
     } satisfies OpsClassOption))
 }
 
-// Catalog pages stay below PostgREST's default 1,000-row ceiling.
-const REGISTRATION_OPTION_PAGE_SIZE = 500
-const REGISTRATION_OPTION_MAX_PAGES = 20
+// All five catalogs use UUID primary keys. The first page includes the nil
+// UUID, while continuation uses a strict greater-than bound.
+const REGISTRATION_OPTION_FIRST_ID = "00000000-0000-0000-0000-000000000000"
+const REGISTRATION_OPTION_PAGE_SIZE = 30
+const REGISTRATION_OPTION_MAX_ROWS = 10_000
 const REGISTRATION_OPTION_CACHE_TTL_MS = 5 * 60_000
 const SCIENCE_CONSULTATION_CLASS_OPTION_CACHE_TTL_MS = 60_000
 const REGISTRATION_CASE_DETAIL_REQUEST_TIMEOUT_MS = 15_000
@@ -3030,8 +3027,7 @@ export function createRegistrationTrackService(
   }
 
   async function readWithFallback(
-    table: string,
-    candidates: string[],
+    candidates: ((cursor: string, op: "gt" | "gte", signal: AbortSignal) => QueryBuilder)[],
     metrics: QueryMetrics,
     signal: AbortSignal,
   ): Promise<{ rows: Row[]; fallback: boolean; error: unknown }> {
@@ -3040,14 +3036,12 @@ export function createRegistrationTrackService(
       const seenIds = new Set<string>()
       let after = ""
       try {
-        for (let pageNumber = 0; pageNumber <= REGISTRATION_OPTION_MAX_PAGES; pageNumber += 1) {
+        while (true) {
           signal.throwIfAborted()
-          const limit = pageNumber === REGISTRATION_OPTION_MAX_PAGES ? 1 : REGISTRATION_OPTION_PAGE_SIZE
-          let builder = client.from(table).select(candidates[index])
-            .order("id", { ascending: true }).limit(limit).retry(false)
-          if (after) builder = builder.gt("id", after)
-          const page = await queryRows(builder, metrics, signal)
-          if (page.length > limit || (pageNumber === REGISTRATION_OPTION_MAX_PAGES && page.length)) {
+          const page = await queryRows(candidates[index](
+            after || REGISTRATION_OPTION_FIRST_ID, after ? "gt" : "gte", signal,
+          ), metrics)
+          if (page.length > REGISTRATION_OPTION_PAGE_SIZE || catalogRows.length + page.length > REGISTRATION_OPTION_MAX_ROWS) {
             throw new Error("선택 정보가 조회 한도를 넘었습니다. 관리자에게 문의해 주세요.")
           }
           for (const row of page) {
@@ -3056,7 +3050,7 @@ export function createRegistrationTrackService(
             seenIds.add(id)
             catalogRows.push(row)
           }
-          if (page.length < limit) return { rows: catalogRows, fallback: index > 0, error: null }
+          if (page.length < REGISTRATION_OPTION_PAGE_SIZE) return { rows: catalogRows, fallback: index > 0, error: null }
           after = text(value(page[page.length - 1], "id"))
         }
       } catch (error) {
@@ -3167,24 +3161,58 @@ export function createRegistrationTrackService(
     const controller = new AbortController()
     const request = measure("registration:option-summary", false, async (metrics) => {
       const [profiles, classes, textbooks, teachers, schools] = await withRegistrationRequestTimeout(Promise.all([
-        readWithFallback("profiles", [
-          "id,name,email,role,login_id",
-          "id,name,email,role",
-          "id,name,role,login_id",
-          "id,name,role",
-          "id,name",
+        readWithFallback([
+          (cursor, op, signal) => client.from("profiles").select("id,name,email,role,login_id")
+            .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
+            .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
+          (cursor, op, signal) => client.from("profiles").select("id,name,email,role")
+            .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
+            .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
+          (cursor, op, signal) => client.from("profiles").select("id,name,role,login_id")
+            .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
+            .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
+          (cursor, op, signal) => client.from("profiles").select("id,name,role")
+            .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
+            .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
+          (cursor, op, signal) => client.from("profiles").select("id,name")
+            .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
+            .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
         ], metrics, controller.signal),
-        readWithFallback("classes", REGISTRATION_CLASS_OPTION_COLUMNS, metrics, controller.signal),
-        readWithFallback("textbooks", [
-          "id,title,name,publisher,subject,status",
-          "id,title,name,publisher,subject",
+        readWithFallback([
+          (cursor, op, signal) => client.from("classes").select("id,name,subject,grade,teacher,room,textbook_ids,status")
+            .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
+            .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
+          (cursor, op, signal) => client.from("classes").select("id,name,subject,grade,teacher,room,textbook_ids")
+            .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
+            .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
+          (cursor, op, signal) => client.from("classes").select("id,name,subject,grade,teacher,room")
+            .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
+            .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
         ], metrics, controller.signal),
-        readWithFallback("teacher_catalogs", [
-          "id,name,subjects,is_visible,sort_order,profile_id,account_email",
-          "id,name,subjects,is_visible,sort_order,profile_id",
-          "id,name,subjects,is_visible,sort_order",
+        readWithFallback([
+          (cursor, op, signal) => client.from("textbooks").select("id,title,name,publisher,subject,status")
+            .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
+            .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
+          (cursor, op, signal) => client.from("textbooks").select("id,title,name,publisher,subject")
+            .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
+            .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
         ], metrics, controller.signal),
-        readWithFallback("academic_schools", ["id,name,category,sort_order"], metrics, controller.signal),
+        readWithFallback([
+          (cursor, op, signal) => client.from("teacher_catalogs").select("id,name,subjects,is_visible,sort_order,profile_id,account_email")
+            .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
+            .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
+          (cursor, op, signal) => client.from("teacher_catalogs").select("id,name,subjects,is_visible,sort_order,profile_id")
+            .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
+            .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
+          (cursor, op, signal) => client.from("teacher_catalogs").select("id,name,subjects,is_visible,sort_order")
+            .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
+            .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
+        ], metrics, controller.signal),
+        readWithFallback([
+          (cursor, op, signal) => client.from("academic_schools").select("id,name,category,sort_order")
+            .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
+            .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
+        ], metrics, controller.signal),
       ]), requestTimeoutMs, "선택 정보를 불러오는 시간이 초과되었습니다.", () => controller.abort())
         .catch((error: unknown) => {
           const failed = { rows: [] as Row[], fallback: false, error }
