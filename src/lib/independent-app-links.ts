@@ -2,6 +2,7 @@ export const independentAppUrls = {
   todo: "https://tipsedu.co.kr/todo",
   textbooks: "https://tipsedu.co.kr/textbooks",
   bookcover: "https://tipsedu.co.kr/bookcovermaker",
+  englishStudio: "https://tipsedu.co.kr/test-gen",
 } as const
 
 const textbookTabs = ["master", "requests", "purchase", "sales", "inventory"] as const

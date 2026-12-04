@@ -1,6 +1,6 @@
 "use client"
 
-import { BookImage, BookOpen, ChevronRight, ListTodo, Star } from "lucide-react"
+import { BookImage, BookOpen, ChevronRight, Languages, ListTodo, Star } from "lucide-react"
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { SidebarGroup, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar"
@@ -10,9 +10,11 @@ const favorites = [
   { title: "TIPS To Do", href: independentAppUrls.todo, Icon: ListTodo },
   { title: "TIPS 교재", href: independentAppUrls.textbooks, Icon: BookOpen },
   { title: "TIPS 북커버메이커", href: independentAppUrls.bookcover, Icon: BookImage },
+  { title: "TIPS English Studio", href: independentAppUrls.englishStudio, Icon: Languages },
 ] as const
 
-export function SidebarFavorites() {
+export function SidebarFavorites({ showEnglishStudio }: { showEnglishStudio: boolean }) {
+  const visibleFavorites = showEnglishStudio ? favorites : favorites.filter(({ href }) => href !== independentAppUrls.englishStudio)
   return (
     <Collapsible asChild defaultOpen>
       <SidebarGroup role="group" aria-label="즐겨찾기">
@@ -30,10 +32,10 @@ export function SidebarFavorites() {
         </CollapsibleTrigger>
         <CollapsibleContent>
           <SidebarMenu className="mt-1">
-            {favorites.map(({ title, href, Icon }) => (
+            {visibleFavorites.map(({ title, href, Icon }) => (
               <SidebarMenuItem key={href}>
-                <SidebarMenuButton asChild tooltip={title}>
-                  <a href={href} aria-label={title}>
+                <SidebarMenuButton asChild tooltip={`${title} (새 탭)`}>
+                  <a href={href} target="_blank" rel="noopener noreferrer" aria-label={`${title} (새 탭)`}>
                     <Icon aria-hidden="true" />
                     <span>{title}</span>
                   </a>
