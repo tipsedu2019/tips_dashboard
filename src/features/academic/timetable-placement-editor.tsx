@@ -15,6 +15,8 @@ import type { TimetablePlanService } from './timetable-plan-service';
 import type { DropTarget, PlanSnapshot, ResourceOption, ScienceSubjectArea } from './timetable-plan-contract';
 import type { TimetableItemEdit } from './timetable-plan-model';
 import { suggestPlacements } from './timetable-conflicts';
+import { presetEditPush } from './timetable-engine-push';
+import { requestPresetEnginePreview, timetableEnginePreviewEnabled } from './timetable-engine-preview-client';
 import { PLAN_DAYS, formatPendingSlot, formatPlanTime, parsePlanTime, planErrorLabel, itemDraft, placementScope, type PlacementEditorDraft, type PlacementFormValues } from './timetable-plan-interaction';
 export type { PlacementEditorDraft } from './timetable-plan-interaction';
 type Values = PlacementFormValues & {scheduleRows: ClassScheduleFormRow[]};
@@ -69,6 +71,32 @@ export function TimetablePlacementEditor({ draft, snapshot, onSave, onClose, onD
     finally {
         setBusy(false);
     } };
+    const [engineCheck, setEngineCheck] = useState<{ inputs: string; revision: number; text: string } | null>(null);
+    const [enginePending, setEnginePending] = useState(false);
+    const previewLock = useRef(false);
+    const visibleCheck = timetableEnginePreviewEnabled && engineCheck
+        && engineCheck.inputs === JSON.stringify(form.watch())
+        && engineCheck.revision === snapshot.plan.changeSequence ? engineCheck.text : null;
+    const previewEngine = async (values: Values) => {
+        if (!timetableEnginePreviewEnabled || !canEdit || busy || previewLock.current) return;
+        previewLock.current = true;
+        setEnginePending(true);
+        setEngineCheck(null);
+        const mark = { inputs: JSON.stringify(values), revision: snapshot.plan.changeSequence };
+        try {
+            const edit = buildPlacementRowsEdit(draft, values, values.scheduleRows, { isNewItem: !snapshot.items.some(item => item.id === draft.item.id) });
+            const payload = presetEditPush(snapshot, edit);
+            if (!payload) { setEngineCheck({ ...mark, text: '배치 변경이 없어 검사하지 않았습니다.' }); return; }
+            const result = await requestPresetEnginePreview(payload);
+            const time = new Date(result.checkedAt).toLocaleTimeString('ko-KR', { timeZone: 'Asia/Seoul' });
+            setEngineCheck({ ...mark, text: (result.conflicts.length ? `충돌 ${result.conflicts.length}건` : '충돌 없음') + ` · 검사 ${time} (한국 시간)` });
+        } catch {
+            setEngineCheck({ ...mark, text: '검증 엔진이 검사하지 못했습니다. 저장 검사는 그대로 적용됩니다.' });
+        } finally {
+            previewLock.current = false;
+            setEnginePending(false);
+        }
+    };
     const recommend = () => { try {
         const v = form.getValues();
         const row = v.scheduleRows?.[0];
@@ -164,7 +192,10 @@ export function TimetablePlacementEditor({ draft, snapshot, onSave, onClose, onD
                             : failureKind === 'rejected' ? <Button type="button" variant="outline" disabled={busy} onClick={() => void runRecovery(onDiscard)}>실패한 요청 버리기</Button>
                             : <Button type="button" variant="outline" disabled={busy} onClick={() => void acceptServer()}>최신 내용 사용</Button>}
                     </div> : null}
+                    {visibleCheck ? <p role="status" className="text-sm text-muted-foreground">{visibleCheck}</p> : null}
                     <DialogFooter>
+                        {timetableEnginePreviewEnabled ? <Button type="button" variant="outline" disabled={!canEdit || busy || enginePending}
+                            onClick={form.handleSubmit(previewEngine)}>{enginePending ? '검사 중…' : '변경 배치 미리 검사'}</Button> : null}
                         {slot ? <Button type="button" variant="outline" disabled={!canEdit || busy} onClick={() => void unplace()}>이 배치 해제</Button> : null}
                         <Button type="button" variant="outline" disabled={busy} onClick={() => onClose()}>닫기</Button>
                         <Button disabled={!canEdit || busy || failureKind === 'uncertain' || failureKind === 'stale'}>

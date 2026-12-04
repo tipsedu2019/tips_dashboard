@@ -63,7 +63,7 @@ test("the sidebar keeps role homes and puts all independent apps first under the
     assert.ok(favorites.querySelector("[id]")?.id === trigger.getAttribute("aria-controls"), role);
     const expected = [
       ["TIPS To Do", "https://tipsedu.co.kr/todo"],
-      ["TIPS 교재", "https://tips-textbooks.vercel.app/textbooks"],
+      ["TIPS 교재", "https://tipsedu.co.kr/textbooks"],
       ["TIPS 북커버메이커", "https://tipsedu.co.kr/bookcovermaker"],
       ...(role === "assistant" ? [] : [["TIPS English Studio", "https://tipsedu.co.kr/test-gen"]]),
     ];

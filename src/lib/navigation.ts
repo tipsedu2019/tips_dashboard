@@ -342,7 +342,6 @@ export function buildAdminNavGroups({
 
   if (isAdmin) managementItems.push(
     { title: "홈페이지 관리", url: "/admin/public-content", icon: PanelsTopLeft },
-    { title: "채용 지원서", url: "/admin/recruiting", icon: UserPlus },
   )
 
   const groups: NavGroup[] = [

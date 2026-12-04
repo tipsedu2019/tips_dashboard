@@ -704,14 +704,14 @@ test("assistant navigation only exposes allowed operation surfaces", async () =>
   assert.match(commandSearchSource, /buildAdminNavGroups\(\{ canManageAll, canReadOperations, canUseAssistantOperations, isAdmin, canUseAiAgentRequests \}\)/);
 });
 
-test("homepage content and recruiting navigation are discoverable only to the actual admin role", () => {
+test("homepage content stays admin-only and retired recruiting is not in discovery", () => {
   for (const role of ["admin", "staff", "teacher", "assistant", "viewer"]) {
     const groups = buildAdminNavGroups({ ...getRoleCapabilities(role), isAdmin: role === "admin" });
     const entries = groups.flatMap(group => group.items).flatMap(item => [item, ...(item.items ?? [])]);
-    for (const path of ["/admin/public-content", "/admin/recruiting"]) {
-      assert.equal(entries.some(item => item.url === path), role === "admin", `${role}: ${path}`);
-    }
+    assert.equal(entries.some(item => item.url === "/admin/public-content"), role === "admin", role);
+    assert.ok(!entries.some(item => item.url === "/admin/recruiting"), role);
   }
+  assert.equal(resolveAdminWorkspaceMeta("/admin/recruiting")?.title, "채용 지원서");
 });
 
 test("global shell exposes stable browser-use targets", async () => {
