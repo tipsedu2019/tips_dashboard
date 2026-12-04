@@ -65,6 +65,7 @@ jobs:
           node --test --experimental-strip-types \
             tests/admin-shell.test.mjs \
             tests/sidebar-brand.test.mjs \
+            tests/independent-app-cutover.test.mjs \
             tests/premium-semantic-contrast.test.mjs \
             tests/common-controls-ui.test.mjs \
             tests/data-table-surface.test.mjs \

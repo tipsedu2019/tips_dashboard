@@ -7,23 +7,25 @@ function nav(role) {
   return buildAdminNavGroups({ ...getRoleCapabilities(role), isAdmin: role === "admin" });
 }
 
-test("teachers discover curriculum and requests in operations without management or settings", () => {
+test("teachers discover curriculum without duplicate textbook operations or management settings", () => {
   const groups = nav("teacher");
   assert.deepEqual(groups.map(group => group.label), ["운영", "영어"]);
   const operations = groups.find(group => group.label === "운영");
   assert.ok(operations.items.some(item => item.title === "수업계획" && item.url === "/admin/curriculum"));
-  assert.ok(operations.items.some(item => item.title === "교재요청" && item.url === "/admin/textbook-requests"));
+  assert.ok(!operations.items.some(item => item.url === "/admin/textbook-requests"));
   assert.ok(!groups.flatMap(group => group.items).some(item => item.url === "/admin/textbooks"));
 });
 
-test("management retains textbook management while requests have one operational destination", () => {
+test("management retains student and class links while textbook operations leave dashboard navigation", () => {
   for (const role of ["admin", "staff"]) {
     const groups = nav(role);
     const operations = groups.find(group => group.label === "운영");
     const management = groups.find(group => group.label === "관리");
     assert.ok(operations.items.some(item => item.url === "/admin/curriculum"));
-    assert.ok(operations.items.some(item => item.url === "/admin/textbook-requests"));
-    assert.ok(management.items.some(item => item.url === "/admin/textbooks"));
+    assert.ok(!operations.items.some(item => item.url === "/admin/textbook-requests"));
+    assert.ok(management.items.some(item => item.url === "/admin/classes"));
+    assert.ok(management.items.some(item => item.url === "/admin/students"));
+    assert.ok(!management.items.some(item => item.url === "/admin/textbooks"));
     assert.ok(!management.items.some(item => item.url === "/admin/curriculum" || item.url === "/admin/textbook-requests"));
   }
 });

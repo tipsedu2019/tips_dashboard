@@ -68,8 +68,6 @@ test("the sidebar keeps role homes and puts all independent apps first under the
       ["TIPS 북커버메이커", "https://tipsedu.co.kr/bookcovermaker"],
     ], role);
     assert.ok(menuLinks.slice(3).some((link) => link.getAttribute("href") === home), role);
-    const hasLink = (href) => menuLinks.some((link) => link.getAttribute("href") === href);
-    assert.equal(hasLink("/admin/textbooks"), ["admin", "staff"].includes(role), role);
-    assert.equal(hasLink("/admin/textbook-requests"), ["admin", "staff", "teacher"].includes(role), role);
+    assert.ok(!menuLinks.some((link) => /^\/admin\/textbook(s|-requests)$/.test(link.getAttribute("href"))), role);
   }
 });
