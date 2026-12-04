@@ -253,3 +253,31 @@ test("class detail route parameters do not change the list filter request scope"
   );
   assert.deepEqual(JSON.parse(model.serializeManagementListFilters("classes", detailUrl)), expected);
 });
+
+test("class URL reconciliation retains typed separator without treating it as a new search", async () => {
+  const model = await loadTransitionModel();
+  const currentInput = "고1 ";
+  const requestedSearch = "고1";
+  const state = model.reconcilePendingManagementSearch({
+    pendingSearch: "고1", currentInput, debouncedInput: "고1", requestedSearch, composing: false,
+  });
+  assert.deepEqual(state, { shouldSyncUrl: false, pendingSearch: null });
+  assert.equal(model.shouldApplyRequestedManagementSearch({ kind: "classes", currentInput, requestedSearch, composing: false, ...state }), false);
+  const completed = currentInput + "통합과학2";
+  assert.equal(completed, "고1 통합과학2");
+  assert.equal(model.reconcilePendingManagementSearch({
+    pendingSearch: completed, currentInput: completed, debouncedInput: completed, requestedSearch, composing: false,
+  }).shouldSyncUrl, true);
+});
+
+test("class search still applies different URLs and defers to pending edits or IME", async () => {
+  const { shouldApplyRequestedManagementSearch: apply } = await loadTransitionModel();
+  const args = { kind: "classes", pendingSearch: null, composing: false, currentInput: "고1 ", requestedSearch: "다른 검색" };
+  assert.equal(apply(args), true);
+  assert.equal(apply({ ...args, requestedSearch: "" }), true);
+  assert.equal(apply({ ...args, currentInput: "고1통합과학2", requestedSearch: "고1 통합과학2" }), true);
+  assert.equal(apply({ ...args, composing: true }), false);
+  assert.equal(apply({ ...args, pendingSearch: "통합과학2" }), false);
+  assert.equal(apply({ ...args, kind: "students", requestedSearch: "고1" }), true);
+  assert.equal(apply({ ...args, kind: "textbooks", requestedSearch: "고1" }), true);
+});

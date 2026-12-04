@@ -1597,3 +1597,30 @@ for (const kind of ["students", "classes"]) {
     assert.equal(page.writes, 0);
   });
 }
+
+test("class search after its first read keeps a typed space with no extra request", async t => {
+  const page = await mountManagementReadFeedback(t, { kind: "classes" });
+  await act(async () => page.finish(0, 2));
+  const clock = installManagementDebounceClock(t);
+  const input = document.querySelector('input[aria-label="수업 검색"]');
+  assert.ok(input);
+  const handlers = () => input[Object.keys(input).find(key => key.startsWith("__reactProps"))];
+  const change = async value => act(async () => handlers().onChange({ target: { value }, nativeEvent: {} }));
+  const urlSearch = () => new URLSearchParams(window.location.search).get("q");
+  await change("고1");
+  await act(async () => clock.advance(300));
+  assert.equal(urlSearch(), "고1");
+  await act(async () => page.finish(1, 2));
+  await change("고1 ");
+  await act(async () => clock.advance(300));
+  assert.equal(input.value, "고1 ");
+  assert.equal(urlSearch(), "고1");
+  assert.equal(page.requests.length, 2);
+  await change(input.value + "통합과학2");
+  await act(async () => clock.advance(300));
+  assert.equal(input.value, "고1 통합과학2");
+  assert.equal(urlSearch(), "고1 통합과학2");
+  assert.deepEqual(page.requests.map(request => request.args.p_filters.search), ["", "고1", "고1 통합과학2"]);
+  await act(async () => page.finish(2, 1));
+  assert.equal(page.writes, 0);
+});

@@ -86,6 +86,14 @@ export function reconcilePendingManagementSearch({
   return { shouldSyncUrl: true, pendingSearch: pending };
 }
 
+/** The class URL canonicalizes edge whitespace, not spaces still being typed. */
+export function shouldApplyRequestedManagementSearch({ kind, pendingSearch, composing, currentInput, requestedSearch }) {
+  if (pendingSearch !== null || composing) return false;
+  return kind === "classes"
+    ? normalizeSearchValue(currentInput) !== normalizeSearchValue(requestedSearch)
+    : currentInput !== requestedSearch;
+}
+
 export function withRequestedDefaultClassPeriod(requested, defaultPeriod) {
   return {
     ...(requested || {}),
