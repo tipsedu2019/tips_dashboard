@@ -77,7 +77,15 @@ test("the sidebar keeps role homes and puts all independent apps first under the
       assert.match(link.getAttribute("aria-label"), /새 탭/, role);
     }
     const regularLinks = menuLinks.slice(expected.length);
-    assert.ok(regularLinks.some((link) => link.getAttribute("href") === home), role);
+    // Keep existing role homes and internal bookmarks; only the duplicated sidebar group is retired.
+    if (role !== "teacher" && role !== "viewer") {
+      assert.ok(regularLinks.some((link) => link.getAttribute("href") === home), role);
+    }
+    assert.ok(!regularLinks.some((link) => /^\/admin\/academic-calendar(?:\/|$)/.test(link.getAttribute("href"))), role);
+    if (role !== "assistant") {
+      assert.ok(regularLinks.some((link) => link.getAttribute("href") === "/admin/timetable"), role);
+      assert.ok(regularLinks.some((link) => link.getAttribute("href") === "/admin/makeup-requests"), role);
+    }
     assert.ok(!regularLinks.some((link) => link.getAttribute("href") === "https://tipsedu.co.kr/test-gen"), role);
     assert.ok(!menuLinks.some((link) => /^\/admin\/textbook(s|-requests)$/.test(link.getAttribute("href"))), role);
   }

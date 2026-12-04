@@ -59,7 +59,7 @@ for (const [role, target, workspace] of homes) {
     assert.deepEqual(await f.visit(target), [])
     assert.equal(f.workspace(), workspace)
     const items = buildAdminNavGroups({ ...getRoleCapabilities(role), isAdmin: role === "admin" }).flatMap(group => group.items)
-    assert.ok(items.some(item => item.url === target))
+    assert.equal(items.some(item => item.url === target), workspace !== "academic-calendar")
     if (role === "admin" || role === "staff") assert.equal(items[0].url, target)
     assert.ok(items.every(item => item.url !== "/admin/dashboard" && item.title !== "대시보드"))
   })
