@@ -1064,6 +1064,11 @@
       "fileName": "20261204213000_agent_textbook_class_classification.sql",
       "status": "final",
       "sha256": "e85a8b172a7d4b86e333ced453a3d4f063f4624399d231d6427d05881b737b27"
+    },
+    {
+      "fileName": "20261204215000_textbook_reconciliation_student_uid_index.sql",
+      "status": "final",
+      "sha256": "21f90f340371ec0d671edea87547e527406ab1a7f63c356257ebe8d8e32d8fe1"
     }
   ]
 }
