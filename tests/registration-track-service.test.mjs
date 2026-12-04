@@ -5663,3 +5663,94 @@ test("registration option timeout cancels outstanding reads and allows a fresh s
   assert.equal(success.schemaReady, true);
   assert.equal(harness.queries.length, 10);
 });
+
+function registrationOptionClock() {
+  const callbacks = new Map();
+  let sequence = 0;
+  let time = 0;
+  return {
+    get now() { return time; },
+    setTimeout(callback, delay) {
+      const id = ++sequence;
+      callbacks.set(id, { at: time + delay, callback });
+      return id;
+    },
+    clearTimeout(id) { callbacks.delete(id); },
+    async run(promise) {
+      let done = false;
+      promise.then(() => { done = true; }, () => { done = true; });
+      while (!done) {
+        await new Promise(setImmediate); // drain query/Promise continuations before advancing
+        if (done) break;
+        const [id, job] = [...callbacks.entries()].sort(([, a], [, b]) => a.at - b.at)[0] ?? [];
+        assert.ok(job, "a pending catalog run must have a virtual timer");
+        callbacks.delete(id);
+        time = job.at;
+        job.callback();
+      }
+      assert.equal(callbacks.size, 0, "deadline and aborted page timers are cleaned up");
+      return promise;
+    },
+  };
+}
+
+async function registrationOptionLatencyFixture(count, { blockedFirstTable } = {}) {
+  const clock = registrationOptionClock();
+  const { createRegistrationTrackService } = await loadFactory({
+    setTimeout: clock.setTimeout,
+    clearTimeout: clock.clearTimeout,
+  });
+  const rows = Array.from({ length: count }, (_, i) => ({ id: `row-${String(i + 1).padStart(5, "0")}`, name: `Class ${i + 1}` }));
+  let fastRetry = false;
+  const harness = createClient({
+    queryHandler(query) {
+      return new Promise((resolve) => {
+        let timer;
+        const onAbort = () => {
+          clock.clearTimeout(timer);
+          resolve({ data: null, error: { message: "aborted" } });
+        };
+        query.signal.addEventListener("abort", onAbort, { once: true });
+        if (!fastRetry && query.table === blockedFirstTable) return;
+        timer = clock.setTimeout(() => {
+          query.signal.removeEventListener("abort", onAbort);
+          const after = query.filters.find(([op]) => op === "gt")?.[2] ?? "";
+          resolve({
+            data: query.table === "classes" ? (fastRetry ? rows.slice(0, 1) : rows).filter(({ id }) => id > after).slice(0, query.limit) : [],
+            error: null,
+          });
+        }, 400);
+      });
+    },
+  });
+  const service = createRegistrationTrackService(harness.client, readyOptions());
+  const result = await clock.run(service.loadWorkspaceOptionData({ viewerId: "viewer-1" }));
+  return { result, harness, elapsed: clock.now, retry: () => {
+    fastRetry = true;
+    return clock.run(service.loadWorkspaceOptionData({ viewerId: "viewer-1" }));
+  } };
+}
+
+test("registration catalogs at 400ms per page complete at 2s for 130 and 16.4s for 1,201 rows", async () => {
+  for (const [count, pages] of [[130, 5], [1_201, 41]]) {
+    const { elapsed, result, harness } = await registrationOptionLatencyFixture(count);
+    assert.equal(result.schemaReady, true);
+    assert.equal(result.classes.length, count);
+    assert.equal(harness.queries.filter(({ table }) => table === "classes").length, pages);
+    assert.equal(elapsed, pages * 400);
+  }
+});
+
+test("registration catalogs fail an unsettled first read at 15s and long continuation at 30s, with no partial cache", async () => {
+  for (const [blockedFirstTable, expectedMs] of [["academic_schools", 15_000], [undefined, 30_000]]) {
+    const { elapsed, result, harness, retry } = await registrationOptionLatencyFixture(3_001, { blockedFirstTable });
+    assert.equal(elapsed, expectedMs);
+    assert.equal(result.schemaReady, false);
+    assert.equal(result.classes.length, 0);
+    assert.match(result.error, /시간이 초과/);
+    assert.ok(harness.getAbortedQueryCount() > 0);
+    const fresh = await retry();
+    assert.equal(fresh.schemaReady, true);
+    assert.equal(fresh.classes.length, 1);
+  }
+});

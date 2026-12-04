@@ -2078,6 +2078,7 @@ function mapRegistrationClassOptions(classRows: Row[]): OpsClassOption[] {
 const REGISTRATION_OPTION_FIRST_ID = "00000000-0000-0000-0000-000000000000"
 const REGISTRATION_OPTION_PAGE_SIZE = 30
 const REGISTRATION_OPTION_MAX_ROWS = 10_000
+const REGISTRATION_OPTION_TOTAL_TIMEOUT_MS = 30_000
 const REGISTRATION_OPTION_CACHE_TTL_MS = 5 * 60_000
 const SCIENCE_CONSULTATION_CLASS_OPTION_CACHE_TTL_MS = 60_000
 const REGISTRATION_CASE_DETAIL_REQUEST_TIMEOUT_MS = 15_000
@@ -3030,6 +3031,7 @@ export function createRegistrationTrackService(
     candidates: ((cursor: string, op: "gt" | "gte", signal: AbortSignal) => QueryBuilder)[],
     metrics: QueryMetrics,
     signal: AbortSignal,
+    onFirstPage: () => void,
   ): Promise<{ rows: Row[]; fallback: boolean; error: unknown }> {
     for (let index = 0; index < candidates.length; index += 1) {
       const catalogRows: Row[] = []
@@ -3050,6 +3052,7 @@ export function createRegistrationTrackService(
             seenIds.add(id)
             catalogRows.push(row)
           }
+          if (!after) onFirstPage()
           if (page.length < REGISTRATION_OPTION_PAGE_SIZE) return { rows: catalogRows, fallback: index > 0, error: null }
           after = text(value(page[page.length - 1], "id"))
         }
@@ -3160,8 +3163,36 @@ export function createRegistrationTrackService(
 
     const controller = new AbortController()
     const request = measure("registration:option-summary", false, async (metrics) => {
-      const [profiles, classes, textbooks, teachers, schools] = await withRegistrationRequestTimeout(Promise.all([
-        readWithFallback([
+      const initialTimeoutMs = Math.min(requestTimeoutMs, REGISTRATION_CASE_DETAIL_REQUEST_TIMEOUT_MS)
+      const totalTimeoutMs = Math.min(initialTimeoutMs * 2, REGISTRATION_OPTION_TOTAL_TIMEOUT_MS)
+      const timeoutMessage = "선택 정보를 불러오는 시간이 초과되었습니다."
+      let initialTimer: ReturnType<typeof setTimeout> | null = null
+      let remainingFirstPages = 5
+      const firstPagesTimeout = new Promise<never>((_, reject) => {
+        initialTimer = setTimeout(() => {
+          reject(registrationRequestTimeout(timeoutMessage))
+          controller.abort()
+        }, initialTimeoutMs)
+      })
+      const clearInitialTimer = () => {
+        if (initialTimer !== null) clearTimeout(initialTimer)
+        initialTimer = null
+      }
+      const readCatalog = (candidates: Parameters<typeof readWithFallback>[0]) => {
+        let initialSettled = false
+        const markInitialSettled = () => {
+          if (initialSettled) return
+          initialSettled = true
+          if (--remainingFirstPages === 0) clearInitialTimer()
+        }
+        return readWithFallback(candidates, metrics, controller.signal, markInitialSettled)
+          .finally(markInitialSettled)
+      }
+      // A slow first page still fails at the original deadline. Once every
+      // catalog responds, bounded keyset continuation can use at most the rest
+      // of the absolute budget, never resetting the clock or returning partials.
+      const catalogs = Promise.all([
+        readCatalog([
           (cursor, op, signal) => client.from("profiles").select("id,name,email,role,login_id")
             .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
             .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
@@ -3177,8 +3208,8 @@ export function createRegistrationTrackService(
           (cursor, op, signal) => client.from("profiles").select("id,name")
             .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
             .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
-        ], metrics, controller.signal),
-        readWithFallback([
+        ]),
+        readCatalog([
           (cursor, op, signal) => client.from("classes").select("id,name,subject,grade,teacher,room,textbook_ids,status")
             .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
             .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
@@ -3188,16 +3219,16 @@ export function createRegistrationTrackService(
           (cursor, op, signal) => client.from("classes").select("id,name,subject,grade,teacher,room")
             .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
             .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
-        ], metrics, controller.signal),
-        readWithFallback([
+        ]),
+        readCatalog([
           (cursor, op, signal) => client.from("textbooks").select("id,title,name,publisher,subject,status")
             .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
             .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
           (cursor, op, signal) => client.from("textbooks").select("id,title,name,publisher,subject")
             .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
             .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
-        ], metrics, controller.signal),
-        readWithFallback([
+        ]),
+        readCatalog([
           (cursor, op, signal) => client.from("teacher_catalogs").select("id,name,subjects,is_visible,sort_order,profile_id,account_email")
             .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
             .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
@@ -3207,13 +3238,19 @@ export function createRegistrationTrackService(
           (cursor, op, signal) => client.from("teacher_catalogs").select("id,name,subjects,is_visible,sort_order")
             .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
             .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
-        ], metrics, controller.signal),
-        readWithFallback([
+        ]),
+        readCatalog([
           (cursor, op, signal) => client.from("academic_schools").select("id,name,category,sort_order")
             .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
             .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
-        ], metrics, controller.signal),
-      ]), requestTimeoutMs, "선택 정보를 불러오는 시간이 초과되었습니다.", () => controller.abort())
+        ]),
+      ])
+      const [profiles, classes, textbooks, teachers, schools] = await withRegistrationRequestTimeout(
+        Promise.race([catalogs, firstPagesTimeout]),
+        totalTimeoutMs,
+        timeoutMessage,
+        () => controller.abort(),
+      ).finally(clearInitialTimer)
         .catch((error: unknown) => {
           const failed = { rows: [] as Row[], fallback: false, error }
           return [failed, failed, failed, failed, failed] as const
