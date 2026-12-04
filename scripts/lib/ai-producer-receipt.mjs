@@ -117,6 +117,7 @@ export const AI_SOURCE_CLOSURE=Object.freeze([
  'supabase/tests/makeup_legacy_pair_adoption_test.sql',
  'tests/probe-makeup-legacy-adoption-concurrency.mjs',
  'supabase/tests/class_public_memo_test.sql',
+ 'supabase/tests/public_classes_summary_scalar_test.sql',
  'tests/probe-public-class-memo-dto.mjs',
  'src/features/management/management-service.js',
  'src/server/public-classes-payload.js',
@@ -258,7 +259,7 @@ export const TEXTBOOK_DYNAMIC_ROSTER_MIGRATION=Object.freeze({"fileName":"202612
 export const SKIP_EMPTY_LEGACY_MAKEUP_CONTEXT_MIGRATION=Object.freeze({"fileName":"20261204190000_skip_empty_legacy_makeup_context.sql","status":"final","sha256":"23211ac64c5918eb04ffe1375f74e009b768d993241a86765807ac99e71a3c72"});
 export const TEXTBOOK_CLASS_CLASSIFICATION_MIGRATION=Object.freeze({"fileName":"20261204213000_agent_textbook_class_classification.sql","status":"final","sha256":"e85a8b172a7d4b86e333ced453a3d4f063f4624399d231d6427d05881b737b27"});
 export const TEXTBOOK_RECONCILIATION_STUDENT_UID_MIGRATION=Object.freeze({"fileName":"20261204215000_textbook_reconciliation_student_uid_index.sql","status":"final","sha256":"21f90f340371ec0d671edea87547e527406ab1a7f63c356257ebe8d8e32d8fe1"});
-export const PUBLIC_CLASSES_SUMMARY_SCALAR_MIGRATION=Object.freeze({"fileName":"20261205010000_public_classes_summary_scalar.sql","status":"final","sha256":"b4deaaecb7f2811b6330ee18e026a638b0d0aa84d882cee34a5c0a1592422e64"});
+export const PUBLIC_CLASSES_SUMMARY_SCALAR_MIGRATION=Object.freeze({"fileName":"20261205010000_public_classes_summary_scalar.sql","status":"final","sha256":"09ccd52b221f382eb2b2981c5fa527ad46ed49bf2d82e1d059eda3f7d361c200"});
 export const TEXTBOOK_API_RELEASE_MIGRATIONS=Object.freeze([
  Object.freeze({"fileName":"20261203180200_agent_business_non_expiring.sql","status":"final","sha256":"00df813ede24676db0f26e62ab4b88c4d4818758f05b2416a996371b8383876b"}),
  Object.freeze({"fileName":"20261203190010_agent_class_students_read.sql","status":"final","sha256":"1fb98fbb4bc12e0aa1e74a20cd26929e0b4726df5bd7a1f1dd01702a33e3f702"}),
@@ -556,7 +557,9 @@ export const AI_SQL_TESTS = Object.freeze([
 // Preserve the existing main/AI run and register exactly the approved PR additions.
 export const PR_AI_SQL_TESTS = Object.freeze([
   ...AI_SQL_TESTS.flatMap(path => path === "supabase/tests/makeup_legacy_approval_occupancy_test.sql"
-    ? [path, "supabase/tests/makeup_legacy_pair_adoption_test.sql"] : [path]),
+    ? [path, "supabase/tests/makeup_legacy_pair_adoption_test.sql"]
+    : path === "supabase/tests/class_public_memo_test.sql"
+      ? [path, "supabase/tests/public_classes_summary_scalar_test.sql"] : [path]),
   "supabase/tests/dashboard_audit_predecessor_lookup_test.sql",
   "supabase/tests/timetable_date_override_native_reader_test.sql",
   "supabase/tests/legacy_context_adoption_reuse_test.sql",

@@ -308,10 +308,10 @@ test('registration final plans and copied candidate refusals launch no external 
  assert.deepEqual(await readFile(manifestPath),before);
   await fixture.assertRealSourcesUnchanged();
 });
-test('isolated workflows retain main108/27 and exact PR120/29 inventories',async()=>{
+test('isolated workflows retain main108/27 and exact PR121/29 inventories',async()=>{
  assert.equal(AI_SQL_TESTS.length,108);
- assert.deepEqual(receiptProtocol.PR_AI_SQL_TESTS,[...AI_SQL_TESTS.flatMap(path=>path===legacyOccupancyTest?[path,'supabase/tests/makeup_legacy_pair_adoption_test.sql']:[path]),'supabase/tests/dashboard_audit_predecessor_lookup_test.sql','supabase/tests/timetable_date_override_native_reader_test.sql','supabase/tests/legacy_context_adoption_reuse_test.sql','supabase/tests/legacy_adoption_pair_reuse_test.sql','supabase/tests/timetable_close_validation_proof_test.sql','supabase/tests/timetable_reader_weekly_arrays_test.sql','supabase/tests/textbook_purchase_summary_return_ledger_test.sql','supabase/tests/class_close_atomic_roster_transition_test.sql','supabase/tests/agent_api_class_students_test.sql','supabase/tests/agent_compact_class_directory_test.sql','supabase/tests/agent_legacy_class_directory_parity_test.sql']);
- assert.equal(receiptProtocol.PR_AI_SQL_TESTS.length,120);
+ assert.deepEqual(receiptProtocol.PR_AI_SQL_TESTS,[...AI_SQL_TESTS.flatMap(path=>path===legacyOccupancyTest?[path,'supabase/tests/makeup_legacy_pair_adoption_test.sql']:path==='supabase/tests/class_public_memo_test.sql'?[path,'supabase/tests/public_classes_summary_scalar_test.sql']:[path]),'supabase/tests/dashboard_audit_predecessor_lookup_test.sql','supabase/tests/timetable_date_override_native_reader_test.sql','supabase/tests/legacy_context_adoption_reuse_test.sql','supabase/tests/legacy_adoption_pair_reuse_test.sql','supabase/tests/timetable_close_validation_proof_test.sql','supabase/tests/timetable_reader_weekly_arrays_test.sql','supabase/tests/textbook_purchase_summary_return_ledger_test.sql','supabase/tests/class_close_atomic_roster_transition_test.sql','supabase/tests/agent_api_class_students_test.sql','supabase/tests/agent_compact_class_directory_test.sql','supabase/tests/agent_legacy_class_directory_parity_test.sql']);
+ assert.equal(receiptProtocol.PR_AI_SQL_TESTS.length,121);
  assert.equal(receiptProtocol.PR_AI_PROBES.length,29);
  assert.ok(Object.isFrozen(receiptProtocol.PR_AI_PROBES));
  assert.deepEqual(receiptProtocol.PR_AI_PROBES,['tests/probe-timetable-close-proof-phases.mjs',...AI_PROBES.flatMap(path=>path==='tests/probe-makeup-approval-collision-dto.mjs'?['tests/probe-makeup-legacy-adoption-concurrency.mjs',path]:[path])]);
@@ -2069,7 +2069,7 @@ test('textbook reconciliation exact UID index is pinned without changing predece
 test('public class summary migration adds only one exact immutable entry', async()=>{
  const pin=receiptProtocol.PUBLIC_CLASSES_SUMMARY_SCALAR_MIGRATION;
  const manifest=JSON.parse(await readFile('supabase/test-baselines/dashboard-free-tier-v1.manifest.json','utf8'));
- assert.deepEqual(pin,{"fileName":"20261205010000_public_classes_summary_scalar.sql","status":"final","sha256":"b4deaaecb7f2811b6330ee18e026a638b0d0aa84d882cee34a5c0a1592422e64"});
+ assert.deepEqual(pin,{"fileName":"20261205010000_public_classes_summary_scalar.sql","status":"final","sha256":"09ccd52b221f382eb2b2981c5fa527ad46ed49bf2d82e1d059eda3f7d361c200"});
  assert.deepEqual(manifest.orderedNewMigrations.slice(213),[pin]);
  assert.equal(hash(JSON.stringify(manifest.orderedNewMigrations.slice(0,213))),'5eeee94653fe4c36a1fe212a2ba4c5502be2a3672f70add7290789561da09ae5');
  const source=await snapshotAiSource();

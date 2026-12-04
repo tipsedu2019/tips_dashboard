@@ -1,4 +1,7 @@
 -- One bounded public class projection for the Dashboard server. Never returns roster IDs.
+begin;
+set local lock_timeout = '5s';
+set local statement_timeout = '30s';
 CREATE OR REPLACE FUNCTION public.read_public_classes_summary_v1()
 RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER
 SET search_path = ''
@@ -30,3 +33,4 @@ SELECT CASE WHEN payload IS NULL OR pg_catalog.octet_length(payload::text) > 100
 $function$;
 REVOKE ALL ON FUNCTION public.read_public_classes_summary_v1() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.read_public_classes_summary_v1() TO service_role;
+commit;

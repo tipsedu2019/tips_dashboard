@@ -71,9 +71,9 @@ function validatedSummaryRows(input) {
 }
 
 export async function loadBoundedSummaryRows(supabase) {
-  const { data, error } = await applyPublicClassesQuerySafety(
-    supabase.rpc("read_public_classes_summary_v1"),
-  );
+  const { data, error } = await supabase.rpc("read_public_classes_summary_v1")
+      .abortSignal(AbortSignal.timeout(8_000))
+      .retry(false);
   if (error) throw error;
   return validatedSummaryRows(data);
 }
@@ -322,19 +322,14 @@ export async function buildPublicClassesPayload({
 
   try {
     if (mode === "summary") {
-      let classRows;
-      if (env.PUBLIC_CLASSES_SUMMARY_RPC_ENABLED === "1") {
-        if (!String(env.SUPABASE_SERVICE_ROLE_KEY || "").trim()) throw new Error("public_classes_summary_missing_server_role");
-        // Do not retry through the legacy scan. Overflow or failure uses the existing unavailable response.
-        classRows = await loadBoundedSummaryRows(supabase);
-      } else {
-        const { data, error } = await applyPublicClassesQuerySafety(
-          supabase
-            .from("classes")
-            .select(PUBLIC_CLASSES_SUMMARY_PROJECTION),
-        );
-        if (error) throw error;
-        classRows = data;
+      const { data: classRows, error: classError } = await applyPublicClassesQuerySafety(
+        supabase
+          .from("classes")
+          .select(PUBLIC_CLASSES_SUMMARY_PROJECTION),
+      );
+
+      if (classError) {
+        throw classError;
       }
 
       return {
@@ -410,6 +405,22 @@ export async function buildPublicClassesPayload({
     return buildFallbackPublicClassesPayload(
       normalizePublicClassesFailure(error),
     );
+  }
+}
+
+export async function buildBoundedPublicClassSummaryPayload({env = process.env, supabaseClient = null} = {}) {
+  await loadPublicClassesEnv(env);
+  try {
+    if (!String(env.SUPABASE_SERVICE_ROLE_KEY || "").trim()) throw new Error("public_classes_summary_missing_server_role");
+    const supabase = supabaseClient || createPublicClassesSupabaseClient(env);
+    if (!supabase) throw new Error("public_classes_summary_client_unavailable");
+    const rows = await loadBoundedSummaryRows(supabase);
+    return { generatedAt: new Date().toISOString(), source: "supabase",
+      classes: rows.map(mapPublicClassSummary).filter((row) => row.status === ACTIVE_CLASS_STATUS),
+      textbooks: [], progressLogs: [] };
+  } catch {
+    // No attempt to recover via an unbounded legacy query.
+    return buildFallbackPublicClassesPayload(normalizePublicClassesFailure());
   }
 }
 
