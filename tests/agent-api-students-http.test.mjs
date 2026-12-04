@@ -60,3 +60,25 @@ test('OpenAPI describes optional textbook active scope without a client scope sw
  assert.equal((await h.run(req('?textbook_active=true'), path)).status, 400);
  assert.equal(h.calls.length, 0);
 });
+
+test('classified compact directory opts in and never passes extra fields or absent metadata', async () => {
+ const compactPath=['classes'];
+ const reqClass=(q)=>new Request('https://tips.invalid/api/v1/classes'+q,{headers:{Authorization:'Bearer '+token}});
+ const compact={items:[{id,name:'Synthetic class',subject:'수학',grade:null}],page:1,pageSize:20,nextCursor:null,pageLimitReached:false};
+ const input='?view=compact&include=classification';
+ const h=harness({data:{data:compact},error:null});
+ const response=await h.run(reqClass(input),compactPath);
+ assert.equal(response.status,200);
+ assert.deepEqual((await response.json()).data,compact);
+ assert.deepEqual(h.calls[0][1].p_input,{view:'compact',include:'classification',page:1});
+ const legacy=harness({data:{data:{...compact,items:[{id,name:'Synthetic class'}]}},error:null});
+ assert.equal((await legacy.run(reqClass(input),compactPath)).status,503);
+ assert.equal((await legacy.run(reqClass('?view=compact'),compactPath)).status,200);
+ const tooMuch=harness({data:{data:{...compact,items:[{...compact.items[0],teacher:'not part of the directory'}]}},error:null});
+ const blocked=await tooMuch.run(reqClass(input),compactPath);
+ assert.equal(blocked.status,503);
+ assert.doesNotMatch(await blocked.text(),/not part of the directory/);
+ for(const q of ['?include=classification','?view=compact&include=teacher','?view=compact&include=classification&offset=20']){
+  const reject=harness();assert.equal((await reject.run(reqClass(q),compactPath)).status,400);assert.equal(reject.calls.length,0);
+ }
+});
