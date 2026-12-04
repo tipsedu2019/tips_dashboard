@@ -374,7 +374,6 @@ export function buildAdminNavGroups({
             { title: "과목 설정", url: "/admin/settings/subjects" },
             { title: "선생님 설정", url: "/admin/settings/teachers" },
             { title: "강의실 설정", url: "/admin/settings/classrooms" },
-            { title: "교재 설정", url: "/admin/settings/textbook-suppliers" },
             { title: "알림 설정", url: "/admin/settings/notifications" },
             ...(isAdmin ? [{ title: "API", url: "/admin/settings/agent-access" }] : []),
           ],

@@ -136,6 +136,17 @@ test("admin navigation nests notification settings inside environment settings",
   assert.doesNotMatch(headerSource, /aria-label="알림"/);
 });
 
+test("environment settings no longer advertises duplicate textbook settings but preserves the legacy route", async () => {
+  const path = "/admin/settings/textbook-suppliers";
+  for (const role of ["admin", "staff", "teacher", "assistant", "viewer"]) {
+    const groups = buildAdminNavGroups({ ...getRoleCapabilities(role), isAdmin: role === "admin" });
+    assert.ok(groups.flatMap(({ items }) => items).every(({ url, items }) =>
+      url !== path && !items?.some((item) => item.url === path)), role);
+  }
+  assert.equal(await pathExists("src/app/admin/settings/textbook-suppliers/page.tsx"), true);
+  assert.equal(resolveAdminWorkspaceMeta(path).title, "교재 설정");
+});
+
 test("retired class group and period settings are absent from navigation and routes", async () => {
   const { existsSync } = await import("node:fs");
   const groups = buildAdminNavGroups(getRoleCapabilities("admin"));
