@@ -85,8 +85,11 @@ export function redeemBridge(config, deps, inspect = false) {
       const claim = inspect
         ? await deps.inspect({ key, app: p.app, grant: p.grant }, request.signal)
         : await deps.redeem({ key, app: p.app, code: p.code, verifier: p.verifier }, request.signal)
-      if (!claim || !uuid.test(claim.id ?? '') || !uuid.test(claim.sessionId ?? '') || !staff.has(claim.role)) return fail(401)
-      return ok({ id: claim.id, role: claim.role, sessionId: claim.sessionId })
+      if (!claim || !uuid.test(claim.id ?? '') || !uuid.test(claim.sessionId ?? '') || !staff.has(claim.role) ||
+        !/^[0-9a-f]{64}$/.test(claim.roleVersion ?? '') || !Array.isArray(claim.teacherCatalogIds) ||
+        claim.teacherCatalogIds.length > 32 || (claim.role !== 'teacher' && claim.teacherCatalogIds.length !== 0) ||
+        claim.teacherCatalogIds.some((id, i, ids) => typeof id !== 'string' || !uuid.test(id) || (i > 0 && ids[i - 1] >= id))) return fail(401)
+      return ok({ id: claim.id, role: claim.role, sessionId: claim.sessionId, teacherCatalogIds: claim.teacherCatalogIds, roleVersion: claim.roleVersion })
     } catch { return fail(503) }
   }
 }

@@ -12,6 +12,8 @@ const key='K'.repeat(43)
 const verifier='V'.repeat(43)
 const state='B'.repeat(43)
 const token='eyJ.x.y'
+const teacherCatalogId='10000000-0000-4000-8000-000000000003'
+const roleVersion='a'.repeat(64)
 const request=(body,{server=false,auth=server?key:token,origin=server?null:root,url=root, method='POST'}={})=>new Request(url+'/api/independent-app-session',{method,headers:{'content-type':'application/json',...(origin?{origin}:{}),...(auth?{authorization:'Bearer '+auth}:{})},body})
 const unavailable=()=>{throw new Error('should not be called')}
 test('registration config fails closed, disallows unverified paths and mixed case traversal',()=>{
@@ -44,20 +46,33 @@ test('issue uses only verified identity, prevents cross-origin/header replay and
 test('credential endpoints deny browser, wrong scope and malformed/malicious material without reflecting it',async()=>{
  const body=JSON.stringify({app,code,verifier})
  const calls=[]
- const handle=redeemBridge(config,{redeem:async input=>{calls.push(input);return {id,role:'teacher',sessionId:grant,contact:'must not return'}},inspect:unavailable})
+ const handle=redeemBridge(config,{redeem:async input=>{calls.push(input);return {id,role:'teacher',sessionId:grant,contact:'must not return',teacherCatalogIds:[teacherCatalogId],roleVersion}},inspect:unavailable})
  assert.equal((await handle(request(body,{server:true,origin:root}))).status,403)
  assert.equal((await handle(request(body,{server:true,auth:token}))).status,401)
  assert.equal((await handle(request(JSON.stringify({app,code,verifier,url:vocab}),{server:true}))).status,400)
  assert.equal(calls.length,0)
- assert.deepEqual(await (await handle(request(body,{server:true}))).json(),{id,role:'teacher',sessionId:grant})
+ assert.deepEqual(await (await handle(request(body,{server:true}))).json(),{id,role:'teacher',sessionId:grant,teacherCatalogIds:[teacherCatalogId],roleVersion})
  const errored = await redeemBridge(config,{redeem:async()=>{throw new Error(key)}})(request(body,{server:true}))
  assert.equal(errored.status,503)
  assert.ok(!(await errored.text()).includes(key))
 })
 test('inspect rejects inactive/missing and returns only its narrow identity envelope',async()=>{
  const body=JSON.stringify({app,grant})
- const allowed=await redeemBridge(config,{redeem:unavailable,inspect:async input=>({id,role:input.grant===grant?'staff':'viewer',sessionId:grant})},true)(request(body,{server:true}))
+ const allowed=await redeemBridge(config,{redeem:unavailable,inspect:async input=>({id,role:input.grant===grant?'staff':'viewer',sessionId:grant,teacherCatalogIds:[],roleVersion})},true)(request(body,{server:true}))
  assert.equal(allowed.status,200)
  const revoked=await redeemBridge(config,{redeem:unavailable,inspect:async()=>null},true)(request(body,{server:true}))
  assert.equal(revoked.status,401)
+})
+
+test('identity envelope denies out-of-scope or unbounded reference metadata',async()=>{
+ const body=JSON.stringify({app,grant})
+ for(const claim of [
+  {id,role:'teacher',sessionId:grant,teacherCatalogIds:[teacherCatalogId,teacherCatalogId],roleVersion},
+  {id,role:'teacher',sessionId:grant,teacherCatalogIds:['not-a-canonical-id'],roleVersion},
+  {id,role:'admin',sessionId:grant,teacherCatalogIds:[teacherCatalogId],roleVersion},
+  {id,role:'teacher',sessionId:grant,teacherCatalogIds:[],roleVersion:'unknown'},
+ ]) {
+   const res=await redeemBridge(config,{redeem:unavailable,inspect:async()=>claim},true)(request(body,{server:true}))
+   assert.equal(res.status,401)
+ }
 })
