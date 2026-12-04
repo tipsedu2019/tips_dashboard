@@ -18,6 +18,9 @@ const compactClassPageResponse = z.object({
   nextCursor: uuid.nullable(),
   pageLimitReached: z.boolean(),
 }).strict();
+const classifiedCompactClassPageResponse = compactClassPageResponse.extend({
+  items: z.array(z.object({ id: uuid, name: z.string(), subject: z.string().nullable(), grade: z.string().nullable() }).strict()).max(20),
+});
 const studentPageResponse = z.object({
   items: z.array(z.object({
     studentId: uuid,
@@ -35,6 +38,7 @@ const studentPageResponse = z.object({
 const query = z.object({ search: z.string().max(100).optional(), status: z.enum(["수강", "개강 준비", "종강"]).optional(), page: z.coerce.number().int().min(1).max(10000).default(1) }).strict();
 const compactClassQuery = z.object({
   view: z.literal("compact"),
+  include: z.literal("classification").optional(),
   page: z.string().regex(/^(?:[1-9]\d?|100)$/).transform(Number).default(1),
   after: uuid.optional(),
 }).strict().refine(v => (v.page === 1) === (v.after === undefined));
@@ -115,7 +119,8 @@ export function createAgentApiHandler(dependencies: { enabled: () => boolean; rp
       // Receipt lookup/replay can safely recover this separate, idempotent effect.
       let outgoing = data;
       if (action === "classes" && input.view === "compact") {
-        const parsed = compactClassPageResponse.safeParse(data);
+        const parser = input.include === "classification" ? classifiedCompactClassPageResponse : compactClassPageResponse;
+        const parsed = parser.safeParse(data);
         if (!parsed.success || parsed.data.page !== input.page) throw new HttpError(503, "agent_api_unavailable");
         outgoing = parsed.data;
       }

@@ -6,7 +6,7 @@ set local search_path=extensions,public;
 create extension if not exists pgtap with schema extensions;
 grant usage on schema extensions to authenticated,service_role;
 grant execute on all functions in schema extensions to authenticated,service_role;
-select plan(67);
+select plan(72);
 
 create function pg_temp.fxid(n integer) returns uuid language sql immutable as $$
   select ('daf50000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid
@@ -23,8 +23,9 @@ from generate_series(1000,1022) i;
 -- 105 allowed classes in two operational states, well above the 50-id issuing
 -- cap and beyond five compact pages. Class 103 is a ready class with a full
 -- student page; its waitlist, unrelated class, and closed rows must not leak.
-insert into public.classes(id,name,subject,status,schedule_storage_mode,student_ids,waitlist_ids)
-select pg_temp.fxid(i), 'Synthetic class '||i, '영어',
+insert into public.classes(id,name,subject,grade,status,schedule_storage_mode,student_ids,waitlist_ids)
+select pg_temp.fxid(i), 'Synthetic class '||i, case when i=21 then '수학' else '영어' end,
+  case when i=1 then ' 중3 ' when i=21 then '고1' else null end,
   case when i%2=0 then '수강' else '개강 준비' end,
   'legacy',
   case when i=103 then (select jsonb_agg(pg_temp.fxid(s)) from generate_series(1000,1020) s)
@@ -116,6 +117,19 @@ select ok(not exists (
   select from evidence cross join lateral jsonb_array_elements(v) item
   where k='directory' and (item-array['id','name']<>'{}'::jsonb or not item?&array['id','name'])
 ), 'compact dynamic rows retain only class ID and name');
+select is(public.agent_api_v1(repeat('1',64),'classes','{"view":"compact","include":"classification"}')
+  #>'{data,items,0}',jsonb_build_object('id',pg_temp.fxid(1),'name','Synthetic class 1','subject','영어','grade','중3'),
+  'classification reads canonical subject and trimmed grade, without guessing from the class name');
+select is(public.agent_api_v1(repeat('1',64),'classes','{"view":"compact","include":"classification"}')
+  #>'{data,items,1,grade}','null'::jsonb,'classification explicitly returns null for an absent grade');
+select is(public.agent_api_v1(repeat('1',64),'classes',jsonb_build_object(
+  'view','compact','include','classification','page',2,'after',pg_temp.fxid(20)))
+  #>'{data,items,0}',jsonb_build_object('id',pg_temp.fxid(21),'name','Synthetic class 21','subject','수학','grade','고1'),
+  'classification is preserved on the next cursor page');
+select throws_ok($q$select public.agent_api_v1(repeat('2',64),'classes','{"view":"compact","include":"classification"}')$q$,
+  '22023','agent_invalid','same-label unbound key cannot request classification');
+select throws_ok($q$select public.agent_api_v1(repeat('1',64),'classes','{"view":"compact","include":null}')$q$,
+  '22023','agent_invalid','classification does not accept arbitrary includes');
 select is(pg_temp.directory('2')#>'{data,items,0,id}',to_jsonb(pg_temp.fxid(2)),
   'same-label identically scoped key keeps its explicit class directory only');
 select is(pg_temp.health('1'), '{"mode":"textbook_active","includesFutureClasses":true}'::jsonb,
@@ -252,7 +266,7 @@ create function pg_temp.textbook_open_tail_explain() returns jsonb language plpg
 declare p jsonb;
 begin
   explain (analyze,buffers,format json)
-  select c.id,c.name from public.classes c
+  select c.id,c.name,c.subject,c.grade from public.classes c
    where c.id >= 'dac00000-0000-4000-8000-000000000000'::uuid
      and c.id is distinct from 'dac00000-0000-4000-8000-000000000000'::uuid
      and c.closed_at is null and c.status in ('수강','개강 준비')
