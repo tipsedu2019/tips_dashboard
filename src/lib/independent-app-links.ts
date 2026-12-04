@@ -29,12 +29,12 @@ export function resolveLegacyTextbookPage(query: LegacyQuery) {
 
 export type LegacyTextbookDetail = NonNullable<ReturnType<typeof resolveLegacyTextbookPage>["detail"]>
 
-export function legacyTextbookRedirect(params: URLSearchParams) {
+export function legacyTextbookRedirect(params: URLSearchParams, forcedTab?: TextbookTab) {
   const one = (key: string) => {
     const values = params.getAll(key)
     return values.length === 1 ? values[0] : undefined
   }
-  const textbookTab = one("textbookTab") ?? "master"
+  const textbookTab = forcedTab ?? one("textbookTab") ?? "master"
   const { href, detail } = resolveLegacyTextbookPage({
     textbookTab,
     textbookDetailKind: one("textbookDetailKind"),

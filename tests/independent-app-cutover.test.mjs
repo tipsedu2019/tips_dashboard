@@ -13,11 +13,16 @@ test("legacy textbook routes hand off to the correct tab without forwarding iden
     assert.equal(response.headers.get("location"), textbookAppUrl(tab))
   }
   assert.equal(manage(new Request("https://dashboard.invalid/admin/textbooks?textbookTab=https://other.invalid")).headers.get("location"), textbookAppUrl("master"))
-  assert.equal(requests().headers.get("location"), textbookAppUrl("requests"))
+  assert.equal(requests(new Request("https://dashboard.invalid/admin/textbook-requests")).headers.get("location"), textbookAppUrl("requests"))
   const id = "12345678-1234-4123-8123-123456789abc"
   const params = `textbookTab=purchase&textbookDetailKind=purchase&textbookDetail=${id}`
   assert.equal(manage(new Request(`https://dashboard.invalid/admin/textbooks?${params}&filter=never-forward`)).headers.get("location"), `/admin/textbooks/history?${params}`)
   assert.equal(manage(new Request(`https://dashboard.invalid/admin/textbooks?${params}&textbookDetail=${id}`)).headers.get("location"), textbookAppUrl("purchase"))
+  const requestParams = `textbookDetailKind=purchase&textbookDetail=${id}`
+  assert.equal(requests(new Request(`https://dashboard.invalid/admin/textbook-requests?textbookTab=sales&${requestParams}&filter=never-forward`)).headers.get("location"),
+    `/admin/textbooks/history?textbookTab=requests&${requestParams}`)
+  assert.equal(requests(new Request(`https://dashboard.invalid/admin/textbook-requests?textbookDetailKind=sale&textbookDetail=${id}`)).headers.get("location"), textbookAppUrl("requests"))
+
 })
 
 test("old valid bookmarks preserve the explicit read-only record; invalid pairs and query arrays do not", () => {

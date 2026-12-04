@@ -1,8 +1,8 @@
-import { textbookAppUrl } from "@/lib/independent-app-links"
+import { legacyTextbookRedirect } from "@/lib/independent-app-links"
 
-export function GET() {
+export function GET(request: Request) {
   return new Response(null, {
     status: 307,
-    headers: { Location: textbookAppUrl("requests"), "Cache-Control": "no-store" },
+    headers: { Location: legacyTextbookRedirect(new URL(request.url).searchParams, "requests"), "Cache-Control": "no-store" },
   })
 }
