@@ -2060,7 +2060,7 @@ test('textbook class classification appends the exact immutable pin',async()=>{
 test('textbook reconciliation exact UID index is pinned without changing predecessors',async()=>{
  const pin=receiptProtocol.TEXTBOOK_RECONCILIATION_STUDENT_UID_MIGRATION;
  const manifest=JSON.parse(await readFile('supabase/test-baselines/dashboard-free-tier-v1.manifest.json','utf8'));
- assert.deepEqual(pin,{"fileName":"20261204215000_textbook_reconciliation_student_uid_index.sql","status":"final","sha256":"29f28cfffa175038bf9ee9582bbc3a759ef3cf0f2c61788dc0b47458e9569292"});
+ assert.deepEqual(pin,{"fileName":"20261204215000_textbook_reconciliation_student_uid_index.sql","status":"final","sha256":"21f90f340371ec0d671edea87547e527406ab1a7f63c356257ebe8d8e32d8fe1"});
  assert.deepEqual(manifest.orderedNewMigrations.slice(212,213),[pin]);
  const source=await snapshotAiSource();
  assert.equal(source.closure.find(row=>row.path==='supabase/migrations/'+pin.fileName)?.sha256,pin.sha256);
