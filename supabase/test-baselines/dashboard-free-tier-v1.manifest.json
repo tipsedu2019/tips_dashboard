@@ -1056,6 +1056,11 @@
       "sha256": "299502ce6e524bdaa6c410a1153cfbaedcf0fda0b360f32baa1143b717941100"
     },
     {
+      "fileName": "20261204190000_skip_empty_legacy_makeup_context.sql",
+      "status": "final",
+      "sha256": "23211ac64c5918eb04ffe1375f74e009b768d993241a86765807ac99e71a3c72"
+    },
+    {
       "fileName": "20261204213000_agent_textbook_class_classification.sql",
       "status": "final",
       "sha256": "48d6b25fe402afdb8a806df71c0fb8faa1b38e768e13bdf69e035e4d13c6b29a"
