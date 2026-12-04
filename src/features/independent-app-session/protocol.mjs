@@ -1,4 +1,3 @@
-const audiences = Object.freeze({ calendar: 'ACADEMIC_CALENDAR', vocab: 'WORD_RETEST' })
 const b64 = /^[A-Za-z0-9_-]{43}$/
 const jwt = /^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/
 const secret = /^Bearer ([A-Za-z0-9_-]{43,86})$/
@@ -16,10 +15,10 @@ function https(value) {
 }
 export function bridgeConfig(env) {
   const configured = https(env.INDEPENDENT_APPS_DASHBOARD_ORIGIN + '/')
-  const callbacks = Object.fromEntries(Object.entries(audiences).flatMap(([app, key]) => {
-    const endpoint = https(env[`INDEPENDENT_APP_${key}_CALLBACK_URL`])
-    return endpoint && endpoint.pathname === '/auth/dashboard/callback' && endpoint.origin !== configured?.origin ? [[app, endpoint.href]] : []
-  }))
+  const endpoint = https(env.INDEPENDENT_APP_WORD_RETEST_CALLBACK_URL)
+  const callbacks = endpoint && endpoint.pathname === '/auth/dashboard/callback' && endpoint.origin !== configured?.origin
+    ? { vocab: endpoint.href }
+    : {}
   return configured && configured.pathname === '/' ? { dashboardOrigin: configured.origin, callbacks } : null
 }
 const own = (o, k) => Object.hasOwn(o, k)

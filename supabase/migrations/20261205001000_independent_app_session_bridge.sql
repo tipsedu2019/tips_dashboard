@@ -1,11 +1,11 @@
--- Additive, default-closed until staff authentication and two distinct machine credentials are configured.
+-- Additive, default-closed until staff authentication and the vocabulary machine credential are configured.
 -- This is not a user access change or a service-role credential.
 begin;
 set local lock_timeout='2s';
 set local statement_timeout='5s';
 
 create table dashboard_private.independent_app_callers (
-  audience text primary key check (audience in ('calendar','vocab')),
+  audience text primary key check (audience = 'vocab'),
   credential_sha256 bytea not null unique check (octet_length(credential_sha256)=32),
   active boolean not null default false
 );
@@ -62,7 +62,7 @@ declare
 begin
   if v_actor is null or p_verified_subject is distinct from v_actor
     or p_challenge is null or p_challenge !~ '^[A-Za-z0-9_-]{43}$'
-    or p_audience is null or p_audience not in ('calendar','vocab')
+    or p_audience is null or p_audience <> 'vocab'
     or coalesce(auth.jwt()->>'session_id','') !~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
     then raise exception 'independent_app_access_denied' using errcode='42501';
   end if;
@@ -109,7 +109,7 @@ create function public.redeem_independent_app_code_v1(
 as $f$
 declare v_actor uuid; v_session uuid; v_grant uuid; v_role text; v_challenge text;
 begin
-  if p_audience is null or p_audience not in ('calendar','vocab') or p_code is null or p_code !~ '^[A-Za-z0-9_-]{43}$'
+  if p_audience is null or p_audience <> 'vocab' or p_code is null or p_code !~ '^[A-Za-z0-9_-]{43}$'
     or p_verifier is null or p_verifier !~ '^[A-Za-z0-9_-]{43}$'
     or p_caller_credential is null or p_caller_credential !~ '^[A-Za-z0-9_-]{43,86}$' then return null; end if;
   perform 1 from dashboard_private.independent_app_callers where audience=p_audience and active

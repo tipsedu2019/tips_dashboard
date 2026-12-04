@@ -1073,7 +1073,7 @@
     {
       "fileName": "20261205001000_independent_app_session_bridge.sql",
       "status": "final",
-      "sha256": "bd4d7c2afa360b89302d93c0e64cdb098ec615b8eff3022c4eb086c0919124ea"
+      "sha256": "c7e16bce93e7248dcb6f6284fb5169ee7257ae80008442b1eaeb1b057e02fdc1"
     },
     {
       "fileName": "20261205010000_public_classes_summary_scalar.sql",

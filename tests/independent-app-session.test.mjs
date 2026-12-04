@@ -2,10 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { bridgeConfig, issueBridge, parseBridgeMessage, redeemBridge } from '../src/features/independent-app-session/protocol.mjs'
 const root = 'https://dashboard.example.test'
-const calendar = 'https://calendar.example.test/auth/dashboard/callback'
 const vocab = 'https://vocab.example.test/auth/dashboard/callback'
-const app = 'calendar'
-const config = bridgeConfig({INDEPENDENT_APPS_DASHBOARD_ORIGIN:root, INDEPENDENT_APP_ACADEMIC_CALENDAR_CALLBACK_URL:calendar, INDEPENDENT_APP_WORD_RETEST_CALLBACK_URL:vocab})
+const app = 'vocab'
+const config = bridgeConfig({INDEPENDENT_APPS_DASHBOARD_ORIGIN:root, INDEPENDENT_APP_WORD_RETEST_CALLBACK_URL:vocab})
 const id='10000000-0000-4000-8000-000000000001'
 const grant='10000000-0000-4000-8000-000000000002'
 const code='A'.repeat(43)
@@ -18,14 +17,16 @@ const unavailable=()=>{throw new Error('should not be called')}
 test('registration config fails closed, disallows unverified paths and mixed case traversal',()=>{
  assert.equal(bridgeConfig({}),null)
  assert.equal(bridgeConfig({INDEPENDENT_APPS_DASHBOARD_ORIGIN:root+'/v1'}),null)
- assert.deepEqual(bridgeConfig({INDEPENDENT_APPS_DASHBOARD_ORIGIN:root,INDEPENDENT_APP_ACADEMIC_CALENDAR_CALLBACK_URL:calendar+'?next=evil'}).callbacks,{})
+ assert.deepEqual(bridgeConfig({INDEPENDENT_APPS_DASHBOARD_ORIGIN:root,INDEPENDENT_APP_WORD_RETEST_CALLBACK_URL:vocab+'?next=evil'}).callbacks,{})
+ assert.deepEqual(bridgeConfig({INDEPENDENT_APPS_DASHBOARD_ORIGIN:root, INDEPENDENT_APP_ACADEMIC_CALENDAR_CALLBACK_URL:'https://calendar.example.test/auth/dashboard/callback'}).callbacks,{})
 })
 test('bootstrap must be issued only for the opener-validated audience and fixed host',()=>{
  const msg={type:'tips-independent-session-request-v1',app,state,challenge:verifier}
- assert.deepEqual(parseBridgeMessage(msg,'https://calendar.example.test',config.callbacks),{app,state,challenge:verifier})
- assert.equal(parseBridgeMessage(msg,'https://vocab.example.test',config.callbacks),null)
- assert.equal(parseBridgeMessage({...msg,next:'https://other.invalid/'},'https://calendar.example.test',config.callbacks),null)
- assert.equal(parseBridgeMessage({...msg,app:'__proto__'},'https://calendar.example.test',config.callbacks),null)
+ assert.deepEqual(parseBridgeMessage(msg,'https://vocab.example.test',config.callbacks),{app,state,challenge:verifier})
+ assert.equal(parseBridgeMessage(msg,'https://calendar.example.test',config.callbacks),null)
+ assert.equal(parseBridgeMessage({...msg,app:'calendar'},'https://vocab.example.test',config.callbacks),null)
+ assert.equal(parseBridgeMessage({...msg,next:'https://other.invalid/'},'https://vocab.example.test',config.callbacks),null)
+ assert.equal(parseBridgeMessage({...msg,app:'__proto__'},'https://vocab.example.test',config.callbacks),null)
 })
 test('issue uses only verified identity, prevents cross-origin/header replay and disallows client actors',async()=>{
  const body=JSON.stringify({app,challenge:verifier})
@@ -37,7 +38,7 @@ test('issue uses only verified identity, prevents cross-origin/header replay and
  const response=await handle(request(body))
  assert.equal(response.status,200)
  assert.equal(response.headers.get('cache-control'),'no-store')
- assert.deepEqual(await response.json(),{code,callback:calendar,expiresIn:60})
+ assert.deepEqual(await response.json(),{code,callback:vocab,expiresIn:60})
  assert.deepEqual(calls,[token,{bearer:token,verifiedId:id,app,challenge:verifier}])
 })
 test('credential endpoints deny browser, wrong scope and malformed/malicious material without reflecting it',async()=>{
