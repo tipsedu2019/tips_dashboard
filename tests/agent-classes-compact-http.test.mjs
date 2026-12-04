@@ -40,6 +40,8 @@ test("legacy clients keep their previous query and OpenAPI documents both respon
   assert.ok(spec.parameters.some(p => p.name === "after"));
   assert.ok(agentOpenApi.components.schemas.ClassPage.required.includes("total"));
   assert.deepEqual(agentOpenApi.components.schemas.CompactClassPage.properties.items.items.required,["id","name"]);
+  assert.deepEqual(agentOpenApi.components.schemas.ClassifiedCompactClassPage.properties.items.items.required,["id","name","subject","grade"]);
+  assert.ok(agentOpenApi.components.schemas.ClassListResult.anyOf.some(variant => variant.$ref.endsWith("/ClassifiedCompactClassPage")));
 });
 
 test("compact response fails closed on a legacy or unrecognized database response", async () => {
