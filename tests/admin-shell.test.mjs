@@ -146,7 +146,7 @@ test("retired class group and period settings are absent from navigation and rou
   }
 });
 
-test("role-based navigation exposes textbook requests to teachers without manager-only links", () => {
+test("dashboard navigation retires textbook operations while retaining other role boundaries", () => {
   const navUrlsForRole = (role) => {
     const capabilities = getRoleCapabilities(role);
     return buildAdminNavGroups(capabilities)
@@ -154,17 +154,12 @@ test("role-based navigation exposes textbook requests to teachers without manage
       .map((item) => item.url);
   };
 
-  for (const role of ["admin", "staff"]) {
-    assert.ok(
-      navUrlsForRole(role).includes("/admin/textbooks"),
-      `${role} should discover textbook management`,
-    );
+  for (const role of ["admin", "staff", "teacher", "assistant", "viewer"]) {
+    assert.ok(navUrlsForRole(role).every((url) => !["/admin/textbooks", "/admin/textbook-requests"].includes(url)), role);
   }
 
   const teacherUrls = navUrlsForRole("teacher");
   assert.ok(teacherUrls.includes("/admin/curriculum"));
-  assert.ok(teacherUrls.includes("/admin/textbook-requests"));
-  assert.equal(teacherUrls.includes("/admin/textbooks"), false);
   assert.equal(teacherUrls.includes("/admin/students"), false);
   assert.equal(teacherUrls.includes("/admin/classes"), false);
   assert.equal(teacherUrls.some((url) => url.startsWith("/admin/settings/")), false);
