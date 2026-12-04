@@ -1,6 +1,6 @@
 "use client"
 
-import { BookImage, BookOpen, ChevronRight, Languages, ListTodo, Star } from "lucide-react"
+import { BookImage, BookOpen, CalendarDays, ChevronRight, Languages, ListTodo, Star } from "lucide-react"
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { SidebarGroup, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar"
@@ -10,6 +10,7 @@ const favorites = [
   { title: "TIPS To Do", href: independentAppUrls.todo, Icon: ListTodo },
   { title: "TIPS 교재", href: independentAppUrls.textbooks, Icon: BookOpen },
   { title: "TIPS 북커버메이커", href: independentAppUrls.bookcover, Icon: BookImage },
+  { title: "TIPS 학사일정", href: independentAppUrls.academicCalendar, Icon: CalendarDays },
   { title: "TIPS English Studio", href: independentAppUrls.englishStudio, Icon: Languages },
 ] as const
 
