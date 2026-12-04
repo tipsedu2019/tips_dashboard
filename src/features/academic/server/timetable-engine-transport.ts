@@ -66,25 +66,30 @@ export function createTimetableEngineTransport({
   token: string;
   timeoutMs?: number;
   fetcher?: typeof fetch;
-}): (body: string) => Promise<EngineResult> {
+}): (body: string, requestSignal?: AbortSignal) => Promise<EngineResult> {
   let url: URL;
   try { url = new URL(endpoint); } catch { throw Error("timetable_engine_configuration"); }
   if (url.protocol !== "https:" || url.username || url.password || url.hash || url.search
     || !token || /\s/.test(token) || !Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 5000)
     throw Error("timetable_engine_configuration");
 
-  return async body => {
+  return async (body, requestSignal) => {
     if (Buffer.byteLength(body, "utf8") > BODY_MAX) throw Error("timetable_engine_payload_limit");
     try {
+      const timeout = AbortSignal.timeout(timeoutMs);
+      const signal = requestSignal ? AbortSignal.any([requestSignal, timeout]) : timeout;
+      signal.throwIfAborted();
       const response = await fetcher(url, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
         cache: "no-store",
         redirect: "error",
-        signal: AbortSignal.timeout(timeoutMs),
+        signal,
         body,
       });
-      return decodeResult(await readBounded(response));
+      const result = decodeResult(await readBounded(response));
+      signal.throwIfAborted();
+      return result;
     } catch {
       throw Error(ERROR);
     }

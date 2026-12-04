@@ -53,3 +53,21 @@ test("HTTPS only, redirection prohibited and cancellation distinguished from no 
     clearTimeout(hold);
   }
 });
+
+test("shares the caller's upstream deadline and stops when the dashboard call is canceled", async () => {
+  const abort = new AbortController();
+  let calls = 0;
+  const run = createTimetableEngineTransport({ ...options, timeoutMs: 5000, fetcher: async (_url, init) => {
+    calls++;
+    assert.ok(init?.signal);
+    if (init.signal.aborted) throw init.signal.reason;
+    return new Promise((_resolve, reject) => {
+      init.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+    });
+  } });
+  const pending = run(body, abort.signal);
+  abort.abort();
+  await assert.rejects(pending, /timetable_engine_unavailable/);
+  await assert.rejects(run(body, abort.signal), /timetable_engine_unavailable/);
+  assert.equal(calls, 1);
+});

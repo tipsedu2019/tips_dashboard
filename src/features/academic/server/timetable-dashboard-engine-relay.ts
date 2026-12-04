@@ -11,6 +11,7 @@ type RuntimeOptions = {
 };
 const UUID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const LIMIT = 1024 * 1024;
+const UPSTREAM_BUDGET_MS = 1500;
 const json = (value: unknown, status: number) => Response.json(value, {
   status,
   headers: { "Cache-Control": "no-store, private", "X-Content-Type-Options": "nosniff" },
@@ -68,13 +69,13 @@ export function createTimetableDashboardEngineRelay({ env = process.env, authori
         token: env.TIMETABLE_VALIDATION_SEND_TOKEN || "",
         fetcher,
       });
-      const signal = AbortSignal.any([request.signal, AbortSignal.timeout(1500)]);
+      const signal = AbortSignal.any([request.signal, AbortSignal.timeout(UPSTREAM_BUDGET_MS)]);
       const hasPermission = authorize
         ? await authorize(userToken, payload.scope.planId, signal)
         : await permitsPlan(userToken, payload.scope.planId, signal, env, supabaseFetcher);
       if (!hasPermission) return fail("forbidden", 403);
       if (signal.aborted) return fail("validation_unavailable", 503);
-      return json(await send(JSON.stringify(payload)), 200);
+      return json(await send(JSON.stringify(payload), signal), 200);
     } catch {
       return fail("validation_unavailable", 503);
     }

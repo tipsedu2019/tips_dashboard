@@ -26,3 +26,9 @@
 - Node 22에서 `node scripts/package-timetable-validator.mjs <새 디렉터리>`를 실행하면 런타임 파일 7개만 묶습니다. 대시보드, DB 클라이언트, 환경 변수 파일, 패키지 설치는 필요 없습니다. 산출물 디렉터리에서 위와 같은 실행 명령을 사용합니다.
 - 대시보드는 엔진 수신 경로를 호스팅하지 않습니다. 인증된 프리뷰 전달 경로와 입력 투영만 유지합니다. 승인된 별도 HTTPS 종단에 산출물을 배포한 뒤에만 프리뷰를 켭니다.
 - 실제 저장의 DB 권한·동시성 검증은 그대로 둡니다. 별도 엔진 연결 실패를 ‘충돌 없음’으로 표시하거나 기존 저장의 성공 조건으로 사용하지 않습니다.
+
+## Cutover acceptance and measurement
+- Treat the operator's explicit preset preview separately from save, approval, and close. A new preview adds one bounded authorization lookup and one HTTPS call, and does not by itself remove any existing RPC or improve dashboard page/save latency. The auth query and the engine share a single 1.5-second upstream budget after the request is parsed.
+- Measure p50/p95 and errors for the **same user action** and identical synthetic data, at one and multiple concurrent users. Report engine compute, full dashboard wall time, and Postgres calls/shared buffer blocks separately. An in-process check is not a production network or disk I/O measurement.
+- To replace an operating read-only validator, first prove full canonical snapshot coverage and result parity, including shared rooms, multiple dates, exceptions, skipped sessions, missing IDs, and stale revisions. The saving transaction retains its atomic verification unless a commit-time concurrency test proves equivalent guarantees.
+- Keep feature toggles off in production until the release gates pass. Verify service outage/timeout, permission denial, stale snapshot and concurrent conflicting saves in isolation before enabling it. Never run a write smoke on production data.

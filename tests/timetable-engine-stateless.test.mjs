@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {evaluateSchedulePush as evaluate,parseSchedulePush as parse} from "../src/features/academic/timetable-validation-engine/index.ts";
 import {buildPresetValidationPush as build} from "../src/features/academic/timetable-validation-engine/preset-push.ts";
-import {u,P,I,J,T,T2,R,R2,S,Y,C,C2,REQ,SRC,day,slot,catalog,data,presetCases,op,week,ses,block,makeup} from "./fixtures/schedule-engine-data.mjs";
+import {u,J,T,T2,R,R2,S,Y,C,C2,REQ,SRC,day,slot,catalog,data,presetCases,op,week,ses,block,makeup} from "./fixtures/schedule-engine-data.mjs";
 const fixed=()=>new Date("2030-02-04T00:00:00.000Z");
 for(const [name,src,expected] of presetCases)test("preset: "+name,()=>{
   const evaluateCase=()=>evaluate(build(src),fixed);if(expected==="invalid")return assert.throws(evaluateCase);
@@ -57,4 +57,18 @@ test("a request/linked calendar can corroborate the same slot only with exact bi
 test("missing clock or ambiguity is not indicated by empty conflicts",()=>{
   assert.throws(()=>evaluate(op(),()=>new Date(NaN)),/engine_clock_invalid/);
   const p=build(data());assert.equal(parse(p).scope.mode,"preset");assert.throws(()=>evaluate({...p,sessions:[ses()]}),/input/);
+});
+
+test("preset weekday index preserves exact conflict identity, order and half-open overlaps", () => {
+  const days = [0, 1, 2, 3, 4, 5, 6];
+  for (const offset of [0, 1, 59, 60]) {
+    const targets = days.map((weekday, i) => slot({weekday, id:u(1000+i)}));
+    const peers = days.flatMap((weekday, i) => [
+      slot({weekday, id:u(1010+i), itemId:J, startMinute:1020+offset, endMinute:1140}),
+      slot({weekday, id:u(1020+i), itemId:J, teacherId:T2, classroomId:R2}),
+    ]);
+    const result = evaluate(build(data(targets, peers)), fixed);
+    assert.deepEqual(result.conflicts, offset < 60 ? targets.flatMap((a, i) =>
+      ["teacher","classroom"].map(kind => ({kind, slotId:a.id, otherSlotId:u(1010+i)}))) : []);
+  }
 });

@@ -1,9 +1,7 @@
 import type { LucideIcon } from "lucide-react"
 import {
-  BookOpen,
   CalendarDays,
   CalendarClock,
-  ExternalLink,
   GraduationCap,
   LayoutGrid,
   NotebookPen,
@@ -228,8 +226,8 @@ const workspaceMetaEntries: Array<{
     match: "/admin/textbooks",
     meta: {
       section: "관리",
-      title: "교재관리",
-      summary: "교재 메타와 차시 구성을 운영 관점에서 유지보수합니다.",
+      title: "이전 교재 기록",
+      summary: "기존 대시보드에 저장된 교재 기록을 읽기 전용으로 확인합니다.",
     },
   },
   {
@@ -321,7 +319,6 @@ export function buildAdminNavGroups({
   if (canReadOperations) {
     overview.items.push(
       { title: "수업계획", url: "/admin/curriculum", icon: NotebookPen },
-      { title: "교재요청", url: "/admin/textbook-requests", icon: BookOpen },
     )
   }
 
@@ -330,7 +327,6 @@ export function buildAdminNavGroups({
 
   if (canManageAll) {
     managementItems.push(
-      { title: "교재관리", url: "/admin/textbooks", icon: BookOpen },
       {
         title: "학생관리",
         url: "/admin/students",
@@ -355,7 +351,6 @@ export function buildAdminNavGroups({
       label: "영어",
       items: [
         { title: "영어 단어 재시험", url: "/admin/word-retests", icon: SpellCheck },
-        { title: "TIPS English Studio", url: "https://tipsedu.co.kr/test-gen", icon: ExternalLink, target: "_blank" },
       ],
     },
   ]
