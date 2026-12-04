@@ -2050,7 +2050,7 @@ test('bounded makeup occupancy appends an immutable pin without changing its pre
 test('textbook class classification appends the exact immutable pin',async()=>{
  const pin=receiptProtocol.TEXTBOOK_CLASS_CLASSIFICATION_MIGRATION;
  const manifest=JSON.parse(await readFile('supabase/test-baselines/dashboard-free-tier-v1.manifest.json','utf8'));
- assert.deepEqual(pin,{"fileName":"20261204213000_agent_textbook_class_classification.sql","status":"final","sha256":"48d6b25fe402afdb8a806df71c0fb8faa1b38e768e13bdf69e035e4d13c6b29a"});
+ assert.deepEqual(pin,{"fileName":"20261204213000_agent_textbook_class_classification.sql","status":"final","sha256":"e85a8b172a7d4b86e333ced453a3d4f063f4624399d231d6427d05881b737b27"});
  assert.deepEqual(manifest.orderedNewMigrations.slice(211,212),[pin]);
  assert.equal(hash(JSON.stringify(manifest.orderedNewMigrations.slice(0,211))),'3f37cb017dacaeb227798528f0697d883f78965ddc715174f81dd9ff43090a7a');
  const source=await snapshotAiSource();

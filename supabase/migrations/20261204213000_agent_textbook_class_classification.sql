@@ -52,4 +52,3 @@ end
 $$;
 revoke all on function dashboard_private.agent_textbook_class_page_v1(jsonb)
   from public, anon, authenticated, service_role;
-

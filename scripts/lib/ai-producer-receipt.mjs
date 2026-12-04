@@ -254,7 +254,7 @@ export const TEXTBOOK_PURCHASE_SUMMARY_SINGLE_SOURCE_MIGRATION=Object.freeze({"f
 export const CLASS_CLOSE_REMOVE_ONLY_MIGRATION=Object.freeze({"fileName":"20261202130000_class_close_remove_only_validation.sql","status":"final","sha256":"a99c6e09e9346f3cd0b1b4c355763f11459d1301d29963f8b477e0fc29b0d027"});
 export const TEXTBOOK_DYNAMIC_ROSTER_MIGRATION=Object.freeze({"fileName":"20261203214500_agent_textbook_dynamic_roster.sql","status":"final","sha256":"299502ce6e524bdaa6c410a1153cfbaedcf0fda0b360f32baa1143b717941100"});
 export const SKIP_EMPTY_LEGACY_MAKEUP_CONTEXT_MIGRATION=Object.freeze({"fileName":"20261204190000_skip_empty_legacy_makeup_context.sql","status":"final","sha256":"23211ac64c5918eb04ffe1375f74e009b768d993241a86765807ac99e71a3c72"});
-export const TEXTBOOK_CLASS_CLASSIFICATION_MIGRATION=Object.freeze({"fileName":"20261204213000_agent_textbook_class_classification.sql","status":"final","sha256":"48d6b25fe402afdb8a806df71c0fb8faa1b38e768e13bdf69e035e4d13c6b29a"});
+export const TEXTBOOK_CLASS_CLASSIFICATION_MIGRATION=Object.freeze({"fileName":"20261204213000_agent_textbook_class_classification.sql","status":"final","sha256":"e85a8b172a7d4b86e333ced453a3d4f063f4624399d231d6427d05881b737b27"});
 export const TEXTBOOK_API_RELEASE_MIGRATIONS=Object.freeze([
  Object.freeze({"fileName":"20261203180200_agent_business_non_expiring.sql","status":"final","sha256":"00df813ede24676db0f26e62ab4b88c4d4818758f05b2416a996371b8383876b"}),
  Object.freeze({"fileName":"20261203190010_agent_class_students_read.sql","status":"final","sha256":"1fb98fbb4bc12e0aa1e74a20cd26929e0b4726df5bd7a1f1dd01702a33e3f702"}),
