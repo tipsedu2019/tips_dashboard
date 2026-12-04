@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { supabase } from "@/lib/supabase";
 import { maxLookupBatch, parseLinkRequest, type Identifier, type LinkRequest } from "@/features/textbook-reconciliation/contract";
 
@@ -79,7 +80,7 @@ export default function TextbookReconciliationIdentifiers() {
     <p className="text-sm text-muted-foreground">교재 앱에서 내려받은 대조 요청 파일을 선택하면 해당 학생의 원생고유번호 연결 파일만 내려받습니다. 이름·연락처·청구 내용은 조회하거나 저장하지 않습니다.</p>
     {connected ? <div className="space-y-2 rounded-md border p-4">
       <p className="text-sm">{connected.chargeMonth} 교재 앱이 요청한 학생 {connected.studentIds.length}명의 번호만 대조합니다.</p>
-      <button type="button" disabled={pending} className="rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground disabled:opacity-50" onClick={() => void prepare(undefined, connected)}>학생번호 확인</button>
+      <Button type="button" disabled={pending} onClick={() => void prepare(undefined, connected)}>학생번호 확인</Button>
     </div> : null}
     <label className="block space-y-2"><span className="block text-sm font-medium">학생번호 대조 요청 파일</span>
       <input type="file" accept=".json,application/json" disabled={pending} className="block w-full text-sm" onChange={(event) => {
