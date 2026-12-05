@@ -1,6 +1,7 @@
 "use client"
 
 import { supabase } from "@/lib/supabase"
+import { withReadDeadline } from "@/lib/read-deadline"
 import {
   canTransitionMakeupRequest,
   canManagerTransitionMakeupRequest,
@@ -630,11 +631,12 @@ function mapMakeupFormCatalogs(profilesRows: Row[], teacherRows: Row[], classRow
 }
 
 async function readMakeupCatalog(table: string, select: string, signal?: AbortSignal): Promise<Row[]> {
-  if (!supabase) throw new Error("Supabase 연결 설정이 필요합니다.")
-  const deadline = AbortSignal.timeout(8_000), combined = signal ? AbortSignal.any([signal, deadline]) : deadline
-  combined.throwIfAborted()
-  const { data, error } = await supabase.from(table).select(select).abortSignal(combined).retry(false)
-  combined.throwIfAborted()
+  const client = supabase
+  if (!client) throw new Error("Supabase 연결 설정이 필요합니다.")
+  const { data, error } = await withReadDeadline(
+    requestSignal => client.from(table).select(select).abortSignal(requestSignal).retry(false),
+    { signal },
+  )
   if (error) throw error
   if (!Array.isArray(data)) throw new Error("휴보강 기준정보 응답이 올바르지 않습니다.")
   return data as unknown as Row[]
