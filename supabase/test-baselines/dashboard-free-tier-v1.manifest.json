@@ -1069,6 +1069,11 @@
       "fileName": "20261204215000_textbook_reconciliation_student_uid_index.sql",
       "status": "final",
       "sha256": "21f90f340371ec0d671edea87547e527406ab1a7f63c356257ebe8d8e32d8fe1"
+    },
+    {
+      "fileName": "20261205010000_public_classes_summary_scalar.sql",
+      "status": "final",
+      "sha256": "09ccd52b221f382eb2b2981c5fa527ad46ed49bf2d82e1d059eda3f7d361c200"
     }
   ]
 }
