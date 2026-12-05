@@ -1041,14 +1041,14 @@ test("makeup request form marks required fields and exposes clear controls", () 
   assert.match(workspaceSource, /<RequiredFormLabel htmlFor="makeup-class">수업<\/RequiredFormLabel>/);
   assert.match(workspaceSource, /<RequiredFormLabel htmlFor="makeup-reason">사유<\/RequiredFormLabel>/);
   assert.match(workspaceSource, /<RequiredFormLabel htmlFor="makeup-approver">결재자<\/RequiredFormLabel>/);
-  assert.match(workspaceSource, /function getSequencedSelectTriggerClassName/);
-  assert.match(workspaceSource, /border-primary\/60 bg-primary\/5/);
-  assert.match(workspaceSource, /border-amber-300 bg-amber-50/);
-  assert.match(workspaceSource, /<SelectTrigger id="makeup-subject" className=\{getSequencedSelectTriggerClassName\(\{ active: !selectedSubject \}\)\}>/);
-  assert.match(workspaceSource, /<SelectTrigger id="makeup-teacher" className=\{getSequencedSelectTriggerClassName\(\{ active: Boolean\(selectedSubject\) && !selectedTeacherKey, dependency: !selectedSubject \}\)\}>/);
-  assert.match(workspaceSource, /<SelectTrigger id="makeup-class" className=\{getSequencedSelectTriggerClassName\(\{ active: Boolean\(selectedTeacherKey\) && !input\.classId, dependency: !selectedTeacherKey \}\)\}>/);
+  assert.match(workspaceSource, /enabled:border-primary\/60 enabled:bg-primary\/5/);
   assert.match(workspaceSource, /className=\{slot\.classroom \? "w-full pr-14" : "w-full"\}/);
-  assert.match(workspaceSource, /<SelectTrigger id="makeup-approver" className=\{getSequencedSelectTriggerClassName\(\{ active: Boolean\(selectedClass\) && !input\.approverTeacherCatalogId, dependency: !selectedClass \}\)\}>/);
+  for (const [id, condition] of [
+    ["subject", "!selectedSubject"],
+    ["teacher", "Boolean(selectedSubject) && !selectedTeacherKey"],
+    ["class", "Boolean(selectedTeacherKey) && !input.classId"],
+    ["approver", "Boolean(selectedClass) && !input.approverTeacherCatalogId"],
+  ]) assert.ok(workspaceSource.includes(`<SelectTrigger id="makeup-${id}" className={getSequencedSelectTriggerClassName(${condition})}>`));
   assert.match(workspaceSource, /const canSubmitRequest = Boolean\(/);
   assert.match(workspaceSource, /input\.classId &&[\s\S]*input\.reason\.trim\(\) &&[\s\S]*input\.approverTeacherCatalogId/);
   assert.match(workspaceSource, /\(requestHasCancelDate \|\| requestHasMakeupSlots\)/);

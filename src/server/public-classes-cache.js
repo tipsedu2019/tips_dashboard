@@ -4,6 +4,7 @@ import { unstable_cache } from "next/cache.js";
 
 import {
   buildFallbackPublicClassesPayload,
+  buildBoundedPublicClassSummaryPayload,
   buildPublicClassesPayload,
   isFallbackPublicClassesPayload,
   normalizePublicClassesFullPayload,
@@ -23,10 +24,9 @@ function unavailable() {
 
 export async function loadSuccessfulPublicClassSummary(...sourceArguments) {
   const [options = {}] = sourceArguments;
-  const payload = await buildPublicClassesPayload({
-    ...options,
-    mode: "summary",
-  });
+  const payload = (options.env ?? process.env).PUBLIC_CLASSES_SUMMARY_RPC_ENABLED === "1"
+    ? await buildBoundedPublicClassSummaryPayload(options)
+    : await buildPublicClassesPayload({ ...options, mode: "summary" });
   if (isFallbackPublicClassesPayload(payload)) throw unavailable();
   return payload;
 }

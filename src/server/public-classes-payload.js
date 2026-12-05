@@ -46,6 +46,38 @@ export const publicClassesOutputPath = path.join(
   "public-classes.json",
 );
 
+const PUBLIC_CLASS_SUMMARY_RPC_MAX_ROWS = 2_000;
+const PUBLIC_CLASS_SUMMARY_RPC_MAX_BYTES = 1_000_000;
+const PUBLIC_CLASS_SUMMARY_RPC_SAFE_KEYS = new Set([
+  "id", "name", "subject", "grade", "teacher", "room", "schedule", "public_memo",
+  "status", "fee", "capacity", "start_date", "end_date", "enrolledCount", "waitlistCount",
+]);
+
+function validatedSummaryRows(input) {
+  if (!Array.isArray(input) || input.length > PUBLIC_CLASS_SUMMARY_RPC_MAX_ROWS ||
+      Buffer.byteLength(JSON.stringify(input), "utf8") > PUBLIC_CLASS_SUMMARY_RPC_MAX_BYTES) {
+    throw new Error("public_classes_summary_bounds");
+  }
+  for (const row of input) {
+    if (!row || typeof row !== "object" || Array.isArray(row) || typeof row.id !== "string" ||
+        !row.id || Object.keys(row).some((key) => !PUBLIC_CLASS_SUMMARY_RPC_SAFE_KEYS.has(key)) ||
+        !Number.isSafeInteger(row.enrolledCount) || row.enrolledCount < 0 ||
+        !Number.isSafeInteger(row.waitlistCount) || row.waitlistCount < 0 ||
+        Object.values(row).some((value) => value !== null && !["string", "number"].includes(typeof value))) {
+      throw new Error("public_classes_summary_shape");
+    }
+  }
+  return input;
+}
+
+export async function loadBoundedSummaryRows(supabase) {
+  const { data, error } = await supabase.rpc("read_public_classes_summary_v1")
+      .abortSignal(AbortSignal.timeout(8_000))
+      .retry(false);
+  if (error) throw error;
+  return validatedSummaryRows(data);
+}
+
 async function importEnvFile(filePath, env = process.env) {
   try {
     const raw = await fs.readFile(filePath, "utf8");
@@ -373,6 +405,22 @@ export async function buildPublicClassesPayload({
     return buildFallbackPublicClassesPayload(
       normalizePublicClassesFailure(error),
     );
+  }
+}
+
+export async function buildBoundedPublicClassSummaryPayload({env = process.env, supabaseClient = null} = {}) {
+  await loadPublicClassesEnv(env);
+  try {
+    if (!String(env.SUPABASE_SERVICE_ROLE_KEY || "").trim()) throw new Error("public_classes_summary_missing_server_role");
+    const supabase = supabaseClient || createPublicClassesSupabaseClient(env);
+    if (!supabase) throw new Error("public_classes_summary_client_unavailable");
+    const rows = await loadBoundedSummaryRows(supabase);
+    return { generatedAt: new Date().toISOString(), source: "supabase",
+      classes: rows.map(mapPublicClassSummary).filter((row) => row.status === ACTIVE_CLASS_STATUS),
+      textbooks: [], progressLogs: [] };
+  } catch {
+    // No attempt to recover via an unbounded legacy query.
+    return buildFallbackPublicClassesPayload(normalizePublicClassesFailure());
   }
 }
 
