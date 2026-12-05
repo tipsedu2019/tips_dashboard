@@ -1,13 +1,10 @@
-import { LoginForm1 } from "./components/login-form-1"
-import { AuthBrandLink } from "@/components/auth/auth-brand-link"
+import { LoginForm1 } from "./components/login-form-1";
+import { TipsLoginShell } from "@/components/tips-login/login-shell";
 
 export default function Page() {
   return (
-    <div className="bg-muted flex min-h-svh flex-col items-center justify-center gap-6 p-6 md:p-10">
-      <div className="flex w-full max-w-sm flex-col gap-6">
-        <AuthBrandLink />
-        <LoginForm1 />
-      </div>
-    </div>
-  )
+    <TipsLoginShell appName="대시보드" logoSrc="/logo_tips.png" brandHref="/">
+      <LoginForm1 />
+    </TipsLoginShell>
+  );
 }

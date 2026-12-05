@@ -61,7 +61,8 @@ test('public content tabs retain the panel and only fetch on manual activation',
   assert.equal(tabs[0].getAttribute('aria-selected'),'true');
   await key(tabs[1],'Enter');await p.settle();
   assert.equal(calls.length,initial+1);
-  assert.match(calls.at(-1).url,/kind=review/);
+  assert.match(calls[0].url,/kind=review/);
+  assert.match(calls.at(-1).url,/kind=result/);
   assert.equal(controlled()?.getAttribute('role'),'tabpanel');
   assert.equal(document.activeElement,tabs[1]);
 });
