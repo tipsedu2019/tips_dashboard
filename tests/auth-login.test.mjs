@@ -451,3 +451,18 @@ test("auth email sending rate limit errors are translated for operators", async 
   assert.match(source, /메일 발송 한도를 초과했습니다/);
   assert.match(source, /이미 가입된 이메일입니다/);
 });
+
+test("the sign-in layout uses existing theme tokens and common interactive controls", async () => {
+  const [layout, form, style] = await Promise.all([
+    readSource("src/components/tips-login/login-shell.tsx"),
+    readSource("src/app/(auth)/sign-in/components/login-form-1.tsx"),
+    readSource("src/components/tips-login/login-design.module.css"),
+  ]);
+  assert.match(layout, /<Card role="region" aria-labelledby="login-heading"/);
+  assert.match(form, /<Button type="submit"/);
+  assert.match(form, /<Input[\s\S]*?data-testid="sign-in-password"/);
+  assert.match(form, /<Alert variant="destructive"/);
+  assert.match(style, /var\(--foreground\)/);
+  assert.match(style, /var\(--muted-foreground\)/);
+  assert.doesNotMatch(style, /color-scheme\s*:|#[\da-f]{3,8}\b|--tips-(?:ink|accent)/i);
+});

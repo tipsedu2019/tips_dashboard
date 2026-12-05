@@ -6,6 +6,9 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { useRouter, useSearchParams } from "next/navigation";
 import { z } from "zod";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import styles from "@/components/tips-login/login-design.module.css";
 import { GoogleMark, LoginSeparator } from "@/components/tips-login/login-parts";
 import { cn } from "@/lib/utils";
@@ -108,19 +111,19 @@ export function LoginForm1({
   return (
     <div className={cn(styles.controls, className)} {...props}>
       {didRegister && !submitError && !authError && !googleError && (
-        <p role="status" className={styles.notice}>가입이 완료되었습니다. 이메일 확인 후 로그인하세요.</p>
+        <Alert role="status"><AlertDescription>가입이 완료되었습니다. 이메일 확인 후 로그인하세요.</AlertDescription></Alert>
       )}
       {(submitError || authError || googleError) && (
-        <p role="alert" className={styles.error}>{submitError || authError || googleError}</p>
+        <Alert variant="destructive"><AlertDescription>{submitError || authError || googleError}</AlertDescription></Alert>
       )}
       {googleLoginEnabled && (
         <>
-          <button type="button" className={styles.button}
+          <Button type="button" size="form" variant="outline" className="min-h-12 w-full"
             disabled={loading || isSubmitting || isGoogleSubmitting}
             onClick={startGoogleLogin}>
             <GoogleMark />
             {isGoogleSubmitting ? "Google로 이동 중…" : "Google 계정으로 로그인"}
-          </button>
+          </Button>
           <LoginSeparator />
         </>
       )}
@@ -133,8 +136,8 @@ export function LoginForm1({
               <FormItem className={styles.field}>
                 <FormLabel>Google 이메일 또는 아이디</FormLabel>
                 <FormControl>
-                  <input
-                    className={styles.input}
+                  <Input
+                    className="min-h-12 md:text-base"
                     data-testid="sign-in-login-id"
                     type="text"
                     inputMode="email"
@@ -151,7 +154,7 @@ export function LoginForm1({
                     }}
                   />
                 </FormControl>
-                <FormMessage className={styles.fieldError} />
+                <FormMessage />
               </FormItem>
             )}
           />
@@ -163,8 +166,8 @@ export function LoginForm1({
                 <FormLabel>비밀번호</FormLabel>
                 <div className={styles.password}>
                   <FormControl>
-                    <input
-                      className={styles.input}
+                    <Input
+                      className="min-h-12 pe-16 md:text-base"
                       data-testid="sign-in-password"
                       type={showPassword ? "text" : "password"}
                       autoComplete="current-password"
@@ -176,26 +179,26 @@ export function LoginForm1({
                       }}
                     />
                   </FormControl>
-                  <button type="button" className={styles.toggle}
+                  <Button type="button" variant="ghost" className={styles.toggle}
                     aria-label={showPassword ? "비밀번호 숨기기" : "비밀번호 표시"}
                     aria-pressed={showPassword}
                     onClick={() => setShowPassword((visible) => !visible)}>
                     {showPassword ? "숨기기" : "보기"}
-                  </button>
+                  </Button>
                 </div>
-                <FormMessage className={styles.fieldError} />
+                <FormMessage />
               </FormItem>
             )}
           />
-          <button type="submit" className={styles.button + " " + styles.primary}
+          <Button type="submit" size="form" className="min-h-12 w-full"
             disabled={isSubmitting || isGoogleSubmitting}>
             {isSubmitting ? "로그인 중…" : "비밀번호로 로그인"}
-          </button>
+          </Button>
         </form>
       </Form>
       <div className={styles.actions}>
-        <Link href="/forgot-password" className={styles.link}>비밀번호 찾기</Link>
-        <Link href="/sign-up" className={styles.link}>회원가입</Link>
+        <Button asChild variant="link"><Link href="/forgot-password">비밀번호 찾기</Link></Button>
+        <Button asChild variant="link"><Link href="/sign-up">회원가입</Link></Button>
       </div>
     </div>
   );
