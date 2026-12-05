@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { setup, button } from "./helpers/textbook-numbered-harness.mjs";
 
 import {
   buildTimetableGridPanels,
@@ -206,4 +207,84 @@ test("comparison panels share a cropped axis without losing morning or late less
   for (const panel of grid.panels) for (const block of panel.blocks) {
     assert.ok(block.startSlot >= 0 && block.endSlot <= grid.timeSlots.length);
   }
+});
+
+const timetableClass = (id, teacher, schedule) => ({
+  id, name: `합성 수업 ${id}`, teacher, schedule, subject: "영어", status: "수강",
+});
+
+test("the cropped operational axis preserves 00:00, 24:00, and fractional block positions", () => {
+  const classes = [
+    timetableClass("a", "가상 A", "월 09:20-10:10"),
+    timetableClass("b", "가상 B", "화 16:05-17:00"),
+  ];
+  function verifyBounds(grid, startLabel, endLabel, startMinute) {
+    assert.equal(grid.timeSlots[0], startLabel);
+    assert.equal(grid.timeSlots.at(-1), endLabel);
+    for (const { blocks } of grid.panels) {
+      for (const block of blocks) {
+        const [start, end] = block.tooltipDetails.schedule.split(" ")[1].split("-");
+        const toMinute = value => Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
+        assert.equal(Math.round(startMinute + block.startSlot * 30), toMinute(start));
+        assert.equal(Math.round(startMinute + block.endSlot * 30), toMinute(end));
+      }
+    }
+  }
+  verifyBounds(buildTimetableGridPanels({ workspace: buildTimetableWorkspaceModel({ classes }) }), "08:30-09:00", "17:00-17:30", 510);
+  const edges = [timetableClass("c", "가상 C", "수 00:00-00:15"), timetableClass("d", "가상 D", "목 23:50-24:00")];
+  verifyBounds(buildTimetableGridPanels({ workspace: buildTimetableWorkspaceModel({ classes: edges }) }), "00:00-00:30", "23:30-24:00", 0);
+});
+
+test("operational panels share one reversible empty row without hiding another panel's lessons", async t => {
+  const classes = [
+    timetableClass("a", "가상 A", "월 09:20-10:10"),
+    timetableClass("b", "가상 B", "화 16:05-17:00"),
+    timetableClass("c", "가상 C", "토 12:00-12:30"),
+  ];
+  const h = await setup(t, {
+    auth: { isAdmin: false },
+    component: { file: "src/features/academic/timetable-workspace.tsx", name: "AcademicTimetableWorkspace" },
+    overrides: {
+      "./timetable-grid-skin.module.css": { __esModule: true, default: { scope: "scope" } },
+      // Responsive sheet geometry is checked in the browser; jsdom has no matchMedia.
+      "@/components/data-table/data-table-filter-panel": { DataTableFilterPanel: ({ children }) => children },
+    },
+  });
+  assert.deepEqual(h.requests.map(request => request.name), ["get_academic_timetable_range_v1"]);
+  const request = h.requests[0];
+  await h.resolve(request, {
+    ok: true, complete: true, range: { dateFrom: request.args.p_date_from, dateTo: request.args.p_date_to },
+    rows: buildTimetableWorkspaceModel({ classes }).rows,
+    classSummaries: classes, classTerms: [], classGroups: [], classGroupMembers: [],
+    teacherCatalogs: [], classroomCatalogs: [], statusOptions: ["수강", "개강 준비"], subjectOptions: ["영어"],
+  });
+  const axes = () => [...document.querySelectorAll(".timetable-grid")].map(grid =>
+    [...grid.querySelectorAll(".timetable-time-cell,[data-timetable-collapsed-gap]")].map(row => row.textContent.trim()));
+  const geometry = () => [...document.querySelectorAll(".timetable-block")].map(block =>
+    [block.getAttribute("aria-label"), block.parentElement.style.top, block.style.height]);
+  const foldedAxes = axes();
+  assert.equal(foldedAxes.length, 3);
+  assert.deepEqual(foldedAxes[0], foldedAxes[1]);
+  assert.deepEqual(foldedAxes[0], foldedAxes[2]);
+  assert.ok(foldedAxes[0].includes("12:30–16:00 · 수업 없음"));
+  assert.ok(foldedAxes[0].includes("12:00-12:30"));
+  assert.ok(foldedAxes[0].includes("11:00-11:30"), "a 90-minute gap must not fold");
+  assert.ok(!foldedAxes[0].includes("13:00-13:30"));
+  const savedGeometry = geometry();
+  assert.equal(savedGeometry.length, classes.length);
+  const expand = button("전체 시간 보기");
+  assert.ok(expand);
+  assert.equal(expand.getAttribute("aria-pressed"), "false");
+  expand.focus();
+  await h.act(() => expand.click());
+  assert.equal(expand.getAttribute("aria-pressed"), "true");
+  assert.equal(document.activeElement, expand);
+  const fullAxes = axes();
+  assert.equal(fullAxes[0].length - foldedAxes[0].length, 6);
+  assert.ok(fullAxes.every(axis => axis.includes("13:00-13:30") && !axis.some(label => label.includes("수업 없음"))));
+  assert.deepEqual(geometry(), savedGeometry);
+  await h.act(() => expand.click());
+  assert.deepEqual(axes(), foldedAxes);
+  assert.deepEqual(geometry(), savedGeometry);
+  assert.equal(h.requests.length, 1, "view toggle must not fetch or mutate data");
 });

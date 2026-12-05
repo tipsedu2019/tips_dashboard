@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -51,7 +52,7 @@ import {
   buildTimetableGridPanels,
   buildTimetableWorkspaceModel,
 } from "./records.js";
-import { getTimetablePanelLayout } from "./timetable-layout";
+import { getCollapsedTimetableRows, getTimetablePanelLayout } from "./timetable-layout";
 import { useAcademicWorkspaceData } from "./use-academic-workspace-data";
 import { useDraftNavigation } from '@/hooks/use-draft-navigation';
 import { useAuth } from '@/providers/auth-provider';
@@ -266,6 +267,8 @@ function OperationalTimetableWorkspace({view, setView, refreshRef}: {refreshRef:
   const [selectedClassrooms, setSelectedClassrooms] = useState<string[]>([]);
   const [selectedDays, setSelectedDays] = useState<string[]>([]);
   const [savingPanelId, setSavingPanelId] = useState("");
+  const [showFullTimeAxis, setShowFullTimeAxis] = useState(false);
+  const panelsId = useId();
   const timetablePanelRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const visibleRange = useMemo(() => buildTimetableVisibleRange(7), []);
   const {
@@ -458,6 +461,10 @@ function OperationalTimetableWorkspace({view, setView, refreshRef}: {refreshRef:
     [axisSelectedTargets, gridCount, gridWorkspace, view],
   );
 
+  const collapsedTimeRows = useMemo(
+    () => getCollapsedTimetableRows(grid.timeSlots, grid.panels),
+    [grid],
+  );
   const panelLayout = getTimetablePanelLayout({ view, gridCount });
   const panelGridStyle = {
     "--timetable-panel-columns": `repeat(${Math.min(
@@ -553,25 +560,39 @@ function OperationalTimetableWorkspace({view, setView, refreshRef}: {refreshRef:
               );
             })}
           </WorkspaceTabsList>
-          <div className="hidden items-center gap-2 xl:flex">
-            <Label htmlFor="timetable-layout" className="text-muted-foreground">
-              배치
-            </Label>
-            <Select
-              value={String(gridCount)}
-              onValueChange={(value) => setGridCount(Number(value))}
-            >
-              <SelectTrigger id="timetable-layout" className="w-24">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {GRID_OPTIONS.map((count) => (
-                  <SelectItem key={count} value={String(count)}>
-                    {count}단
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+          <div className="flex flex-wrap items-center gap-2">
+            {collapsedTimeRows.size > 0 && (
+              <Button
+                type="button"
+                variant={showFullTimeAxis ? "secondary" : "outline"}
+                size="form"
+                aria-pressed={showFullTimeAxis}
+                aria-controls={panelsId}
+                onClick={() => setShowFullTimeAxis((current) => !current)}
+              >
+                전체 시간 보기
+              </Button>
+            )}
+            <div className="hidden items-center gap-2 xl:flex">
+              <Label htmlFor="timetable-layout" className="text-muted-foreground">
+                배치
+              </Label>
+              <Select
+                value={String(gridCount)}
+                onValueChange={(value) => setGridCount(Number(value))}
+              >
+                <SelectTrigger id="timetable-layout" className="w-24">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {GRID_OPTIONS.map((count) => (
+                    <SelectItem key={count} value={String(count)}>
+                      {count}단
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
         </div>
         <div className="p-3 sm:px-4">
@@ -688,6 +709,7 @@ function OperationalTimetableWorkspace({view, setView, refreshRef}: {refreshRef:
           </div>
         ) : (
           <div
+            id={panelsId}
             className="grid grid-cols-1 gap-4 xl:[grid-template-columns:var(--timetable-panel-columns)]"
             style={panelGridStyle}
           >
@@ -729,6 +751,7 @@ function OperationalTimetableWorkspace({view, setView, refreshRef}: {refreshRef:
                         columns={panel.columns}
                         timeSlots={grid.timeSlots}
                         blocks={panel.blocks}
+                        collapsedTimeRows={showFullTimeAxis ? undefined : collapsedTimeRows}
                         editable={false}
                         density={panelLayout.density}
                         slotHeight={panelLayout.slotHeight}

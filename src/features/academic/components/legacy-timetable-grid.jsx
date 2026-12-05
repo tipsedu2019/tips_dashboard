@@ -324,6 +324,7 @@ function TimetableGrid({
   columns,
   timeSlots,
   blocks,
+  collapsedTimeRows,
   gridKey = null,
   slotOffset = 0,
   timeColumnWidth = 108,
@@ -852,6 +853,11 @@ function TimetableGrid({
         ))}
 
         {timeSlots.map((time, rowIndex) => {
+          const collapsedLabel = !editable && editableMode === 'view' ? collapsedTimeRows?.get(rowIndex) : undefined;
+          if (collapsedLabel === null) return null;
+          if (collapsedLabel !== undefined) {
+            return <div key={time} className="timetable-empty-gap" data-timetable-collapsed-gap style={{ height: slotHeight }}>{collapsedLabel} · 수업 없음</div>;
+          }
           return (
             <div style={{ display: 'contents' }} key={time}>
               <div
