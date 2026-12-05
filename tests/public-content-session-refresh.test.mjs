@@ -53,7 +53,7 @@ const entry = (id, name) => ({ id, kind: "teacher", version: 1, sortOrder: 0, is
 
 // Actual provider, page, workspace and dialog guards; only SDK/profile I/O,
 // HTTP and navigation are synthetic. No real credentials or external requests.
-async function setup(t, { deferredReads = false, deferredReviews = false, entries = [] } = {}) {
+async function setup(t, { deferredReads = false, deferredReviews = false, entries = [], archivedFixture = true } = {}) {
   document.getElementById("root").replaceChildren();
   window.localStorage.clear();
   const profiles = [], reads = [], reviewReads = [], writes = [], listeners = new Set();
@@ -99,9 +99,14 @@ async function setup(t, { deferredReads = false, deferredReviews = false, entrie
     ["@/lib/supabase", { supabase: client, supabaseConfigError: null, fallbackAdminEmails: [], fallbackStaffEmails: [], fallbackTeacherEmails: [] }],
     ["next/navigation", navigation],
   ]));
-  const { default: Page } = loadNotificationComponent("src/app/admin/public-content/page.tsx", new Map([
-    ["@/providers/auth-provider", auth], ["next/navigation", navigation],
-  ]));
+  const mocks = new Map([["@/providers/auth-provider", auth], ["next/navigation", navigation]]);
+  if (archivedFixture) {
+    const { PublicContentWorkspace } = loadNotificationComponent("src/features/public-content/public-content-workspace.tsx", mocks);
+    mocks.set("@/features/public-content/public-content-workspace", {
+      PublicContentWorkspace: props => createElement(PublicContentWorkspace, { ...props, includeArchivedTeacherWorkspace: true }),
+    });
+  }
+  const { default: Page } = loadNotificationComponent("src/app/admin/public-content/page.tsx", mocks);
   const root = createRoot(document.getElementById("root"));
   t.after(async () => {
     await act(async () => root.unmount());
@@ -511,7 +516,7 @@ test("CMS route isolates a direct authorized user replacement even without a loa
   t.after(async () => { await act(async () => root.unmount()); globalThis.fetch = originalFetch; });
   await act(async () => root.render(createElement(Page)));
   await settle();
-  await click("선생님 추가");
+  await click("직접 추가");
   const input = document.getElementById("content-name");
   await edit(input, "다른 소유자에게 보이면 안 되는 가상 초안");
   current = { ...current, session: session("synthetic-admin-b") };
@@ -519,6 +524,24 @@ test("CMS route isolates a direct authorized user replacement even without a loa
   await settle();
   assert.equal(input.isConnected, false);
   assert.equal(document.querySelector('[role="dialog"]'), null);
-  await click("선생님 추가");
+  await click("직접 추가");
   assert.equal(document.getElementById("content-name").value, "");
+});
+
+test("the production admin page has no archived teacher introduction or mixed seed entry point", async t => {
+  const h = await setup(t, { archivedFixture: false, entries: reviewEntries });
+  const tabNames = () => [...document.querySelectorAll('[role="tab"]')].map(node => node.textContent.trim());
+  assert.deepEqual(tabNames(), ["공개 후기", "성적 공유"]);
+  assert.match(h.reads[0].url, /kind=review/);
+  assert.ok(button("직접 추가"));
+  assert.ok(button("자료 가져오기"));
+  assert.equal(button("선생님 추가"), undefined);
+  assert.equal(button("기존 홈페이지 자료 가져오기"), undefined);
+  assert.ok(!document.body.textContent.includes("가상 정렬 A"), "unexpected archived response is never rendered");
+  await activateTab("성적 공유");
+  assert.match(h.reads.at(-1).url, /kind=result/);
+  assert.match(document.querySelector('a[href*="refresh=1"]').getAttribute("href"), /\/results\?/);
+  await click("직접 추가");
+  assert.ok(document.getElementById("content-school"));
+  assert.equal(h.writes.length, 0);
 });

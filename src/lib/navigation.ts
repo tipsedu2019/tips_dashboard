@@ -52,7 +52,7 @@ const workspaceMetaEntries: Array<{
   { match: "/admin/ai-agent", meta: { section: "설정", title: "이전 요청 이력", summary: "기존 요청과 처리 결과를 조회합니다." } },
   {
     match: "/admin/public-content",
-    meta: { section: "관리", title: "홈페이지 관리", summary: "선생님 소개, 공개 후기와 성적을 관리합니다." },
+    meta: { section: "관리", title: "홈페이지 관리", summary: "공개 후기와 성적을 관리합니다." },
   },
   {
     match: "/admin/recruiting",
