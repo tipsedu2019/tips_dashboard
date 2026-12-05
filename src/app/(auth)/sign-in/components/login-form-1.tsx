@@ -6,10 +6,12 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { useRouter, useSearchParams } from "next/navigation";
 import { z } from "zod";
-import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import styles from "@/components/tips-login/login-design.module.css";
+import { GoogleMark, LoginSeparator } from "@/components/tips-login/login-parts";
+import { cn } from "@/lib/utils";
 import {
   Form,
   FormControl,
@@ -18,7 +20,6 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useAuth } from "@/providers/auth-provider";
 import { getAuthErrorMessage } from "@/lib/auth-error-messages";
 import { getAuthReturnPath } from "@/lib/auth-return-path";
@@ -51,6 +52,7 @@ export function LoginForm1({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isGoogleSubmitting, setIsGoogleSubmitting] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const googleErrorKey = searchParams.get("google") ?? "";
   const googleError = googleLoginEnabled && Object.prototype.hasOwnProperty.call(googleErrors, googleErrorKey)
     ? googleErrors[googleErrorKey] : null;
@@ -107,112 +109,97 @@ export function LoginForm1({
   };
 
   return (
-    <div className={cn("flex flex-col gap-6", className)} {...props}>
-      <Card>
-        <CardHeader className="text-center">
-          <CardTitle className="text-xl">TIPS 로그인</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <Form {...form}>
-            <form onSubmit={onSubmit}>
-              <div className="grid gap-6">
-                <div className="grid gap-4">
-                  {didRegister && !submitError && !authError ? (
-                    <Alert>
-                      <AlertDescription>
-                        가입이 완료되었습니다. 이메일 확인 후 로그인하세요.
-                      </AlertDescription>
-                    </Alert>
-                  ) : null}
-                  {(submitError || authError || googleError) && (
-                    <Alert variant="destructive">
-                      <AlertDescription>
-                        {submitError || authError || googleError}
-                      </AlertDescription>
-                    </Alert>
-                  )}
-                  <FormField
-                    control={form.control}
-                    name="loginId"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Google 이메일 또는 아이디</FormLabel>
-                        <FormControl>
-                          <Input
-                            data-testid="sign-in-login-id"
-                            type="text"
-                            inputMode="email"
-                            autoCapitalize="none"
-                            autoComplete="username"
-                            placeholder="name 또는 name@gmail.com"
-                            {...field}
-                            onChange={(event) => {
-                              field.onChange(event);
-                              setSubmitError(null);
-                            }}
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
+    <div className={cn(styles.controls, className)} {...props}>
+      {didRegister && !submitError && !authError && !googleError && (
+        <Alert role="status"><AlertDescription>가입이 완료되었습니다. 이메일 확인 후 로그인하세요.</AlertDescription></Alert>
+      )}
+      {(submitError || authError || googleError) && (
+        <Alert variant="destructive"><AlertDescription>{submitError || authError || googleError}</AlertDescription></Alert>
+      )}
+      {googleLoginEnabled && (
+        <>
+          <Button type="button" size="form" variant="outline" className="min-h-12 w-full"
+            disabled={loading || isSubmitting || isGoogleSubmitting}
+            onClick={startGoogleLogin}>
+            <GoogleMark />
+            {isGoogleSubmitting ? "Google로 이동 중…" : "Google 계정으로 로그인"}
+          </Button>
+          <LoginSeparator />
+        </>
+      )}
+      <Form {...form}>
+        <form method="post" aria-labelledby="login-heading" onSubmit={onSubmit} className={styles.form}>
+          <FormField
+            control={form.control}
+            name="loginId"
+            render={({ field }) => (
+              <FormItem className={styles.field}>
+                <FormLabel>Google 이메일 또는 아이디</FormLabel>
+                <FormControl>
+                  <Input
+                    className="min-h-12 md:text-base"
+                    data-testid="sign-in-login-id"
+                    type="text"
+                    inputMode="email"
+                    autoCapitalize="none"
+                    autoComplete="username"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    enterKeyHint="next"
+                    placeholder="name 또는 name@gmail.com"
+                    {...field}
+                    onChange={(event) => {
+                      field.onChange(event);
+                      setSubmitError(null);
+                    }}
                   />
-                  <FormField
-                    control={form.control}
-                    name="password"
-                    render={({ field }) => (
-                      <FormItem>
-                        <div className="flex items-center">
-                          <FormLabel>비밀번호</FormLabel>
-                          <Link
-                            href="/forgot-password"
-                            className="ml-auto text-sm underline-offset-4 hover:underline"
-                          >
-                            비밀번호 찾기
-                          </Link>
-                        </div>
-                        <FormControl>
-                          <Input
-                            data-testid="sign-in-password"
-                            type="password"
-                            autoComplete="current-password"
-                            {...field}
-                            onChange={(event) => {
-                              field.onChange(event);
-                              setSubmitError(null);
-                            }}
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                  <Button
-                    type="submit"
-                    className="w-full cursor-pointer"
-                    disabled={isSubmitting || isGoogleSubmitting}
-                  >
-                    {isSubmitting ? "로그인 중..." : "로그인"}
-                  </Button>
-                  {googleLoginEnabled && (
-                    <Button type="button" variant="outline" className="w-full"
-                      disabled={loading || isSubmitting || isGoogleSubmitting}
-                      onClick={startGoogleLogin}>
-                      {isGoogleSubmitting ? "Google 연결 중..." : "Google 계정으로 로그인"}
-                    </Button>
-                  )}
-                  <Button
-                    asChild
-                    variant="outline"
-                    className="w-full cursor-pointer"
-                  >
-                    <Link href="/sign-up">회원가입</Link>
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          <FormField
+            control={form.control}
+            name="password"
+            render={({ field }) => (
+              <FormItem className={styles.field}>
+                <FormLabel>비밀번호</FormLabel>
+                <div className={styles.password}>
+                  <FormControl>
+                    <Input
+                      className="min-h-12 pe-16 md:text-base"
+                      data-testid="sign-in-password"
+                      type={showPassword ? "text" : "password"}
+                      autoComplete="current-password"
+                      enterKeyHint="done"
+                      {...field}
+                      onChange={(event) => {
+                        field.onChange(event);
+                        setSubmitError(null);
+                      }}
+                    />
+                  </FormControl>
+                  <Button type="button" variant="ghost" className={styles.toggle}
+                    aria-label={showPassword ? "비밀번호 숨기기" : "비밀번호 표시"}
+                    aria-pressed={showPassword}
+                    onClick={() => setShowPassword((visible) => !visible)}>
+                    {showPassword ? "숨기기" : "보기"}
                   </Button>
                 </div>
-              </div>
-            </form>
-          </Form>
-        </CardContent>
-      </Card>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          <Button type="submit" size="form" className="min-h-12 w-full"
+            disabled={isSubmitting || isGoogleSubmitting}>
+            {isSubmitting ? "로그인 중…" : "비밀번호로 로그인"}
+          </Button>
+        </form>
+      </Form>
+      <div className={styles.actions}>
+        <Button asChild variant="link"><Link href="/forgot-password">비밀번호 찾기</Link></Button>
+        <Button asChild variant="link"><Link href="/sign-up">회원가입</Link></Button>
+      </div>
     </div>
   );
 }

@@ -51,6 +51,7 @@ function loadLogin(auth, router, next, googleClient) {
     }).outputText;
     const runtimeModule = { exports: {} };
     const runtimeRequire = (specifier) => {
+      if (specifier.endsWith(".module.css")) return {};
       if (modules.has(specifier)) return modules.get(specifier);
       if (specifier.startsWith("@/")) {
         const stem = new URL(`src/${specifier.slice(2)}`, root);
