@@ -1,6 +1,5 @@
 import type { LucideIcon } from "lucide-react"
 import {
-  CalendarDays,
   CalendarClock,
   GraduationCap,
   LayoutGrid,
@@ -300,15 +299,6 @@ export function buildAdminNavGroups({
     { title: "전반", url: "/admin/transfer", icon: Repeat2 },
     { title: "퇴원", url: "/admin/withdrawal", icon: UserMinus },
     { title: "휴보강", url: "/admin/makeup-requests", icon: CalendarClock },
-    {
-      title: "학사일정",
-      url: "/admin/academic-calendar",
-      icon: CalendarDays,
-      items: [
-        { title: "캘린더", url: "/admin/academic-calendar" },
-        { title: "학교 연간 일정표", url: "/admin/academic-calendar/annual-board" },
-      ],
-    },
     { title: "시간표", url: "/admin/timetable", icon: LayoutGrid },
   ]
   const overview: NavGroup = {
