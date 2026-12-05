@@ -131,14 +131,15 @@ test("textbook request creation uses the constrained request RPC", async () => {
   );
 });
 
-test("admin textbooks route uses the dedicated operations workspace", async () => {
-  const pageSource = await readFile(new URL("src/app/admin/textbooks/page.tsx", root), "utf8");
+test("admin textbooks route leaves the operations workspace unmounted", async () => {
+  const pageSource = await readFile(new URL("src/app/admin/textbooks/route.ts", root), "utf8");
   const workspaceSource = await readFile(
     new URL("src/features/textbooks/textbook-operations-workspace.tsx", root),
     "utf8",
   );
 
-  assert.match(pageSource, /TextbookOperationsWorkspace/);
+  assert.doesNotMatch(pageSource, /TextbookOperationsWorkspace/);
+  assert.match(pageSource, /Location: legacyTextbookRedirect\(/);
   assert.match(workspaceSource, /TabsTrigger value="master"/);
   assert.match(workspaceSource, /TabsTrigger value="purchase"/);
   assert.match(workspaceSource, /TabsTrigger value="sales"/);
