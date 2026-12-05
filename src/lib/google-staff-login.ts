@@ -28,7 +28,7 @@ export function isGoogleStaff(
   profile: { id: string; email: string | null; role: string | null } | null,
 ) {
   const email = user.email?.toLowerCase()
-  return Boolean(email && user.email_confirmed_at && profile?.id === user.id &&
+  return Boolean(email?.endsWith("@gmail.com") && user.email_confirmed_at && profile?.id === user.id &&
     profile.email?.toLowerCase() === email && roles.has(profile.role ?? "") &&
     user.identities?.some(identity => identity.provider === "google" &&
       identity.user_id === user.id && identity.identity_data?.email_verified === true &&

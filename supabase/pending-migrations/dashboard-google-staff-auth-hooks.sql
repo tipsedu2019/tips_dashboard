@@ -41,7 +41,7 @@ begin
       and u.id = (claims->>'sub')::uuid
       and u.email_confirmed_at is not null
       and (u.banned_until is null or u.banned_until <= statement_timestamp())
-      and nullif(u.email, '') is not null
+      and lower(u.email) like '%@gmail.com'
       and lower(u.email) = lower(p.email)
       and lower(u.email) = lower(i.identity_data->>'email')
       and i.identity_data->'email_verified' = 'true'::jsonb

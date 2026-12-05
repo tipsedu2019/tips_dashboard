@@ -15,6 +15,9 @@ test("a Google employee must match the exact pre-existing profile, verified iden
   }
   assert.equal(isGoogleStaff(user, { ...profile, role: 'viewer' }), false)
   assert.equal(isGoogleStaff(user, null), false)
+  const external = "fixture@outside.example"
+  assert.equal(isGoogleStaff({ ...user, email: external, identities: [{ ...user.identities[0],
+    identity_data: { email: external, email_verified: true } }] }, { ...profile, email: external }), false)
   assert.equal(isGoogleStaff(user, { ...profile, id: 'other' }), false)
   assert.equal(isGoogleStaff(user, { ...profile, email: 'fixture@example.com' }), false)
   assert.equal(isGoogleStaff({ ...user, email_confirmed_at: null }, profile), false)
