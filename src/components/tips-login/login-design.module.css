@@ -1,0 +1,110 @@
+/* TIPS login design v1. Standalone, page-scoped visual tokens. */
+.shell {
+  --tips-ink: #142522;
+  --tips-muted: #526460;
+  --tips-accent: #125d51;
+  --tips-border: #93a7a2;
+  --tips-line: #d9e4e1;
+  box-sizing: border-box;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: clamp(16px, 4vw, 48px);
+  color: var(--tips-ink);
+  background: radial-gradient(ellipse at 50% 0%, #e7f4ef 0%, transparent 70%), #f6f8f7;
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  color-scheme: light;
+}
+.card {
+  box-sizing: border-box;
+  width: min(100%, 424px);
+  min-width: 0;
+  padding: clamp(20px, 5vw, 36px);
+  border: 1px solid var(--tips-line);
+  border-radius: 26px;
+  background: #fff;
+  box-shadow: 0 18px 54px #12352b12;
+}
+.header { margin-bottom: 24px; text-align: center; }
+.brand { display: grid; gap: 8px; justify-items: center; margin-bottom: 14px; }
+.brand img { display: block; object-fit: contain; }
+.brand a { border-radius: 8px; }
+.brand p { margin: 0; color: var(--tips-accent); font-size: 14px; font-weight: 750; letter-spacing: -.015em; }
+.brand span { padding-inline-start: 3px; }
+.header h1 { margin: 0; font-size: clamp(27px, 5vw, 32px); line-height: 1.16; font-weight: 750; letter-spacing: -.046em; }
+.description { margin: 8px 0 0; color: var(--tips-muted); font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.controls, .form { display: grid; gap: 14px; min-width: 0; }
+.actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; }
+.button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 12px;
+  border: 1px solid var(--tips-border);
+  border-radius: 11px;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--tips-ink);
+  background: #fff;
+  cursor: pointer;
+  text-align: center;
+}
+.button svg { width: 19px; height: 19px; flex: none; }
+.button:hover:not(:disabled) { background: #f0f7f5; }
+.button:disabled, .toggle:disabled { opacity: .64; cursor: not-allowed; }
+.primary { border-color: var(--tips-accent); color: #fff; background: var(--tips-accent); }
+.primary:hover:not(:disabled) { border-color: #0c493f; background: #0c493f; }
+.separator { display: flex; align-items: center; gap: 10px; color: var(--tips-muted); font-size: 12px; font-weight: 600; text-align: center; }
+.separator::before, .separator::after { content: ""; flex: 1; border-top: 1px solid var(--tips-line); }
+.field { display: grid; gap: 5px; min-width: 0; }
+.field label { color: var(--tips-ink); font-size: 14px; font-weight: 650; }
+.input, .input[type] {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 10px 12px;
+  border: 1px solid var(--tips-border);
+  border-radius: 11px;
+  box-shadow: none;
+  color: var(--tips-ink);
+  background: #fff;
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.35;
+}
+.input::placeholder { color: #687a75; }
+.input[aria-invalid="true"] { border-color: #a62828; }
+.input:disabled { color: var(--tips-muted); background: #f1f5f4; }
+.password { position: relative; min-width: 0; }
+.password .input { padding-inline-end: 64px; }
+.toggle {
+  position: absolute;
+  inset: 2px 2px 2px auto;
+  min-width: 48px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 9px;
+  background: #fff;
+  color: var(--tips-accent);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.toggle:hover:not(:disabled) { background: #edf5f3; }
+.error, .notice { margin: 0; padding: 10px 12px; border-radius: 10px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.error { border: 1px solid #f1c2c2; color: #8c2121; background: #fff4f4; }
+.notice { border: 1px solid #b9dacf; color: #14574d; background: #eff8f4; }
+.fieldError { margin: 0; color: #8c2121; font-size: 13px; }
+.footer { display: grid; gap: 4px; margin-top: 22px; padding-top: 13px; border-top: 1px solid var(--tips-line); color: var(--tips-muted); font-size: 12px; line-height: 1.5; text-align: center; }
+.footer p { margin: 0; }
+.link { display: inline-flex; align-items: center; min-height: 36px; color: var(--tips-accent); font-size: 13px; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
+.shell :is(a, button, input):focus-visible { outline: 2px solid #0d7463; outline-offset: 2px; }
+@media (max-width: 360px) { .card { border-radius: 20px; } .header { margin-bottom: 18px; } }
