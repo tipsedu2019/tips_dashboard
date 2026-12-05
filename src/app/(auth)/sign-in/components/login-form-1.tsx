@@ -23,6 +23,15 @@ import { useAuth } from "@/providers/auth-provider";
 import { getAuthErrorMessage } from "@/lib/auth-error-messages";
 import { getAuthReturnPath } from "@/lib/auth-return-path";
 
+import { googleLoginCallback, googleLoginEnabled, storeGoogleReturn } from "@/lib/google-staff-login";
+import { createGoogleLoginClient } from "@/lib/supabase";
+
+const googleErrors: Record<string, string> = {
+  cancelled: "Google 로그인이 취소되었습니다.",
+  staff: "등록된 직원의 Google 계정으로 로그인해 주세요.",
+  oauth: "Google 로그인에 실패했습니다. 다시 시도해 주세요.",
+};
+
 const loginFormSchema = z.object({
   loginId: z.string().trim().min(1, "Google 이메일 또는 아이디를 입력해 주세요."),
   password: z.string().min(6, "비밀번호는 6자 이상 입력해 주세요."),
@@ -41,6 +50,10 @@ export function LoginForm1({
   const didRegister = searchParams.get("registered") === "1";
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isGoogleSubmitting, setIsGoogleSubmitting] = useState(false);
+  const googleErrorKey = searchParams.get("google") ?? "";
+  const googleError = googleLoginEnabled && Object.prototype.hasOwnProperty.call(googleErrors, googleErrorKey)
+    ? googleErrors[googleErrorKey] : null;
   const form = useForm<LoginFormValues>({
     resolver: zodResolver(loginFormSchema),
     defaultValues: {
@@ -56,6 +69,7 @@ export function LoginForm1({
   }, [loading, redirectTarget, router, user]);
 
   const onSubmit = form.handleSubmit(async (values) => {
+    if (isGoogleSubmitting) return;
     try {
       setSubmitError(null);
       setIsSubmitting(true);
@@ -67,6 +81,30 @@ export function LoginForm1({
       setIsSubmitting(false);
     }
   });
+
+  const startGoogleLogin = async () => {
+    if (loading || isSubmitting || isGoogleSubmitting || !googleLoginEnabled) return;
+    try {
+      setSubmitError(null);
+      setIsGoogleSubmitting(true);
+      const client = createGoogleLoginClient();
+      if (!client) throw new Error();
+      storeGoogleReturn(window.sessionStorage, redirectTarget);
+      const { data, error } = await client.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: new URL(googleLoginCallback, window.location.origin).href,
+          queryParams: { prompt: "select_account" },
+          skipBrowserRedirect: true,
+        },
+      });
+      if (error || !data.url) throw new Error();
+      window.location.assign(data.url);
+    } catch {
+      setSubmitError(googleErrors.oauth);
+      setIsGoogleSubmitting(false);
+    }
+  };
 
   return (
     <div className={cn("flex flex-col gap-6", className)} {...props}>
@@ -86,10 +124,10 @@ export function LoginForm1({
                       </AlertDescription>
                     </Alert>
                   ) : null}
-                  {(submitError || authError) && (
+                  {(submitError || authError || googleError) && (
                     <Alert variant="destructive">
                       <AlertDescription>
-                        {submitError || authError}
+                        {submitError || authError || googleError}
                       </AlertDescription>
                     </Alert>
                   )}
@@ -151,10 +189,17 @@ export function LoginForm1({
                   <Button
                     type="submit"
                     className="w-full cursor-pointer"
-                    disabled={isSubmitting}
+                    disabled={isSubmitting || isGoogleSubmitting}
                   >
                     {isSubmitting ? "로그인 중..." : "로그인"}
                   </Button>
+                  {googleLoginEnabled && (
+                    <Button type="button" variant="outline" className="w-full"
+                      disabled={loading || isSubmitting || isGoogleSubmitting}
+                      onClick={startGoogleLogin}>
+                      {isGoogleSubmitting ? "Google 연결 중..." : "Google 계정으로 로그인"}
+                    </Button>
+                  )}
                   <Button
                     asChild
                     variant="outline"
