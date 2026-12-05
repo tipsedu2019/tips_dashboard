@@ -49,7 +49,7 @@ export const supabase = supabaseConfigError
         // Recovery credentials belong to the isolated recovery client. Never
         // replace a dashboard login with credentials from a reset link.
         detectSessionInUrl: typeof window === "undefined" ||
-          window.location.pathname.replace(/\/$/, "") !== "/reset-password",
+          !["/reset-password", "/auth/google/callback"].includes(window.location.pathname.replace(/\/$/, "")),
       },
     })
 
@@ -71,6 +71,31 @@ export function createPasswordRecoveryClient() {
           ? AbortSignal.any([init.signal, AbortSignal.timeout(10_000)])
           : AbortSignal.timeout(10_000),
       }),
+    },
+  })
+}
+
+// Retain only the PKCE verifier across the same-tab redirect. Exchanged
+// credentials stay in memory until the existing employee ID has been verified.
+export function createGoogleLoginClient() {
+  if (supabaseConfigError || typeof window === "undefined") return null
+  const memory = new Map<string, string>()
+  const storageKey = "tips-dashboard-google-oauth"
+  const verifierKey = `${storageKey}-code-verifier`
+  return createClient(supabaseUrl, supabaseAnonKey, {
+    auth: {
+      flowType: "pkce", storageKey, autoRefreshToken: false, detectSessionInUrl: false,
+      storage: {
+        getItem: (key) => key === verifierKey ? sessionStorage.getItem(key) : memory.get(key) ?? null,
+        setItem: (key, value) => {
+          if (key === verifierKey) sessionStorage.setItem(key, value)
+          else memory.set(key, value)
+        },
+        removeItem: (key) => {
+          if (key === verifierKey) sessionStorage.removeItem(key)
+          else memory.delete(key)
+        },
+      },
     },
   })
 }

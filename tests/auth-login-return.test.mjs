@@ -25,7 +25,7 @@ for (const name of ["window", "document", "navigator", "HTMLElement", "Element",
 const { createRoot } = await import("react-dom/client");
 after(() => dom.window.close());
 
-function loadLogin(auth, router, next) {
+function loadLogin(auth, router, next, googleClient) {
   const modules = new Map([
     ["next/navigation", {
       useRouter: () => router,
@@ -36,6 +36,7 @@ function loadLogin(auth, router, next) {
     }), __esModule: true }],
     ["@/providers/auth-provider", { useAuth: () => auth }],
   ]);
+  if (googleClient) modules.set("@/lib/supabase", { createGoogleLoginClient: () => googleClient });
   const cache = new Map();
   function load(url) {
     if (cache.has(url.href)) return cache.get(url.href);
@@ -67,7 +68,7 @@ function loadLogin(auth, router, next) {
   return load(new URL("src/app/(auth)/sign-in/components/login-form-1.tsx", root)).LoginForm1;
 }
 
-async function renderLogin(t, { next = null, signedIn = false, loginError = null, loading = false } = {}) {
+async function renderLogin(t, { next = null, signedIn = false, loginError = null, loading = false, googleClient = null } = {}) {
   const destinations = [];
   const credentials = [];
   const Login = loadLogin({
@@ -78,7 +79,7 @@ async function renderLogin(t, { next = null, signedIn = false, loginError = null
       credentials.push(values);
       if (loginError) throw loginError;
     },
-  }, { replace: (href) => destinations.push(href) }, next);
+  }, { replace: (href) => destinations.push(href) }, next, googleClient);
   const container = document.createElement("div");
   document.body.append(container);
   const reactRoot = createRoot(container);
@@ -147,4 +148,39 @@ test("failed login preserves the inputs and does not navigate", async (t) => {
 test("an unresolved session does not navigate", async (t) => {
   const page = await renderLogin(t, { next: "javascript:void(0)", signedIn: true, loading: true });
   assert.deepEqual(page.destinations, []);
+});
+
+test("Google is hidden by default while credentials remain available", async (t) => {
+  const page = await renderLogin(t);
+  assert.equal([...page.container.querySelectorAll("button")].some(node => node.textContent.includes("Google 계정으로")), false);
+  assert.ok(page.container.querySelector("button[type=submit]"));
+});
+
+test("enabled Google button starts same-origin PKCE handoff without submitting credentials", async (t) => {
+  const previous = process.env.NEXT_PUBLIC_DASHBOARD_GOOGLE_LOGIN;
+  process.env.NEXT_PUBLIC_DASHBOARD_GOOGLE_LOGIN = "true";
+  t.after(() => {
+    if (previous === undefined) delete process.env.NEXT_PUBLIC_DASHBOARD_GOOGLE_LOGIN;
+    else process.env.NEXT_PUBLIC_DASHBOARD_GOOGLE_LOGIN = previous;
+    window.sessionStorage.clear();
+  });
+  const calls = [];
+  const page = await renderLogin(t, {
+    next: "//outside.example/login",
+    googleClient: {auth: {async signInWithOAuth(input) {
+      calls.push(input);
+      return {data:{url:null},error:{}};
+    }}},
+  });
+  const button = [...page.container.querySelectorAll("button")].find(node => node.textContent.includes("Google 계정으로"));
+  assert.ok(button);
+  assert.equal(button.type, "button");
+  await act(async () => button.click());
+  assert.deepEqual(calls, [{provider:"google",options:{
+    redirectTo:"https://tips.example/auth/google/callback",
+    queryParams:{prompt:"select_account"},skipBrowserRedirect:true,
+  }}]);
+  assert.equal(JSON.parse(window.sessionStorage.getItem("tips-dashboard-google-return")).path, "/admin");
+  assert.deepEqual(page.credentials, []);
+  assert.match(page.container.querySelector("[role=alert]").textContent, /Google 로그인에 실패/);
 });
