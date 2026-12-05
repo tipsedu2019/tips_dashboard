@@ -107,6 +107,35 @@ async function mixedStatusCatalogs(h) {
  }
  await subjectMetadata(h);
 }
+// The dependency is normal, not a validation error. Check the actual shared request form,
+// including the visible placeholder, not only the parent button's classes.
+for (const domain of ['withdrawal', 'transfer', 'makeup']) test(`${domain}: unmet prerequisites stay disabled and neutral until the subject is chosen`, async t => {
+  const h = await mount(t, domain);
+  await click(h, '추가');
+  await catalogs(h);
+  const isMakeup = domain === 'makeup';
+  const teacher = isMakeup ? document.getElementById('makeup-teacher') : labelled(domain === 'transfer' ? '전 선생님' : '선생님');
+  const gated = isMakeup
+    ? [teacher, ...['makeup-class', 'makeup-approver', 'cancel-date'].map(id => document.getElementById(id)),
+      ...['날짜', '시작시각', '종료시각'].map(part => button(`보강일시 1 ${part}`))]
+    : [teacher, ...(domain === 'transfer' ? ['전 수업', '후 선생님', '후 수업', '학생'] : ['수업', '학생']).map(labelled)];
+  const notes = [...document.querySelectorAll('form [role="note"]')].filter(node => node.textContent.includes('수업을 먼저 선택'));
+  assert.equal(notes.length, isMakeup ? 0 : domain === 'transfer' ? 2 : 1);
+  for (const field of gated) {
+    assert.ok(field?.matches(':disabled'), 'field is really disabled, not just tinted');
+    assert.match(field.textContent, /먼저/, 'the prerequisite remains visible');
+    assert.notEqual(field.getAttribute('aria-invalid'), 'true');
+  }
+  for (const field of [...gated, ...notes]) {
+    for (const node of [field, ...field.querySelectorAll('[class]')]) {
+      assert.doesNotMatch(node.getAttribute('class') || '', /(?:bg|text|border|ring)-(?:amber|orange)-/, `unexpected warning color: ${field.textContent}`);
+    }
+  }
+  await pick(h, isMakeup ? 'subject' : '과목', '영어');
+  assert.equal(teacher.disabled, false, 'selecting the prerequisite unlocks the same control');
+  if (domain !== 'withdrawal') assert.match(teacher.className, /border-primary/, 'the next available step stays highlighted');
+  assert.equal(calls(h, rpc.write).length, 0);
+});
 for(const domain of ['withdrawal','transfer','makeup'])test(`${domain}: subject narrowing and ended-class exclusion coexist in new teacher request choices`,async t=>{
  const h=await mount(t,domain);await click(h,'추가');await mixedStatusCatalogs(h);
  await pick(h,domain==='makeup'?'subject':'과목','영어');await mixedStatusCatalogs(h);
@@ -136,6 +165,8 @@ for(const domain of ['withdrawal','transfer','makeup'])test(`${domain}: an exist
 function labelled(label){return [...document.querySelectorAll('button[aria-labelledby]')].find(el=>document.getElementById(el.getAttribute('aria-labelledby'))?.textContent.replace(/필수 입력|필수입력|\*/g,'').trim()===label);}
 async function pick(h,label,option){const node=document.getElementById(`makeup-${label}`)||labelled(label);assert.ok(node,label);await h.act(()=>node.id.startsWith('makeup-')?node.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Enter',bubbles:true})):node.click());const opt=[...document.querySelectorAll('[role="option"]')].find(el=>el.textContent.trim()===option);assert.ok(opt,option);await h.act(()=>opt.click());}
 for(const domain of ['withdrawal','transfer','makeup'])test(`${domain}: existing subject/teacher/class sequence creates with the owner API only`,async t=>{
+ // New transfer calendars open on the current month; the two fixture sessions live in November 2026.
+ if (domain === 'transfer') t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-03T03:00:00Z') });
  const h=await mount(t,domain);await click(h,'추가');await catalogs(h);
  await pick(h,domain==='makeup'?'subject':'과목','영어');await catalogs(h);
  await pick(h,domain==='makeup'?'teacher':domain==='transfer'?'전 선생님':'선생님','가상 교사');await catalogs(h);
