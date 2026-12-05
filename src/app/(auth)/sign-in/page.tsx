@@ -3,7 +3,7 @@ import { TipsLoginShell } from "@/components/tips-login/login-shell";
 
 export default function Page() {
   return (
-    <TipsLoginShell appName="대시보드" logoSrc="/tips-login-mark.png" brandHref="/">
+    <TipsLoginShell appName="대시보드" logoSrc="/logo_tips.png" brandHref="/">
       <LoginForm1 />
     </TipsLoginShell>
   );
