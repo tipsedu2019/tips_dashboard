@@ -52,8 +52,8 @@ test("auth pages use the official logo instead of the cart mark", async () => {
   assert.doesNotMatch(errorScreenSource, /<\s*Logo\b/);
 
   const [signInPage, ...otherAuthPages] = pageSources;
-  assert.match(signInPage, /<TipsLoginShell[^>]+logoSrc="\/tips-login-mark\.png"/);
-  assert.ok(await fileExists("public/tips-login-mark.png"));
+  assert.match(signInPage, /<TipsLoginShell[^>]+logoSrc="\/logo_tips\.png"/);
+  assert.ok(await fileExists("public/logo_tips.png"));
   for (const source of otherAuthPages) {
     assert.match(source, /<AuthBrandLink \/>/);
     assert.doesNotMatch(source, /@\/components\/logo/);
