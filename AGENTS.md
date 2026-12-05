@@ -40,6 +40,13 @@ This is a single-context repo. Read root `CONTEXT.md` and `docs/adr/` when they 
 
 For non-trivial UI, React performance, Supabase/Postgres, or quality-guideline work, read `.agents/skills/tips-quality/SKILL.md`. It routes to `DESIGN.md`, the affected implementation, and the maintained source record in `docs/agents/quality-sources.md` only when relevant.
 
+### Evidence-first changes
+
+- Start with the user journey, the measured bottleneck or failing behavior, and the outcomes that must stay unchanged. State what is out of scope. Specify the result and constraints rather than prescribing an implementation.
+- Reproduce the problem with a test that fails for the intended reason before changing behavior. Exercise the real entry point and relevant roles, boundary cases and failure paths. Never count a skipped, zero-test, or weakened assertion as a pass.
+- For performance changes, compare the exact baseline and candidate on the same workload, data, role, cache state and concurrency. Compare results first; then report sample size, median/p95 and the most relevant resource metric. Distinguish isolated and production findings. Prefer the simpler candidate when a gain is not repeatable.
+- Put repeatable requirements in tests and existing CI checks, not more prose. Separate local, CI, independent review and production evidence. Make no claims about unmeasured gains and keep the existing release and approval gates.
+
 ### Design continuity
 
 - Every menu-level UI task must first read `DESIGN.md`, especially **메뉴별 개선의 연속성**, and the relevant shared component source. Treat the current TIPS design system as the baseline; a request to improve one menu is not a request to invent a new visual language.
