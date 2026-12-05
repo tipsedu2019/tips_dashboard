@@ -139,7 +139,9 @@ const ISOLATED_SQL_TESTS = Object.freeze([
 ])
 const PR_ISOLATED_SQL_TESTS = Object.freeze([
   ...ISOLATED_SQL_TESTS.flatMap(path => path === "supabase/tests/makeup_legacy_approval_occupancy_test.sql"
-    ? [path, "supabase/tests/makeup_legacy_pair_adoption_test.sql"] : [path]),
+    ? [path, "supabase/tests/makeup_legacy_pair_adoption_test.sql"]
+    : path === "supabase/tests/class_public_memo_test.sql"
+      ? [path, "supabase/tests/public_classes_summary_scalar_test.sql"] : [path]),
   "supabase/tests/dashboard_audit_predecessor_lookup_test.sql",
   "supabase/tests/timetable_date_override_native_reader_test.sql",
   "supabase/tests/legacy_context_adoption_reuse_test.sql",
@@ -219,7 +221,7 @@ const AI_STATIC_TESTS = Object.freeze([
 // step reordering cannot expand the isolated CI execution boundary.
 const REQUIRED_DB_PUSH_WORKFLOW_SHA256 = "c95097088cd7ed9337f9993f07707dc752ff70a56cc84dc5f040bde73126f49a"
 const REQUIRED_SQL_REVIEW_WORKFLOW_SHA256 =
-  "8925201e1f65192e67bb8d205c9fc8715ba1df82437245bce5274666e1500e7f"
+  "8e44ddceb2da94a723f1b7c4cbe3c3a5ef3a3e8c826ff8c689562864063323c2"
 const REQUIRED_SQUAWK_CONFIG_SHA256 =
   "faca6a64c8daa98c8ffed72e0cf41c723756cc518e09ff753d754dcc846c4803"
 // This separately reviewed, owner-approved manual release is not isolated CI.
@@ -231,7 +233,7 @@ const APPROVED_INHERITANCE_PRODUCTION_WORKFLOW = "approved-inheritance-hotfix-pr
 const APPROVED_INHERITANCE_PRODUCTION_WORKFLOW_SHA256 =
   "7405183339ea4f8de97e7c7660ad0a9a5552820b32da2bae88217f20fe852f5f"
 const ALLOWED_WORKFLOW_HASHES = Object.freeze([
-  ["free-tier-guardrails.yml", "86d3eea596c17a837e52aa015b0207901ba6dfe635be74b6f2d57bd7883958ff"],
+  ["free-tier-guardrails.yml", "a2fa9d1c1d95d52a8bcdfa69aafc65606e4e783f56d190f669ce6b32b93b6a9c"],
   [REQUIRED_DB_PUSH_WORKFLOW, REQUIRED_DB_PUSH_WORKFLOW_SHA256],
   [REQUIRED_SQL_REVIEW_WORKFLOW, REQUIRED_SQL_REVIEW_WORKFLOW_SHA256],
   [APPROVED_MANUAL_PRODUCTION_WORKFLOW, APPROVED_MANUAL_PRODUCTION_WORKFLOW_SHA256],
