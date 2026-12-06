@@ -2,7 +2,7 @@ export const independentAppUrls = {
   todo: "https://tipsedu.co.kr/todo",
   textbooks: "https://tipsedu.co.kr/textbooks",
   bookcover: "https://tipsedu.co.kr/bookcovermaker",
-  academicCalendar: "https://tips-academic-calendar.vercel.app/",
+  academicCalendar: "https://tipsedu.co.kr/academic-calendar",
   englishStudio: "https://tipsedu.co.kr/test-gen",
 } as const
 
