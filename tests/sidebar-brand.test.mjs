@@ -65,7 +65,7 @@ test("the sidebar keeps role homes and puts all independent apps first under the
       ["TIPS To Do", "https://tipsedu.co.kr/todo"],
       ["TIPS 교재", "https://tipsedu.co.kr/textbooks"],
       ["TIPS 북커버메이커", "https://tipsedu.co.kr/bookcovermaker"],
-      ["TIPS 학사일정", "https://tips-academic-calendar.vercel.app/"],
+      ["TIPS 학사일정", "https://tipsedu.co.kr/academic-calendar"],
       ...(role === "assistant" ? [] : [["TIPS English Studio", "https://tipsedu.co.kr/test-gen"]]),
     ];
     const links = [...favorites.querySelectorAll("a")];
