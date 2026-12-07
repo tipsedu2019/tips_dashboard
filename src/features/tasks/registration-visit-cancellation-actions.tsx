@@ -15,12 +15,14 @@ const STATUS_LABELS = {
   blocked: "설정 확인 필요", not_canceled: "취소되지 않음",
 } as const
 
+const VISIT_CANCELLATION_SCHEDULE_FORMATTER = new Intl.DateTimeFormat("ko-KR", {
+  month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit",
+  hourCycle: "h23", timeZone: "Asia/Seoul",
+})
+
 function scheduleLabel(value: string | null) {
   if (!value || !Number.isFinite(Date.parse(value))) return "예약 시각 없음"
-  return new Intl.DateTimeFormat("ko-KR", {
-    month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit",
-    hourCycle: "h23", timeZone: "Asia/Seoul",
-  }).format(new Date(value))
+  return VISIT_CANCELLATION_SCHEDULE_FORMATTER.format(new Date(value))
 }
 
 type RegistrationVisitCancellationActionsProps = {

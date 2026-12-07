@@ -413,17 +413,19 @@ function sessionValue(session: RegistrationObservationSessionOption) {
     : `legacy:${session.legacySessionKey}`
 }
 
+const OBSERVATION_SESSION_FORMATTER = new Intl.DateTimeFormat("ko-KR", {
+  month: "short",
+  day: "numeric",
+  weekday: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+})
+
 function sessionLabel(session: RegistrationObservationSessionOption) {
   const start = new Date(session.startsAt)
   const formatted = Number.isNaN(start.getTime())
     ? session.startsAt
-    : new Intl.DateTimeFormat("ko-KR", {
-        month: "short",
-        day: "numeric",
-        weekday: "short",
-        hour: "2-digit",
-        minute: "2-digit",
-      }).format(start)
+    : OBSERVATION_SESSION_FORMATTER.format(start)
   return `${formatted} · ${session.teacherName} · ${session.classroomName}`
 }
 

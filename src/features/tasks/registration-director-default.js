@@ -31,6 +31,11 @@ export function shouldSettleRegistrationAutomaticSavingGeneration(generation, la
   return Number(generation) === Number(latestGeneration);
 }
 
+const SEOUL_YEAR_FORMATTER = new Intl.DateTimeFormat("en", {
+  timeZone: "Asia/Seoul",
+  year: "numeric",
+});
+
 export function getRegistrationInquiryEffectiveYear(value) {
   const rawValue = text(value);
   if (!rawValue) return 0;
@@ -40,10 +45,7 @@ export function getRegistrationInquiryEffectiveYear(value) {
 
   const date = value instanceof Date ? value : new Date(rawValue);
   if (!Number.isFinite(date.getTime())) return 0;
-  return Number(new Intl.DateTimeFormat("en", {
-    timeZone: "Asia/Seoul",
-    year: "numeric",
-  }).format(date));
+  return Number(SEOUL_YEAR_FORMATTER.format(date));
 }
 
 export function resolveRegistrationDirectorDefault({

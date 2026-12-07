@@ -32,10 +32,12 @@ export function registrationClassOptions(classes: readonly RegistrationClassChoi
   })
 }
 
+const SEOUL_TODAY_FORMATTER = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" })
+
 export function registrationDefaultTextbookIds(
   classItem: { textbookIds: readonly string[]; textbookUsage?: Record<string, { startDate?: string; endDate?: string }> },
   textbooks: readonly { id: string; status?: string }[],
-  today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(new Date()),
+  today = SEOUL_TODAY_FORMATTER.format(new Date()),
 ) {
   const activeIds = new Set(textbooks.filter((book) => !["inactive", "미사용"].includes(book.status?.trim().toLowerCase() || "")).map((book) => book.id))
   return [...new Set(classItem.textbookIds)].filter((id) => {
