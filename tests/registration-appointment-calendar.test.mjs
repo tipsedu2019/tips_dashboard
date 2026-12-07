@@ -622,3 +622,28 @@ test("pgTAP 달력 계약 수와 계획 수가 일치한다", async () => {
     assert.match(source, new RegExp(`registration_contract\\(${assertion}\\)`));
   }
 });
+
+test("getSeoulRegistrationDateKey matches Intl Asia/Seoul across midnight, leap day, and pre-1989 DST boundaries", async () => {
+  const { getSeoulRegistrationDateKey } = await loadModel();
+  const intl = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Seoul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  const cases = [
+    "2026-12-31T14:59:59.999Z",
+    "2026-12-31T15:00:00.000Z",
+    "2024-02-28T15:00:00.000Z",
+    "2024-02-29T14:59:59.999Z",
+    "1989-01-01T00:00:00.000Z",
+    "1988-05-07T14:30:00.000Z",
+    "1988-05-08T14:30:00.000Z",
+    "1988-10-08T14:30:00.000Z",
+  ];
+  for (const input of cases) {
+    const expected = intl.format(new Date(input));
+    assert.equal(getSeoulRegistrationDateKey(input), expected, `mismatch for ${input}`);
+  }
+  assert.throws(() => getSeoulRegistrationDateKey("not-a-date"), /registration_appointment_calendar_invalid_timestamp/);
+});

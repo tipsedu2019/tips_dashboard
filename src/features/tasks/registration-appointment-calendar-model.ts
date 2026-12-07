@@ -94,6 +94,15 @@ export type RegistrationAppointmentCalendarRange = {
 }
 
 const SEOUL_TIME_ZONE = "Asia/Seoul"
+const SEOUL_UTC_OFFSET_MS = 9 * 60 * 60 * 1000
+// South Korea has used fixed UTC+9 with no DST since 1989-01-01.
+const SEOUL_FIXED_OFFSET_START_MS = Date.UTC(1989, 0, 1)
+const SEOUL_DATE_KEY_FORMATTER = new Intl.DateTimeFormat("en-CA", {
+  timeZone: SEOUL_TIME_ZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+})
 const CALENDAR_DATABASE_KINDS = new Set<RegistrationAppointmentCalendarDatabaseKind>([
   "level_test",
   "visit_consultation",
@@ -288,17 +297,27 @@ export function buildRegistrationAppointmentHref(
 
 export function getSeoulRegistrationDateKey(value: string | Date = new Date()) {
   const date = value instanceof Date ? value : new Date(value)
-  if (Number.isNaN(date.getTime())) {
+  const ms = date.getTime()
+  if (Number.isNaN(ms)) {
     throw new Error("registration_appointment_calendar_invalid_timestamp")
   }
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: SEOUL_TIME_ZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(date)
-  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]))
-  return `${values.year}-${values.month}-${values.day}`
+  if (ms >= SEOUL_FIXED_OFFSET_START_MS) {
+    const seoul = new Date(ms + SEOUL_UTC_OFFSET_MS)
+    const year = seoul.getUTCFullYear()
+    if (year <= 9999) {
+      return `${String(year).padStart(4, "0")}-${String(seoul.getUTCMonth() + 1).padStart(2, "0")}-${String(seoul.getUTCDate()).padStart(2, "0")}`
+    }
+  }
+  const parts = SEOUL_DATE_KEY_FORMATTER.formatToParts(date)
+  let year = ""
+  let month = ""
+  let day = ""
+  for (const part of parts) {
+    if (part.type === "year") year = part.value
+    else if (part.type === "month") month = part.value
+    else if (part.type === "day") day = part.value
+  }
+  return `${year}-${month}-${day}`
 }
 
 export function getRegistrationAppointmentCalendarRange(
@@ -435,9 +454,14 @@ export function filterRegistrationAppointmentCalendarItems(
 export function getRegistrationAppointmentCalendarKindCounts(
   items: readonly RegistrationAppointmentCalendarItem[],
 ): RegistrationAppointmentCalendarKindCounts {
-  const levelTest = items.filter((item) => item.kind === "level_test").length
-  const visitConsultation = items.filter((item) => item.kind === "visit_consultation").length
-  const observation = items.filter((item) => item.kind === "observation").length
+  let levelTest = 0
+  let visitConsultation = 0
+  let observation = 0
+  for (const item of items) {
+    if (item.kind === "level_test") levelTest += 1
+    else if (item.kind === "visit_consultation") visitConsultation += 1
+    else if (item.kind === "observation") observation += 1
+  }
   return {
     all: items.length,
     level_test: levelTest,
