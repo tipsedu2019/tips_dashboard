@@ -73,6 +73,21 @@ test('useTimetablePlanSession checks revision instead of full reload on visibili
     assert.equal(revisionReads,2);
     assert.equal(planReads,2);
     assert.equal(exposed.state.snapshot?.plan.name,'Updated');
+    assert.equal(exposed.state.referenceStatus,'verified');
+
+    // 2b. Transient readRevision failure retains snapshot as unverifiable+error; next focus recovers via full readPlan even when revision is unchanged.
+    const originalReadRevision=service.readRevision;
+    service.readRevision=async()=>{revisionReads++;throw new Error('transient_revision_failure');};
+    await act(async()=>{dom.window.dispatchEvent(new dom.window.Event('focus'));});
+    assert.equal(revisionReads,3);
+    assert.equal(planReads,2);
+    assert.equal(exposed.state.referenceStatus,'unverifiable');
+    assert.ok(exposed.state.error);
+    service.readRevision=originalReadRevision;
+    await act(async()=>{dom.window.dispatchEvent(new dom.window.Event('focus'));});
+    assert.equal(planReads,3,'unverifiable retained snapshot must recover via full readPlan on focus');
+    assert.equal(exposed.state.referenceStatus,'verified');
+    assert.equal(exposed.state.error,null);
     await act(async()=>root.unmount());
 
     // 3. Failed initial load (snapshot === null): focus recovers with readPlan.
