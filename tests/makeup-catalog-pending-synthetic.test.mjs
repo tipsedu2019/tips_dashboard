@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {act} from 'react';
+import {button,setup,id} from './helpers/makeup-numbered-harness.mjs';
+globalThis.fetch=async()=>{throw new Error('external network disabled in this fixture')};
+test('form catalog deadline shows an inline retry before a pending SDK read settles',async t=>{
+ const p=await setup(t);
+ await act(async()=>p.finish(p.numbered()[0],0));
+ const deadline=new AbortController(), old=AbortSignal.timeout;
+ const seen=[]; let trip=true;
+ AbortSignal.timeout=ms=>{seen.push(ms);return ms===8000&&trip?deadline.signal:old(ms)};
+ try{
+  await act(async()=>button('휴보강 신청').click());
+  const requests=p.requests.filter(r=>r.table);
+  assert.deepEqual(seen,[8000,8000,8000,8000,8000]);
+  assert.equal(requests.length,5);
+  const room=requests.find(r=>r.table==='classroom_catalogs');
+  await act(async()=>requests.filter(r=>r!==room).forEach(r=>r.resolve({data:[],error:null})));
+  const draft={...p.observed.input,reason:'보존할 합성 초안'};
+  await act(async()=>p.observed.patch(()=>draft));
+  await act(async()=>{deadline.abort(new DOMException('Synthetic SDK token still pending','TimeoutError'));});
+  assert.equal(room.signal.aborted,true);
+  assert.equal(button('상신').disabled,true);
+  const retryButton=button('기준정보 다시 불러오기');
+  assert.ok(retryButton?.closest('[role="dialog"]'),'retry must be accessible while original read is pending');
+  trip=false;
+  const before=p.requests.length;
+  await act(async()=>retryButton.click());
+  const retried=p.requests.slice(before);
+  assert.deepEqual(retried.map(r=>r.table).sort(),requests.map(r=>r.table).sort());
+  await act(async()=>retried.forEach(r=>r.resolve({data:r.table==='classroom_catalogs'?[{id:id(1),name:'정상 강의실'}]:[],error:null})));
+  assert.equal(button('기준정보 다시 불러오기'),undefined);
+  assert.deepEqual(p.observed.catalogs.classrooms.map(x=>x.name),['정상 강의실']);
+  await act(async()=>room.resolve({data:[{id:id(123),name:'뒤늦은 강의실'}],error:null}));
+  assert.deepEqual(p.observed.catalogs.classrooms.map(x=>x.name),['정상 강의실']);
+  assert.deepEqual(p.observed.input,draft);
+  assert.equal(p.numbered().length,1,'form retry does not reload the list');
+  assert.equal(p.requests.some(r=>r.name?.startsWith('create')),false);
+ }finally{AbortSignal.timeout=old;}
+});

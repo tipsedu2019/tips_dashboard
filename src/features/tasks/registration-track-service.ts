@@ -62,6 +62,7 @@ import {
   type RegistrationObservationClient,
 } from "./registration-observation-service.ts"
 import {
+  createRegistrationObservationRuntimeProbe,
   probeRegistrationObservationRuntime as probeRegistrationObservationRuntimeFromDatabase,
 } from "./registration-observation-runtime-probe.ts"
 import {
@@ -97,9 +98,19 @@ export {
   resetRegistrationIntakeWorkflowRuntimeProbe,
 }
 export type { RegistrationIntakeRuntimeState }
+const defaultRegistrationObservationRuntimeProbe =
+  typeof createRegistrationObservationRuntimeProbe === "function"
+    ? createRegistrationObservationRuntimeProbe(
+        supabase as unknown as Parameters<typeof probeRegistrationObservationRuntimeFromDatabase>[0],
+      )
+    : null
+export function resetRegistrationObservationRuntimeProbe() {
+  defaultRegistrationObservationRuntimeProbe?.reset()
+}
 export function probeRegistrationObservationRuntime(): Promise<RegistrationObservationRuntimeState> {
   const fixtureClient = loadRegistrationSubjectTrackFixtureObservationClient()
   if (fixtureClient) return probeRegistrationObservationRuntimeFromDatabase(fixtureClient)
+  if (defaultRegistrationObservationRuntimeProbe) return defaultRegistrationObservationRuntimeProbe.probe()
   return probeRegistrationObservationRuntimeFromDatabase(
     supabase as unknown as Parameters<typeof probeRegistrationObservationRuntimeFromDatabase>[0],
   )

@@ -28,6 +28,7 @@ export async function createObservationOpenHarness({
   runtimeVersion = 1,
   taskType = "registration",
   canManage = true,
+  operationalReadOnly = false,
   onHost = () => {},
 } = {}) {
   const source = workspaceSource ?? await readFile(new URL("../../src/features/tasks/ops-task-workspace.tsx", import.meta.url), "utf8")
@@ -45,6 +46,7 @@ export async function createObservationOpenHarness({
   const attempt = { observationId: target.observationId }
   const state = {}
   const calls = { detail: 0, attempt: 0, import: 0, preload: 0, options: 0 }
+  const commonDetailCalls = []
   const ownership = createRegistrationObservationAsyncOwnership()
   const refs = {
     registrationTrackSelectionRef: { current: "" },
@@ -81,6 +83,8 @@ export async function createObservationOpenHarness({
     registrationObservationLoadOwnershipRef: { current: ownership },
     taskById: new Map(taskType ? [[target.taskId, { id: target.taskId, type: taskType }]] : []),
     canManageRegistrationWorkflow: canManage,
+    operationalReadOnly,
+    async openCommonRegistrationDetail(taskId) { commonDetailCalls.push(taskId) },
     registrationObservationClient: {},
     preloadRegistrationApplication() { calls.preload++; return lazyModule.exports.preloadRegistrationApplication() },
     async loadRegistrationCaseForWorkspace(id) { calls.detail++; return loadDetail ? loadDetail(id) : detail },
@@ -90,5 +94,5 @@ export async function createObservationOpenHarness({
     syncTaskDeepLink(value) { state.deepLink = value },
     setRegistrationApplicationHost(value) { state.host = value; onHost(value, renderEditor) },
   })
-  return { open, target, detail, attempt, state, calls, refs, ownership, renderEditor, preload: lazyModule.exports.preloadRegistrationApplication }
+  return { open, target, detail, attempt, state, calls, commonDetailCalls, refs, ownership, renderEditor, preload: lazyModule.exports.preloadRegistrationApplication }
 }

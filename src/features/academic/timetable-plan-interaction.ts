@@ -102,17 +102,33 @@ export function buildPlanPanels(snapshot: PlanSnapshot, view: TimetableView, sub
     if (!resources.length) return [];
     const options = resources.map(r => ({ id: r.id, name: `${r.name}${!r.isVisible || r.isMissing ? ' (사용 불가)' : ''}` }));
     const days = PLAN_DAY_ORDER.map(i => ({ id: String(i), name: PLAN_DAYS[i] }));
-    const panels = (weekly ? options : days).filter(p => !selectedTargets.length || selectedTargets.includes(p.id));
+    const selectedSet = selectedTargets.length ? new Set(selectedTargets) : null;
+    const panels = (weekly ? options : days).filter(p => !selectedSet || selectedSet.has(p.id));
     const columns = weekly ? days : options;
-    const all: PlanGridBlock[] = planPlacements(snapshot).flatMap(slot => {
-        if (!teacher && !slot.classroomId) return [];
-        const item = snapshot.items.find(i => i.id === slot.itemId);
-        if (!item || (subject && item.subject !== subject))
-            return [];
+    const itemsById = new Map(snapshot.items.map(item => [item.id, item]));
+    const teacherLabels = new Map(snapshot.catalogs.teachers.map(row => [row.id, `${row.name}${!row.isVisible || row.isMissing ? ' (사용 불가)' : ''}`]));
+    const classroomLabels = new Map(snapshot.catalogs.classrooms.map(row => [row.id, `${row.name}${!row.isVisible || row.isMissing ? ' (사용 불가)' : ''}`]));
+    const blocksByPanel = new Map<string, PlanGridBlock[]>();
+    for (const slot of planPlacements(snapshot)) {
+        if (!teacher && !slot.classroomId) continue;
+        const item = itemsById.get(slot.itemId);
+        if (!item || (subject && item.subject !== subject)) continue;
         const projected = projectTimetableSlot(slot, view);
-        return [{ ...projected, itemId: slot.itemId, applied: item.state === 'applied', title: item.name, subject: item.subject || '', teacher: resourceLabel(snapshot.catalogs.teachers, slot.teacherId), classroom: resourceLabel(snapshot.catalogs.classrooms, slot.classroomId), slot }];
-    });
-    return panels.map(panel => ({ ...panel, columns, blocks: all.filter(b => projectTimetableSlot(b.slot, view).panelKey === panel.id) }));
+        const block: PlanGridBlock = {
+            ...projected,
+            itemId: slot.itemId,
+            applied: item.state === 'applied',
+            title: item.name,
+            subject: item.subject || '',
+            teacher: slot.teacherId === null ? '미정' : teacherLabels.get(slot.teacherId) ?? '사용 불가',
+            classroom: slot.classroomId === null ? '미정' : classroomLabels.get(slot.classroomId) ?? '사용 불가',
+            slot,
+        };
+        const list = blocksByPanel.get(projected.panelKey);
+        if (list) list.push(block);
+        else blocksByPanel.set(projected.panelKey, [block]);
+    }
+    return panels.map(panel => ({ ...panel, columns, blocks: blocksByPanel.get(panel.id) ?? [] }));
 }
 /** Connected interval groups share a lane count; adjacency is not overlap. */
 export function layoutOverlapLanes<T extends {
@@ -178,7 +194,8 @@ export function validatePlacementEdit(snapshot: PlanSnapshot, edit: TimetableIte
     if (edit.operation !== 'save')
         return;
     const same = (a: PlanSlot, b: PlanSlot) => a.weekday === b.weekday && a.startMinute === b.startMinute && a.endMinute === b.endMinute && a.teacherId === b.teacherId && a.classroomId === b.classroomId;
-    const changed = edit.slots.filter(slot => !snapshot.slots.some(old => old.id === slot.id && same(old, slot)));
+    const oldById = new Map(snapshot.slots.map(old => [old.id, old]));
+    const changed = edit.slots.filter(slot => { const old = oldById.get(slot.id); return !old || !same(old, slot); });
     const all = [...planPlacements(snapshot).filter(s => s.itemId !== edit.item.id), ...edit.slots];
     const conflicts = findConflicts(all, [], new Set(changed.map(slot => slot.id)));
     if (conflicts.length) {
@@ -189,7 +206,6 @@ export function validatePlacementEdit(snapshot: PlanSnapshot, edit: TimetableIte
         throw new PlacementConflictError(`${conflict.date ? conflict.date + ' · ' : ''}${name || '다른 수업'}과 ${conflict.kind === 'teacher' ? '선생님' : conflict.kind === 'classroom' ? '강의실' : '수업'} 시간이 겹칩니다.`);
     }
 }
-function resourceLabel(options: PlanSnapshot['catalogs']['teachers'], id: string | null) { if (id === null) return '미정'; const row = options.find(r => r.id === id); return row ? `${row.name}${!row.isVisible || row.isMissing ? ' (사용 불가)' : ''}` : '사용 불가'; }
 
 
 export type PlacementEditorDraft = {

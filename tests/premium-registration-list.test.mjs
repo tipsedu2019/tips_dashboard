@@ -60,3 +60,87 @@ test("single subject keeps one anchor and school identity uses plain text", () =
   assert.ok(school)
   assert.doesNotMatch(school.className, /border|rounded/)
 })
+
+test("RegistrationCaseList resolves enrollment class and textbook labels via shared maps and triggers onPreload on hover/focus only when openable", async () => {
+  const { act } = await import("react")
+  const { createRoot } = await import("react-dom/client")
+  const dom = new JSDOM('<div id="root"></div>', { url: "https://test.invalid/admin/registration" })
+  const previous = {
+    window: globalThis.window,
+    document: globalThis.document,
+    HTMLElement: globalThis.HTMLElement,
+    IS_REACT_ACT_ENVIRONMENT: globalThis.IS_REACT_ACT_ENVIRONMENT,
+  }
+  Object.assign(globalThis, {
+    window: dom.window,
+    document: dom.window.document,
+    HTMLElement: dom.window.HTMLElement,
+    IS_REACT_ACT_ENVIRONMENT: true,
+  })
+  try {
+    const items = filterRegistrationCaseListItems(buildRegistrationCaseListItems([{
+      id: "case-enroll-1",
+      studentName: "김등록",
+      registration: { schoolName: "대기고", schoolGrade: "고1" },
+      registrationTracks: [{
+        id: "track-en-1",
+        taskId: "case-enroll-1",
+        subject: "영어",
+        status: "enrollment_processing",
+        workflowStatus: "enrollment_requested",
+        directorName: "강부희",
+        directorProfileId: "teacher-1",
+        stageEnteredAt: "2026-09-15T00:00:00Z",
+        workflowStatusEnteredAt: "2026-09-15T00:00:00Z",
+        enrollmentDetailRows: [{
+          classId: "class-1",
+          sortOrder: 0,
+          textbookId: "book-1",
+          classStartDate: "2026-09-20",
+          classStartSession: "1회차",
+        }],
+      }],
+    }]), "enrollment")
+    let preloadCalls = 0
+    const root = createRoot(dom.window.document.getElementById("root"))
+    await act(async () => {
+      root.render(createElement(RegistrationCaseList, {
+        ...props,
+        items,
+        classes: [{ id: "class-1", label: "고1 영어 A반" }],
+        textbooks: [{ id: "book-1", label: "능률 보카" }],
+        onPreload: () => { preloadCalls += 1 },
+      }))
+    })
+    const desktopRow = dom.window.document.querySelector('[data-testid="registration-case-desktop-list"] [data-registration-case-row]')
+    assert.ok(desktopRow)
+    assert.match(desktopRow.textContent, /고1 영어 A반/)
+    assert.match(desktopRow.textContent, /능률 보카/)
+    await act(async () => {
+      desktopRow.dispatchEvent(new dom.window.MouseEvent("mouseover", { bubbles: true }))
+      desktopRow.dispatchEvent(new dom.window.FocusEvent("focusin", { bubbles: true }))
+    })
+    assert.ok(preloadCalls >= 1, "openable row focus/hover should invoke onPreload")
+
+    const beforeDisabled = preloadCalls
+    await act(async () => {
+      root.render(createElement(RegistrationCaseList, {
+        ...props,
+        items,
+        disabled: true,
+        classes: [{ id: "class-1", label: "고1 영어 A반" }],
+        textbooks: [{ id: "book-1", label: "능률 보카" }],
+        onPreload: () => { preloadCalls += 1 },
+      }))
+    })
+    const disabledRow = dom.window.document.querySelector('[data-testid="registration-case-desktop-list"] [data-registration-case-row]')
+    await act(async () => {
+      disabledRow.dispatchEvent(new dom.window.FocusEvent("focusin", { bubbles: true }))
+    })
+    assert.equal(preloadCalls, beforeDisabled, "disabled row must not invoke onPreload")
+    await act(async () => root.unmount())
+  } finally {
+    Object.assign(globalThis, previous)
+    dom.window.close()
+  }
+})

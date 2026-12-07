@@ -30,6 +30,12 @@ export function useTimetablePlanSession({ controller, actorScope, planId, signal
       client: signalClient, actorScope, planId,
       onInvalidate: () => { void controller.refresh(); },
       onPoll: () => { void controller.checkRevision(); },
+      onResume: () => {
+        const current = controller.snapshot();
+        void (current.snapshot && current.referenceStatus === 'verified' && !current.error
+          ? controller.checkRevision()
+          : controller.refresh());
+      },
       environment: { document, window },
     }) : () => {};
     return () => {

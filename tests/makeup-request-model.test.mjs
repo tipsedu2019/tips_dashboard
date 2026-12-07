@@ -7,12 +7,14 @@ import {
   buildRoomAvailability,
   buildRoomOptions,
   canTransitionMakeupRequest,
+  formatMakeupDateTime,
   getAllowedApproverNames,
   getDefaultMakeupEndAt,
   getMakeupRequestEffectiveYear,
   isMakeupApproverAllowed,
   resolveMakeupApprovalGroup,
   toDateKey,
+  toMakeupDateTimeInput,
 } from "../src/features/makeup-requests/makeup-request-model.js";
 
 test("makeup request approvers are restricted by subject and division", () => {
@@ -611,4 +613,74 @@ test("makeup calendar drafts match cancel-only and makeup-only request kinds", (
   assert.match(cancelOnlyDrafts[0].note, /"kind":"cancel"/);
   assert.deepEqual(makeupOnlyDrafts.map((draft) => draft.title), ["[보강] 수능대비반1 · 별관 4강"]);
   assert.match(makeupOnlyDrafts[0].note, /"kind":"makeup"/);
+});
+
+test("Seoul date formatting fast path matches Intl Asia/Seoul across pre-1989 DST and post-1989 boundaries", () => {
+  const intl = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Seoul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  const expectedInput = (iso) => {
+    const parts = Object.fromEntries(intl.formatToParts(new Date(iso)).map((p) => [p.type, p.value]));
+    return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+  };
+  const samples = [
+    "1988-07-01T00:00:00Z", // 1988 Seoul DST (UTC+10)
+    "1988-12-31T23:59:00Z",
+    "1989-01-01T00:00:00Z", // Fixed UTC+9 boundary
+    "2024-02-28T15:30:00Z", // Leap year midnight crossover
+    "2026-12-31T15:00:00Z", // Year rollover in KST
+    "2026-10-15T14:59:00Z",
+    "2026-10-15T09:00:00+09:00",
+  ];
+  for (const sample of samples) {
+    assert.equal(toMakeupDateTimeInput(sample), expectedInput(sample), sample);
+    assert.equal(formatMakeupDateTime(sample), expectedInput(sample).replace("T", " "), sample);
+  }
+});
+
+test("buildRoomAvailability preserves exact multi-slot collision detection across effective, regular, request, and event sources", () => {
+  const classrooms = [{ name: "본관 1강", subjects: ["영어"] }, { name: "본관 2강", subjects: ["영어"] }];
+  const slots = [
+    { startAt: "2026-10-12T15:00:00+09:00", endAt: "2026-10-12T17:00:00+09:00" },
+    { startAt: "2026-10-13T15:00:00+09:00", endAt: "2026-10-13T17:00:00+09:00" },
+  ];
+  const effectiveResult = buildRoomAvailability({
+    classrooms,
+    slots,
+    subject: "영어",
+    effectiveSchedule: {
+      version: 1,
+      occupancies: [
+        { id: "occ-1", classId: "c1", className: "고1 영어", date: "2026-10-12", classroom: "본관 1강", uncertain: false, allRooms: false, startMinute: 900, endMinute: 1020 },
+        { id: "occ-2", classId: "c2", className: "미확정 반", date: "2026-10-13", classroom: null, uncertain: true, allRooms: true, startMinute: null, endMinute: null },
+      ],
+    },
+    requests: [
+      { id: "r1", status: "approval_pending", className: "보강A", makeupClassroom: "본관 2강", makeupSlots: [{ startAt: "2026-10-12T16:00:00+09:00", endAt: "2026-10-12T18:00:00+09:00", classroom: "본관 2강" }] },
+    ],
+    academicEvents: [
+      { id: "e1", title: "캘린더보강", start_at: "2026-10-12T15:30:00+09:00", end_at: "2026-10-12T16:30:00+09:00", note: '[[TIPS_MAKEUP]] {"kind":"makeup","requestId":"r2","classroom":"본관 1강"}' },
+    ],
+  });
+  const room1 = effectiveResult.find((r) => r.name === "본관 1강");
+  const room2 = effectiveResult.find((r) => r.name === "본관 2강");
+  assert.equal(room1.available, false);
+  assert.equal(room2.available, false);
+  assert.deepEqual(room1.collisions.map((c) => c.source), ["regular_class", "regular_class", "academic_event"]);
+  assert.deepEqual(room2.collisions.map((c) => c.source), ["regular_class", "makeup_request"]);
+
+  const regularResult = buildRoomAvailability({
+    classrooms,
+    classes: [{ id: "c1", name: "고1 영어", subject: "영어", classroom: "본관 1강", schedule: "월 15:00-17:00" }],
+    slots,
+    subject: "영어",
+  });
+  assert.equal(regularResult.find((r) => r.name === "본관 1강").available, false);
+  assert.equal(regularResult.find((r) => r.name === "본관 2강").available, true);
 });

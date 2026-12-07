@@ -11,6 +11,12 @@ import { createRegistrationManagementPreviewService, type RegistrationManagement
 
 const service = createRegistrationManagementPreviewService(supabase)
 const settingsHref = "/admin/settings/notifications?workflow=registration&section=rules&group=progress"
+const MANAGEMENT_NOTIFICATION_REQUESTED_AT_FORMATTER = new Intl.DateTimeFormat("ko-KR", {
+  dateStyle: "medium",
+  timeStyle: "short",
+  hourCycle: "h23",
+  timeZone: "Asia/Seoul",
+})
 
 type Props = {
   trackId: string
@@ -149,7 +155,7 @@ function ManagementNotificationScope({ trackId, workflowRevision, sessionToken, 
           {preview.existingEventId ? <details className="rounded-md border p-3 text-sm">
             <summary className="cursor-pointer font-medium">{preview.recoveryAvailable ? "보관할 이전 요청" : preview.recoveredFromEventId ? "새 안내 전달 기록" : "이전 관리팀 알림 기록"}</summary>
             <div className="mt-3 grid gap-2 text-xs text-muted-foreground">
-              {preview.existingRequestedAt ? <p>요청 시각 · {new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short", hourCycle: "h23", timeZone: "Asia/Seoul" }).format(new Date(preview.existingRequestedAt))}</p> : null}
+              {preview.existingRequestedAt ? <p>요청 시각 · {MANAGEMENT_NOTIFICATION_REQUESTED_AT_FORMATTER.format(new Date(preview.existingRequestedAt))}</p> : null}
               {preview.existingRuleEnabled !== undefined ? <p>요청 당시 설정 · {preview.existingRuleEnabled ? "켜짐" : "꺼짐"}</p> : null}
               {renderDeliveryStatus ? renderDeliveryStatus(preview.existingEventId) : <GoogleChatDeliveryControl eventId={preview.existingEventId} onWarning={onWarning} allowRetry={false} />}
             </div>

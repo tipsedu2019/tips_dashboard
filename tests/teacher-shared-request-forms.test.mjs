@@ -381,3 +381,54 @@ test('teacher subject changes discard stale facets and failure retries without a
  const scopeReads=calls(h,'get_academic_curriculum_numbered_page_v2');assert.ok(scopeReads.every(r=>r.args.p_page===1&&r.args.p_page_size===15&&r.args.p_filters.search===''&&r.args.p_filters.teacher===null&&r.args.p_include_scope_metadata===true));
  assert.equal(h.requests.some(r=>r.table),false);
 });
+
+test('useTeacherFormClass reuses class detail across month switches and invalidates on retry, class switch, or error', async t => {
+  const h = await setup(t, { auth: teacherAuth });
+  const { useTeacherFormClass } = h.load('src/features/teacher-requests/teacher-form-context.tsx');
+  let latestContext = null;
+  let setProbeProps = null;
+  const baseProps = {
+    id: id(20),
+    month: '2026-11',
+    subject: '영어',
+    teacher: '가상 교사',
+    onPermissionDenied() {},
+    enabled: true,
+  };
+  function Probe() {
+    const [props, setProps] = useState(baseProps);
+    setProbeProps = setProps;
+    latestContext = useTeacherFormClass(props);
+    return null;
+  }
+  await h.mountTestComponent(Probe, {});
+  assert.equal(calls(h, rpc.detail).length, 1);
+  await h.resolve(latest(h, rpc.detail), { classItem: classRow(20, 'normalized') });
+  assert.equal(calls(h, rpc.schedule).length, 1);
+  await h.resolve(latest(h, rpc.schedule), { sessions: [{ id: id(31), session_key: 'a', session_date: '2026-11-02', schedule_state: 'active', start_time: '19:30:00', end_time: '21:30:00' }] });
+  assert.equal(latestContext.selected?.id, id(20));
+
+  // Switching month on the same loaded class reuses class detail and only fetches the new month schedule
+  await h.act(() => setProbeProps({ ...baseProps, month: '2026-12' }));
+  assert.equal(calls(h, rpc.detail).length, 1, 'month switch should reuse cached class detail');
+  assert.equal(calls(h, rpc.schedule).length, 2, 'month switch must still load new month schedule');
+  await h.resolve(latest(h, rpc.schedule), { sessions: [{ id: id(32), session_key: 'b', session_date: '2026-12-03', schedule_state: 'active', start_time: '19:30:00', end_time: '21:30:00' }] });
+  assert.equal(latestContext.selected?.schedulePlan?.sessions?.[0]?.date, '2026-12-03');
+
+  // Switching class A -> B -> A invalidates cache and fetches fresh detail
+  await h.act(() => setProbeProps({ ...baseProps, id: id(21), month: '2026-12' }));
+  assert.equal(calls(h, rpc.detail).length, 2);
+  await h.resolve(latest(h, rpc.detail), { classItem: classRow(21, 'normalized') });
+  await h.resolve(latest(h, rpc.schedule), { sessions: [] });
+  await h.act(() => setProbeProps({ ...baseProps, id: id(20), month: '2026-12' }));
+  assert.equal(calls(h, rpc.detail).length, 3, 'returning to A after B must fetch fresh detail');
+  await h.resolve(latest(h, rpc.detail), { classItem: classRow(20, 'normalized') });
+  await h.resolve(latest(h, rpc.schedule), { sessions: [] });
+
+  // Schedule read failure clears cached class detail so retry fetches detail fresh
+  await h.act(() => setProbeProps({ ...baseProps, id: id(20), month: '2027-01' }));
+  assert.equal(calls(h, rpc.detail).length, 3);
+  await h.reject(latest(h, rpc.schedule), { code: '57014', message: 'synthetic timeout' });
+  await h.act(() => latestContext.retry());
+  assert.equal(calls(h, rpc.detail).length, 4, 'retry after error must refetch class detail');
+});

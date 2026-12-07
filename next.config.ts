@@ -11,7 +11,7 @@ const nextConfig: NextConfig = {
   env: publicEnv,
   experimental: {
     externalDir: true,
-    optimizePackageImports: ["lucide-react", "@radix-ui/react-icons"],
+    optimizePackageImports: ["lucide-react", "@radix-ui/react-icons", "date-fns", "recharts"],
   },
   turbopack: {
     root: turbopackRoot,
