@@ -232,3 +232,11 @@ test("failed observation preload remains nonfatal and render retries the import"
   assert.equal(harness.calls.detail, 1);
   assert.equal(harness.calls.attempt, 1);
 });
+
+test("operationalReadOnly delegates observation open to common registration detail without preloading observation editor", async () => {
+  const harness = await createObservationOpenHarness({ operationalReadOnly: true });
+  const result = await harness.open(harness.target);
+  assert.equal(result, null);
+  assert.deepEqual(harness.commonDetailCalls, [harness.target.taskId]);
+  assert.deepEqual(harness.calls, { detail: 0, attempt: 0, import: 0, preload: 0, options: 0 });
+});
