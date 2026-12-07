@@ -1474,7 +1474,7 @@ test("approved manual production workflow requires its exact path and complete r
   for (const [name, expectedHash] of [
     ["free-tier-guardrails.yml", "a2fa9d1c1d95d52a8bcdfa69aafc65606e4e783f56d190f669ce6b32b93b6a9c"],
     ["supabase-db-push.yml", REQUIRED_DB_PUSH_WORKFLOW_SHA256],
-    ["supabase-sql-review.yml", "8e44ddceb2da94a723f1b7c4cbe3c3a5ef3a3e8c826ff8c689562864063323c2"],
+    ["supabase-sql-review.yml", "0a1c6b011d3fd0fdcce5d7927aab600521ea0d1a4c84f6d2bd62ef1369208ac1"],
     [APPROVED_MANUAL_PRODUCTION_WORKFLOW, APPROVED_MANUAL_PRODUCTION_WORKFLOW_SHA256],
     [APPROVED_INHERITANCE_PRODUCTION_WORKFLOW, APPROVED_INHERITANCE_PRODUCTION_WORKFLOW_SHA256],
   ]) {
