@@ -1074,6 +1074,11 @@
       "fileName": "20261205010000_public_classes_summary_scalar.sql",
       "status": "final",
       "sha256": "09ccd52b221f382eb2b2981c5fa527ad46ed49bf2d82e1d059eda3f7d361c200"
+    },
+    {
+      "fileName": "20261207020000_independent_app_session_bridge.sql",
+      "status": "final",
+      "sha256": "e554421ed5cb9f757b9653e157f6319dc1fe6bb0c64d335041b4c52e939fd698"
     }
   ]
 }
