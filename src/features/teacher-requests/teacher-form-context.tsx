@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { computeClassStatus, normalizeClassStatus } from "@/lib/class-status.js"
 import { requestClassOptions } from "@/lib/request-class-options"
 import { useAuth } from "@/providers/auth-provider"
@@ -57,6 +57,7 @@ export function useTeacherFormClass({ id, month, subject, teacher, onPermissionD
   const search = searchInput.committed
   const [pageState, setPageState] = useState<{ key: object; data?: Awaited<ReturnType<typeof service.readClassScheduleNumberedPage>>; error?: boolean }>()
   const [detailState, setDetailState] = useState<{ key: string; scope: string; data?: OpsClassOption; error?: boolean }>()
+  const classDetailCacheRef = useRef<{ key: string; row: Row } | null>(null)
   const pageKey = JSON.stringify([actor, subject, teacher, search, page, retry])
   const teacherKey = JSON.stringify([actor, subject, retry])
   // A -> B -> A must wait for the new A read, even if the last completed result was A.
@@ -81,6 +82,7 @@ export function useTeacherFormClass({ id, month, subject, teacher, onPermissionD
     return () => controller.abort()
   }, [service, academic, enabled, teacherRequest, subject, onPermissionDenied])
   const detailScope = JSON.stringify([actor, id])
+  const classDetailKey = JSON.stringify([actor, id, retry])
   const detailKey = JSON.stringify([actor, id, month, retry])
   useEffect(() => {
     if (!enabled) return
@@ -102,17 +104,35 @@ export function useTeacherFormClass({ id, month, subject, teacher, onPermissionD
     return () => controller.abort()
   }, [service, enabled, pageRequest, subject, teacher, search, page, onPermissionDenied])
   useEffect(() => {
-    if (!id || !enabled) return
+    if (!id || !enabled) {
+      classDetailCacheRef.current = null
+      return
+    }
+    if (classDetailCacheRef.current?.key !== classDetailKey) {
+      classDetailCacheRef.current = null
+    }
     let current = true
-    void service.loadClassLessonDesignDetail(id).then(async detail => {
-      const row = detail.classItem as Row
+    const loadRow = classDetailCacheRef.current?.key === classDetailKey
+      ? Promise.resolve(classDetailCacheRef.current.row)
+      : service.loadClassLessonDesignDetail(id).then(detail => {
+          const row = detail.classItem as Row
+          if (current) classDetailCacheRef.current = { key: classDetailKey, row }
+          return row
+        })
+    void loadRow.then(async row => {
       const schedule = row.scheduleStorageMode === "normalized"
         ? await service.loadClassScheduleDetail({ classId: id, ...teacherFormMonthRange(month) }) : undefined
       const data = teacherFormClass(row, schedule, month)
       if (current) setDetailState({ key: detailKey, scope: detailScope, data })
-    }).catch(error => { if (current) { if (error?.code === "42501") onPermissionDenied(); else setDetailState({ key: detailKey, scope: detailScope, error: true }) } })
+    }).catch(error => {
+      if (current) {
+        classDetailCacheRef.current = null
+        if (error?.code === "42501") onPermissionDenied()
+        else setDetailState({ key: detailKey, scope: detailScope, error: true })
+      }
+    })
     return () => { current = false }
-  }, [service, enabled, detailKey, detailScope, id, month, onPermissionDenied])
+  }, [service, enabled, classDetailKey, detailKey, detailScope, id, month, onPermissionDenied])
   const result = pageState?.key === pageRequest ? pageState : undefined
   const detail = detailState?.key === detailKey ? detailState : undefined
   const selected = detail?.data || (detailState?.scope === detailScope && detailState.data ? { ...detailState.data, schedulePlan: { ...detailState.data.schedulePlan, sessions: [] } } : undefined)
