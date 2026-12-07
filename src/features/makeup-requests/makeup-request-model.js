@@ -58,6 +58,9 @@ export const MAKEUP_CALENDAR_NOTE_MARKER = "[[TIPS_MAKEUP]]";
 
 const DAY_LABELS = ["일", "월", "화", "수", "목", "금", "토"];
 const SEOUL_TIME_ZONE = "Asia/Seoul";
+const SEOUL_OFFSET_MS = 9 * 60 * 60 * 1000;
+// Korea observed DST intermittently up through 1988; since 1989-01-01 Asia/Seoul is fixed UTC+9.
+const SEOUL_FIXED_UTC9_EPOCH_MS = Date.UTC(1989, 0, 1, 0, 0, 0, 0);
 const SEOUL_DATE_TIME_FORMATTER = new Intl.DateTimeFormat("en-CA", {
   timeZone: SEOUL_TIME_ZONE,
   year: "numeric",
@@ -66,6 +69,10 @@ const SEOUL_DATE_TIME_FORMATTER = new Intl.DateTimeFormat("en-CA", {
   hour: "2-digit",
   minute: "2-digit",
   hourCycle: "h23",
+});
+const SEOUL_YEAR_FORMATTER = new Intl.DateTimeFormat("en", {
+  timeZone: SEOUL_TIME_ZONE,
+  year: "numeric",
 });
 
 function text(value) {
@@ -97,6 +104,17 @@ function seoulDateTimeParts(value) {
   const date = toDate(value);
   if (!date) {
     return null;
+  }
+  const time = date.getTime();
+  if (time >= SEOUL_FIXED_UTC9_EPOCH_MS) {
+    const kst = new Date(time + SEOUL_OFFSET_MS);
+    return {
+      year: String(kst.getUTCFullYear()).padStart(4, "0"),
+      month: String(kst.getUTCMonth() + 1).padStart(2, "0"),
+      day: String(kst.getUTCDate()).padStart(2, "0"),
+      hour: String(kst.getUTCHours()).padStart(2, "0"),
+      minute: String(kst.getUTCMinutes()).padStart(2, "0"),
+    };
   }
   const parts = SEOUL_DATE_TIME_FORMATTER.formatToParts(date);
   return Object.fromEntries(parts.map((part) => [part.type, part.value]));
@@ -250,10 +268,11 @@ export function getMakeupRequestEffectiveYear(value) {
       ? new Date(value)
       : new Date();
   const date = Number.isFinite(candidate.getTime()) ? candidate : new Date();
-  return Number(new Intl.DateTimeFormat("en", {
-    timeZone: "Asia/Seoul",
-    year: "numeric",
-  }).format(date));
+  const time = date.getTime();
+  if (time >= SEOUL_FIXED_UTC9_EPOCH_MS) {
+    return new Date(time + SEOUL_OFFSET_MS).getUTCFullYear();
+  }
+  return Number(SEOUL_YEAR_FORMATTER.format(date));
 }
 
 export function isMakeupApproverAllowed({
@@ -532,28 +551,54 @@ export function buildRoomOptions(classrooms = [], classes = [], options = {}) {
 
 function buildRegularClassCollisions(classes, targetSlots) {
   const collisions = [];
+  if (!targetSlots.length || !(classes || []).length) {
+    return collisions;
+  }
+
+  const parsedClasses = [];
+  for (const classItem of classes || []) {
+    const slots = [];
+    for (const slot of parseAcademicSchedule(classItem?.schedule, classItem)) {
+      const classroom = normalizeRoomName(slot.classroom);
+      if (!classroom) continue;
+      slots.push({
+        day: slot.day,
+        start: slot.start,
+        end: slot.end,
+        startMin: minutesFromTimeLabel(slot.start),
+        endMin: minutesFromTimeLabel(slot.end),
+        classroom,
+      });
+    }
+    if (slots.length) {
+      parsedClasses.push({
+        id: text(classItem?.id),
+        title: getClassDisplayName(classItem),
+        slots,
+      });
+    }
+  }
 
   for (const targetSlot of targetSlots) {
     const targetDay = dayLabelFromDate(targetSlot.startAt);
     const targetStart = minutesFromDateTime(targetSlot.startAt);
     const targetEnd = minutesFromDateTime(targetSlot.endAt);
 
-    for (const classItem of classes || []) {
-      for (const slot of parseAcademicSchedule(classItem?.schedule, classItem)) {
-        const classroom = normalizeRoomName(slot.classroom);
-        if (!classroom || slot.day !== targetDay) {
+    for (const classEntry of parsedClasses) {
+      for (const slot of classEntry.slots) {
+        if (slot.day !== targetDay) {
           continue;
         }
 
-        if (!timeMinuteRangesOverlap(targetStart, targetEnd, minutesFromTimeLabel(slot.start), minutesFromTimeLabel(slot.end))) {
+        if (!timeMinuteRangesOverlap(targetStart, targetEnd, slot.startMin, slot.endMin)) {
           continue;
         }
 
         collisions.push({
-          id: text(classItem?.id),
+          id: classEntry.id,
           source: "regular_class",
-          title: getClassDisplayName(classItem),
-          classroom,
+          title: classEntry.title,
+          classroom: slot.classroom,
           startLabel: slot.start,
           endLabel: slot.end,
           detail: `${slot.day} ${slot.start}-${slot.end}`,
@@ -580,31 +625,82 @@ export function isEffectiveMakeupSchedule(value) {
 function buildEffectiveClassCollisions(context, targetSlots, roomNames) {
   const result = [];
   const label = minutes => minutes === null ? '미정' : `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+  const validRoomNames = roomNames.filter(Boolean);
+  const dayMsByDate = new Map();
+  const getDayMs = (dateKey) => {
+    let day = dayMsByDate.get(dateKey);
+    if (day === undefined) {
+      day = Date.parse(`${dateKey}T00:00:00+09:00`);
+      dayMsByDate.set(dateKey, day);
+    }
+    return day;
+  };
   for (const target of targetSlots) {
     const start = Date.parse(target.startAt), end = Date.parse(target.endAt);
     for (const row of context.occupancies) {
-      const day = Date.parse(`${row.date}T00:00:00+09:00`);
+      const day = getDayMs(row.date);
       const knownBounds = row.startMinute !== null && row.endMinute !== null;
       const rowStart = day + (knownBounds ? row.startMinute : 0) * 60_000;
       const rowEnd = day + (knownBounds ? row.endMinute : 1440) * 60_000;
       if (!(start < rowEnd && rowStart < end)) continue;
-      const rooms = row.allRooms ? roomNames : [normalizeRoomName(row.classroom)];
-      for (const classroom of rooms.filter(Boolean)) result.push({
-        id: row.id || `${row.classId}:${row.date}`, source: 'regular_class', title: row.className, classroom,
-        startLabel: label(row.startMinute), endLabel: label(row.endMinute),
-        detail: `${row.date} ${label(row.startMinute)}-${label(row.endMinute)}${row.uncertain ? ' · 정보 미정' : ''}`,
-      });
+      if (row.allRooms) {
+        const id = row.id || `${row.classId}:${row.date}`;
+        const startLabel = label(row.startMinute);
+        const endLabel = label(row.endMinute);
+        const detail = `${row.date} ${startLabel}-${endLabel}${row.uncertain ? ' · 정보 미정' : ''}`;
+        for (const classroom of validRoomNames) {
+          result.push({
+            id, source: 'regular_class', title: row.className, classroom,
+            startLabel, endLabel, detail,
+          });
+        }
+      } else {
+        const classroom = normalizeRoomName(row.classroom);
+        if (!classroom) continue;
+        const startLabel = label(row.startMinute);
+        const endLabel = label(row.endMinute);
+        result.push({
+          id: row.id || `${row.classId}:${row.date}`, source: 'regular_class', title: row.className, classroom,
+          startLabel, endLabel,
+          detail: `${row.date} ${startLabel}-${endLabel}${row.uncertain ? ' · 정보 미정' : ''}`,
+        });
+      }
     }
   }
   return result;
 }
 
+function buildParsedTargetBounds(targetSlots) {
+  const bounds = [];
+  for (const targetSlot of targetSlots) {
+    const startMs = toDate(targetSlot.startAt)?.getTime();
+    const endMs = toDate(targetSlot.endAt)?.getTime();
+    if (Number.isFinite(startMs) && Number.isFinite(endMs)) {
+      bounds.push([startMs, endMs]);
+    }
+  }
+  return bounds;
+}
+
+function overlapsParsedTargetBounds(targetBounds, startAt, endAt) {
+  if (!targetBounds.length) return false;
+  const rightStart = toDate(startAt)?.getTime();
+  const rightEnd = toDate(endAt)?.getTime();
+  if (!Number.isFinite(rightStart) || !Number.isFinite(rightEnd)) return false;
+  for (let i = 0; i < targetBounds.length; i += 1) {
+    if (targetBounds[i][0] < rightEnd && rightStart < targetBounds[i][1]) return true;
+  }
+  return false;
+}
+
 function buildMakeupRequestCollisions(requests, targetSlots, currentRequestId) {
   const collisions = [];
+  const normalizedCurrentId = text(currentRequestId);
+  const targetBounds = buildParsedTargetBounds(targetSlots);
 
   for (const request of requests || []) {
     const id = text(request?.id);
-    if (id && id === text(currentRequestId)) {
+    if (id && id === normalizedCurrentId) {
       continue;
     }
     if (!ACTIVE_ROOM_RESERVATION_STATUSES.has(getRequestStatus(request))) {
@@ -617,10 +713,7 @@ function buildMakeupRequestCollisions(requests, targetSlots, currentRequestId) {
         continue;
       }
 
-      const overlapsTargetSlot = targetSlots.some((targetSlot) =>
-        timeRangesOverlap(targetSlot.startAt, targetSlot.endAt, requestSlot.startAt, requestSlot.endAt),
-      );
-      if (!overlapsTargetSlot) {
+      if (!overlapsParsedTargetBounds(targetBounds, requestSlot.startAt, requestSlot.endAt)) {
         continue;
       }
 
@@ -661,26 +754,26 @@ export function extractMakeupCalendarMeta(note) {
 
 function buildAcademicEventCollisions(academicEvents, targetSlots, currentRequestId, activeRequestIds = null) {
   const collisions = [];
+  const normalizedCurrentId = text(currentRequestId);
+  const targetBounds = buildParsedTargetBounds(targetSlots);
 
   for (const event of academicEvents || []) {
     const meta = extractMakeupCalendarMeta(event?.note);
     if (!meta || meta.kind !== "makeup") {
       continue;
     }
-    if (text(meta.requestId) && text(meta.requestId) === text(currentRequestId)) {
+    const metaRequestId = text(meta.requestId);
+    if (metaRequestId && metaRequestId === normalizedCurrentId) {
       continue;
     }
-    if (activeRequestIds && text(meta.requestId) && !activeRequestIds.has(text(meta.requestId))) {
+    if (activeRequestIds && metaRequestId && !activeRequestIds.has(metaRequestId)) {
       continue;
     }
 
     const classroom = normalizeRoomName(meta.classroom);
     const eventStartAt = firstValue(meta.startAt, event?.start_at);
     const eventEndAt = firstValue(meta.endAt, event?.end_at);
-    const overlapsTargetSlot = targetSlots.some((targetSlot) =>
-      timeRangesOverlap(targetSlot.startAt, targetSlot.endAt, eventStartAt, eventEndAt),
-    );
-    if (!classroom || !overlapsTargetSlot) {
+    if (!classroom || !overlapsParsedTargetBounds(targetBounds, eventStartAt, eventEndAt)) {
       continue;
     }
 
