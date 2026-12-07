@@ -8634,6 +8634,10 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     return ensureRegistrationOptions(true)
   }, [ensureRegistrationOptions])
 
+  const handlePreloadRegistrationApplication = useCallback(() => {
+    void preloadRegistrationApplication()
+  }, [])
+
   const ensureTaskOptions = useCallback(async (force = false) => {
     if (isRegistrationWorkspace || !currentUserId) return null
     const optionsKey = `${scopedTaskType}:${currentUserId}:${resolvedViewerRole}`
@@ -13142,6 +13146,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
 	              onStatusChange={(track, workflowStatus) => void handleRegistrationWorkflowStatusChange(track, workflowStatus)}
 	              canDelete={(item) => canDeleteTask(item.task)}
 	              onDelete={(item) => requestRemoveTask(item.task)}
+                onPreload={handlePreloadRegistrationApplication}
 	              emptyLabel={registrationEmptyLabel}
                 emptyAction={isRegistrationConsultationViewKey(registrationView)
                   && registrationConsultationOwnerScope === "mine"
