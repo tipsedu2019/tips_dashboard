@@ -42,7 +42,7 @@ import {
 } from "./registration-runtime-probe"
 import { loadRegistrationSubjectTrackFixtureClassDetails } from "./registration-track-fixture-runtime"
 import { startOpsTaskPageSupplementLoad } from "./ops-task-page-supplement"
-import { createOpsTaskPageStatsCache, getOpsTaskPageStatsScope } from "./ops-task-page-stats-cache"
+import { createOpsTaskPageStatsCache, getOpsTaskPageStatsScope, WORD_RETEST_SORT_COLUMNS } from "./ops-task-page-stats-cache"
 
 export type OpsTaskType =
   | "registration"
@@ -804,13 +804,12 @@ export function assertOpsTaskPageFilters(filters: OpsTaskPageFilters) {
     }
   }
   if (filters.taskType === "word_retest") {
-    const wordRetestColumns = new Set<unknown>(["status", "testAt", "expectedRetestAt", "teacher", "class", "student", "textbook", "unit", "note", "total", "cutoff", "score", "result"])
     if (![filters.branch, filters.classId, filters.dateFrom, filters.dateTo, filters.teacherId, filters.tableSortColumn, filters.tableSortDirection].every(nullableString)
       || typeof filters.includeClosed !== "boolean"
       || !["assistant", "teacher"].includes(filters.queue)
       || !validPeriod(filters.period)
       || (filters.period === "custom") !== Boolean(filters.dateFrom && filters.dateTo)
-      || (filters.tableSortColumn !== null && !wordRetestColumns.has(filters.tableSortColumn))) {
+      || (filters.tableSortColumn !== null && !WORD_RETEST_SORT_COLUMNS.has(filters.tableSortColumn))) {
       throw new Error("ops_task_filters_invalid")
     }
   }
