@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  createRegistrationObservationRuntimeProbe,
   probeRegistrationObservationRuntime,
 } from "../src/features/tasks/registration-observation-runtime-probe.ts";
 
@@ -120,4 +121,60 @@ test("auth, network, and unrelated cache errors propagate unchanged", async () =
       (received) => received === error,
     );
   }
+});
+
+test("cached observation runtime probe deduplicates concurrent and repeated calls within TTL, skips caching errors, and honors reset", async () => {
+  let currentTime = 1_000;
+  let callCount = 0;
+  let nextResult = { data: 1, error: null };
+  let deferred = null;
+  const client = {
+    rpc() {
+      callCount += 1;
+      const result = deferred ? deferred.promise : Promise.resolve(nextResult);
+      const request = {
+        abortSignal() { return request; },
+        retry() { return request; },
+        then(resolve, reject) { return result.then(resolve, reject); },
+      };
+      return request;
+    },
+  };
+  const probe = createRegistrationObservationRuntimeProbe(client, {
+    maxAgeMs: 60_000,
+    now: () => currentTime,
+  });
+
+  // Concurrent in-flight deduplication
+  deferred = Promise.withResolvers();
+  const concurrent = Promise.all([probe.probe(), probe.probe(), probe.probe()]);
+  assert.equal(callCount, 1);
+  deferred.resolve({ data: 1, error: null });
+  deferred = null;
+  const concurrentResults = await concurrent;
+  assert.deepEqual(concurrentResults, [
+    { runtimeVersion: 1, available: true },
+    { runtimeVersion: 1, available: true },
+    { runtimeVersion: 1, available: true },
+  ]);
+
+  // Repeated sequential reads within TTL reuse cache (0 new RPCs)
+  for (let i = 0; i < 4; i += 1) {
+    assert.deepEqual(await probe.probe(), { runtimeVersion: 1, available: true });
+  }
+  assert.equal(callCount, 1);
+
+  // Expiry refreshes after maxAgeMs
+  currentTime += 60_000;
+  assert.deepEqual(await probe.probe(), { runtimeVersion: 1, available: true });
+  assert.equal(callCount, 2);
+
+  // reset() invalidates cache; transient error is not cached
+  probe.reset();
+  nextResult = { data: null, error: new Error("temporary_failure") };
+  await assert.rejects(probe.probe(), /temporary_failure/);
+  assert.equal(callCount, 3);
+  nextResult = { data: 1, error: null };
+  assert.deepEqual(await probe.probe(), { runtimeVersion: 1, available: true });
+  assert.equal(callCount, 4);
 });
