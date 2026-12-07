@@ -785,12 +785,14 @@ function getClassCapacity(row: ManagementRow) {
   return Number.isFinite(capacity) && capacity > 0 ? capacity : 0;
 }
 
+const KRW_NUMBER_FORMATTER = new Intl.NumberFormat("ko-KR");
+
 function formatManagementCurrency(value: unknown) {
   const amount = Number(value || 0);
   if (!Number.isFinite(amount) || amount <= 0) {
     return "-";
   }
-  return `${new Intl.NumberFormat("ko-KR").format(amount)}원`;
+  return `${KRW_NUMBER_FORMATTER.format(amount)}원`;
 }
 
 function normalizeClassScheduleMeta(value: unknown) {
@@ -1707,12 +1709,16 @@ const ManagementDataTableContent = memo(function ManagementDataTableContent({
   const bulkEditFields = BULK_EDIT_FIELDS[kind];
   const selectedBulkEditField = bulkEditFields.find((item) => item.id === bulkEditField) || bulkEditFields[0];
   const visibleColumns = columnOptions.filter((option) => table.getColumn(option.id)?.getIsVisible()).length;
+  const columnOptionById = useMemo(
+    () => new Map(columnOptions.map((item) => [item.id, item])),
+    [columnOptions],
+  );
   const matchingColumnOrder = columnOrder.filter((columnId) => {
     if (columnId === "select") {
       return false;
     }
 
-    const option = columnOptions.find((item) => item.id === columnId);
+    const option = columnOptionById.get(columnId);
     if (!option) {
       return false;
     }
@@ -2174,7 +2180,7 @@ const ManagementDataTableContent = memo(function ManagementDataTableContent({
         ) : (
           <div className="-mt-1 divide-y divide-border/40">
             {matchingColumnOrder.map((columnId) => {
-              const option = columnOptions.find((item) => item.id === columnId);
+              const option = columnOptionById.get(columnId);
               const column = table.getColumn(columnId);
               const currentColumnIndex = columnOrder.indexOf(columnId);
               if (!option || !column || currentColumnIndex === -1) return null;
