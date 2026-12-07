@@ -113,6 +113,7 @@ import {
   reconcilePendingManagementFilters,
   reconcilePendingManagementSearch,
   replaceManagementListUrl,
+  shouldApplyRequestedManagementSearch,
   shouldRenderManagementInitialLoading,
   sortStudentSchoolCategoryValues,
 } from "./management-filter-transition.js";
@@ -1902,7 +1903,13 @@ const ManagementDataTableContent = memo(function ManagementDataTableContent({
       composing: searchComposing,
     });
     pendingSearchValueRef.current = reconciliation.pendingSearch;
-    if (reconciliation.pendingSearch === null && !searchComposing && globalFilter !== requestedSearch) {
+    if (shouldApplyRequestedManagementSearch({
+      kind,
+      pendingSearch: reconciliation.pendingSearch,
+      composing: searchComposing,
+      currentInput: globalFilter,
+      requestedSearch,
+    })) {
       setGlobalFilter(requestedSearch);
     }
   }, [classNavigationPending, debouncedGlobalFilter, globalFilter, kind, pathname, requestedClassListQueryState.q, requestedStudentListQueryState.q, requestedTextbookListQueryState.q, searchComposing, searchParamString]);

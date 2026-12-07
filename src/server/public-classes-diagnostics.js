@@ -7,8 +7,9 @@ const TABLES = new Set(["classes", "textbooks", "progress_logs"]);
 function queryTable(input, init) {
   try {
     const method = init?.method || (input instanceof Request ? input.method : "GET");
-    if (method !== "GET") return null;
     const url = new URL(input instanceof Request ? input.url : input);
+    if (method === "POST" && url.pathname === "/rest/v1/rpc/read_public_classes_summary_v1") return "classes_summary_rpc";
+    if (method !== "GET") return null;
     const table = url.pathname.startsWith("/rest/v1/") ? url.pathname.slice(9) : null;
     return TABLES.has(table) ? table : null;
   } catch {

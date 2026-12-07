@@ -3581,7 +3581,6 @@ function LinkedSelect({
   const emptySelectedLabel = disabled && disabledPlaceholder ? disabledPlaceholder : placeholder
   const emptySearchResultLabel = "검색 결과 없음"
   const isLinkedSelectOpen = !disabled && isLinkedSearchOpen
-  const dependencyAttention = disabled && Boolean(disabledPlaceholder)
 
   function openLinkedSearch() {
     if (disabled) return
@@ -3661,10 +3660,9 @@ function LinkedSelect({
       onClick={shouldShowLinkedSearch ? openLinkedSearch : toggleLinkedSearch}
       className={[
         "flex min-h-9 w-full min-w-0 items-center justify-between gap-2 rounded-md border bg-background px-3 py-1.5 text-left text-sm shadow-xs outline-none transition hover:border-foreground/30 focus:border-ring focus:ring-ring/40 focus:ring-2",
-        attention ? "border-primary/60 bg-primary/5 ring-2 ring-primary/15 hover:border-primary/70" : "",
-        dependencyAttention ? "border-amber-300 bg-amber-50 text-amber-950 opacity-100 hover:border-amber-400 dark:border-amber-800/70 dark:bg-amber-950/30 dark:text-amber-100" : "",
+        attention && !disabled ? "border-primary/60 bg-primary/5 ring-2 ring-primary/15 hover:border-primary/70" : "",
         isLinkedSelectOpen ? "border-ring ring-2 ring-ring/40" : "",
-        disabled && !dependencyAttention ? "cursor-not-allowed bg-muted/30 text-muted-foreground opacity-75 hover:border-border" : "",
+        disabled ? "cursor-not-allowed bg-muted/30 text-muted-foreground opacity-75 hover:border-border" : "",
       ].join(" ")}
     >
       {selectedOption ? (
@@ -3672,7 +3670,7 @@ function LinkedSelect({
           {renderSelected ? renderSelected(selectedOption) : <span className="block truncate">{selectedLabel}</span>}
         </span>
       ) : (
-        <span className={["min-w-0 flex-1 truncate", dependencyAttention ? "text-amber-900 dark:text-amber-100" : "text-muted-foreground"].join(" ")}>{emptySelectedLabel}</span>
+        <span className="min-w-0 flex-1 truncate text-muted-foreground">{emptySelectedLabel}</span>
       )}
       {shouldShowLinkedSearch ? (
         <Search className="size-4 shrink-0 text-muted-foreground" />
@@ -5039,12 +5037,14 @@ function DateField({
   )
 }
 
-function ScheduleSelectionDependencyState({ fieldId }: { fieldId: string }) {
+function ScheduleSelectionDependencyState({ fieldId, neutral = false }: { fieldId: string; neutral?: boolean }) {
   return (
     <div
       role="note"
       aria-labelledby={fieldId}
-      className="rounded-md border border-amber-200 bg-amber-50 px-3 py-3 text-sm font-medium text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/30 dark:text-amber-100"
+      className={cn("rounded-md border px-3 py-3 text-sm font-medium", neutral
+        ? "border-border bg-muted/30 text-muted-foreground"
+        : "border-amber-200 bg-amber-50 text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/30 dark:text-amber-100")}
     >
       수업을 먼저 선택하면 등록된 수업일정이 표시됩니다.
     </div>
@@ -5134,7 +5134,7 @@ function WithdrawalScheduleCalendarField({
             <FieldHelpLabel label="퇴원일" help={WITHDRAWAL_DATE_HELP} />
           </span>
         </div>
-        <ScheduleSelectionDependencyState fieldId={fieldId} />
+        <ScheduleSelectionDependencyState fieldId={fieldId} neutral />
         <div className="grid gap-2 md:grid-cols-4">
           <ReadonlyInfoField label="퇴원회차" value={withdrawal.withdrawalSession || "자동 계산"} />
           {!ownerSchedule && <ReadonlyInfoField label="진행 수업시수" value={withdrawal.completedLessonHours || "자동 계산"} />}
@@ -5230,7 +5230,7 @@ function TransferScheduleCalendarField({
           </span>
           {required ? <span id={requiredDescriptionId} className="sr-only">필수 입력</span> : null}
         </div>
-        <ScheduleSelectionDependencyState fieldId={fieldId} />
+        <ScheduleSelectionDependencyState fieldId={fieldId} neutral />
         <ReadonlyInfoField label={`${label} 회차`} value={sessionValue || "자동 계산"} />
       </section>
     )

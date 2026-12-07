@@ -362,11 +362,6 @@ const AUTHENTICATED_CORE_SMOKE_ROUTES = [
     expectedTexts: ["수업관리"],
   },
   {
-    path: "/admin/textbooks",
-    name: "management-textbooks",
-    expectedTexts: ["교재관리"],
-  },
-  {
     path: "/admin/curriculum",
     name: "curriculum-planning",
     expectedTexts: ["수업계획"],

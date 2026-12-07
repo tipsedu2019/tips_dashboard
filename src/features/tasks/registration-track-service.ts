@@ -876,10 +876,12 @@ type QueryBuilder = PromiseLike<QueryResult> & {
   abortSignal: (signal: AbortSignal) => QueryBuilder
   retry: (enabled: boolean) => QueryBuilder
   select: (columns: string, options?: Record<string, unknown>) => QueryBuilder
+  filter: (column: string, operator: string, value: unknown) => QueryBuilder
   eq: (column: string, value: unknown) => QueryBuilder
   is: (column: string, value: unknown) => QueryBuilder
   neq: (column: string, value: unknown) => QueryBuilder
   gte: (column: string, value: unknown) => QueryBuilder
+  gt: (column: string, value: unknown) => QueryBuilder
   lt: (column: string, value: unknown) => QueryBuilder
   in: (column: string, values: unknown[]) => QueryBuilder
   or: (filters: string) => QueryBuilder
@@ -2053,12 +2055,6 @@ function isClearlyInactiveStatus(input: unknown) {
   return ["inactive", "archived", "disabled", "미사용", "비활성", "폐강", "종료", "종강"].includes(normalized)
 }
 
-const REGISTRATION_CLASS_OPTION_COLUMNS = [
-  "id,name,subject,grade,teacher,room,textbook_ids,status",
-  "id,name,subject,grade,teacher,room,textbook_ids",
-  "id,name,subject,grade,teacher,room",
-]
-
 function mapRegistrationClassOptions(classRows: Row[]): OpsClassOption[] {
   return classRows
     .filter((row) => !isClearlyInactiveStatus(value(row, "status")))
@@ -2077,6 +2073,13 @@ function mapRegistrationClassOptions(classRows: Row[]): OpsClassOption[] {
     } satisfies OpsClassOption))
 }
 
+// All five catalogs use UUID primary keys. The first page includes the nil
+// UUID, while continuation uses a strict greater-than bound.
+const REGISTRATION_OPTION_FIRST_ID = "00000000-0000-0000-0000-000000000000"
+const REGISTRATION_OPTION_PAGE_SIZE = 30
+const REGISTRATION_OPTION_MAX_ROWS = 10_000
+const REGISTRATION_OPTION_TOTAL_TIMEOUT_MS = 30_000
+const REGISTRATION_OPTION_CACHE_TTL_MS = 5 * 60_000
 const SCIENCE_CONSULTATION_CLASS_OPTION_CACHE_TTL_MS = 60_000
 const REGISTRATION_CASE_DETAIL_REQUEST_TIMEOUT_MS = 15_000
 
@@ -2134,7 +2137,7 @@ export function createRegistrationTrackService(
     Promise<OpsRegistrationCaseDetail | OpsRegistrationObservationCaseDetail>
   >()
   const detailEpochs = new Map<string, number>()
-  const optionCache = new Map<string, OpsRegistrationWorkspaceOptionData>()
+  const optionCache = new Map<string, { data: OpsRegistrationWorkspaceOptionData; expiresAt: number }>()
   const optionInFlight = new Map<string, Promise<OpsRegistrationWorkspaceOptionData>>()
   const optionEpochs = new Map<string, number>()
   const completedClassCache = new Map<string, OpsClassOption[]>()
@@ -3025,23 +3028,42 @@ export function createRegistrationTrackService(
   }
 
   async function readWithFallback(
-    table: string,
-    candidates: string[],
-    metrics: { queryCount: number },
+    candidates: ((cursor: string, op: "gt" | "gte", signal: AbortSignal) => QueryBuilder)[],
+    metrics: QueryMetrics,
+    signal: AbortSignal,
+    onFirstPage: () => void,
   ): Promise<{ rows: Row[]; fallback: boolean; error: unknown }> {
     for (let index = 0; index < candidates.length; index += 1) {
+      const catalogRows: Row[] = []
+      const seenIds = new Set<string>()
+      let after = ""
       try {
-        return {
-          rows: await queryRows(client.from(table).select(candidates[index]), metrics),
-          fallback: index > 0,
-          error: null,
+        while (true) {
+          signal.throwIfAborted()
+          const page = await queryRows(candidates[index](
+            after || REGISTRATION_OPTION_FIRST_ID, after ? "gt" : "gte", signal,
+          ), metrics)
+          if (page.length > REGISTRATION_OPTION_PAGE_SIZE || catalogRows.length + page.length > REGISTRATION_OPTION_MAX_ROWS) {
+            throw new Error("선택 정보가 조회 한도를 넘었습니다. 관리자에게 문의해 주세요.")
+          }
+          for (const row of page) {
+            const id = text(value(row, "id"))
+            if (!id || seenIds.has(id)) throw new Error("선택 정보의 식별자를 확인할 수 없습니다.")
+            seenIds.add(id)
+            catalogRows.push(row)
+          }
+          if (!after) onFirstPage()
+          if (page.length < REGISTRATION_OPTION_PAGE_SIZE) return { rows: catalogRows, fallback: index > 0, error: null }
+          after = text(value(page[page.length - 1], "id"))
         }
       } catch (error) {
-        if (index < candidates.length - 1 && missingColumnError(error)) continue
+        // A missing column is the only authorized fallback. Never return a
+        // partial first projection after a later page fails.
+        if (!signal.aborted && !catalogRows.length && index < candidates.length - 1 && missingColumnError(error)) continue
         return { rows: [], fallback: index > 0, error }
       }
     }
-    return { rows: [], fallback: true, error: null }
+    return { rows: [], fallback: true, error: new Error("선택 정보를 불러오지 못했습니다.") }
   }
 
   async function readCompletedClassRows(metrics: QueryMetrics, signal: AbortSignal): Promise<Row[]> {
@@ -3126,7 +3148,10 @@ export function createRegistrationTrackService(
       optionInFlight.delete(cacheKey)
     }
     const cached = optionCache.get(cacheKey)
-    if (cached) return measure("registration:option-summary", true, async () => cached)
+    if (cached && cached.expiresAt > (options.now?.() ?? Date.now())) {
+      return measure("registration:option-summary", true, async () => cached.data)
+    }
+    optionCache.delete(cacheKey)
     const pending = optionInFlight.get(cacheKey)
     if (pending) return pending
     // A fresh detail catalog supersedes older list-label reads for this viewer.
@@ -3136,27 +3161,100 @@ export function createRegistrationTrackService(
     const generation = cacheGeneration
     const requestEpoch = optionEpochs.get(cacheKey) || 0
 
+    const controller = new AbortController()
     const request = measure("registration:option-summary", false, async (metrics) => {
-      const [profiles, classes, textbooks, teachers, schools] = await Promise.all([
-        readWithFallback("profiles", [
-          "id,name,email,role,login_id",
-          "id,name,email,role",
-          "id,name,role,login_id",
-          "id,name,role",
-          "id,name",
-        ], metrics),
-        readWithFallback("classes", REGISTRATION_CLASS_OPTION_COLUMNS, metrics),
-        readWithFallback("textbooks", [
-          "id,title,name,publisher,subject,status",
-          "id,title,name,publisher,subject",
-        ], metrics),
-        readWithFallback("teacher_catalogs", [
-          "id,name,subjects,is_visible,sort_order,profile_id,account_email",
-          "id,name,subjects,is_visible,sort_order,profile_id",
-          "id,name,subjects,is_visible,sort_order",
-        ], metrics),
-        readWithFallback("academic_schools", ["id,name,category,sort_order"], metrics),
+      const initialTimeoutMs = Math.min(requestTimeoutMs, REGISTRATION_CASE_DETAIL_REQUEST_TIMEOUT_MS)
+      const totalTimeoutMs = Math.min(initialTimeoutMs * 2, REGISTRATION_OPTION_TOTAL_TIMEOUT_MS)
+      const timeoutMessage = "선택 정보를 불러오는 시간이 초과되었습니다."
+      let initialTimer: ReturnType<typeof setTimeout> | null = null
+      let remainingFirstPages = 5
+      const firstPagesTimeout = new Promise<never>((_, reject) => {
+        initialTimer = setTimeout(() => {
+          reject(registrationRequestTimeout(timeoutMessage))
+          controller.abort()
+        }, initialTimeoutMs)
+      })
+      const clearInitialTimer = () => {
+        if (initialTimer !== null) clearTimeout(initialTimer)
+        initialTimer = null
+      }
+      const readCatalog = (candidates: Parameters<typeof readWithFallback>[0]) => {
+        let initialSettled = false
+        const markInitialSettled = () => {
+          if (initialSettled) return
+          initialSettled = true
+          if (--remainingFirstPages === 0) clearInitialTimer()
+        }
+        return readWithFallback(candidates, metrics, controller.signal, markInitialSettled)
+          .finally(markInitialSettled)
+      }
+      // A slow first page still fails at the original deadline. Once every
+      // catalog responds, bounded keyset continuation can use at most the rest
+      // of the absolute budget, never resetting the clock or returning partials.
+      const catalogs = Promise.all([
+        readCatalog([
+          (cursor, op, signal) => client.from("profiles").select("id,name,email,role,login_id")
+            .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
+            .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
+          (cursor, op, signal) => client.from("profiles").select("id,name,email,role")
+            .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
+            .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
+          (cursor, op, signal) => client.from("profiles").select("id,name,role,login_id")
+            .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
+            .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
+          (cursor, op, signal) => client.from("profiles").select("id,name,role")
+            .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
+            .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
+          (cursor, op, signal) => client.from("profiles").select("id,name")
+            .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
+            .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
+        ]),
+        readCatalog([
+          (cursor, op, signal) => client.from("classes").select("id,name,subject,grade,teacher,room,textbook_ids,status")
+            .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
+            .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
+          (cursor, op, signal) => client.from("classes").select("id,name,subject,grade,teacher,room,textbook_ids")
+            .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
+            .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
+          (cursor, op, signal) => client.from("classes").select("id,name,subject,grade,teacher,room")
+            .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
+            .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
+        ]),
+        readCatalog([
+          (cursor, op, signal) => client.from("textbooks").select("id,title,name,publisher,subject,status")
+            .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
+            .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
+          (cursor, op, signal) => client.from("textbooks").select("id,title,name,publisher,subject")
+            .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
+            .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
+        ]),
+        readCatalog([
+          (cursor, op, signal) => client.from("teacher_catalogs").select("id,name,subjects,is_visible,sort_order,profile_id,account_email")
+            .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
+            .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
+          (cursor, op, signal) => client.from("teacher_catalogs").select("id,name,subjects,is_visible,sort_order,profile_id")
+            .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
+            .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
+          (cursor, op, signal) => client.from("teacher_catalogs").select("id,name,subjects,is_visible,sort_order")
+            .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
+            .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
+        ]),
+        readCatalog([
+          (cursor, op, signal) => client.from("academic_schools").select("id,name,category,sort_order")
+            .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
+            .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
+        ]),
       ])
+      const [profiles, classes, textbooks, teachers, schools] = await withRegistrationRequestTimeout(
+        Promise.race([catalogs, firstPagesTimeout]),
+        totalTimeoutMs,
+        timeoutMessage,
+        () => controller.abort(),
+      ).finally(clearInitialTimer)
+        .catch((error: unknown) => {
+          const failed = { rows: [] as Row[], fallback: false, error }
+          return [failed, failed, failed, failed, failed] as const
+        })
       const requiredErrors = [profiles.error, classes.error, textbooks.error, teachers.error].filter(Boolean)
       const profileIds = new Set(profiles.rows.map((row) => text(value(row, "id"))).filter(Boolean))
       const profileIdentityComplete = profiles.rows.every((row) => (
@@ -3236,7 +3334,11 @@ export function createRegistrationTrackService(
         if (
           generation === cacheGeneration
           && requestEpoch === (optionEpochs.get(cacheKey) || 0)
-        ) optionCache.set(cacheKey, result)
+          && result.schemaReady && result.schoolCatalogStatus === "authoritative"
+        ) optionCache.set(cacheKey, {
+          data: result,
+          expiresAt: (options.now?.() ?? Date.now()) + REGISTRATION_OPTION_CACHE_TTL_MS,
+        })
         return result
       })
       .finally(() => {

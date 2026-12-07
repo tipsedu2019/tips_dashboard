@@ -1,9 +1,6 @@
 import type { LucideIcon } from "lucide-react"
 import {
-  BookOpen,
-  CalendarDays,
   CalendarClock,
-  ExternalLink,
   GraduationCap,
   LayoutGrid,
   NotebookPen,
@@ -54,7 +51,7 @@ const workspaceMetaEntries: Array<{
   { match: "/admin/ai-agent", meta: { section: "설정", title: "이전 요청 이력", summary: "기존 요청과 처리 결과를 조회합니다." } },
   {
     match: "/admin/public-content",
-    meta: { section: "관리", title: "홈페이지 관리", summary: "선생님 소개, 공개 후기와 성적을 관리합니다." },
+    meta: { section: "관리", title: "홈페이지 관리", summary: "공개 후기와 성적을 관리합니다." },
   },
   {
     match: "/admin/recruiting",
@@ -228,8 +225,8 @@ const workspaceMetaEntries: Array<{
     match: "/admin/textbooks",
     meta: {
       section: "관리",
-      title: "교재관리",
-      summary: "교재 메타와 차시 구성을 운영 관점에서 유지보수합니다.",
+      title: "이전 교재 기록",
+      summary: "기존 대시보드에 저장된 교재 기록을 읽기 전용으로 확인합니다.",
     },
   },
   {
@@ -302,15 +299,6 @@ export function buildAdminNavGroups({
     { title: "전반", url: "/admin/transfer", icon: Repeat2 },
     { title: "퇴원", url: "/admin/withdrawal", icon: UserMinus },
     { title: "휴보강", url: "/admin/makeup-requests", icon: CalendarClock },
-    {
-      title: "학사일정",
-      url: "/admin/academic-calendar",
-      icon: CalendarDays,
-      items: [
-        { title: "캘린더", url: "/admin/academic-calendar" },
-        { title: "학교 연간 일정표", url: "/admin/academic-calendar/annual-board" },
-      ],
-    },
     { title: "시간표", url: "/admin/timetable", icon: LayoutGrid },
   ]
   const overview: NavGroup = {
@@ -321,7 +309,6 @@ export function buildAdminNavGroups({
   if (canReadOperations) {
     overview.items.push(
       { title: "수업계획", url: "/admin/curriculum", icon: NotebookPen },
-      { title: "교재요청", url: "/admin/textbook-requests", icon: BookOpen },
     )
   }
 
@@ -330,7 +317,6 @@ export function buildAdminNavGroups({
 
   if (canManageAll) {
     managementItems.push(
-      { title: "교재관리", url: "/admin/textbooks", icon: BookOpen },
       {
         title: "학생관리",
         url: "/admin/students",
@@ -346,7 +332,6 @@ export function buildAdminNavGroups({
 
   if (isAdmin) managementItems.push(
     { title: "홈페이지 관리", url: "/admin/public-content", icon: PanelsTopLeft },
-    { title: "채용 지원서", url: "/admin/recruiting", icon: UserPlus },
   )
 
   const groups: NavGroup[] = [
@@ -355,7 +340,6 @@ export function buildAdminNavGroups({
       label: "영어",
       items: [
         { title: "영어 단어 재시험", url: "/admin/word-retests", icon: SpellCheck },
-        { title: "TIPS English Studio", url: "https://tipsedu.co.kr/test-gen", icon: ExternalLink, target: "_blank" },
       ],
     },
   ]
@@ -380,7 +364,6 @@ export function buildAdminNavGroups({
             { title: "과목 설정", url: "/admin/settings/subjects" },
             { title: "선생님 설정", url: "/admin/settings/teachers" },
             { title: "강의실 설정", url: "/admin/settings/classrooms" },
-            { title: "교재 설정", url: "/admin/settings/textbook-suppliers" },
             { title: "알림 설정", url: "/admin/settings/notifications" },
             ...(isAdmin ? [{ title: "API", url: "/admin/settings/agent-access" }] : []),
           ],

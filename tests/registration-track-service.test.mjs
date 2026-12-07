@@ -612,6 +612,14 @@ function createClient({ queryHandler, rpcHandler } = {}) {
         query.filters.push(["gte", column, value]);
         return fluent;
       },
+      filter(column, op, value) {
+        query.filters.push([op, column, value]);
+        return fluent;
+      },
+      gt(column, value) {
+        query.filters.push(["gt", column, value]);
+        return fluent;
+      },
       lt(column, value) {
         query.filters.push(["lt", column, value]);
         return fluent;
@@ -5523,4 +5531,226 @@ test('008 column fallback restarts class pagination without retaining an earlier
   assert.deepEqual(Array.from(result, row => row.label), data.map(row => row.name));
   assert.deepEqual(harness.queries.map(query => query.range[0]), [0, 30, 0, 30]);
   assert.equal(new Set(Array.from(result, row => row.id)).size, 31);
+});
+
+test("registration option catalog follows ID keysets past the REST ceiling without fetching private or heavy fields", async () => {
+  const { createRegistrationTrackService } = await loadFactory();
+  const catalog = Array.from({ length: 1_201 }, (_, i) => ({
+    id: `class-${String(i + 1).padStart(5, "0")}`,
+    name: `합성 수업 ${i + 1}`,
+    grade: "중1",
+    subject: "영어",
+    teacher: "합성 교사",
+    room: "본관",
+    textbook_ids: [],
+    status: "수강",
+    schedule_plan: { synthetic: "x".repeat(3_000) },
+    student_ids: ["synthetic"],
+  }));
+  let transferBytes = 0;
+  const harness = createClient({
+    queryHandler(query) {
+      if (query.table !== "classes") return { data: [], error: null };
+      const after = query.filters.find(([op]) => op === "gt")?.[2] ?? "";
+      const data = catalog.filter((row) => row.id > after).slice(0, query.limit)
+        .map((row) => Object.fromEntries(query.columns.split(",").map((field) => [field, row[field]])));
+      transferBytes += Buffer.byteLength(JSON.stringify(data));
+      return { data, error: null };
+    },
+  });
+  const service = createRegistrationTrackService(harness.client, readyOptions());
+  const result = await service.loadWorkspaceOptionData({ viewerId: "viewer-1" });
+  assert.equal(result.schemaReady, true);
+  assert.equal(result.classes.length, 1_201);
+  assert.equal(result.classes.at(-1).id, "class-01201");
+  const reads = harness.queries.filter((query) => query.table === "classes");
+  assert.equal(harness.queries.length, 45);
+  assert.equal(reads.length, 41);
+  assert.deepEqual(reads.map((query) => query.limit), Array(41).fill(30));
+  assert.deepEqual(reads[0].filters, [["gte", "id", "00000000-0000-0000-0000-000000000000"]]);
+  assert.deepEqual(reads[1].filters, [["gt", "id", "class-00030"]]);
+  assert.deepEqual(reads.at(-1).filters, [["gt", "id", "class-01200"]]);
+  for (const query of reads) {
+    assert.deepEqual(Array.from(query.order, ([column, options]) => [column, { ...options }]), [["id", { ascending: true }]]);
+    assert.equal(query.range, null);
+    assert.doesNotMatch(query.columns, /schedule_plan|student_ids|waitlist_ids/);
+  }
+  assert.ok(transferBytes < Buffer.byteLength(JSON.stringify(catalog)) / 10);
+});
+
+test("registration option catalog fails closed on a later page or on bounded overflow; failed loads are not cached", async () => {
+  const { createRegistrationTrackService } = await loadFactory();
+  const catalog = Array.from({ length: 10_001 }, (_, i) => ({ id: `row-${String(i + 1).padStart(5, "0")}`, name: `Class ${i + 1}` }));
+  let failAfterFirst = true;
+  const harness = createClient({
+    queryHandler(query) {
+      if (query.table !== "classes") return { data: [], error: null };
+      const after = query.filters.find(([operator]) => operator === "gt")?.[2] ?? "";
+      if (failAfterFirst && after) return { data: null, error: { code: "42501", message: "permission denied" } };
+      return { data: catalog.filter(({ id }) => id > after).slice(0, query.limit), error: null };
+    },
+  });
+  const service = createRegistrationTrackService(harness.client, readyOptions());
+  const failed = await service.loadWorkspaceOptionData({ viewerId: "viewer-1" });
+  assert.equal(failed.schemaReady, false);
+  assert.match(failed.error, /permission denied/);
+  assert.equal(failed.classes.length, 0);
+  failAfterFirst = false;
+  const overflow = await service.loadWorkspaceOptionData({ viewerId: "viewer-1" });
+  assert.equal(overflow.schemaReady, false);
+  assert.match(overflow.error, /조회 한도/);
+  assert.equal(overflow.classes.length, 0);
+  const reads = harness.queries.filter((query) => query.table === "classes");
+  assert.equal(reads.length, 336);
+  assert.equal(reads.at(-1).limit, 30);
+});
+
+test("registration option catalog probes beyond an exactly full 30-row page", async () => {
+  const { createRegistrationTrackService } = await loadFactory();
+  const catalog = Array.from({ length: 30 }, (_, i) => ({ id: `row-${String(i + 1).padStart(2, "0")}`, name: `Class ${i + 1}` }));
+  const harness = createClient({
+    queryHandler(query) {
+      if (query.table !== "classes") return { data: [], error: null };
+      const after = query.filters.find(([op]) => op === "gt")?.[2] ?? "";
+      return { data: catalog.filter(({ id }) => id > after).slice(0, query.limit), error: null };
+    },
+  });
+  const service = createRegistrationTrackService(harness.client, readyOptions());
+  const result = await service.loadWorkspaceOptionData({ viewerId: "viewer-1" });
+  assert.equal(result.schemaReady, true);
+  assert.equal(result.classes.length, 30);
+  const reads = harness.queries.filter((query) => query.table === "classes");
+  assert.equal(reads.length, 2);
+  assert.deepEqual(reads[1].filters, [["gt", "id", "row-30"]]);
+});
+
+test("registration option cache expires after five minutes and remains viewer-scoped and refreshable", async () => {
+  const { createRegistrationTrackService } = await loadFactory();
+  const harness = createClient();
+  let now = 42;
+  const service = createRegistrationTrackService(harness.client, readyOptions({ now: () => now }));
+  await service.loadWorkspaceOptionData({ viewerId: "viewer-1" });
+  now += 299_999;
+  await service.loadWorkspaceOptionData({ viewerId: "viewer-1" });
+  assert.equal(harness.queries.length, 5);
+  now += 1;
+  await service.loadWorkspaceOptionData({ viewerId: "viewer-1" });
+  await service.loadWorkspaceOptionData({ viewerId: "viewer-2" });
+  await service.loadWorkspaceOptionData({ viewerId: "viewer-2", force: true });
+  service.clearCaches();
+  await service.loadWorkspaceOptionData({ viewerId: "viewer-1" });
+  assert.equal(harness.queries.length, 25);
+});
+
+test("registration option timeout cancels outstanding reads and allows a fresh successful retry", async () => {
+  const { createRegistrationTrackService } = await loadFactory();
+  let block = true;
+  const harness = createClient({
+    queryHandler(query) {
+      if (!block) return { data: [], error: null };
+      return new Promise((resolve) => query.signal.addEventListener("abort", () => {
+        resolve({ data: null, error: { message: "aborted" } });
+      }, { once: true }));
+    },
+  });
+  const service = createRegistrationTrackService(harness.client, readyOptions({ requestTimeoutMs: 15 }));
+  const failure = await service.loadWorkspaceOptionData({ viewerId: "viewer-1" });
+  assert.equal(failure.schemaReady, false);
+  assert.match(failure.error, /시간이 초과/);
+  assert.equal(harness.getAbortedQueryCount(), 5);
+  block = false;
+  const success = await service.loadWorkspaceOptionData({ viewerId: "viewer-1" });
+  assert.equal(success.schemaReady, true);
+  assert.equal(harness.queries.length, 10);
+});
+
+function registrationOptionClock() {
+  const callbacks = new Map();
+  let sequence = 0;
+  let time = 0;
+  return {
+    get now() { return time; },
+    setTimeout(callback, delay) {
+      const id = ++sequence;
+      callbacks.set(id, { at: time + delay, callback });
+      return id;
+    },
+    clearTimeout(id) { callbacks.delete(id); },
+    async run(promise) {
+      let done = false;
+      promise.then(() => { done = true; }, () => { done = true; });
+      while (!done) {
+        await new Promise(setImmediate); // drain query/Promise continuations before advancing
+        if (done) break;
+        const [id, job] = [...callbacks.entries()].sort(([, a], [, b]) => a.at - b.at)[0] ?? [];
+        assert.ok(job, "a pending catalog run must have a virtual timer");
+        callbacks.delete(id);
+        time = job.at;
+        job.callback();
+      }
+      assert.equal(callbacks.size, 0, "deadline and aborted page timers are cleaned up");
+      return promise;
+    },
+  };
+}
+
+async function registrationOptionLatencyFixture(count, { blockedFirstTable } = {}) {
+  const clock = registrationOptionClock();
+  const { createRegistrationTrackService } = await loadFactory({
+    setTimeout: clock.setTimeout,
+    clearTimeout: clock.clearTimeout,
+  });
+  const rows = Array.from({ length: count }, (_, i) => ({ id: `row-${String(i + 1).padStart(5, "0")}`, name: `Class ${i + 1}` }));
+  let fastRetry = false;
+  const harness = createClient({
+    queryHandler(query) {
+      return new Promise((resolve) => {
+        let timer;
+        const onAbort = () => {
+          clock.clearTimeout(timer);
+          resolve({ data: null, error: { message: "aborted" } });
+        };
+        query.signal.addEventListener("abort", onAbort, { once: true });
+        if (!fastRetry && query.table === blockedFirstTable) return;
+        timer = clock.setTimeout(() => {
+          query.signal.removeEventListener("abort", onAbort);
+          const after = query.filters.find(([op]) => op === "gt")?.[2] ?? "";
+          resolve({
+            data: query.table === "classes" ? (fastRetry ? rows.slice(0, 1) : rows).filter(({ id }) => id > after).slice(0, query.limit) : [],
+            error: null,
+          });
+        }, 400);
+      });
+    },
+  });
+  const service = createRegistrationTrackService(harness.client, readyOptions());
+  const result = await clock.run(service.loadWorkspaceOptionData({ viewerId: "viewer-1" }));
+  return { result, harness, elapsed: clock.now, retry: () => {
+    fastRetry = true;
+    return clock.run(service.loadWorkspaceOptionData({ viewerId: "viewer-1" }));
+  } };
+}
+
+test("registration catalogs at 400ms per page complete at 2s for 130 and 16.4s for 1,201 rows", async () => {
+  for (const [count, pages] of [[130, 5], [1_201, 41]]) {
+    const { elapsed, result, harness } = await registrationOptionLatencyFixture(count);
+    assert.equal(result.schemaReady, true);
+    assert.equal(result.classes.length, count);
+    assert.equal(harness.queries.filter(({ table }) => table === "classes").length, pages);
+    assert.equal(elapsed, pages * 400);
+  }
+});
+
+test("registration catalogs fail an unsettled first read at 15s and long continuation at 30s, with no partial cache", async () => {
+  for (const [blockedFirstTable, expectedMs] of [["academic_schools", 15_000], [undefined, 30_000]]) {
+    const { elapsed, result, harness, retry } = await registrationOptionLatencyFixture(3_001, { blockedFirstTable });
+    assert.equal(elapsed, expectedMs);
+    assert.equal(result.schemaReady, false);
+    assert.equal(result.classes.length, 0);
+    assert.match(result.error, /시간이 초과/);
+    assert.ok(harness.getAbortedQueryCount() > 0);
+    const fresh = await retry();
+    assert.equal(fresh.schemaReady, true);
+    assert.equal(fresh.classes.length, 1);
+  }
 });

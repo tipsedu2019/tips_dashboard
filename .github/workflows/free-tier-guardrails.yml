@@ -2,7 +2,7 @@ name: Free tier guardrails
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened]
 
 permissions:
   contents: read
@@ -65,6 +65,7 @@ jobs:
           node --test --experimental-strip-types \
             tests/admin-shell.test.mjs \
             tests/sidebar-brand.test.mjs \
+            tests/independent-app-cutover.test.mjs \
             tests/premium-semantic-contrast.test.mjs \
             tests/common-controls-ui.test.mjs \
             tests/data-table-surface.test.mjs \
