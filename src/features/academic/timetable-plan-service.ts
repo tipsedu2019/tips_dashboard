@@ -364,9 +364,9 @@ export type TimetableWatchEnvironment = {
   window: Pick<Window, 'addEventListener' | 'removeEventListener' | 'setInterval' | 'clearInterval'>;
 };
 /** Signal rows carry only an ID/sequence; all timetable contents come from authorized RPC reads. */
-export function watchTimetablePlan({ client, actorScope, planId, onInvalidate, onPoll, environment }: {
+export function watchTimetablePlan({ client, actorScope, planId, onInvalidate, onPoll, onResume, environment }: {
   client: TimetableSignalClient; actorScope: string; planId: string;
-  onInvalidate: () => void; onPoll: () => void; environment: TimetableWatchEnvironment;
+  onInvalidate: () => void; onPoll: () => void; onResume?: () => void; environment: TimetableWatchEnvironment;
 }): () => void {
   const channel = client.channel(`timetable-signals:${actorScope}:${planId}`);
   const onSignal = (payload: SignalPayload) => {
@@ -384,7 +384,7 @@ export function watchTimetablePlan({ client, actorScope, planId, onInvalidate, o
   channel.subscribe();
   const visible = () => environment.document.visibilityState === 'visible';
   const poll = () => { if (visible()) onPoll(); };
-  const resume = () => { if (visible()) onInvalidate(); };
+  const resume = () => { if (visible()) (onResume ?? onInvalidate)(); };
   const timer = environment.window.setInterval(poll, 20_000);
   environment.document.addEventListener('visibilitychange', resume);
   environment.window.addEventListener('focus', resume);
