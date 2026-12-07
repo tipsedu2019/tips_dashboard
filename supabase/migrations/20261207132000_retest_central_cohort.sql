@@ -2,6 +2,8 @@
 -- Separate from account creation and from every other application's permissions.
 -- No production identities are seeded. Assistant grants require the verified UUIDs.
 begin;
+set local lock_timeout = '2s';
+set local statement_timeout = '5s';
 
 create table dashboard_private.retest_enabled_assistants (
   profile_id uuid primary key references public.profiles(id) on delete cascade

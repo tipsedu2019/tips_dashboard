@@ -2091,7 +2091,7 @@ test('staff sign-in migration extends the exact approved chain by one', async()=
 test('retest cohort pins the exact append and preserves all 215 predecessors', async()=>{
  const pin=receiptProtocol.RETEST_CENTRAL_COHORT_MIGRATION;
  const manifest=JSON.parse(await readFile('supabase/test-baselines/dashboard-free-tier-v1.manifest.json'));
- assert.deepEqual(pin,{fileName:'20261207132000_retest_central_cohort.sql',status:'final',sha256:'5c89da673f75d8e29c8c0ab7de5a82f26150475b0b4acb2c5965952d912ea3b4'});
+ assert.deepEqual(pin,{fileName:'20261207132000_retest_central_cohort.sql',status:'final',sha256:'97f6ead69418beb452951e4a705192bf437912270822864db01dc983913b525c'});
  assert.deepEqual(manifest.orderedNewMigrations.slice(215),[pin]);
  assert.equal(hash(JSON.stringify(manifest.orderedNewMigrations.slice(0,215))),'847fc4a1598fd9e92e47b93bd3c2f13179ff7a3972a30cd67952cb8ebd46f656');
  const path='supabase/migrations/'+pin.fileName;
