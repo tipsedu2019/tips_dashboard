@@ -1079,6 +1079,11 @@
       "fileName": "20261207020000_independent_app_session_bridge.sql",
       "status": "final",
       "sha256": "e554421ed5cb9f757b9653e157f6319dc1fe6bb0c64d335041b4c52e939fd698"
+    },
+    {
+      "fileName": "20261207160000_ops_transfer_withdrawal_stats_reuse.sql",
+      "status": "final",
+      "sha256": "9669ad1dd382e257e381232c0afcd4e42effda1a3ef40693eecc085a49a4f369"
     }
   ]
 }
