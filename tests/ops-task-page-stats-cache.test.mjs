@@ -232,3 +232,24 @@ test('stats scope normalizes only valid general ordering and preserves every sel
   const unsupported = { ...generalFilters, sort: 'invalid' };
   assert.equal(scope(unsupported), JSON.stringify(unsupported), 'invalid sort must still reach its existing validation boundary');
 });
+
+test('sort-only stats scope preserves selection, malformed sorts and restricted teacher columns', () => {
+  const scope = statsCacheModule.getOpsTaskPageStatsScope;
+  const transfer = { taskType: 'transfer', search: '검색', filterColumn: 'student', view: 'operations', period: 'custom', dateFrom: '2026-01-01', dateTo: '2026-02-01', sortColumn: null, sortDirection: null };
+  const withdrawal = { ...transfer, taskType: 'withdrawal' };
+  const word = { taskType: 'word_retest', search: '검색', queue: 'teacher', includeClosed: true, tableSortColumn: null, tableSortDirection: null };
+  for (const f of [transfer, withdrawal]) {
+    assert.equal(scope({ ...f, sortColumn: 'student', sortDirection: 'asc' }), JSON.stringify(f));
+    assert.equal(scope({ ...f, sortColumn: 'status', sortDirection: 'desc' }), JSON.stringify(f));
+    assert.notEqual(scope({ ...f, search: '다른 조건', sortColumn: 'student', sortDirection: 'asc' }), scope(f));
+    for (const [sortColumn, sortDirection] of [['operationsChecklist', 'asc'], ['action', 'asc'], ['student', 'sideways'], ['student', null], [null, 'asc']]) {
+      const p = { ...f, sortColumn, sortDirection };
+      assert.equal(scope(p), JSON.stringify(p), 'leave invalid or role-sensitive pairs to server validation');
+    }
+  }
+  assert.equal(scope({ ...word, tableSortColumn: 'score', tableSortDirection: 'desc' }), JSON.stringify(word));
+  for (const [tableSortColumn, tableSortDirection] of [['action', 'asc'], ['status', 'sideways'], ['student', null]]) {
+    const p = { ...word, tableSortColumn, tableSortDirection };
+    assert.equal(scope(p), JSON.stringify(p));
+  }
+});

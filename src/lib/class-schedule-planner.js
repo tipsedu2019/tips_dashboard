@@ -1217,6 +1217,7 @@ export function normalizeSchedulePlan(rawPlan, defaults = {}) {
 export function calculateSchedulePlan(planInput) {
   const safePlanInput = planInput || {};
   const selectedDays = uniqueSortedDays(safePlanInput.selectedDays);
+  const selectedDaySet = new Set(selectedDays);
   const globalSessionCount = getRecommendedSessionCount(selectedDays);
   const sessionStates = normalizeSessionStates(safePlanInput.sessionStates);
   const sessionSchedules = normalizeSessionSchedules(safePlanInput);
@@ -1233,9 +1234,22 @@ export function calculateSchedulePlan(planInput) {
   // old date map or weekly pattern would append a duplicate before preservation.
   // An independently stored ordinary lesson on the date still uses its normal
   // generation path; canonical request-created makeup slots are unchanged.
-  const adoptedDates = new Set(requestMakeups.filter(session => session.makeupRequestRole === 'makeup' && session.makeupAdoption
-    && requestMakeups.filter(other => other.date === session.date && other.makeupRequestRole === 'makeup' && other.makeupAdoption).length === 1
-    && !ordinarySessions.some(other => other.date === session.date)).map(session => session.date));
+  const ordinaryDateSet = new Set();
+  for (const session of ordinarySessions) {
+    ordinaryDateSet.add(session.date);
+  }
+  const adoptedCountByDate = new Map();
+  for (const session of requestMakeups) {
+    if (session.makeupRequestRole === "makeup" && session.makeupAdoption) {
+      adoptedCountByDate.set(session.date, (adoptedCountByDate.get(session.date) || 0) + 1);
+    }
+  }
+  const adoptedDates = new Set();
+  for (const [date, count] of adoptedCountByDate.entries()) {
+    if (count === 1 && !ordinaryDateSet.has(date)) {
+      adoptedDates.add(date);
+    }
+  }
   const existingMaps = buildExistingSessionMaps(
     ordinarySessions,
     textbooks,
@@ -1288,7 +1302,7 @@ export function calculateSchedulePlan(planInput) {
       const dateString = toDateString(cursor);
       const override = sessionStates[dateString];
       const overrideState = override?.state || "";
-      const hasBaseSession = selectedDays.includes(cursor.getDay());
+      const hasBaseSession = selectedDaySet.has(cursor.getDay());
 
       if (
         !requestCancelDates.has(dateString) && !adoptedDates.has(dateString) && (hasBaseSession ||
@@ -1414,7 +1428,7 @@ export function calculateSchedulePlan(planInput) {
         editorEntries.push({
           ...session,
           rawState: entry.rawState,
-          hasBaseSession: selectedDays.includes(entry.dateObj.getDay()),
+          hasBaseSession: selectedDaySet.has(entry.dateObj.getDay()),
         });
       }
 
@@ -1431,8 +1445,18 @@ export function calculateSchedulePlan(planInput) {
     period.totalSessions = countedSessions;
   });
 
+  const dateTimeByKey = new Map();
+  const getCachedDateTime = (dateKey) => {
+    let value = dateTimeByKey.get(dateKey);
+    if (value === undefined) {
+      value = getDateTime(dateKey);
+      dateTimeByKey.set(dateKey, value);
+    }
+    return value;
+  };
+
   sessions.sort((left, right) => {
-    const diff = getDateTime(left.date) - getDateTime(right.date);
+    const diff = getCachedDateTime(left.date) - getCachedDateTime(right.date);
     if (diff !== 0) return diff;
     return (
       (STATE_PRIORITY[left.scheduleState] || 0) -
@@ -1443,10 +1467,16 @@ export function calculateSchedulePlan(planInput) {
   // Request-owned makeup slots retain their individual identity and occupancy,
   // including multiple slots on one date and dates outside billing periods.
   const rangedSessions = [...applyTextbookSessionRanges(sessions, textbooks), ...requestMakeups]
-    .sort((left, right) => getDateTime(left.date) - getDateTime(right.date));
+    .sort((left, right) => getCachedDateTime(left.date) - getCachedDateTime(right.date));
   if (requestMakeups.length) {
+    const countedByBillingId = new Map();
+    for (const session of rangedSessions) {
+      if (isCountedScheduleState(session.scheduleState)) {
+        countedByBillingId.set(session.billingId, (countedByBillingId.get(session.billingId) || 0) + 1);
+      }
+    }
     for (const period of billingPeriods) {
-      period.totalSessions = rangedSessions.filter(session => session.billingId === period.id && isCountedScheduleState(session.scheduleState)).length;
+      period.totalSessions = countedByBillingId.get(period.id) || 0;
     }
   }
   const rangedSessionById = new Map(

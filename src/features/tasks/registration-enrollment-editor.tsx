@@ -125,15 +125,17 @@ async function withRegistrationRefreshTimeout(result: void | Promise<void>) {
   }
 }
 
+const SEOUL_DATE_KEY_FORMATTER = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Seoul",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+})
+
 function registrationDateKey(value: Date | string) {
   const date = value instanceof Date ? value : new Date(value)
   if (Number.isNaN(date.getTime())) return typeof value === "string" ? value.slice(0, 10) : ""
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Seoul",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date)
+  return SEOUL_DATE_KEY_FORMATTER.format(date)
 }
 
 function registrationCalendarDate(dateKey: string) {

@@ -12,6 +12,8 @@ import {
 } from "../../lib/student-status.js";
 
 const DEFAULT_CLASS_TYPE = "정규";
+const KRW_NUMBER_FORMATTER = new Intl.NumberFormat("ko-KR");
+const WEEKLY_SCHEDULE_PATTERN = /([월화수목금토일]+)?\s*([0-9]{1,2}:\d{2})\s*-\s*([0-9]{1,2}:\d{2})/g;
 
 function text(value) {
   return String(value || "").trim();
@@ -27,7 +29,7 @@ function formatCurrency(value) {
     return "가격 미정";
   }
 
-  return `${new Intl.NumberFormat("ko-KR").format(amount)}원`;
+  return `${KRW_NUMBER_FORMATTER.format(amount)}원`;
 }
 
 function buildMetaSummary(parts) {
@@ -102,8 +104,8 @@ function normalizeClassGroups(value) {
 }
 
 function computeWeeklyClassMinutes(schedule) {
-  const pattern = /([월화수목금토일]+)?\s*([0-9]{1,2}:\d{2})\s*-\s*([0-9]{1,2}:\d{2})/g;
-  let match = pattern.exec(text(schedule));
+  WEEKLY_SCHEDULE_PATTERN.lastIndex = 0;
+  let match = WEEKLY_SCHEDULE_PATTERN.exec(text(schedule));
   let totalMinutes = 0;
 
   while (match) {
@@ -119,7 +121,7 @@ function computeWeeklyClassMinutes(schedule) {
       const dayCount = Math.max(1, [...new Set(text(days).split(""))].filter(Boolean).length);
       totalMinutes += Math.max(0, endHour * 60 + endMinute - (startHour * 60 + startMinute)) * dayCount;
     }
-    match = pattern.exec(text(schedule));
+    match = WEEKLY_SCHEDULE_PATTERN.exec(text(schedule));
   }
 
   return totalMinutes;

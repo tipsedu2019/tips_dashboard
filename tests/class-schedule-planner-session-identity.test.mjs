@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { buildSchedulePlanForSave } from "../src/lib/class-schedule-planner.js";
+import { buildSchedulePlanForSave, calculateSchedulePlan } from "../src/lib/class-schedule-planner.js";
 
 const occupancy = {
   startTime: "17:00",
@@ -85,4 +85,60 @@ test("sequence fallback retains identity when the original date is removed by re
   assert.equal(next.sessions[0].id, saved.sessions[0].id);
   assert.equal(next.sessions[0].sessionKey, saved.sessions[0].sessionKey);
   assert.equal(next.sessions[0].teacherNote, saved.sessions[0].teacherNote);
+});
+
+test("calculateSchedulePlan preserves multi-period adopted, duplicate-adopted, and canceled request makeup counts and sort order", () => {
+  const mkAdopted = (id, reqSuffix, billingId, date) => ({
+    id,
+    billingId,
+    date,
+    scheduleState: "makeup",
+    makeupRequestId: `92000000-0000-4000-8000-0000000000${reqSuffix}`,
+    makeupRequestRole: "makeup",
+    makeupAdoption: {
+      version: 1,
+      makeupId: id,
+      originalId: `orig-${id}`,
+      requestUpdatedAt: "2026-10-01T00:00:00Z",
+    },
+  });
+  const result = calculateSchedulePlan({
+    selectedDays: [2, 4],
+    billingPeriods: [
+      { id: "oct", month: 10, startDate: "2026-10-06", endDate: "2026-10-15" },
+      { id: "nov", month: 11, startDate: "2026-11-03", endDate: "2026-11-12" },
+    ],
+    sessions: [
+      // Single adopted makeup on a scheduled Tuesday -> suppresses duplicate ordinary generation
+      mkAdopted("makeup-adopted-1", "01", "oct", "2026-10-06"),
+      // Two adopted makeups on same Thursday -> NOT suppressed by unique adoption rule
+      mkAdopted("makeup-dup-1", "02", "oct", "2026-10-08"),
+      mkAdopted("makeup-dup-2", "03", "oct", "2026-10-08"),
+      // Canceled request makeup on Nov 5 -> suppresses ordinary generation on that date
+      {
+        id: "makeup-cancel:92000000-0000-4000-8000-000000000004:2026-11-05",
+        billingId: "nov",
+        date: "2026-11-05",
+        scheduleState: "exception",
+        makeupRequestId: "92000000-0000-4000-8000-000000000004",
+        makeupRequestRole: "cancel",
+      },
+    ],
+  });
+
+  // Verify chronological ordering
+  for (let i = 1; i < result.sessions.length; i += 1) {
+    assert.ok(result.sessions[i - 1].date <= result.sessions[i].date, `out of order at ${i}`);
+  }
+  // 2026-10-06 has only the single adopted makeup (no duplicate ordinary active row)
+  assert.equal(result.sessions.filter((s) => s.date === "2026-10-06").length, 1);
+  // 2026-10-08 has both duplicate adopted makeups PLUS the ordinary active row
+  assert.equal(result.sessions.filter((s) => s.date === "2026-10-08").length, 3);
+  // 2026-11-05 has only the cancel row (no ordinary active row)
+  assert.equal(result.sessions.filter((s) => s.date === "2026-11-05").length, 1);
+  // Period totals count active + makeup sessions per billing period (excluding exception)
+  const octPeriod = result.billingPeriods.find((p) => p.id === "oct");
+  const novPeriod = result.billingPeriods.find((p) => p.id === "nov");
+  assert.equal(octPeriod.totalSessions, 6); // Oct 6 (1 makeup) + Oct 8 (1 active + 2 makeup) + Oct 13 (1 active) + Oct 15 (1 active)
+  assert.equal(novPeriod.totalSessions, 3); // Nov 3 (1 active) + Nov 10 (1 active) + Nov 12 (1 active); Nov 5 is exception
 });

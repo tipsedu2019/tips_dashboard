@@ -95,21 +95,42 @@ const toItemDraft = (item: PlanItemDraft): PlanItemDraft => ({
   durationMinutes: item.durationMinutes, pendingSlots: item.pendingSlots,
 });
 function overlay(base: PlanSnapshot, pending: Pending[]): PlanSnapshot {
-  const draft: PlanSnapshot = structuredClone(base);
+  if (pending.length === 0) {
+    return { ...base, items: [...base.items], slots: [...base.slots] };
+  }
+  const baseItemById = new Map(base.items.map((item) => [item.id, item]));
+  const touchedIds = new Set<string>();
+  const finalSaves = new Map<string, { item: PlanSnapshot['items'][number]; slots: PlanSlot[] }>();
   for (const { edit } of pending) {
     if (edit.operation === 'delete') {
-      draft.items = draft.items.filter((item) => item.id !== edit.itemId);
-      draft.slots = draft.slots.filter((slot) => slot.itemId !== edit.itemId);
+      touchedIds.add(edit.itemId);
+      finalSaves.delete(edit.itemId);
     } else {
-      const existing = draft.items.find((item) => item.id === edit.item.id);
-      const next = { ...existing, ...edit.item, revision: existing?.revision ?? 0,
-        sourceClassId: existing?.sourceClassId ?? null, state: 'draft' as const,
-        appliedClassId: null, appliedTransferId: null, appliedAt: null };
-      draft.items = [...draft.items.filter((item) => item.id !== edit.item.id), next];
-      draft.slots = [...draft.slots.filter((slot) => slot.itemId !== edit.item.id), ...structuredClone(edit.slots)];
+      const id = edit.item.id;
+      const existing = touchedIds.has(id) ? finalSaves.get(id)?.item : baseItemById.get(id);
+      const next = {
+        ...existing,
+        ...structuredClone(edit.item),
+        revision: existing?.revision ?? 0,
+        sourceClassId: existing?.sourceClassId ?? null,
+        state: 'draft' as const,
+        appliedClassId: null,
+        appliedTransferId: null,
+        appliedAt: null,
+      };
+      touchedIds.add(id);
+      // Re-inserting moves the item to the end, matching prior filter-then-append order.
+      finalSaves.delete(id);
+      finalSaves.set(id, { item: next, slots: structuredClone(edit.slots) });
     }
   }
-  return draft;
+  const items = base.items.filter((item) => !touchedIds.has(item.id));
+  const slots = base.slots.filter((slot) => !touchedIds.has(slot.itemId));
+  for (const entry of finalSaves.values()) {
+    items.push(entry.item);
+    for (const slot of entry.slots) slots.push(slot);
+  }
+  return { ...base, items, slots };
 }
 function receiptMatchesCurrentItem(base: PlanSnapshot, result: PlanMutationResult): boolean {
   if (result.item === null) return result.removedItemIds.every((id) => !base.items.some((item) => item.id === id));

@@ -376,6 +376,45 @@ select set_config('request.jwt.claim.sub','94000000-0000-4000-8000-000000000003'
 set local role authenticated;
 select is(public.get_ops_task_list_stats_v1('registration',pg_temp.task_filters('registration','{"search":"번호 학생"}'))->>'total','2','unlinked teacher common stats match whole list');
 select is(public.list_ops_task_numbered_page_v1('registration',pg_temp.task_filters('registration','{"search":"번호 학생"}'),1,10)->>'totalCount','2','unlinked teacher reads same common list');
+-- The frontend may reuse one count response only when the exact, authorized
+-- sort changes presentation. Compare whole stats objects, including facets.
+select is(
+  public.get_ops_task_list_stats_v1(kind, pg_temp.task_filters(kind, jsonb_build_object('search','', 'sortColumn', col, 'sortDirection', dir))),
+  public.get_ops_task_list_stats_v1(kind, pg_temp.task_filters(kind, '{"search":""}')),
+  'teacher stats ignore allowed ordering: ' || kind || '/' || col || '/' || dir
+)
+from (values
+  ('withdrawal',array['status','subject','teacher','className','student','withdrawalDate','withdrawalSession']),
+  ('transfer',array['status','subject','fromTeacher','fromClassName','student','fromClassEndDate','fromClassEndSession','toTeacher','toClassName','toClassStartDate','toClassStartSession'])
+) kinds(kind, cols)
+cross join lateral unnest(cols) col
+cross join (values ('asc'),('desc')) directions(dir);
+
+select throws_ok($$select public.get_ops_task_list_stats_v1('transfer',pg_temp.task_filters('transfer','{"sortColumn":"operationsChecklist","sortDirection":"asc"}'))$$,
+  '42501',null,'restricted teacher ordering still fails the stats endpoint');
+
+reset role;
+select set_config('request.jwt.claims','{"sub":"94000000-0000-4000-8000-000000000001","role":"authenticated"}',true);
+select set_config('request.jwt.claim.sub','94000000-0000-4000-8000-000000000001',true);
+set local role authenticated;
+select is(
+  public.get_ops_task_list_stats_v1(kind, pg_temp.task_filters(kind, jsonb_build_object('search','', 'sortColumn', col, 'sortDirection', dir))),
+  public.get_ops_task_list_stats_v1(kind, pg_temp.task_filters(kind, '{"search":""}')),
+  'staff stats ignore shared ordering: ' || kind || '/' || col || '/' || dir
+)
+from (values
+  ('withdrawal',array['status','subject','teacher','className','student','withdrawalDate','withdrawalSession']),
+  ('transfer',array['status','subject','fromTeacher','fromClassName','student','fromClassEndDate','fromClassEndSession','toTeacher','toClassName','toClassStartDate','toClassStartSession'])
+) kinds(kind, cols)
+cross join lateral unnest(cols) col
+cross join (values ('asc'),('desc')) directions(dir);
+select is(
+  public.get_ops_task_list_stats_v1('word_retest', pg_temp.task_filters('word_retest', jsonb_build_object('search','', 'tableSortColumn', col, 'tableSortDirection', dir))),
+  public.get_ops_task_list_stats_v1('word_retest', pg_temp.task_filters('word_retest', '{"search":""}')),
+  'word retest stats ignore allowed ordering: ' || col || '/' || dir
+)
+from unnest(array['status','testAt','expectedRetestAt','teacher','class','student','textbook','unit','note','total','cutoff','score','result']) col
+cross join (values ('asc'),('desc')) directions(dir);
 reset role;
 set local role anon;
 select throws_ok($$select public.get_ops_task_list_stats_v1('registration',pg_temp.task_filters('registration'))$$,'42501',null,'anon cannot execute final stats RPC');
