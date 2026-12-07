@@ -1790,7 +1790,9 @@ export function createManagementService(options = {}) {
             return patch.status === ARCHIVED_CLASS_STATUS
               ? withClassCloseWriteDeadline(write, deadline)
               : write();
-          }, refresh: () => refreshPublicClassesCache("class") });
+          }, refresh: () => patch.status === ARCHIVED_CLASS_STATUS
+            ? withReadDeadline(() => refreshPublicClassesCache("class"), { deadline: AbortSignal.timeout(3_000) })
+            : refreshPublicClassesCache("class") });
         let outcome;
         try {
           outcome = await action.save({ classId: payload.id, patch });

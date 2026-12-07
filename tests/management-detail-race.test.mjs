@@ -2648,3 +2648,51 @@ test("class textbook candidate recovery: stale next-page success and failure can
     await ui.unmount();
   }
 });
+
+test("a confirmed class-close receipt releases detail save while the public cache is still pending", async t => {
+  const writes = [];
+  const auth = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  const cacheDeadline = new AbortController();
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  const deadlines = [];
+  const ui = await setup(t, { configureFixture(fixture) {
+    fixture.rows[0].raw.status = "종강";
+    fixture.rows[0].status = fixture.rows[0].statusValue = "종강";
+    fixture.bindProduction = load => {
+      const { createManagementService } = load(new URL("src/features/management/management-service.js", repo));
+      fixture.service.updateClass = createManagementService({
+        supabase: withRpcQueryControls({ async rpc(name, args) {
+          assert.equal(name, "update_class_operational_v1");
+          assert.equal(args.p_patch.status, "종강");
+          writes.push(structuredClone(args));
+          return { data: { classRow: { id: args.p_class_id, status: "종강" }, closeResult: { id: args.p_class_id, classId: args.p_class_id, status: "종강" } }, error: null };
+        } }),
+        generateId: () => "20000000-0000-4000-8000-000000000001",
+        probeRegistrationRuntime: async () => ({ mode: "ready" }),
+        refreshPublicClassesCache: () => { started.resolve(); return auth.promise; },
+      }).updateClass;
+    };
+  } });
+  await ui.click("A 영어반");
+  await ui.resolve(0, defaultsFor());
+  await ui.editField("classes-detail-name", "합성 종강 확인");
+  AbortSignal.timeout = ms => { deadlines.push(ms); return ms === 3000 ? cacheDeadline.signal : timeout(ms); };
+  try {
+    await ui.click("저장");
+    assert.equal(writes.length, 1);
+    await started.promise;
+    assert.equal(document.querySelector('[data-testid="class-detail-save"]').disabled, true);
+    assert.ok(deadlines.includes(3000), "the cache must have a separate deadline");
+    await act(async () => cacheDeadline.abort(new DOMException("cache deadline", "TimeoutError")));
+    assert.match(ui.text(), /저장은 완료되었습니다. 공개 수업 캐시 갱신 대기 중/);
+    assert.doesNotMatch(ui.text(), /저장 실패|저장 결과 확인/);
+    assert.equal(document.querySelector('[data-testid="class-detail-save"]').disabled, false);
+    await act(async () => auth.reject(new Error("합성 캐시 인증 실패")));
+    assert.match(ui.text(), /저장은 완료되었습니다/);
+    assert.equal(writes.length, 1);
+  } finally {
+    AbortSignal.timeout = timeout;
+    await act(async () => auth.resolve({ status: "complete" }));
+  }
+});

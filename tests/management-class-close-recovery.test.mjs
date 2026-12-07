@@ -364,3 +364,34 @@ test("confirmed state does not wait indefinitely for cache session or transport 
     assert.equal(f.reads.length, 1);
   } finally { AbortSignal.timeout = timeout; }
 });
+
+test("a valid direct close receipt returns even when post-commit cache auth hangs", { timeout: 1000 }, async () => {
+  const timeout = AbortSignal.timeout;
+  const cacheDeadline = new AbortController();
+  const started = Promise.withResolvers();
+  const lateAuth = Promise.withResolvers();
+  const deadlines = [];
+  AbortSignal.timeout = ms => {
+    deadlines.push(ms);
+    return ms === 3000 ? cacheDeadline.signal : timeout(ms);
+  };
+  try {
+    const f = fixture(() => ({ data: receipt, error: null }), () => {
+      started.resolve();
+      return lateAuth.promise;
+    });
+    const saving = f.service.updateClass(record);
+    await started.promise;
+    assert.equal(deadlines.includes(3000), true, "cache wait must have a separate deadline");
+    cacheDeadline.abort(new DOMException("cache deadline", "TimeoutError"));
+    const result = await saving;
+    assert.deepEqual(result, { ...receipt.closeResult, publicClassesCacheRefresh: { status: "pending" } });
+    lateAuth.reject(new Error("late cache authentication failure"));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(f.calls.length, 1);
+    assert.equal(f.reads.length, 0);
+  } finally {
+    lateAuth.resolve({ status: "complete" });
+    AbortSignal.timeout = timeout;
+  }
+});

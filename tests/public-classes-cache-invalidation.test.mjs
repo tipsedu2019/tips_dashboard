@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import * as publicClassesCacheInvalidation from "../src/server/public-classes-cache-invalidation.js";
-import { requestPublicClassesCacheInvalidation } from "../src/lib/public-classes-cache-invalidation.js";
+import {
+  invalidatePublicClassesCacheAfterMutation,
+  requestPublicClassesCacheInvalidation,
+} from "../src/lib/public-classes-cache-invalidation.js";
 
 const {
   PUBLIC_CLASSES_SUMMARY_CACHE_TAG,
@@ -92,4 +95,87 @@ test("a hung cache refresh body shares the fetch deadline and returns pending", 
 
   assert.deepEqual(result, { status: "pending", reason: "class", requestId: REQUEST_ID });
   assert.equal(signal?.aborted, true);
+});
+
+test("a hung session lookup in post-mutation cache invalidation resolves pending without calling fetch or leaking late rejections", { timeout: 200 }, async () => {
+  const session = Promise.withResolvers();
+  let fetchCalls = 0;
+  let unhandled = null;
+  const onUnhandled = (reason) => { unhandled = reason; };
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    const result = await invalidatePublicClassesCacheAfterMutation(
+      { auth: { getSession: () => session.promise } },
+      "class",
+      {
+        timeoutMs: 15,
+        fetcher: async () => {
+          fetchCalls += 1;
+          return { ok: true, json: async () => ({ ok: true }) };
+        },
+      },
+    );
+    assert.equal(result.status, "pending");
+    assert.equal(result.reason, "class");
+    assert.ok(result.requestId);
+    assert.equal(fetchCalls, 0);
+    session.reject(new Error("late auth lookup failure"));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(unhandled, null);
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+  }
+});
+
+test("a slow session lookup and hung fetch share one bounded post-mutation cache deadline", { timeout: 200 }, async () => {
+  let signal;
+  let receivedAuthHeader = "";
+  const startedAt = Date.now();
+  const result = await invalidatePublicClassesCacheAfterMutation(
+    {
+      auth: {
+        getSession: () => new Promise((resolve) => {
+          setTimeout(() => resolve({ data: { session: { access_token: "tok-shared" } } }), 15);
+        }),
+      },
+    },
+    "schedule",
+    {
+      timeoutMs: 40,
+      fetcher: async (_url, options) => {
+        signal = options.signal;
+        receivedAuthHeader = options.headers?.Authorization || "";
+        return new Promise(() => {});
+      },
+    },
+  );
+  const elapsedMs = Date.now() - startedAt;
+  assert.equal(result.status, "pending");
+  assert.equal(result.reason, "schedule");
+  assert.equal(receivedAuthHeader, "Bearer tok-shared");
+  assert.equal(signal?.aborted, true);
+  assert.ok(elapsedMs < 150, `expected bounded shared deadline, got ${elapsedMs}ms`);
+});
+
+test("a healthy post-mutation cache invalidation passes bearer auth and returns refreshed", async () => {
+  let receivedHeaders = null;
+  const result = await invalidatePublicClassesCacheAfterMutation(
+    {
+      auth: {
+        getSession: async () => ({ data: { session: { access_token: "tok-ok" } } }),
+      },
+    },
+    "class",
+    {
+      timeoutMs: 100,
+      fetcher: async (_url, options) => {
+        receivedHeaders = options.headers;
+        return { ok: true, json: async () => ({ ok: true }) };
+      },
+    },
+  );
+  assert.equal(result.status, "refreshed");
+  assert.equal(result.reason, "class");
+  assert.ok(result.requestId);
+  assert.equal(receivedHeaders?.Authorization, "Bearer tok-ok");
 });
