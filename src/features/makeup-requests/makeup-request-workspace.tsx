@@ -521,11 +521,7 @@ const MAKEUP_REQUEST_TABLE_COLUMN_MIN_WIDTHS = MAKEUP_REQUEST_TABLE_COLUMNS.redu
 }, {} as Record<MakeupRequestTableColumnKey, number>)
 
 function getMakeupRequestTableGridTemplate(columnWidths: Record<MakeupRequestTableColumnKey, number>, columns = MAKEUP_REQUEST_TABLE_COLUMNS) {
-  return columns.map((column) => (
-    column.columnKey === "className"
-      ? `minmax(${columnWidths[column.columnKey]}px, 1.35fr)`
-      : `${columnWidths[column.columnKey]}px`
-  )).join(" ")
+  return columns.map((column) => `${columnWidths[column.columnKey]}px`).join(" ")
 }
 
 function formatRequestSlotTime(slot: ReturnType<typeof getRequestSlots>[number], request: MakeupRequest) {

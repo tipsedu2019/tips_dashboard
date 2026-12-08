@@ -327,7 +327,7 @@ const RegistrationCaseProcessCells = memo(function RegistrationCaseProcessCells(
   if (item.viewKey === "inquiry") return <>
     <RegistrationCaseCell label="학생" cellRole={cellRole}>{student}</RegistrationCaseCell>
     {status}
-    <RegistrationCaseCell label="연락처" cellRole={cellRole}><div className="whitespace-nowrap tabular-nums">학부모 {registration?.parentPhone || "미정"}</div>{registration?.studentPhone ? <div className="whitespace-nowrap tabular-nums text-muted-foreground">학생 {registration.studentPhone}</div> : null}</RegistrationCaseCell>
+    <RegistrationCaseCell label="연락처" cellRole={cellRole}><div className="flex flex-wrap items-baseline gap-x-1 tabular-nums"><span>학부모</span><span className="whitespace-nowrap">{registration?.parentPhone || "미정"}</span></div>{registration?.studentPhone ? <div className="flex flex-wrap items-baseline gap-x-1 tabular-nums text-muted-foreground"><span>학생</span><span className="whitespace-nowrap">{registration.studentPhone}</span></div> : null}</RegistrationCaseCell>
     <RegistrationCaseCell label="문의 일시" cellRole={cellRole}><span className="tabular-nums">{formatRegistrationCaseTime(registration?.inquiryAt || item.representativeTrack?.stageEnteredAt || "")}</span></RegistrationCaseCell>
     <RegistrationCaseCell label="요청 사항" cellRole={cellRole}>{registration?.requestNote || "없음"}</RegistrationCaseCell>
   </>
