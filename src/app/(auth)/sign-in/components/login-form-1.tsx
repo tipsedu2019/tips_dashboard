@@ -203,7 +203,7 @@ export function LoginForm1({
       </Form>
       <div className={styles.actions}>
         <Button asChild variant="link" className="min-h-11 sm:min-h-9"><Link href={`/forgot-password${nextQuery}`}>비밀번호 찾기</Link></Button>
-        <Button asChild variant="link" className="min-h-11 sm:min-h-9"><Link href={`/sign-up${nextQuery}`}>회원가입</Link></Button>
+        <Button asChild variant="link" className="min-h-11 sm:min-h-9"><Link href="/sign-up">회원가입</Link></Button>
       </div>
     </div>
   );

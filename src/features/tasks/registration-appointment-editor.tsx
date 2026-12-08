@@ -802,7 +802,7 @@ export function RegistrationAppointmentEditor({
       {conflict ? (
         <Alert className="border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
           <AlertTitle>다른 사용자가 예약을 먼저 변경했습니다</AlertTitle>
-          <AlertDescription className="gap-3 text-amber-950">
+          <AlertDescription className="gap-3 text-amber-950 dark:text-amber-200">
             <p>내 입력은 그대로 보존되어 있습니다.</p>
             {showConflictComparison && conflictComparison ? (
               <dl className="grid gap-2 rounded-md border border-amber-200 bg-white/70 p-2 text-xs dark:border-amber-800/70 dark:bg-background/60 sm:grid-cols-3">

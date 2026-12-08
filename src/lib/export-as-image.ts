@@ -525,10 +525,10 @@ function prepareElementForImageExport(element: HTMLElement, options: ResolvedExp
   element.style.backgroundColor = backgroundColor;
 
   return () => {
-    if (hadDarkClass) {
+    if (hadDarkClass && !root?.classList.contains("light")) {
       root?.classList.add("dark");
     }
-    if (originalDataTheme) {
+    if (originalDataTheme && !root?.getAttribute("data-theme")) {
       root?.setAttribute("data-theme", originalDataTheme);
     }
     if (originalExportingState == null) {
