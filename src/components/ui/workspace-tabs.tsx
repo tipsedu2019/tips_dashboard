@@ -38,7 +38,7 @@ function WorkspaceTabsList({ className, ref, ...props }: React.ComponentProps<ty
     if (tab.left < viewport.left) list.scrollLeft += tab.left - viewport.left
     else if (tab.right > viewport.right) list.scrollLeft += tab.right - viewport.right
   }, [value])
-  return <TabsList {...props} ref={listRef} className={cn("h-auto min-w-0 w-full max-w-full flex-nowrap justify-start gap-1 overflow-x-auto p-1", className)} />
+  return <TabsList {...props} ref={listRef} className={cn("tips-scroll-strip h-auto min-w-0 w-fit max-w-full flex-nowrap justify-start gap-1 overflow-x-auto p-1", className)} />
 }
 
 function WorkspaceTabsTrigger({ className, onFocus, ...props }: React.ComponentProps<typeof TabsTrigger>) {

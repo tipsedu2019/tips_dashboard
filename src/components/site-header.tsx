@@ -43,6 +43,7 @@ export function SiteHeader() {
       >
         <div className="flex w-full items-center gap-2 px-4 py-1 md:gap-4 md:px-5 md:py-3 xl:px-6">
           <SidebarTrigger className="-ml-1 size-[var(--touch-target-height)] shrink-0 md:size-[var(--control-height)]" data-testid="admin-sidebar-toggle" />
+          <span aria-hidden="true" className="hidden h-4 w-px shrink-0 bg-border/80 md:block" />
 
           <div className="grid min-w-0 flex-1 gap-0.5">
             {workspaceMeta.section !== workspaceMeta.title ? (

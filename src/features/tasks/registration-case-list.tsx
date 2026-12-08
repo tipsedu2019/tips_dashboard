@@ -5,6 +5,7 @@ import { createContext, memo, useContext, useMemo, type KeyboardEvent, type Reac
 import { DATA_TABLE_LAYOUT_CLASS_NAME } from "@/components/data-table/data-table-surface"
 
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 
 import { RegistrationSelect } from "./registration-select"
 import {
@@ -57,6 +58,18 @@ const REGISTRATION_CASE_VIEW_COLUMNS = {
   payment: ["학생", "과목 · 진행상태", "입학신청서", "메이크에듀", "청구서", "수납"],
   completed: ["학생", "과목 · 진행상태", "책임자", "등록 수업", "완료 일시"],
 } as const
+
+const REGISTRATION_CASE_VIEW_COLUMN_TEMPLATES: Record<keyof typeof REGISTRATION_CASE_VIEW_COLUMNS, string> = {
+  inquiry: "minmax(0, 0.95fr) minmax(0, 1.3fr) minmax(0, 1.15fr) minmax(0, 0.85fr) minmax(0, 1.55fr)",
+  level_test: "minmax(0, 0.95fr) minmax(0, 1.3fr) minmax(0, 1.05fr) minmax(0, 0.85fr) minmax(0, 1.15fr)",
+  consultation_requested: "minmax(0, 0.95fr) minmax(0, 1.3fr) minmax(0, 0.75fr) minmax(0, 0.8fr) minmax(0, 1.5fr)",
+  consultation_completed: "minmax(0, 1fr) minmax(0, 1.35fr) minmax(0, 0.9fr) minmax(0, 1.05fr)",
+  waiting: "minmax(0, 0.95fr) minmax(0, 1.3fr) minmax(0, 0.8fr) minmax(0, 1.55fr) minmax(0, 0.9fr)",
+  observation: "minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1.05fr) minmax(0, 0.95fr)",
+  enrollment: "minmax(0, 0.95fr) minmax(0, 1.3fr) minmax(0, 1.35fr) minmax(0, 1.1fr) minmax(0, 0.95fr)",
+  payment: "minmax(0, 1.15fr) minmax(0, 1.45fr) repeat(4, minmax(0, 0.65fr))",
+  completed: "minmax(0, 0.95fr) minmax(0, 1.3fr) minmax(0, 0.8fr) minmax(0, 1.45fr) minmax(0, 0.9fr)",
+}
 
 // Appointment groups and case-wide facts are not one-to-one with subject tracks.
 const TRACK_ALIGNED_VIEWS = new Set(["consultation_requested", "consultation_completed", "waiting", "observation", "enrollment", "completed"])
@@ -137,7 +150,7 @@ function RegistrationCaseTrackValue({
   const { count, aligned } = useContext(RegistrationCaseTrackLayout)
   return (
     <div data-registration-track-value={track.trackId} className="flex min-h-8 min-w-0 flex-wrap items-center gap-1.5">
-      {anchor || count > 1 ? <span data-registration-subject-anchor={anchor || undefined} className={`shrink-0 text-xs font-medium text-primary ${!anchor && aligned ? "lg:sr-only" : ""}`}>{track.subject}</span> : null}
+      {anchor || count > 1 ? <span data-registration-subject-anchor={anchor || undefined} className={`shrink-0 rounded-md bg-primary/10 px-1.5 py-0.5 text-[11px] font-semibold text-primary ${!anchor && aligned ? "lg:sr-only" : ""}`}>{track.subject}</span> : null}
       <div className="min-w-0">{children}</div>
     </div>
   )
@@ -213,7 +226,7 @@ function RegistrationTrackStatusControl({
             && nextStatus !== "observation_feedback_pending"
             && nextStatus !== "observation_completed") onStatusChange(track, nextStatus)
         }}
-        className="h-8 w-full min-w-0 border-transparent bg-transparent px-2 text-xs font-medium text-primary shadow-none hover:border-border hover:bg-muted/40 focus-visible:ring-2 disabled:cursor-wait disabled:opacity-60"
+        className="h-8 w-full min-w-0 border-transparent bg-muted/40 px-2 text-xs font-medium text-primary shadow-none hover:border-border/80 hover:bg-background focus-visible:ring-2 disabled:cursor-wait disabled:opacity-60"
       />
     </div>
   )
@@ -296,7 +309,7 @@ const RegistrationCaseProcessCells = memo(function RegistrationCaseProcessCells(
         {item.parentOnlyInquiry ? <span className="text-muted-foreground">과목 미지정</span> : null}
         {item.matchingTracks.map((track) => (
           <div key={track.trackId} data-registration-track-line={track.trackId} className="flex min-h-8 min-w-0 items-center gap-1.5">
-            <span data-registration-subject-anchor className="shrink-0 text-xs font-medium text-primary">{track.subject}</span>
+            <span data-registration-subject-anchor className="shrink-0 rounded-md bg-primary/10 px-1.5 py-0.5 text-[11px] font-semibold text-primary">{track.subject}</span>
             <RegistrationTrackStatusControl
               studentName={item.studentName}
               track={track}
@@ -314,7 +327,7 @@ const RegistrationCaseProcessCells = memo(function RegistrationCaseProcessCells(
   if (item.viewKey === "inquiry") return <>
     <RegistrationCaseCell label="학생" cellRole={cellRole}>{student}</RegistrationCaseCell>
     {status}
-    <RegistrationCaseCell label="연락처" cellRole={cellRole}><div className="tabular-nums">학부모 {registration?.parentPhone || "미정"}</div>{registration?.studentPhone ? <div className="tabular-nums text-muted-foreground">학생 {registration.studentPhone}</div> : null}</RegistrationCaseCell>
+    <RegistrationCaseCell label="연락처" cellRole={cellRole}><div className="flex flex-wrap items-baseline gap-x-1 tabular-nums"><span>학부모</span><span className="whitespace-nowrap">{registration?.parentPhone || "미정"}</span></div>{registration?.studentPhone ? <div className="flex flex-wrap items-baseline gap-x-1 tabular-nums text-muted-foreground"><span>학생</span><span className="whitespace-nowrap">{registration.studentPhone}</span></div> : null}</RegistrationCaseCell>
     <RegistrationCaseCell label="문의 일시" cellRole={cellRole}><span className="tabular-nums">{formatRegistrationCaseTime(registration?.inquiryAt || item.representativeTrack?.stageEnteredAt || "")}</span></RegistrationCaseCell>
     <RegistrationCaseCell label="요청 사항" cellRole={cellRole}>{registration?.requestNote || "없음"}</RegistrationCaseCell>
   </>
@@ -423,7 +436,7 @@ function RegistrationCaseActions({
     <div
       role={cellRole}
       style={cellRole === "cell" && TRACK_ALIGNED_VIEWS.has(item.viewKey) ? { gridRow: `span ${Math.max(1, item.matchingTracks.length)}` } : undefined}
-      className="flex min-w-0 flex-wrap items-start justify-end gap-1.5"
+      className={`flex min-w-0 flex-wrap items-start justify-end gap-1.5 ${cellRole !== "cell" ? "border-t border-border/60 pt-2.5 lg:border-0 lg:pt-0" : ""}`}
       onClick={(event) => event.stopPropagation()}
       onKeyDown={(event) => event.stopPropagation()}
     >
@@ -502,10 +515,11 @@ export function RegistrationCaseList({
     [textbooks],
   )
   const isEmpty = !loading && items.length === 0
-  const columns = items[0] ? REGISTRATION_CASE_VIEW_COLUMNS[items[0].viewKey] : REGISTRATION_CASE_VIEW_COLUMNS.inquiry
+  const viewKey = items[0]?.viewKey ?? "inquiry"
+  const columns = REGISTRATION_CASE_VIEW_COLUMNS[viewKey]
   const canDelete = (item: RegistrationCaseListViewItem) => item.matchingTracks.length > 0 && canDeleteTrackedCase(item)
   const showActionColumn = items.some(canDelete)
-  const gridTemplateColumns = `repeat(${columns.length}, minmax(0, 1fr))${showActionColumn ? " minmax(5rem, auto)" : ""}`
+  const gridTemplateColumns = `${REGISTRATION_CASE_VIEW_COLUMN_TEMPLATES[viewKey]}${showActionColumn ? " minmax(4.75rem, auto)" : ""}`
   const canOpenItem = (item: RegistrationCaseListViewItem) => !disabled
     && canOpenRegistrationCaseListItem(item)
     && (!item.parentOnlyInquiry || Boolean(onOpenCase))
@@ -538,10 +552,22 @@ export function RegistrationCaseList({
 
   return (
     <section className={embedded ? "min-w-0" : DATA_TABLE_LAYOUT_CLASS_NAME} aria-label="등록 신청 목록">
-      {loading || isEmpty ? (
+      {loading ? (
+        <div className="grid gap-2.5 p-4" role="status" aria-live="polite">
+          <span className="sr-only">불러오는 중입니다.</span>
+          {[0, 1, 2].map((index) => (
+            <div key={index} className="grid grid-cols-4 items-center gap-3 rounded-lg border border-border/50 bg-background/60 px-3 py-3">
+              <Skeleton className="h-4 w-24" />
+              <Skeleton className="h-4 w-32" />
+              <Skeleton className="h-4 w-28" />
+              <Skeleton className="h-4 w-full" />
+            </div>
+          ))}
+        </div>
+      ) : isEmpty ? (
         <div className="px-4 py-12 text-center text-sm text-muted-foreground" role="status" aria-live="polite">
-          {loading ? "불러오는 중입니다." : emptyLabel}
-          {!loading && emptyAction ? <div className="mt-3">{emptyAction}</div> : null}
+          {emptyLabel}
+          {emptyAction ? <div className="mt-3">{emptyAction}</div> : null}
         </div>
       ) : (
         <>
@@ -553,7 +579,7 @@ export function RegistrationCaseList({
                 key={item.taskId}
                 data-registration-case-row=""
                 tabIndex={entryAvailable ? 0 : undefined}
-                className={`grid min-w-0 grid-cols-2 gap-3 overflow-hidden [&>div:first-child]:col-span-2 [&>div:nth-child(2)]:col-span-2 [&>div:last-child]:col-span-2 rounded-[var(--radius-surface)] border border-border/70 bg-background p-3 outline-none transition-colors ${entryAvailable ? "cursor-pointer hover:bg-muted/30 focus-visible:ring-2 focus-visible:ring-ring/50" : ""}`}
+                className={`grid min-w-0 grid-cols-1 gap-2.5 overflow-hidden rounded-[var(--radius-surface)] border border-border/80 bg-background p-3.5 shadow-[var(--shadow-surface)] outline-none transition-colors ${entryAvailable ? "cursor-pointer hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring/50" : ""}`}
                 role="listitem"
                 aria-label={`${item.studentName} 등록 신청${entryAvailable ? " 열기" : ""}`}
                 onClick={entryAvailable ? () => openRegistrationCase(item) : undefined}
@@ -566,7 +592,7 @@ export function RegistrationCaseList({
             })}
           </div>
           <div data-testid="registration-case-desktop-list" className="hidden w-full min-w-0 overflow-hidden lg:block" role="table" aria-label="등록 신청 데이터테이블">
-            <div className="grid min-h-[var(--table-header-height)] min-w-0 items-center gap-x-3 border-b border-border/80 bg-muted px-[var(--table-cell-padding-inline)] text-xs font-medium text-muted-foreground" style={{ gridTemplateColumns }} role="row">
+            <div className="grid min-h-[var(--table-header-height)] min-w-0 items-center gap-x-3 border-b border-border/80 bg-muted/85 px-[var(--table-cell-padding-inline)] text-xs font-semibold tracking-[0.005em] text-muted-foreground" style={{ gridTemplateColumns }} role="row">
               {columns.map((column) => <div key={column} className="py-2" role="columnheader">{column}</div>)}
               {showActionColumn ? <div className="py-2 text-right" role="columnheader">관리</div> : null}
             </div>
@@ -577,7 +603,7 @@ export function RegistrationCaseList({
                 key={item.taskId}
                 data-registration-case-row=""
                 tabIndex={entryAvailable ? 0 : undefined}
-                className={`grid min-h-[var(--table-row-height)] min-w-0 items-stretch gap-x-3 gap-y-1 border-b border-border/70 px-[var(--table-cell-padding-inline)] py-2 text-sm outline-none transition-colors last:border-b-0 ${entryAvailable ? "cursor-pointer hover:bg-muted/30 focus-visible:bg-muted/30 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50" : ""}`}
+                className={`grid min-h-[var(--table-row-height)] min-w-0 items-stretch gap-x-3 gap-y-1 border-b border-border/65 px-[var(--table-cell-padding-inline)] py-2.5 text-sm outline-none transition-colors last:border-b-0 ${entryAvailable ? "cursor-pointer hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50" : ""}`}
                 style={{ gridTemplateColumns, gridTemplateRows: TRACK_ALIGNED_VIEWS.has(item.viewKey) ? `repeat(${Math.max(1, item.matchingTracks.length)}, minmax(2rem, auto))` : undefined }}
                 role="row"
                 aria-label={`${item.studentName} 등록 신청${entryAvailable ? " 열기" : ""}`}

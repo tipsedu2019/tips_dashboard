@@ -217,7 +217,7 @@ test("todo workspace supports team tabs sorting filters and legacy query links",
   assert.ok(source.includes(`label="${ko.requestedTeam}"`));
   assert.ok(source.includes(`aria-label="${ko.todo} 필터"`));
   assert.ok(source.includes("const todoTaskSource = scopedTasks"));
-  assert.match(source, /<WorkspaceTabsList className="lg:w-auto lg:flex-1"/);
+  assert.match(source, /<WorkspaceTabsList className="w-fit max-w-full"/);
   assert.doesNotMatch(source, /TODO_SORT_TABS/);
   assert.doesNotMatch(source, /TODO_DUE_FILTER_OPTIONS/);
   assert.doesNotMatch(source, /aria-label="할 일 정렬"/);
@@ -1097,7 +1097,7 @@ test("registration toolbar keeps search without a manual or refresh button", asy
     workspaceSource.indexOf("{!isWordRetestWorkspace && !isRegistrationWorkspace", workspaceSource.indexOf("{isRegistrationWorkspace && (")),
   );
   assert.doesNotMatch(registrationToolbar, /aria-label="새로고침"|등록 목록과 달력 새로고침/);
-  assert.match(workspaceSource, /<WorkspaceTabsList className="lg:w-auto lg:flex-1"/);
+  assert.match(workspaceSource, /<WorkspaceTabsList className="w-fit max-w-full"/);
 });
 
 test("closing a registration form clears validation feedback before returning to the list", async () => {
@@ -3481,7 +3481,7 @@ test("word retest workspace uses role queues branch filters and dedicated row ac
     "WordRetestScoreResultCell",
     "getWordRetestScorePercent",
     'isWordRetestWorkspace ? "flex min-w-0 items-center justify-between gap-2"',
-    '<WorkspaceTabsList className="lg:w-auto lg:flex-1"',
+    '<WorkspaceTabsList className="w-fit max-w-full"',
     "showClosedToggle && !isWordRetestWorkspace",
     '<DataTableWorkspaceToolbar search={workspaceSearchControl} filters={wordRetestFilters}',
     'className="relative min-w-0 flex-1"',

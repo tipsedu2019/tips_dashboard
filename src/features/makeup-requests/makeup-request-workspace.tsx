@@ -32,6 +32,7 @@ import { readMakeupNumberedPage, readMakeupDetail, type MakeupNumberedFilters, t
 import { Badge } from "@/components/ui/badge"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 import { WorkspaceTabs, WorkspaceTabsList, WorkspaceTabsTrigger, WorkspaceTabsPanel } from "@/components/ui/workspace-tabs"
 import dynamic from "next/dynamic"
 const DatePickerControl = dynamic(
@@ -457,12 +458,12 @@ const MAKEUP_REQUEST_TABLE_COLUMNS: Array<{
   align?: "left" | "right"
 }> = [
   { columnKey: "status", label: "상태", width: 112, minWidth: 96 },
-  { columnKey: "className", label: "수업", width: 150, minWidth: 120 },
+  { columnKey: "className", label: "수업", width: 230, minWidth: 150 },
   { columnKey: "subject", label: "과목", width: 94, minWidth: 78 },
   { columnKey: "teacher", label: "선생님", width: 118, minWidth: 96 },
   { columnKey: "reason", label: "사유", width: 220, minWidth: 150 },
   { columnKey: "cancelDate", label: "휴강일", width: 122, minWidth: 108 },
-  { columnKey: "makeupAt", label: "보강일시", width: 250, minWidth: 170 },
+  { columnKey: "makeupAt", label: "보강일시", width: 280, minWidth: 200 },
   { columnKey: "makeupRoom", label: "보강 강의실", width: 150, minWidth: 120 },
   { columnKey: "requester", label: "신청자", width: 118, minWidth: 96 },
   { columnKey: "submittedAt", label: "상신일시", width: 160, minWidth: 132 },
@@ -1377,7 +1378,17 @@ function MakeupRequestDataTable({
               ))}
             </div>
             {loading && visibleRequests.length === 0 ? (
-              <div className="px-4 py-12 text-center text-sm text-muted-foreground">불러오는 중입니다.</div>
+              <div className="grid gap-2.5 p-4" role="status" aria-live="polite">
+                <span className="sr-only">불러오는 중입니다.</span>
+                {[0, 1, 2].map((index) => (
+                  <div key={index} className="grid grid-cols-4 items-center gap-3 rounded-lg border border-border/50 bg-background/60 px-3 py-3">
+                    <Skeleton className="h-4 w-20" />
+                    <Skeleton className="h-4 w-44" />
+                    <Skeleton className="h-4 w-24" />
+                    <Skeleton className="h-4 w-full" />
+                  </div>
+                ))}
+              </div>
             ) : readError && visibleRequests.length === 0 ? null : visibleRequests.length === 0 ? (
               <div className="px-4 py-12 text-center text-sm text-muted-foreground">{emptyLabel}</div>
             ) : visibleRequests.map((request) => {

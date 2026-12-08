@@ -33,7 +33,7 @@ export function NotificationSettingsWorkspace({ initialSection = "rules", initia
       if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) focusedChannel.current = null
     }}>
     {availability.status === "enabled" && section !== "customer" ? <NotificationControlPanel workflowKey={initialWorkflow} presentation="page" initialSection={section} initialGroup={initialGroup} customerGuidance={customerGuidance} /> : <Tabs value={section === "customer" ? "customer" : "rules"} activationMode="manual" onValueChange={value => requestAppNavigation(() => setSection(value as NotificationSettingsSection))}>
-      <TabsList aria-label="알림 채널" className="w-full justify-start">
+      <TabsList aria-label="알림 채널" className="w-fit max-w-full justify-start">
         <TabsTrigger value="rules" data-notification-channel="rules">직원 알림 · Google Chat</TabsTrigger>
         {customerGuidance ? <TabsTrigger value="customer" data-notification-channel="customer">고객 안내 · 알림톡</TabsTrigger> : null}
       </TabsList>

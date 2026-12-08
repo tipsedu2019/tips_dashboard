@@ -716,14 +716,17 @@ function OperationalTimetableWorkspace({view, setView, refreshRef}: {refreshRef:
             className="grid grid-cols-1 gap-4 xl:[grid-template-columns:var(--timetable-panel-columns)]"
             style={panelGridStyle}
           >
-            {grid.panels.map((panel) => {
+            {grid.panels.map((panel, panelIndex) => {
               const isSavingPanel = savingPanelId === panel.id;
               const panelSummary = getTimetablePanelSummary(panel.blocks);
 
               return (
                 <section
                   key={panel.id}
-                  className="relative min-w-0 overflow-hidden rounded-xl border bg-card"
+                  className={cn(
+                    "relative min-w-0 overflow-hidden rounded-[var(--radius-surface)] border border-border/80 bg-card shadow-[var(--shadow-surface)]",
+                    panelIndex >= 2 && "tips-deferred-card",
+                  )}
                 >
                   <div
                     ref={(node) => {

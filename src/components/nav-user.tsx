@@ -78,7 +78,7 @@ function UserAvatar({ user }: { user: NavUserRecord }) {
   return (
     <Avatar className="size-8 rounded-full border border-sidebar-border/70 bg-sidebar-accent/30">
       <AvatarImage src={avatar.src} alt={`${user.name} 프로필 이미지`} />
-      <AvatarFallback className="bg-slate-100 text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-100">
+      <AvatarFallback className="bg-secondary text-[11px] font-semibold text-secondary-foreground">
         {getAvatarFallback(user)}
       </AvatarFallback>
     </Avatar>

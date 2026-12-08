@@ -340,7 +340,7 @@ export function SearchTrigger({ onClick }: { onClick: React.MouseEventHandler<HT
       title="빠른 이동"
       data-testid="admin-quick-search-trigger"
       onClick={onClick}
-      className="inline-flex size-[var(--touch-target-height)] items-center justify-center gap-2 whitespace-nowrap rounded-md border border-transparent bg-transparent text-sm font-medium text-muted-foreground transition-[background-color,color,box-shadow] duration-[var(--motion-duration-control)] ease-[var(--motion-easing-control)] hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none md:h-[var(--control-height)] md:w-auto md:justify-start md:px-3"
+      className="inline-flex size-[var(--touch-target-height)] items-center justify-center gap-2 whitespace-nowrap rounded-md border border-transparent bg-transparent text-sm font-medium text-muted-foreground transition-[background-color,border-color,color,box-shadow] duration-[var(--motion-duration-control)] ease-[var(--motion-easing-control)] hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none md:h-[var(--control-height)] md:w-auto md:min-w-[168px] md:justify-start md:border-border/80 md:bg-background/90 md:px-3 md:shadow-2xs md:hover:border-border md:hover:bg-background dark:md:bg-card/70"
     >
       <Search className="size-4 shrink-0" aria-hidden="true" />
       <span className="hidden md:inline">빠른 이동</span>

@@ -459,7 +459,7 @@ function ClassroomMasterEditor({ canEdit, accessRole }: { canEdit: boolean; acce
         ))}
         actions={
           <>
-            <Button type="button" size="sm" className="h-9" onClick={handleAdd} disabled={editBlocked} ref={feedbackFocusRef}>
+            <Button type="button" variant="outline" size="sm" className="h-9" onClick={handleAdd} disabled={editBlocked} ref={feedbackFocusRef}>
               <Plus className="mr-2 size-4" />
               강의실 추가
             </Button>

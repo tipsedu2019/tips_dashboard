@@ -86,31 +86,31 @@ export function DataTablePagination({
         <Pagination aria-label={ariaLabel} className="w-auto">
           <PaginationContent className="flex-wrap justify-center">
             <PaginationItem>
-              <Button type="button" variant="outline" size="sm" aria-label="첫 페이지" disabled={navigationDisabled || !pagination.canPrevious} onClick={() => changePage(1)}>
+              <Button type="button" variant="outline" size="sm" className="size-8 px-0" aria-label="첫 페이지" disabled={navigationDisabled || !pagination.canPrevious} onClick={() => changePage(1)}>
                 <ChevronsLeft data-icon="inline-start" />
               </Button>
             </PaginationItem>
             <PaginationItem>
-              <Button type="button" variant="outline" size="sm" aria-label="이전 페이지" disabled={navigationDisabled || !pagination.canPrevious} onClick={() => changePage(pagination.page - 1)}>
+              <Button type="button" variant="outline" size="sm" className="size-8 px-0" aria-label="이전 페이지" disabled={navigationDisabled || !pagination.canPrevious} onClick={() => changePage(pagination.page - 1)}>
                 <ChevronLeft data-icon="inline-start" />
               </Button>
             </PaginationItem>
             <PaginationItem>
               <div data-slot="pagination-number-group" className={cn("flex flex-wrap justify-center gap-1", stableDesktopLayout && "xl:w-[356px] xl:flex-nowrap")}>
                 {pagination.pages.map((number) => (
-                  <Button key={number} className={cn("tabular-nums", stableDesktopLayout && "xl:w-8 xl:px-0")} type="button" variant={number === pagination.page ? "default" : "outline"} size="sm" aria-label={`${number} 페이지`} aria-current={number === pagination.page ? "page" : undefined} onClick={() => changePage(number)} disabled={navigationDisabled}>
+                  <Button key={number} className={cn("tabular-nums", "min-w-8 px-2", stableDesktopLayout && "xl:w-8 xl:px-0")} type="button" variant={number === pagination.page ? "default" : "outline"} size="sm" aria-label={`${number} 페이지`} aria-current={number === pagination.page ? "page" : undefined} onClick={() => changePage(number)} disabled={navigationDisabled}>
                     {number}
                   </Button>
                 ))}
               </div>
             </PaginationItem>
             <PaginationItem>
-              <Button type="button" variant="outline" size="sm" aria-label="다음 페이지" disabled={navigationDisabled || !pagination.canNext} onClick={() => changePage(pagination.page + 1)}>
+              <Button type="button" variant="outline" size="sm" className="size-8 px-0" aria-label="다음 페이지" disabled={navigationDisabled || !pagination.canNext} onClick={() => changePage(pagination.page + 1)}>
                 <ChevronRight data-icon="inline-end" />
               </Button>
             </PaginationItem>
             <PaginationItem>
-              <Button type="button" variant="outline" size="sm" aria-label="마지막 페이지" disabled={navigationDisabled || !pagination.canNext} onClick={() => changePage(pagination.totalPages ?? pagination.page)}>
+              <Button type="button" variant="outline" size="sm" className="size-8 px-0" aria-label="마지막 페이지" disabled={navigationDisabled || !pagination.canNext} onClick={() => changePage(pagination.totalPages ?? pagination.page)}>
                 <ChevronsRight data-icon="inline-end" />
               </Button>
             </PaginationItem>
