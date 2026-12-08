@@ -67,3 +67,15 @@ test("shared overlays and data-table primitives enforce overscroll containment, 
   assert.match(pagination, /cn\("tabular-nums"/);
   assert.match(navMain, /<ChevronRight aria-hidden="true" className="transition-transform duration-200 motion-reduce:transition-none/);
 });
+
+test("shared alert and login form grid wrap long unbroken tokens cleanly on 390px viewports", async () => {
+  const [alertSource, loginCss] = await Promise.all([
+    readSource("src/components/ui/alert.tsx"),
+    readSource("src/components/tips-login/login-design.module.css"),
+  ]);
+
+  assert.match(alertSource, /grid-cols-\[calc\(var\(--spacing\)\*4\)_minmax\(0,1fr\)\]/);
+  assert.match(alertSource, /grid-cols-\[0_minmax\(0,1fr\)\]/);
+  assert.match(alertSource, /data-slot="alert-description"[\s\S]*?min-w-0[\s\S]*?\[overflow-wrap:anywhere\]/);
+  assert.match(loginCss, /\.controls,\s*\.form\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/);
+});

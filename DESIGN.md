@@ -143,7 +143,7 @@ TIPS는 학원 구성원이 학생, 수업, 일정, 교재, 등록, 알림 업�
 | 일반 입력과 행동 | `src/components/ui/button.tsx`, `input.tsx`, `select.tsx`, `native-select.tsx`, `textarea.tsx` | 공통 variant·size·focus 상태, `touch-action: manipulation`·`select-none`; 기능마다 다른 테두리·그림자를 덧씌우지 않음 |
 | 편집·확인·문서 창 | `src/components/ui/form-dialog.tsx`, `dialog.tsx`, `sheet.tsx`, `popover.tsx`, `dropdown-menu.tsx` | 공통 반경·배경·그림자, 고정 머리/바닥, 본문 스크롤, 초안과 초점 복귀, `overscroll-behavior: contain`과 절제된 scrim blur(`backdrop-blur-[2px]`) |
 | 업무 탭 | `src/components/ui/workspace-tabs.tsx` | 지연 조회는 수동 활성화, 선택과 포커스 구분, 기존 패널 상태 유지 |
-| 로딩·처리 결과 | `src/components/ui/skeleton.tsx`, `action-feedback.tsx` | 중립적인 로딩(`prefers-reduced-motion: no-preference`에서만 GPU 합성 shimmer), 레이아웃 유지, 기존 alert/status와 재시도 의미 |
+| 로딩·처리 결과 | `src/components/ui/skeleton.tsx`, `alert.tsx`, `action-feedback.tsx` | 중립적인 로딩(`prefers-reduced-motion: no-preference`에서만 GPU 합성 shimmer), 레이아웃 유지, `Alert`는 `minmax(0,1fr)`·`min-w-0`·`[overflow-wrap:anywhere]`로 390px 가로 넘침 방지, 기존 alert/status와 재시도 의미 |
 | API | `src/features/agent-api/agent-access-workspace.tsx` | 학교 설정의 공용 레이아웃과 WorkspaceTabs로 지원 기능·연결 키·사용 안내를 구분. 관리자 접근 경계 유지, 이전 AI 요청은 메뉴 없이 읽기 전용 이력 링크 보존. 설정 목록과 공용 발급·확인 대화상자, 전체 수업(신규 포함)/선택 범위와 학사일정 권한을 명시, 읽기 권한·1일 만료 기본값, 원문 키는 발급 직후 한 번만 표시 |
 | 설정 목록 | `src/features/management/settings-master-layout.tsx` | 공통 표 토큰, 상단바 아래의 도구막대, 동일한 저장/오류 동작 |
 
