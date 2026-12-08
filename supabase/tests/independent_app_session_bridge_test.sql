@@ -1,6 +1,6 @@
 begin;
 set local search_path=extensions,public;
-select plan(23);
+select plan(26);
 create function pg_temp.sid(n int) returns uuid language sql immutable as $$
  select ('a1140000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid
 $$;
@@ -11,13 +11,13 @@ insert into auth.users(id,instance_id,aud,role,email) values
  (pg_temp.sid(1),'00000000-0000-0000-0000-000000000000','authenticated','authenticated','independent-session-test1@example.invalid'),
  (pg_temp.sid(2),'00000000-0000-0000-0000-000000000000','authenticated','authenticated','independent-session-test2@example.invalid');
 insert into public.profiles(id,role,name) values
- (pg_temp.sid(1),'teacher','Synthetic teacher'),(pg_temp.sid(2),'viewer','Synthetic non-staff') on conflict(id) do update set role=excluded.role,name=excluded.name;
+ (pg_temp.sid(1),'admin','Synthetic teacher'),(pg_temp.sid(2),'viewer','Synthetic non-staff') on conflict(id) do update set role=excluded.role,name=excluded.name;
 insert into public.teacher_catalogs(id,name,subjects,profile_id,dashboard_role)
  select pg_temp.sid(3),'Synthetic catalog',array['영어'],pg_temp.sid(1),'teacher'
  where not exists(select 1 from public.teacher_catalogs where profile_id=pg_temp.sid(1));
 -- Auth sign-up initially creates a linked catalog in viewer state; model the authorized
 -- staff activation explicitly rather than relying on the fixture's INSERT default.
-update public.teacher_catalogs set dashboard_role='teacher', is_visible=true, subjects=array['영어']
+update public.teacher_catalogs set dashboard_role='teacher', is_visible=false, subjects=array['영어']
  where profile_id=pg_temp.sid(1);
 insert into auth.sessions(id,user_id) values (pg_temp.sid(101),pg_temp.sid(1)),(pg_temp.sid(102),pg_temp.sid(2));
 insert into auth.refresh_tokens(instance_id,user_id,token,session_id,revoked) values
@@ -30,6 +30,9 @@ insert into bridge_proof(expected_catalogs)
  select jsonb_build_array(id) from public.teacher_catalogs where profile_id=pg_temp.sid(1);
 grant select,insert,update on bridge_proof to anon,authenticated;
 select ok(not has_table_privilege('anon','dashboard_private.independent_app_codes','select'),'anon has no access to code table');
+select ok(not has_table_privilege('authenticated','dashboard_private.retest_eligible_staff_candidate','select'),'browser cannot read the private team cohort');
+select ok(not has_function_privilege('authenticated','dashboard_private.capture_retest_projection_v1()','execute'),'browser cannot publish staff scope');
+select ok(not has_function_privilege('service_role','dashboard_private.stage_retest_projection_seed_candidate(uuid,text,jsonb)','execute'),'unscoped service role cannot stage historical identities');
 
 set local role authenticated;
 select set_config('request.jwt.claims',jsonb_build_object('sub',pg_temp.sid(1),'session_id',pg_temp.sid(101),'role','authenticated')::text,true);
@@ -55,7 +58,7 @@ select throws_ok($$select public.issue_independent_app_code_v1('vocab',pg_temp.c
 select ok(public.redeem_independent_app_code_v1('vocab',(select code from bridge_proof),repeat('w',43),repeat('k',43)) is null,'wrong verifier denied');
 select ok(public.redeem_independent_app_code_v1('vocab',(select code from bridge_proof),repeat('v',43),repeat('l',43)) is null,'wrong caller credential denied');
 update bridge_proof set receipt=public.redeem_independent_app_code_v1('vocab',code,repeat('v',43),repeat('k',43));
-select is((select receipt->>'role' from bridge_proof),'teacher','correct caller and verifier get teacher scope');
+select is((select receipt->>'role' from bridge_proof),'teacher','hidden English catalog and Dashboard admin still enter as teacher');
 select is((select receipt->'teacherCatalogIds' from bridge_proof),(select expected_catalogs from bridge_proof),'current teacher relation returned');
 select isnt((select receipt->>'sessionId' from bridge_proof),pg_temp.sid(101)::text,'backend grant does not expose the Auth session ID');
 select ok(public.redeem_independent_app_code_v1('vocab',(select code from bridge_proof),repeat('v',43),repeat('k',43)) is null,'code can be redeemed only once');
@@ -74,26 +77,27 @@ reset role;
 set local role authenticated;
 select set_config('request.jwt.claims',jsonb_build_object('sub',pg_temp.sid(1),'session_id',pg_temp.sid(101),'role','authenticated')::text,true);
 select throws_ok($$select public.issue_independent_app_code_v1('vocab',pg_temp.challenge(),pg_temp.sid(1))$$,
- '42501','independent_app_access_denied','non-English teacher cannot open a new retest session');
+ '42501','independent_app_access_denied','Dashboard admin in another team cannot open retest');
 reset role;
 update public.profiles set role='assistant' where id=pg_temp.sid(1);
 set local role authenticated;
 select throws_ok($$select public.issue_independent_app_code_v1('vocab',pg_temp.challenge(),pg_temp.sid(1))$$,
- '42501','independent_app_access_denied','assistant without central entitlement denied');
+ '42501','independent_app_access_denied','assistant role in an explicitly different team is denied');
 reset role;
-insert into dashboard_private.retest_enabled_assistants(profile_id) values(pg_temp.sid(1));
+update public.profiles set role='staff' where id=pg_temp.sid(1);
+update public.teacher_catalogs set subjects=array['관리팀'] where profile_id=pg_temp.sid(1);
 set local role authenticated;
 update bridge_proof set code=public.issue_independent_app_code_v1('vocab',pg_temp.challenge(),pg_temp.sid(1));
 reset role;
 set local role anon;
 update bridge_proof set receipt=public.redeem_independent_app_code_v1('vocab',code,repeat('v',43),repeat('k',43));
-select is((select receipt->>'role' from bridge_proof),'assistant','approved assistant opens a session');
+select is((select receipt->>'role' from bridge_proof),'assistant','management team opens an assistant session using its existing account');
 select is((select receipt->'teacherCatalogIds' from bridge_proof),'[]'::jsonb,'assistant never inherits teacher links');
 reset role;
-delete from dashboard_private.retest_enabled_assistants where profile_id=pg_temp.sid(1);
+update public.teacher_catalogs set subjects=array['수학'] where profile_id=pg_temp.sid(1);
 set local role anon;
 select ok(public.inspect_independent_app_session_v1('vocab',(select (receipt->>'sessionId')::uuid from bridge_proof),repeat('k',43)) is null,
- 'central entitlement removal ends existing assistant access');
+ 'management team departure ends existing assistant access');
 reset role;
 select * from finish();
 rollback;
