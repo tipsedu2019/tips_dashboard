@@ -97,14 +97,21 @@ function RegistrationApplicationSection({
       data-registration-application-section={section}
       data-registration-state={contentDisabled ? "locked" : state.current ? "current" : "ready"}
       aria-label={stateLabel}
-      className="scroll-mt-[var(--registration-section-scroll-margin,13rem)] border-t py-4 lg:grid lg:grid-cols-[7rem_minmax(0,1fr)] lg:gap-6 lg:py-5"
+      className="scroll-mt-[var(--registration-section-scroll-margin,13rem)] border-t border-border/70 py-4 first:border-t-0 lg:grid lg:grid-cols-[7rem_minmax(0,1fr)] lg:gap-6 lg:py-5"
     >
       <header className="mb-3 lg:mb-0 lg:pt-0.5">
-        <h3 data-registration-section-heading tabIndex={-1} className="rounded-sm text-sm font-semibold outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+        <h3
+          data-registration-section-heading
+          tabIndex={-1}
+          className={`inline-flex items-center gap-1.5 rounded-sm text-sm font-semibold outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 ${
+            contentDisabled ? "text-muted-foreground" : state.current ? "text-primary" : "text-foreground"
+          }`}
+        >
+          {state.current && !contentDisabled ? <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary" /> : null}
           {SECTION_TITLES[section]}
         </h3>
       </header>
-      <div className="grid min-w-0 gap-3">
+      <div className={`grid min-w-0 gap-3 ${contentDisabled ? "opacity-70" : ""}`}>
         {notice}
         <div
           role="group"
@@ -155,7 +162,7 @@ export function RegistrationApplicationShell(props: RegistrationApplicationShell
 
   return (
     <div ref={shellRef} data-registration-application-mode={props.mode} className="group/registration-shell min-w-0 [&_select:disabled]:border-muted-foreground/20 [&_select:disabled]:bg-muted [&_select:disabled]:text-muted-foreground [&_select:disabled]:opacity-100">
-      <header ref={headerRef} className="sticky -top-6 z-20 group-data-[registration-compact-viewport=true]/registration-shell:static -mx-6 -mt-6 border-b bg-background px-6 pb-3 pt-4">
+      <header ref={headerRef} className="sticky -top-6 z-20 group-data-[registration-compact-viewport=true]/registration-shell:static -mx-6 -mt-6 border-b border-border/70 bg-background dark:bg-card px-6 pb-3 pt-4">
         <div className="flex min-w-0 items-center justify-between gap-3">
           <h2 className="min-w-0 break-words text-lg font-semibold [overflow-wrap:anywhere]">{props.studentName}</h2>
           <div className="flex items-center justify-end gap-2">

@@ -255,15 +255,15 @@ export function TeacherGoogleChatIdentityPanel({
         <Alert><AlertDescription>Google Workspace Directory 설정이 필요합니다.</AlertDescription></Alert>
       ) : null}
 
-      <div data-testid="teacher-google-chat-identity-mobile-list" className="grid gap-2 md:hidden">
-        {isLoading ? <Skeleton className="h-40 w-full" /> : snapshot?.identities.map((identity) => {
+      <div data-testid="teacher-google-chat-identity-mobile-list" className="grid gap-2.5 md:hidden">
+        {isLoading ? <Skeleton className="h-40 w-full rounded-[var(--radius-surface)]" /> : snapshot?.identities.map((identity) => {
           const pending = pendingProfileIds.includes(identity.profileId);
           const manualAvailable = manualFallbackProfileIds.includes(identity.profileId);
           return (
             <section
               key={identity.profileId}
               data-testid="teacher-google-chat-identity-mobile-card"
-              className="grid gap-3 rounded-lg border border-border/70 bg-background px-3 py-3"
+              className="grid gap-3 rounded-[var(--radius-surface)] border border-border/80 bg-background p-3.5 shadow-[var(--shadow-surface)]"
             >
               <IdentitySummary identity={identity} />
               <IdentityControls
@@ -310,9 +310,13 @@ export function TeacherGoogleChatIdentityPanel({
                         <div className="truncate text-xs text-muted-foreground">{identity.accountEmail}</div>
                       </div>
                     </TableCell>
-                    <TableCell className={settingsTableCellClass}>{identity.chatUserId ?? "미설정"}</TableCell>
-                    <TableCell className={settingsTableCellClass}>{getIdentityStatus(identity)}</TableCell>
-                    <TableCell className={settingsTableCellClass}>{formatSyncTime(identity.lastSyncAt)}</TableCell>
+                    <TableCell className={`${settingsTableCellClass} font-mono text-xs`}>{identity.chatUserId ?? "미설정"}</TableCell>
+                    <TableCell className={settingsTableCellClass}>
+                      <Badge variant={identity.verificationStatus === "verified" ? "secondary" : identity.lastSyncStatus === "provider_error" ? "destructive" : "outline"} className="rounded-md">
+                        {getIdentityStatus(identity)}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className={`${settingsTableCellClass} tabular-nums`}>{formatSyncTime(identity.lastSyncAt)}</TableCell>
                     <TableCell className={settingsTableCellClass}>
                       <IdentityControls
                         identity={identity}

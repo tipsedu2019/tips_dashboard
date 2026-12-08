@@ -368,7 +368,6 @@ export const RegistrationTrackDirectorSection = forwardRef<RegistrationTrackDire
         <span>상담 책임자</span>
         {canEdit ? (
           <RegistrationSelect
-            className="h-10"
             aria-label={`${track.subject} 상담 책임자 선택`}
             value={directorProfileId}
             placeholder="미지정"
@@ -390,7 +389,7 @@ export const RegistrationTrackDirectorSection = forwardRef<RegistrationTrackDire
             disabled={Boolean(manualDirectorConflictAttempt) || directorSelectorLocked || savingManual}
           />
         ) : (
-          <span className="flex h-10 items-center text-sm font-medium text-foreground">{track.directorName || "담당자 지정 필요"}</span>
+          <span className="flex h-9 items-center text-sm font-medium text-foreground">{track.directorName || "담당자 지정 필요"}</span>
         )}
       </Label>
       {directorCatalogStatus === "loading" ? (

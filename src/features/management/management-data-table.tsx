@@ -2170,7 +2170,7 @@ const ManagementDataTableContent = memo(function ManagementDataTableContent({
             value={columnSearchQuery} onChange={(event) => setColumnSearchQuery(event.target.value)}
             aria-label="컬럼 검색" placeholder="컬럼 검색" className="h-9 bg-muted/40 pl-9 pr-9 text-[13px] shadow-none max-sm:h-11"
           />
-          {columnSearchQuery ? <Button type="button" variant="ghost" size="icon" className="absolute right-0.5 top-1/2 size-8 -translate-y-1/2" aria-label="컬럼 검색 지우기" onClick={() => setColumnSearchQuery("")}><X className="size-3.5" /></Button> : null}
+          {columnSearchQuery ? <Button type="button" variant="ghost" size="icon" className="absolute right-0.5 top-1/2 size-8 -translate-y-1/2 max-sm:size-11" aria-label="컬럼 검색 지우기" onClick={() => setColumnSearchQuery("")}><X className="size-3.5" /></Button> : null}
         </div>
         <div className="grid grid-cols-[minmax(0,1fr)_4.25rem_4.5rem] gap-2 px-1 text-[11px] text-muted-foreground" aria-hidden="true">
           <span>표시 · 이름</span><span className="text-center">너비 (px)</span><span className="text-center">순서</span>
@@ -2223,19 +2223,19 @@ const ManagementDataTableContent = memo(function ManagementDataTableContent({
   const createControl = (
     <Button
       variant={hasCreateAction ? "default" : "outline"}
-      size="sm"
-      className="h-9 shrink-0"
+      size="form"
+      className="shrink-0"
       onClick={actions.onCreate}
       disabled={!hasCreateAction}
     >
-      <Plus className="mr-2 size-4" />
+      <Plus className="size-4" />
       {createLabel}
     </Button>
   );
 
   const resetControl = hasActiveFilters ? (
-    <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={resetFilters}>
-      <X className="mr-1.5 size-3.5" />
+    <Button variant="ghost" size="sm" className="h-9 px-2.5 text-xs text-muted-foreground hover:text-foreground" onClick={resetFilters}>
+      <X className="size-3.5" />
       조건 초기화
     </Button>
   ) : null;
@@ -2477,7 +2477,7 @@ const ManagementDataTableContent = memo(function ManagementDataTableContent({
     <div className={DATA_TABLE_MOBILE_LIST_CLASS_NAME} aria-label={`${emptyLabel} 모바일 목록`}>
       {showInitialLoading ? (
         Array.from({ length: 5 }).map((_, index) => (
-          <div key={`class-mobile-loading-${index}`} className="rounded-lg border border-border/70 bg-background p-3">
+          <div key={`class-mobile-loading-${index}`} className="rounded-[var(--radius-surface)] border border-border/70 bg-background p-3.5">
             <Skeleton className="h-5 w-36" />
             <Skeleton className="mt-3 h-4 w-64" />
             <Skeleton className="mt-3 h-16 w-full" />
@@ -2551,18 +2551,18 @@ const ManagementDataTableContent = memo(function ManagementDataTableContent({
           );
         })
       ) : suppressEmptyState ? null : (
-        <div className="rounded-lg border border-border/70 bg-background px-3 py-8 text-center">
+        <div className="rounded-[var(--radius-surface)] border border-border/70 bg-background px-4 py-10 text-center">
           <span className="text-sm font-medium text-muted-foreground">{emptyStateTitle}</span>
           {hasActiveFilters ? (
             <div className="mt-3">
-              <Button type="button" variant="outline" size="sm" className="h-8" onClick={resetFilters}>
+              <Button type="button" variant="outline" size="form" onClick={resetFilters}>
                 조건 초기화
               </Button>
             </div>
           ) : hasCreateAction ? (
             <div className="mt-3">
-              <Button type="button" size="sm" className="h-8" onClick={actions.onCreate}>
-                <Plus className="mr-1.5 size-3.5" />
+              <Button type="button" size="form" onClick={actions.onCreate}>
+                <Plus className="size-4" />
                 {createLabel}
               </Button>
             </div>
@@ -2576,7 +2576,7 @@ const ManagementDataTableContent = memo(function ManagementDataTableContent({
     <div className={DATA_TABLE_MOBILE_LIST_CLASS_NAME} aria-label={`${emptyLabel} 모바일 학생 목록`}>
       {showInitialLoading ? (
         Array.from({ length: 5 }).map((_, index) => (
-          <div key={`student-mobile-loading-${index}`} className="rounded-lg border border-border/70 bg-background p-3">
+          <div key={`student-mobile-loading-${index}`} className="rounded-[var(--radius-surface)] border border-border/70 bg-background p-3.5">
             <Skeleton className="h-5 w-32" />
             <Skeleton className="mt-3 h-4 w-48" />
             <Skeleton className="mt-3 h-16 w-full" />
@@ -2645,18 +2645,18 @@ const ManagementDataTableContent = memo(function ManagementDataTableContent({
           );
         })
       ) : suppressEmptyState ? null : (
-        <div className="rounded-lg border border-border/70 bg-background px-3 py-8 text-center">
+        <div className="rounded-[var(--radius-surface)] border border-border/70 bg-background px-4 py-10 text-center">
           <span className="text-sm font-medium text-muted-foreground">{emptyStateTitle}</span>
           {hasActiveFilters ? (
             <div className="mt-3">
-              <Button type="button" variant="outline" size="sm" className="h-8" onClick={resetFilters}>
+              <Button type="button" variant="outline" size="form" onClick={resetFilters}>
                 조건 초기화
               </Button>
             </div>
           ) : hasCreateAction ? (
             <div className="mt-3">
-              <Button type="button" size="sm" className="h-8" onClick={actions.onCreate}>
-                <Plus className="mr-1.5 size-3.5" />
+              <Button type="button" size="form" onClick={actions.onCreate}>
+                <Plus className="size-4" />
                 {createLabel}
               </Button>
             </div>
@@ -2968,12 +2968,12 @@ const ManagementDataTableContent = memo(function ManagementDataTableContent({
                   <div className="mx-auto flex max-w-xl flex-wrap items-center justify-center gap-2 text-center">
                     <span className="text-sm font-medium text-muted-foreground">{emptyStateTitle}</span>
                     {hasActiveFilters ? (
-                      <Button type="button" variant="outline" size="sm" className="h-8" onClick={resetFilters}>
+                      <Button type="button" variant="outline" size="sm" onClick={resetFilters}>
                         조건 초기화
                       </Button>
                     ) : hasCreateAction ? (
-                      <Button type="button" size="sm" className="h-8" onClick={actions.onCreate}>
-                        <Plus className="mr-1.5 size-3.5" />
+                      <Button type="button" size="sm" onClick={actions.onCreate}>
+                        <Plus className="size-3.5" />
                         {createLabel}
                       </Button>
                     ) : null}

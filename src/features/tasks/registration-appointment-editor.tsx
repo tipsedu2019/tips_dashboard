@@ -877,7 +877,7 @@ export function RegistrationAppointmentEditor({
                   aria-label={`${appointmentParticipantSubjectLabel} 예약 장소 ${option}`}
                   aria-pressed={selectedPlace === option}
                   variant={selectedPlace === option ? "default" : "outline"}
-                  className="h-10"
+                  className="h-9"
                   onClick={() => {
                     if (readOnly) return
                     setValidationError("")

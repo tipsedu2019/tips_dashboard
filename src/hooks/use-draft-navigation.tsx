@@ -33,6 +33,7 @@ export function useDraftNavigation({ dirty, description = "변경사항을 버�
   const confirmation = (
     <Dialog open={confirmationOpen && dirty} onOpenChange={(open) => { if (!open) cancel(); }}>
       <DialogContent
+        role="alertdialog"
         data-testid="draft-navigation-confirm-dialog"
         layer="nested"
         className="sm:max-w-md"
@@ -54,9 +55,9 @@ export function useDraftNavigation({ dirty, description = "변경사항을 버�
           <DialogTitle>저장하지 않은 변경사항</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
-        <DialogFooter>
-          <Button type="button" variant="outline" onClick={cancel}>계속 편집</Button>
-          <Button type="button" variant="destructive" onClick={() => {
+        <DialogFooter className="border-t border-border/70 pt-4">
+          <Button type="button" variant="outline" size="form" onClick={cancel}>계속 편집</Button>
+          <Button type="button" variant="destructive" size="form" onClick={() => {
             confirmedRef.current = true;
             setConfirmationOpen(false);
           }}>{confirmLabel}</Button>

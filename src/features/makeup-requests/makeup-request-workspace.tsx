@@ -312,7 +312,7 @@ function FieldClearButton({
       variant="ghost"
       size="icon"
       className={[
-        "absolute right-8 top-1/2 z-10 size-6 -translate-y-1/2 rounded-full bg-background/90",
+        "absolute right-8 top-1/2 z-10 size-6 -translate-y-1/2 rounded-full bg-transparent hover:bg-muted",
         className,
       ].filter(Boolean).join(" ")}
       disabled={disabled}
@@ -841,17 +841,17 @@ function MakeupRequestDetailCard({
   if (variant === "detail") {
     return (
       <section className="grid gap-4" aria-label="휴보강 상세 신청서">
-        <div className="grid gap-3 rounded-md border p-3">
+        <div className="grid gap-3.5 rounded-[var(--radius-surface)] border border-border/75 bg-muted/15 p-4">
           <div className="flex min-w-0 items-start justify-between gap-3">
             <div className="min-w-0">
-              <h3 className="truncate text-lg font-semibold">{title}</h3>
-              {subtitle ? <p className="mt-1 truncate text-xs text-muted-foreground">{subtitle}</p> : null}
+              <h3 className="break-words text-lg font-semibold [overflow-wrap:anywhere]">{title}</h3>
+              {subtitle ? <p className="mt-1 break-words text-xs text-muted-foreground">{subtitle}</p> : null}
             </div>
             <Badge variant={STATUS_BADGE_VARIANT[request.status]} className="shrink-0">
               {getStatusLabel(request.status)}
             </Badge>
           </div>
-          <dl className="grid gap-3 text-sm md:grid-cols-2">
+          <dl className="grid gap-3 border-t border-border/60 pt-3 text-sm tabular-nums md:grid-cols-2">
             {!commonRead && <MakeupDetailInfo label="사유" value={request.reason || "-"} />}
             <MakeupDetailInfo label="휴강일" value={request.cancelDate || "-"} />
             <MakeupDetailInfo label="보강일시" value={formatRequestSlotsTime(request)} />
@@ -859,12 +859,12 @@ function MakeupRequestDetailCard({
           </dl>
         </div>
 
-        <details className="group rounded-md border">
-          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-3 text-sm font-semibold [&::-webkit-details-marker]:hidden">
+        <details className="group rounded-md border border-border/75 bg-muted/20">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-semibold [&::-webkit-details-marker]:hidden">
             <span>신청 · 처리 · 결재</span>
-            <ChevronRight className="size-4 text-muted-foreground transition-transform group-open:rotate-90" aria-hidden="true" />
+            <ChevronRight className="size-4 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none" aria-hidden="true" />
           </summary>
-          <dl className="grid gap-3 border-t px-3 py-3 text-sm md:grid-cols-2">
+          <dl className="grid gap-3 border-t border-border/70 px-4 py-3 text-sm tabular-nums md:grid-cols-2">
             <MakeupDetailInfo label="신청자" value={request.requesterLabel || "-"} />
             <MakeupDetailInfo label="상신일시" value={formatRequestEventDateTime(request, ["submitted", "resubmitted"], request.createdAt)} />
             <MakeupDetailInfo label="보완요청일시" value={formatRequestEventDateTime(request, ["revision_requested"])} />
@@ -879,22 +879,24 @@ function MakeupRequestDetailCard({
           </dl>
         </details>
 
-        <MakeupRequestActionControls
-          request={request}
-          data={data}
-          currentUserId={currentUserId}
-          canManage={canManage}
-          saving={saving}
-          onEditForRevision={onEditForRevision}
-          onSchedulePendingMakeup={onSchedulePendingMakeup}
-          onApprove={onApprove}
-          onRequestRevision={onRequestRevision}
-          onReject={onReject}
-          onRequestRefund={onRequestRefund}
-          onCompleteRefund={onCompleteRefund}
-          onFinalCancel={onFinalCancel}
-          align="start"
-        />
+        <div className="border-t border-border/70 pt-3">
+          <MakeupRequestActionControls
+            request={request}
+            data={data}
+            currentUserId={currentUserId}
+            canManage={canManage}
+            saving={saving}
+            onEditForRevision={onEditForRevision}
+            onSchedulePendingMakeup={onSchedulePendingMakeup}
+            onApprove={onApprove}
+            onRequestRevision={onRequestRevision}
+            onReject={onReject}
+            onRequestRefund={onRequestRefund}
+            onCompleteRefund={onCompleteRefund}
+            onFinalCancel={onFinalCancel}
+            align="start"
+          />
+        </div>
       </section>
     )
   }
@@ -915,7 +917,7 @@ function MakeupRequestDetailCard({
             aria-label="휴보강 신청 상세 열기"
             onClick={onOpenDetail}
             onKeyDown={(event) => handleOpenKeyDown(event, onOpenDetail)}
-            className="min-w-0 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="w-full min-w-0 rounded-md text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
             {headerText}
           </button>
@@ -931,8 +933,8 @@ function MakeupRequestDetailCard({
           const value = getMakeupRequestCardValue(request, column.columnKey)
           return (
             <div key={column.columnKey} className="min-w-0">
-              <div className="text-[11px] font-medium text-muted-foreground">{column.label}</div>
-              <div className="mt-1 min-w-0 whitespace-pre-wrap break-words text-sm">{value}</div>
+              <div className="text-xs font-medium text-muted-foreground">{column.label}</div>
+              <div className="mt-1 min-w-0 whitespace-pre-wrap break-words text-sm tabular-nums">{value}</div>
             </div>
           )
         })}
@@ -984,18 +986,23 @@ function MakeupRequestCardList({
 }) {
   if (loading) {
     return (
-      <div className="grid gap-2 md:hidden" role="list" aria-label="휴보강 신청 카드목록">
-        <div className="rounded-lg border px-4 py-10 text-center text-sm text-muted-foreground">
-          불러오는 중입니다.
-        </div>
+      <div className="grid gap-2.5 md:hidden" role="list" aria-label="휴보강 신청 카드목록">
+        <span className="sr-only">불러오는 중입니다.</span>
+        {[0, 1, 2].map((index) => (
+          <div key={index} className="grid gap-2.5 rounded-[var(--radius-surface)] border border-border/75 bg-background p-4 shadow-[var(--shadow-surface)]">
+            <Skeleton className="h-4 w-36" />
+            <Skeleton className="h-3.5 w-24" />
+            <Skeleton className="h-3.5 w-48" />
+          </div>
+        ))}
       </div>
     )
   }
 
   if (requests.length === 0) {
     return (
-      <div className="grid gap-2 md:hidden" role="list" aria-label="휴보강 신청 카드목록">
-        <div className="rounded-lg border px-4 py-10 text-center text-sm text-muted-foreground">
+      <div className="grid gap-2.5 md:hidden" role="list" aria-label="휴보강 신청 카드목록">
+        <div className="rounded-[var(--radius-surface)] border border-border/80 bg-background px-4 py-10 text-center text-sm text-muted-foreground shadow-[var(--shadow-surface)]">
           {emptyLabel}
         </div>
       </div>
@@ -1132,9 +1139,9 @@ function MakeupRequestFilterSelect({
   const selectedLabel = value === "all" ? allLabel : options.find(option => option.value === value)?.label || "선택됨"
   return (
     <div className={DATA_TABLE_FILTER_FIELD_CLASS_NAME}>
-    <Label htmlFor={id} className="text-xs text-muted-foreground">{label}</Label>
+    <Label htmlFor={id} className="text-xs font-medium text-muted-foreground">{label}</Label>
     <Select value={value} onValueChange={onChange}>
-      <SelectTrigger id={id} aria-label={ariaLabel} className="w-full bg-background">
+      <SelectTrigger id={id} aria-label={ariaLabel} className="w-full">
         <SelectValue>{selectedLabel}</SelectValue>
       </SelectTrigger>
       <SelectContent>
@@ -1381,7 +1388,7 @@ function MakeupRequestDataTable({
               <div className="grid gap-2.5 p-4" role="status" aria-live="polite">
                 <span className="sr-only">불러오는 중입니다.</span>
                 {[0, 1, 2].map((index) => (
-                  <div key={index} className="grid grid-cols-4 items-center gap-3 rounded-lg border border-border/50 bg-background/60 px-3 py-3">
+                  <div key={index} className="grid grid-cols-4 items-center gap-3 rounded-[var(--radius-surface)] border border-border/50 bg-background/60 px-3 py-3">
                     <Skeleton className="h-4 w-20" />
                     <Skeleton className="h-4 w-44" />
                     <Skeleton className="h-4 w-24" />
@@ -1945,7 +1952,7 @@ function MakeupRequestFormFields({ bindings, owner }: { bindings: MakeupRequestF
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className="self-end justify-self-end"
+                          className="size-8 self-end justify-self-end text-muted-foreground hover:text-destructive"
                           onClick={() => removeMakeupSlot(slot.id || "")}
                           disabled={input.makeupSlots.length <= 1}
                           aria-label={`보강일시 ${index + 1} 삭제`}
@@ -2860,13 +2867,17 @@ function MakeupRequestWorkspaceContent({ actorScope }: { actorScope: string }) {
             }}
             onCloseButtonClick={closeRequestDialog}
             footer={<>
-              {dialogError || error ? <div id="makeup-submit-feedback" role="alert" tabIndex={0} className="max-h-20 overflow-y-auto break-words text-sm text-destructive">{dialogError || error}</div> : null}
+              {dialogError || error ? (
+                <Alert id="makeup-submit-feedback" variant="destructive" tabIndex={0} className="max-h-24 overflow-y-auto">
+                  <AlertDescription className="break-words">{dialogError || error}</AlertDescription>
+                </Alert>
+              ) : null}
               <div className="flex flex-wrap justify-end gap-2" aria-busy={saving}>
-                {error ? <Button type="button" variant="outline" onClick={() => { schedulePlanLoadCacheRef.current?.reset(); setFormCatalogReady(false); setError(""); setFormCatalogAttempt(attempt => attempt + 1) }} disabled={saving}>기준정보 다시 불러오기</Button> : null}
-                <Button type="button" variant="outline" className="h-11 sm:h-9" onClick={closeRequestDialog} disabled={saving}>
+                {error ? <Button type="button" variant="outline" size="form" onClick={() => { schedulePlanLoadCacheRef.current?.reset(); setFormCatalogReady(false); setError(""); setFormCatalogAttempt(attempt => attempt + 1) }} disabled={saving}>기준정보 다시 불러오기</Button> : null}
+                <Button type="button" variant="outline" size="form" onClick={closeRequestDialog} disabled={saving}>
                   저장하지 않고 닫기
                 </Button>
-                <Button type="button" className="h-11 sm:h-9" onClick={() => void handleSubmit()} disabled={saving || loading || !canSubmitRequest} aria-describedby={dialogError || error ? "makeup-submit-feedback" : undefined}>
+                <Button type="button" size="form" onClick={() => void handleSubmit()} disabled={saving || loading || !canSubmitRequest} aria-describedby={dialogError || error ? "makeup-submit-feedback" : undefined}>
                   <Send className="size-4" aria-hidden="true" />
                   {editingRequestId ? "재상신" : "상신"}
                 </Button>
@@ -2926,8 +2937,8 @@ function MakeupRequestWorkspaceContent({ actorScope }: { actorScope: string }) {
           closeDetailRequest()
         }
       }}>
-        <DialogContent className="max-h-[calc(100dvh-1rem)] overflow-y-auto sm:max-h-[92vh] sm:max-w-3xl">
-          <DialogHeader>
+        <DialogContent restoreFocusToOpener className="max-h-[calc(100dvh-1rem)] overflow-y-auto sm:max-h-[92vh] sm:max-w-3xl">
+          <DialogHeader className="border-b border-border/70 pb-3">
             <DialogTitle>휴보강 상세</DialogTitle>
             <DialogDescription className="sr-only">
               선택한 휴보강 신청의 결재 상태와 처리 내용을 확인합니다.
@@ -2970,30 +2981,30 @@ function MakeupRequestWorkspaceContent({ actorScope }: { actorScope: string }) {
       <Dialog open={Boolean(approvalRequest)} onOpenChange={(open) => {
         if (!open) closeApprovalDialog()
       }}>
-        <DialogContent className="max-h-[calc(100dvh-1rem)] overflow-y-auto sm:max-w-md">
-          <DialogHeader>
+        <DialogContent restoreFocusToOpener className="max-h-[calc(100dvh-1rem)] overflow-y-auto sm:max-w-md">
+          <DialogHeader className="border-b border-border/70 pb-3">
             <DialogTitle>승인 메모</DialogTitle>
             <DialogDescription>
-              승인하면 신청한 수업일정이 반영됩니다.
+              {approvalRequest?.className ? `${approvalRequest.className} · ` : ""}승인하면 신청한 수업일정이 반영됩니다.
             </DialogDescription>
           </DialogHeader>
-          {dialogError ? <div role="alert" className="text-sm text-destructive">{dialogError}</div> : null}
-          <div className="grid gap-2">
-            <Label htmlFor="makeup-approval-note">승인 메모</Label>
+          {dialogError ? <Alert variant="destructive"><AlertDescription>{dialogError}</AlertDescription></Alert> : null}
+          <div className="grid gap-1.5">
+            <Label htmlFor="makeup-approval-note">승인 메모 <span aria-hidden="true" className="text-destructive">*</span><span className="sr-only">필수 입력</span></Label>
             <Textarea
               id="makeup-approval-note"
               disabled={saving}
               value={approvalNote}
               onChange={(event) => setApprovalNote(event.target.value)}
-              placeholder={approvalRequest?.className || "승인 메모 입력"}
+              placeholder="승인 메모를 입력해 주세요."
               rows={3}
             />
           </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={closeApprovalDialog} disabled={saving}>
+          <DialogFooter className="border-t border-border/70 pt-3">
+            <Button type="button" variant="outline" size="form" onClick={closeApprovalDialog} disabled={saving}>
               닫기
             </Button>
-            <Button type="button" onClick={() => void handleApproveWithNote()} disabled={saving || !approvalRequest?.canDecideSubject || !approvalNote.trim()}>
+            <Button type="button" size="form" onClick={() => void handleApproveWithNote()} disabled={saving || !approvalRequest?.canDecideSubject || !approvalNote.trim()}>
               <Check className="size-4" aria-hidden="true" />
               승인 처리
             </Button>
@@ -3004,16 +3015,19 @@ function MakeupRequestWorkspaceContent({ actorScope }: { actorScope: string }) {
       <Dialog open={Boolean(actionNoteRequest)} onOpenChange={(open) => {
         if (!open) closeActionNoteDialog()
       }}>
-        <DialogContent className="max-h-[calc(100dvh-1rem)] overflow-y-auto sm:max-w-md">
-          <DialogHeader>
+        <DialogContent restoreFocusToOpener className="max-h-[calc(100dvh-1rem)] overflow-y-auto sm:max-w-md">
+          <DialogHeader className="border-b border-border/70 pb-3">
             <DialogTitle>{actionNoteConfig.title}</DialogTitle>
             <DialogDescription>
-              {actionNoteConfig.description}
+              {actionNoteRequest?.request.className ? `${actionNoteRequest.request.className} · ` : ""}{actionNoteConfig.description}
             </DialogDescription>
           </DialogHeader>
-          {dialogError ? <div role="alert" className="text-sm text-destructive">{dialogError}</div> : null}
-          <div className="grid gap-2">
-            <Label htmlFor="makeup-action-note">{actionNoteConfig.label}</Label>
+          {dialogError ? <Alert variant="destructive"><AlertDescription>{dialogError}</AlertDescription></Alert> : null}
+          <div className="grid gap-1.5">
+            <Label htmlFor="makeup-action-note">
+              {actionNoteConfig.label}
+              {actionNoteConfig.required !== false ? <><span aria-hidden="true" className="text-destructive"> *</span><span className="sr-only">필수 입력</span></> : null}
+            </Label>
             <Textarea
               id="makeup-action-note"
               disabled={saving}
@@ -3023,11 +3037,17 @@ function MakeupRequestWorkspaceContent({ actorScope }: { actorScope: string }) {
               rows={3}
             />
           </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={closeActionNoteDialog} disabled={saving}>
+          <DialogFooter className="border-t border-border/70 pt-3">
+            <Button type="button" variant="outline" size="form" onClick={closeActionNoteDialog} disabled={saving}>
               닫기
             </Button>
-            <Button type="button" onClick={() => void handleSubmitActionNote()} disabled={saving || !actionNoteRequest || !actionNote.trim()}>
+            <Button
+              type="button"
+              size="form"
+              variant={actionNoteRequest?.kind === "reject" ? "destructive" : "default"}
+              onClick={() => void handleSubmitActionNote()}
+              disabled={saving || !actionNoteRequest || (actionNoteConfig.required !== false && !actionNote.trim())}
+            >
               {actionNoteConfig.submitLabel}
             </Button>
           </DialogFooter>
@@ -3037,30 +3057,30 @@ function MakeupRequestWorkspaceContent({ actorScope }: { actorScope: string }) {
       <Dialog open={Boolean(finalCancelRequest)} onOpenChange={(open) => {
         if (!open) closeFinalCancelDialog()
       }}>
-        <DialogContent className="max-h-[calc(100dvh-1rem)] overflow-y-auto sm:max-w-md">
-          <DialogHeader>
+        <DialogContent restoreFocusToOpener className="max-h-[calc(100dvh-1rem)] overflow-y-auto sm:max-w-md">
+          <DialogHeader className="border-b border-border/70 pb-3">
             <DialogTitle>승인 취소</DialogTitle>
             <DialogDescription>
-              수업일정과 캘린더 반영을 되돌립니다.
+              {finalCancelRequest?.className ? `${finalCancelRequest.className} · ` : ""}수업일정과 캘린더 반영을 되돌립니다.
             </DialogDescription>
           </DialogHeader>
-          {dialogError ? <div role="alert" className="text-sm text-destructive">{dialogError}</div> : null}
-          <div className="grid gap-2">
+          {dialogError ? <Alert variant="destructive"><AlertDescription>{dialogError}</AlertDescription></Alert> : null}
+          <div className="grid gap-1.5">
             <Label htmlFor="makeup-final-cancel-note">취소 메모</Label>
             <Textarea
               id="makeup-final-cancel-note"
               disabled={saving}
               value={finalCancelNote}
               onChange={(event) => setFinalCancelNote(event.target.value)}
-              placeholder={finalCancelRequest?.className || "필요 시 메모"}
+              placeholder="취소 사유를 입력해 주세요. (선택)"
               rows={3}
             />
           </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={closeFinalCancelDialog} disabled={saving}>
+          <DialogFooter className="border-t border-border/70 pt-3">
+            <Button type="button" variant="outline" size="form" onClick={closeFinalCancelDialog} disabled={saving}>
               닫기
             </Button>
-            <Button type="button" variant="destructive" onClick={() => void handleFinalCancel()} disabled={saving || !finalCancelRequest}>
+            <Button type="button" variant="destructive" size="form" onClick={() => void handleFinalCancel()} disabled={saving || !finalCancelRequest}>
               <RotateCcw className="size-4" aria-hidden="true" />
               승인 취소
             </Button>

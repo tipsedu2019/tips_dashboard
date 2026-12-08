@@ -36,7 +36,7 @@ export function DataTableSelectionActions({ count, label, onClear, disabled, chi
 }) {
   return (
     <div data-slot="data-table-selection-actions" role="group" aria-label={label}
-      className="flex h-full min-w-0 flex-1 items-center gap-1 rounded-[var(--radius-control)] bg-secondary pl-3 text-secondary-foreground">
+      className="flex h-full min-w-0 flex-1 items-center gap-1 rounded-[var(--radius-control)] bg-secondary pl-3 pr-1 text-secondary-foreground">
       <span role="status" className="mr-auto whitespace-nowrap text-sm font-medium tabular-nums text-primary">{count.toLocaleString("ko-KR")}건 선택</span>
       {children}
       <Button type="button" variant="ghost" size="icon" onClick={onClear} disabled={disabled} aria-label="선택 해제" title="선택 해제">

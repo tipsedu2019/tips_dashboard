@@ -30,10 +30,10 @@ function subscribeToClientReady() {
 
 function AdminShellLoadingState() {
   return (
-    <div className="min-h-[100dvh] bg-background text-foreground">
+    <div className="min-h-[100dvh] bg-[var(--workspace-background)] text-foreground">
       <span className="sr-only">관리자 화면을 준비하고 있습니다.</span>
       <div className="grid min-h-[100dvh] grid-cols-1 md:grid-cols-[16rem_1fr]">
-        <aside className="hidden min-h-[100dvh] border-r bg-muted/20 px-4 py-5 md:flex md:flex-col">
+        <aside className="hidden min-h-[100dvh] border-r border-sidebar-border bg-sidebar px-4 py-5 md:flex md:flex-col">
           <div className="flex items-center gap-3">
             <Skeleton className="size-9 rounded-lg" />
             <div className="grid flex-1 gap-2">
@@ -82,7 +82,7 @@ function AdminShellLoadingState() {
               <Skeleton className="h-7 w-40" />
               <Skeleton className="h-4 w-52" />
             </div>
-            <div className="grid gap-3 rounded-lg border bg-background p-3">
+            <div className="grid gap-3 rounded-[var(--radius-surface)] border border-border/80 bg-background p-3 shadow-[var(--shadow-surface)]">
               <Skeleton className="h-10 w-full rounded-md" />
               <div className="grid gap-2 sm:grid-cols-3">
                 <Skeleton className="h-9 rounded-md" />
@@ -90,7 +90,7 @@ function AdminShellLoadingState() {
                 <Skeleton className="h-9 rounded-md" />
               </div>
             </div>
-            <div className="overflow-hidden rounded-lg border bg-background">
+            <div className="overflow-hidden rounded-[var(--radius-surface)] border border-border/80 bg-background shadow-[var(--shadow-surface)]">
               <div className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_96px] gap-3 border-b px-4 py-3">
                 <Skeleton className="h-4 w-32" />
                 <Skeleton className="h-4 w-20" />

@@ -1447,7 +1447,7 @@ export function NotificationControlPanel({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold tracking-tight">{activeSection === "customer" ? "등록 고객 안내" : `${getWorkflowLabel(activeWorkflow)} 알림`}</h2>
-        {activeSection !== "customer" ? <Button type="button" variant="outline" className="min-h-10" disabled={saving} onClick={() => changeSection("connections")}><MessageSquareText aria-hidden="true" />수신 채팅방</Button> : null}
+        {activeSection !== "customer" ? <Button type="button" variant="outline" size="form" disabled={saving} onClick={() => changeSection("connections")}><MessageSquareText aria-hidden="true" />수신 채팅방</Button> : null}
       </div>
       <TabsList className="h-auto w-fit max-w-full justify-start" aria-label="알림 채널">
         <TabsTrigger value="rules" data-notification-channel="rules" className="min-h-9 px-3">직원 알림 · Google Chat</TabsTrigger>
@@ -1483,13 +1483,13 @@ export function NotificationControlPanel({
 
   const panelBody = loading ? (
     <div className="flex min-h-56 items-center justify-center gap-2 text-sm text-muted-foreground">
-      <Loader2 className="animate-spin" /> 알림 설정을 불러오는 중입니다.
+      <Loader2 className="animate-spin motion-reduce:animate-none" /> 알림 설정을 불러오는 중입니다.
     </div>
   ) : !snapshot || !draft ? (
-    <div className="flex min-h-56 flex-col items-center justify-center gap-3 rounded-xl border border-dashed p-6 text-center">
-      <AlertTriangle className="text-amber-600" />
+    <div className="flex min-h-56 flex-col items-center justify-center gap-3 rounded-[var(--radius-surface)] border border-dashed border-border/80 bg-background p-6 text-center">
+      <AlertTriangle className="text-amber-600 dark:text-amber-400" />
       <p className="text-sm">{message ?? "알림 설정을 불러오지 못했습니다."}</p>
-      <Button type="button" variant="outline" onClick={() => setLoadAttempt((value) => value + 1)}>
+      <Button type="button" variant="outline" size="form" onClick={() => setLoadAttempt((value) => value + 1)}>
         다시 불러오기
       </Button>
     </div>
@@ -1497,18 +1497,18 @@ export function NotificationControlPanel({
     <div className="space-y-4">
 
       {message ? (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
+        <div className="rounded-[var(--radius-surface)] border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
           {message}
         </div>
       ) : null}
       {mentionErrors._load ? (
-        <div role="alert" className="rounded-lg border border-border bg-muted px-3 py-2 text-sm">
+        <div role="alert" className="rounded-[var(--radius-surface)] border border-border/80 bg-muted px-3.5 py-2.5 text-sm">
           {mentionErrors._load}
         </div>
       ) : null}
 
       {mentionConflict ? (
-        <div role="alert" className="space-y-3 rounded-lg border bg-muted/40 p-4">
+        <div role="alert" className="space-y-3 rounded-[var(--radius-surface)] border border-border/80 bg-muted/40 p-4">
           <p className="text-sm font-semibold">담당자 멘션 변경을 확인해 주세요.</p>
           <ul className="space-y-1 text-xs text-muted-foreground">
             {Object.keys(mentionChanges.mentionPatch).map((ruleId) => <li key={ruleId}>{editableRules.find((rule) => rule.id === ruleId)?.eventLabel ?? "알림"} · 최신 {mentionConflict.get(ruleId)?.mentionEnabled ? "켜짐" : "꺼짐"} / 내 변경 {mentionDraft.get(ruleId) ? "켜짐" : "꺼짐"}</li>)}
@@ -1621,8 +1621,8 @@ export function NotificationControlPanel({
           {statusText ? (
             <span className="inline-flex items-center gap-1.5">
               {savePhase === "saving" || savePhase === "reconciling"
-                ? <Loader2 className="size-4 animate-spin" />
-                : <Check className="size-4 text-emerald-600" />}
+                ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
+                : <Check className="size-4 text-emerald-600 dark:text-emerald-400" />}
               {statusText}
             </span>
           ) : dirty ? "저장하지 않은 변경사항이 있습니다." : "변경사항이 없습니다."}
@@ -1734,6 +1734,7 @@ export function NotificationControlPanel({
         }}
       >
         <DialogContent
+          layer="nested"
           showCloseButton={!saving}
           onEscapeKeyDown={(event) => {
             if (saving) event.preventDefault()
@@ -1748,16 +1749,17 @@ export function NotificationControlPanel({
               현재 편집 중인 변경사항은 사라집니다. 서버에 저장된 최신 설정으로 다시 시작합니다.
             </DialogDescription>
           </DialogHeader>
-          <DialogFooter>
+          <DialogFooter className="border-t border-border/70 pt-4">
             <Button
               type="button"
-              variant="ghost"
+              variant="outline"
+              size="form"
               disabled={saving}
               onClick={() => setLatestSnapshotConfirmationOpen(false)}
             >
               계속 편집
             </Button>
-            <Button type="button" disabled={saving} onClick={acceptLatestSnapshot}>
+            <Button type="button" size="form" disabled={saving} onClick={acceptLatestSnapshot}>
               최신 설정 적용
             </Button>
           </DialogFooter>
@@ -1770,6 +1772,7 @@ export function NotificationControlPanel({
         }}
       >
         <DialogContent
+          layer="nested"
           showCloseButton={connectionBusyKey === null}
           onEscapeKeyDown={(event) => {
             if (connectionBusyKey !== null) event.preventDefault()
@@ -1790,10 +1793,11 @@ export function NotificationControlPanel({
                 : "알림 규칙과 전달 이력은 유지되며, 새 Google Chat 전달만 연결 복구 전까지 중단됩니다."}
             </DialogDescription>
           </DialogHeader>
-          <DialogFooter>
+          <DialogFooter className="border-t border-border/70 pt-4">
             <Button
               type="button"
-              variant="ghost"
+              variant="outline"
+              size="form"
               disabled={connectionBusyKey !== null}
               onClick={() => setPendingConnectionAction(null)}
             >
@@ -1801,6 +1805,7 @@ export function NotificationControlPanel({
             </Button>
             <Button
               type="button"
+              size="form"
               variant={pendingConnectionAction?.action === "disconnect" ? "destructive" : "default"}
               disabled={!pendingConnectionAction || connectionBusyKey !== null}
               onClick={async () => {
@@ -1810,7 +1815,7 @@ export function NotificationControlPanel({
                 if (succeeded) setPendingConnectionAction(null)
               }}
             >
-              {connectionBusyKey !== null ? <Loader2 className="animate-spin" /> : null}
+              {connectionBusyKey !== null ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : null}
               {pendingConnectionAction?.action === "verify" ? "테스트 메시지 보내기" : "연결 해제"}
             </Button>
           </DialogFooter>

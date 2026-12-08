@@ -334,7 +334,7 @@ export function TimetablePlanPicker({ planId, snapshot, onChange, onRefresh, req
                     {recovering ? <p role="status" className="text-sm">저장 결과를 확인하지 못했습니다. 입력을 바꾸어도 먼저 원래 요청을 확인합니다.</p> : null}
                     {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
                     {lifecycleBlocked ? <p role="status" className="text-sm">{targetPlan?.name}{' · '}{!lifecycleReady || !targetPlan ? '대상의 최신 상태를 확인할 수 없습니다. 닫은 뒤 다시 시도해 주세요.' : targetPlan.state === 'archived' ? '이미 삭제된 프리셋입니다.' : '이미 복구된 프리셋입니다.'}</p> : null}
-                    <DialogFooter><Button type="button" variant="outline" disabled={busy} onClick={close}>취소</Button>{!lifecycleBlocked ? <Button disabled={busy || (disabled && !recovering)}>{busy ? '저장 중…' : recovering ? '원래 요청 재시도' : '저장'}</Button> : null}</DialogFooter>
+                    <DialogFooter className="border-t border-border/70 pt-3"><Button type="button" variant="outline" size="form" disabled={busy} onClick={close}>취소</Button>{!lifecycleBlocked ? <Button size="form" disabled={busy || (disabled && !recovering)}>{busy ? '저장 중…' : recovering ? '원래 요청 재시도' : '저장'}</Button> : null}</DialogFooter>
                 </form>
             </DialogContent>}
         </Dialog>
@@ -344,7 +344,7 @@ export function TimetablePlanPicker({ planId, snapshot, onChange, onRefresh, req
                 {restoreLoading ? <p role="status" className="text-sm">삭제한 프리셋 불러오는 중…</p> : restoreError ? <p role="alert" className="text-sm text-destructive">{restoreError} <Button variant="ghost" onClick={() => void loadRestorePlans()}>다시 불러오기</Button></p> : restorePlans?.length ? <div className="max-h-72 space-y-2 overflow-y-auto">
                     {restorePlans.map(plan => <Button key={plan.id} variant="outline" size="form" className="w-full justify-start" onClick={() => open('restore', plan)}><span className="truncate">{plan.name}</span></Button>)}
                 </div> : <p className="text-sm text-muted-foreground">삭제한 프리셋이 없습니다.</p>}
-                <DialogFooter><Button variant="outline" onClick={closeRestorePlans}>닫기</Button></DialogFooter>
+                <DialogFooter className="border-t border-border/70 pt-3"><Button variant="outline" size="form" onClick={closeRestorePlans}>닫기</Button></DialogFooter>
             </DialogContent>
         </Dialog>
     </div>;

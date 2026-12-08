@@ -45,12 +45,12 @@ export function StudentEnrollmentStatusCell({ row, onLoad }: { row: ManagementRo
         if (open && count > 0 && !page && !loading && onLoad) void load(null);
       }}>
         <PopoverTrigger asChild><EnrollmentStatusTrigger label={label} count={count} aria-label={`${row.title} ${label} 수업 ${count}개 보기`} /></PopoverTrigger>
-        <PopoverContent align="start" sideOffset={8} className="w-72 rounded-lg p-0 shadow-lg">
-          <div className="flex items-center justify-between border-b px-3 py-2">
+        <PopoverContent align="start" sideOffset={8} className="flex max-h-[var(--radix-popover-content-available-height)] w-72 max-w-[calc(100vw-2rem)] flex-col overflow-hidden p-0">
+          <div className="flex shrink-0 items-center justify-between border-b border-border/70 px-3 py-2">
             <div className="text-sm font-semibold">{label} 수업</div>
-            <Badge variant="secondary" className="h-5 rounded-full px-2 text-[11px]">{count}개</Badge>
+            <Badge variant="secondary" className="h-5 rounded-full px-2 text-xs tabular-nums">{count}개</Badge>
           </div>
-          <div className="max-h-72 overflow-y-auto p-2" aria-live="polite">
+          <div className="max-h-72 overflow-y-auto overscroll-contain p-2" aria-live="polite">
             {classes.map((item) => <div key={String(item.classId || item.id)} className="rounded-md px-2 py-1.5 text-sm leading-5 hover:bg-muted/70">
               <div className="whitespace-normal break-words font-medium">{String(item.className || item.name || "수업 정보 확인 필요")}</div>
               <div className="whitespace-normal break-words text-xs text-muted-foreground">{[item.subject, item.teacher, item.classroom].filter(Boolean).join(" · ")}</div>

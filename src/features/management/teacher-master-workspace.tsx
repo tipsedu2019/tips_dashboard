@@ -376,7 +376,7 @@ function TeacherAccountSelect({
             </span>
           )}
         </SelectTrigger>
-        <SelectContent className="min-w-80">
+        <SelectContent className="max-w-[calc(100vw-2rem)] sm:min-w-80">
           <SelectItem value="unlinked">
             <span className="grid gap-0.5">
               <span className="text-sm font-medium">계정 미연결</span>
@@ -817,6 +817,7 @@ function TeacherMasterEditor({ canEdit, accessRole }: { canEdit: boolean; access
             variant={teamFilter === filter ? "default" : "outline"}
             size="sm"
             className="h-8 px-3 text-xs"
+            aria-pressed={teamFilter === filter}
             onClick={() => setTeamFilter(filter)}
           >
             {filter}
@@ -827,22 +828,20 @@ function TeacherMasterEditor({ canEdit, accessRole }: { canEdit: boolean; access
             <Button
               type="button"
               variant="outline"
-              size="sm"
-              className="h-9"
+              size="form"
               onClick={() => void refreshTeachers()}
               disabled={busy || isDirty}
             >
-              <RefreshCw className="mr-2 size-4" />
+              <RefreshCw className="size-4" />
               계정 새로고침
             </Button>
-            <Button type="button" variant="outline" size="sm" className="h-9" onClick={handleAdd} disabled={editBlocked} ref={feedbackFocusRef}>
-              <Plus className="mr-2 size-4" />
+            <Button type="button" variant="outline" size="form" onClick={handleAdd} disabled={editBlocked} ref={feedbackFocusRef}>
+              <Plus className="size-4" />
               선생님 추가
             </Button>
             <Button
               type="button"
-              size="sm"
-              className="h-9"
+              size="form"
               onClick={() => void handleSaveAll()}
               disabled={!canEdit || !isDirty || busy}
             >
@@ -885,7 +884,7 @@ function TeacherMasterEditor({ canEdit, accessRole }: { canEdit: boolean; access
             <Skeleton key={`teacher-mobile-loading-${index}`} className="h-48 w-full" />
           ))
         ) : filteredRows.length === 0 ? (
-          <div className="rounded-lg border border-dashed px-3 py-8 text-center text-sm text-muted-foreground">
+          <div className="rounded-[var(--radius-surface)] border border-dashed border-border/80 bg-background px-4 py-10 text-center text-sm text-muted-foreground">
             {teamFilter === "전체"
               ? "등록된 선생님이 없습니다."
               : `${teamFilter} 선생님이 없습니다.`}
@@ -899,7 +898,7 @@ function TeacherMasterEditor({ canEdit, accessRole }: { canEdit: boolean; access
               <section
                 key={`teacher-settings-mobile-card-${row.id}`}
                 data-testid={`teacher-settings-mobile-card-${row.id}`}
-                className="rounded-lg border border-border/70 bg-background px-3 py-3"
+                className="rounded-[var(--radius-surface)] border border-border/80 bg-background p-3.5 shadow-[var(--shadow-surface)]"
               >
                 <div className="mb-3 flex items-start justify-between gap-3">
                   <div className="min-w-0">
@@ -910,7 +909,7 @@ function TeacherMasterEditor({ canEdit, accessRole }: { canEdit: boolean; access
                       {normalizeTeamValue(row.subjects)} · {getRoleLabel(row.dashboardRole)}
                     </p>
                   </div>
-                  <div className="flex shrink-0 items-center gap-2">
+                  <label className="flex shrink-0 cursor-pointer items-center gap-2">
                     <Checkbox
                       disabled={editBlocked}
                       aria-label={`${row.name || "새 선생님"} 표시 여부`}
@@ -920,7 +919,7 @@ function TeacherMasterEditor({ canEdit, accessRole }: { canEdit: boolean; access
                       }
                     />
                     <span className="text-xs text-muted-foreground">표시</span>
-                  </div>
+                  </label>
                 </div>
 
                 <div className="grid gap-2">
@@ -1045,15 +1044,15 @@ function TeacherMasterEditor({ canEdit, accessRole }: { canEdit: boolean; access
             <section
               key={team}
               data-testid={`teacher-team-group-${team}`}
-              className="rounded-md bg-background"
+              className="overflow-hidden rounded-[var(--radius-surface)] border border-border/80 bg-background shadow-[var(--shadow-surface)]"
             >
-              <div className="flex items-center justify-between gap-3 px-2 py-2">
+              <div className="flex items-center justify-between gap-3 border-b border-border/70 bg-muted/35 px-3.5 py-2.5">
                 <div className="flex min-w-0 items-center gap-2">
                   <span className="size-2 rounded-full bg-primary" aria-hidden="true" />
                   <h2 className="truncate text-sm font-semibold text-foreground">
                     {team}
                   </h2>
-                  <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                  <span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground">
                     {teamRows.length}명
                   </span>
                 </div>
@@ -1065,18 +1064,18 @@ function TeacherMasterEditor({ canEdit, accessRole }: { canEdit: boolean; access
                   onClick={() => handleAddToTeam(team)}
                   disabled={editBlocked}
                 >
-                  <Plus className="mr-1.5 size-3.5" />
+                  <Plus className="size-3.5" />
                   추가
                 </Button>
               </div>
 
-              <div className="px-3 py-3">
+              <div className="overflow-x-auto px-3 py-2">
                 {loading && rows.length === 0 ? (
-                  <div className="grid gap-2">
+                  <div className="grid gap-2 py-1">
                     {Array.from({ length: 3 }).map((_, index) => (
                       <Skeleton
                         key={`teacher-tree-loading-${team}-${index}`}
-                        className="h-16 w-full"
+                        className="h-14 w-full"
                       />
                     ))}
                   </div>
@@ -1091,12 +1090,12 @@ function TeacherMasterEditor({ canEdit, accessRole }: { canEdit: boolean; access
                       onClick={() => handleAddToTeam(team)}
                       disabled={editBlocked}
                     >
-                      <Plus className="mr-1.5 size-3.5" />
+                      <Plus className="size-3.5" />
                       추가
                     </Button>
                   </div>
                 ) : (
-                  <div className="divide-y divide-border/60">
+                  <div className="min-w-[820px] divide-y divide-border/60">
                     {teamRows.map((row) => {
                       const currentIndex = teamRows.findIndex(
                         (item) => item.id === row.id,
@@ -1173,7 +1172,7 @@ function TeacherMasterEditor({ canEdit, accessRole }: { canEdit: boolean; access
                             </SelectContent>
                           </Select>
 
-                          <div className="flex h-9 items-center justify-center gap-2">
+                          <label className="flex h-9 cursor-pointer items-center justify-center gap-2">
                             <Checkbox
                               disabled={editBlocked}
                               aria-label={`${row.name || "새 선생님"} 표시 여부`}
@@ -1187,9 +1186,9 @@ function TeacherMasterEditor({ canEdit, accessRole }: { canEdit: boolean; access
                               }
                             />
                             <span className="text-xs text-muted-foreground">표시</span>
-                          </div>
+                          </label>
 
-                          <div className="flex h-9 justify-end gap-1">
+                          <div className="flex h-9 items-center justify-end gap-1">
                             <Button
                               type="button"
                               variant="outline"
@@ -1245,7 +1244,7 @@ function TeacherMasterEditor({ canEdit, accessRole }: { canEdit: boolean; access
           최근 변경 이력
         </div>
         {auditLogs.length === 0 ? (
-          <div className="rounded-lg border border-dashed px-3 py-8 text-center text-sm text-muted-foreground">
+          <div className="rounded-[var(--radius-surface)] border border-dashed border-border/80 bg-background px-4 py-10 text-center text-sm text-muted-foreground">
             기록된 이력이 없습니다.
           </div>
         ) : (
@@ -1253,7 +1252,7 @@ function TeacherMasterEditor({ canEdit, accessRole }: { canEdit: boolean; access
             <section
               key={`teacher-audit-mobile-card-${log.id}`}
               data-testid={`teacher-audit-mobile-card-${log.id}`}
-              className="rounded-lg border border-border/70 bg-background px-3 py-3"
+              className="rounded-[var(--radius-surface)] border border-border/80 bg-background p-3.5 shadow-[var(--shadow-surface)]"
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
@@ -1270,7 +1269,7 @@ function TeacherMasterEditor({ canEdit, accessRole }: { canEdit: boolean; access
                     {log.actorEmail || "-"} · {getRoleLabel(log.actorRole)}
                   </p>
                 </div>
-                <span className="shrink-0 text-xs text-muted-foreground">
+                <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
                   {formatAuditTime(log.changedAt)}
                 </span>
               </div>
@@ -1279,17 +1278,20 @@ function TeacherMasterEditor({ canEdit, accessRole }: { canEdit: boolean; access
         )}
       </div>
 
-      <div className="hidden md:block">
+      <section aria-labelledby="teacher-audit-desktop-title" className="hidden gap-3 md:grid">
+        <div className="flex items-center gap-2">
+          <History className="size-4 text-muted-foreground" aria-hidden="true" />
+          <h2 id="teacher-audit-desktop-title" className="text-sm font-semibold text-foreground">
+            최근 변경 이력
+          </h2>
+        </div>
       <SettingsTableFrame>
         <Table>
           <caption className="sr-only">최근 변경 이력</caption>
           <TableHeader>
             <TableRow>
-              <TableHead className={`w-[18%] ${settingsTableHeadClass}`}>
-                <span className="inline-flex items-center gap-1.5">
-                  <History className="size-3.5" />
-                  최근 변경 이력
-                </span>
+              <TableHead className={`w-[16%] ${settingsTableHeadClass}`}>
+                작업
               </TableHead>
               <TableHead className={`w-[16%] ${settingsTableHeadClass}`}>
                 구분
@@ -1301,7 +1303,7 @@ function TeacherMasterEditor({ canEdit, accessRole }: { canEdit: boolean; access
                 실행자
               </TableHead>
               <TableHead
-                className={`w-[14%] text-right ${settingsTableHeadClass}`}
+                className={`w-[16%] text-right ${settingsTableHeadClass}`}
               >
                 시간
               </TableHead>
@@ -1337,7 +1339,7 @@ function TeacherMasterEditor({ canEdit, accessRole }: { canEdit: boolean; access
                       {getRoleLabel(log.actorRole)}
                     </div>
                   </TableCell>
-                  <TableCell className={`${settingsTableCellClass} text-right`}>
+                  <TableCell className={`${settingsTableCellClass} text-right tabular-nums`}>
                     {formatAuditTime(log.changedAt)}
                   </TableCell>
                 </TableRow>
@@ -1346,7 +1348,7 @@ function TeacherMasterEditor({ canEdit, accessRole }: { canEdit: boolean; access
           </TableBody>
         </Table>
       </SettingsTableFrame>
-      </div>
+      </section>
     </SettingsWorkspaceShell>
   );
 }

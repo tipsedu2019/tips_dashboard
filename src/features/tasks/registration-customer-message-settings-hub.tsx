@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import { ArrowUpRight, RefreshCw } from "lucide-react"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/providers/auth-provider"
 import { REGISTRATION_CUSTOMER_GUIDANCE, parseRegistrationCustomerGuidanceSettings, type RegistrationCustomerGuidanceSetting } from "./registration-customer-message-settings-contract"
@@ -45,12 +46,12 @@ export function RegistrationCustomerGuidanceSettings({ token }: { token: string 
         <h2 className="font-semibold">고객 알림톡</h2>
         <Button variant="ghost" size="sm" onClick={() => setRetry((value) => value + 1)}><RefreshCw className="size-4" />새로고침</Button>
       </div>
-      {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-      <div className="divide-y rounded-lg border">
+      {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
+      <div className="divide-y divide-border/70 overflow-hidden rounded-[var(--radius-surface)] border border-border/80 bg-background shadow-[var(--shadow-surface)]">
         {REGISTRATION_CUSTOMER_GUIDANCE.map(({ messageKind, label, flow }) => {
           const setting = settings?.find((item) => item.messageKind === messageKind)
           return (
-            <div key={messageKind} className="flex flex-wrap items-center justify-between gap-3 p-4">
+            <div key={messageKind} className="flex flex-wrap items-center justify-between gap-3 p-4 transition-colors hover:bg-muted/35 motion-reduce:transition-none">
               <div className="grid gap-1">
                 <span className="text-sm font-medium">{label}</span>
                 <span className="text-xs text-muted-foreground">

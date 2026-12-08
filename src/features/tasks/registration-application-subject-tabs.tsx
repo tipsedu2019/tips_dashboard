@@ -48,7 +48,7 @@ export function RegistrationApplicationSubjectTabs({
   }
 
   return (
-    <div role="tablist" aria-label="과목별 등록 진행" className={`grid ${mobileGridClass} border-b sm:flex sm:min-w-0 sm:gap-5`}>
+    <div role="tablist" aria-label="과목별 등록 진행" className={`grid ${mobileGridClass} border-b border-border/70 sm:flex sm:min-w-0 sm:gap-5`}>
       {tracks.map((track) => {
         const selected = track.id === value
         return (
@@ -71,7 +71,7 @@ export function RegistrationApplicationSubjectTabs({
             onClick={() => onValueChange(track.id)}
           >
             <span className="font-semibold">{track.subject}</span>
-            <span className="hidden sm:inline max-w-40 truncate text-xs font-normal opacity-70">{track.statusLabel}</span>
+            <span className="hidden sm:inline max-w-40 truncate text-xs font-normal text-muted-foreground">{track.statusLabel}</span>
           </Button>
         )
       })}

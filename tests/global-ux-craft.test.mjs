@@ -230,3 +230,46 @@ test("Wave D: calibrated surface elevation, unified control radii, scroll-driven
   assert.match(teacherSettings, /variant="outline"[^>]*onClick=\{handleAdd\}/);
   assert.match(classroomSettings, /variant="outline"[^>]*onClick=\{handleAdd\}/);
 });
+
+test("Wave E: shared overlay elevation, destructive badge foreground, CSS clobber removal, and modal/settings craft invariants", async () => {
+  const [
+    badgeSource,
+    dialogSource,
+    sheetSource,
+    dropdownSource,
+    settingsPopover,
+    studentCss,
+    inquiryFields,
+    classroomSettings,
+    publicContent,
+    notificationPanel,
+  ] = await Promise.all([
+    readSource("src/components/ui/badge.tsx"),
+    readSource("src/components/ui/dialog.tsx"),
+    readSource("src/components/ui/sheet.tsx"),
+    readSource("src/components/ui/dropdown-menu.tsx"),
+    readSource("src/components/data-table/data-table-settings.tsx"),
+    readSource("src/features/management/student-workspace.css"),
+    readSource("src/features/tasks/registration-application-inquiry-fields.tsx"),
+    readSource("src/features/management/classroom-master-workspace.tsx"),
+    readSource("src/features/public-content/public-content-workspace.tsx"),
+    readSource("src/features/notifications/notification-control-panel.tsx"),
+  ]);
+
+  assert.match(badgeSource, /text-destructive-foreground/);
+  assert.doesNotMatch(badgeSource, /bg-destructive text-white/);
+  assert.match(dialogSource, /dark:bg-card/);
+  assert.match(sheetSource, /dark:bg-card/);
+  assert.match(dropdownSource, /rounded-\[var\(--radius-surface\)\]/);
+  assert.match(settingsPopover, /rounded-\[var\(--radius-surface\)\]/);
+  assert.match(settingsPopover, /shadow-\[var\(--shadow-popover\)\]/);
+
+  assert.doesNotMatch(studentCss, /\[data-slot="popover-content"\][\s\S]*?border-radius:\s*8px;/);
+  assert.doesNotMatch(studentCss, /\.student-list-toolbar\s+\[data-slot="button"\]\s*\{[^}]*height:\s*32px;/);
+
+  assert.doesNotMatch(inquiryFields, /<RegistrationSelect[^>]*className="[^"]*\bh-10\b/);
+  assert.doesNotMatch(classroomSettings, /w-\[42%\]/);
+  assert.match(publicContent, /change\.action === "delete"[\s\S]*?\?\s*"destructive"/);
+  assert.match(notificationPanel, /text-amber-600 dark:text-amber-400/);
+  assert.match(notificationPanel, /text-emerald-600 dark:text-emerald-400/);
+});

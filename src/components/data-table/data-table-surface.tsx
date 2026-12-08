@@ -22,7 +22,7 @@ export const DATA_TABLE_MOBILE_ITEM_CLASS_NAME =
 export const DATA_TABLE_PAGER_CLASS_NAME =
   "flex min-h-12 flex-col gap-2 border-x-0 border-b-0 border-t border-border/75 bg-muted/25 px-3 py-2 text-sm shadow-none sm:flex-row sm:items-center sm:justify-between sm:px-4";
 export const DATA_TABLE_HEADER_CELL_CLASS_NAME =
-  "sticky top-0 h-[var(--table-header-height)] border-b border-border/80 bg-muted/85 px-[var(--table-cell-padding-inline)] py-1 text-xs font-semibold tracking-[0.005em] text-muted-foreground";
+  "sticky top-0 h-[var(--table-header-height)] border-b border-border/80 bg-muted/85 px-[var(--table-cell-padding-inline)] py-1 text-xs font-semibold text-muted-foreground";
 export const DATA_TABLE_BODY_CELL_CLASS_NAME = "h-[var(--table-row-height)] px-[var(--table-cell-padding-inline)] py-2 align-middle";
 
 export type DataTablePinnedColumn = {
@@ -228,7 +228,7 @@ export function DataTableSortButton({
       type="button"
       data-state={direction ? "sorted" : "unsorted"}
       className={cn(
-        "group/sort flex h-8 w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-left font-medium transition-colors duration-[var(--motion-duration-control)] ease-[var(--motion-easing-control)] hover:bg-background data-[state=sorted]:bg-background data-[state=sorted]:text-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 motion-reduce:transition-none",
+        "group/sort flex h-8 w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-left font-semibold transition-colors duration-[var(--motion-duration-control)] ease-[var(--motion-easing-control)] hover:bg-background data-[state=sorted]:bg-background data-[state=sorted]:text-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 motion-reduce:transition-none",
         className,
       )}
       aria-label={`${label} ${nextDirection} 정렬`}

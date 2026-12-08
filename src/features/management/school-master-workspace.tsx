@@ -458,7 +458,7 @@ export function SchoolMasterWorkspace() {
               <Input
                 ref={searchInputRef}
                 type="search"
-                className="h-9 pr-9 pl-9"
+                className="h-11 pr-9 pl-9 sm:h-9 [&::-webkit-search-cancel-button]:hidden"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="학교명 검색"
@@ -469,7 +469,7 @@ export function SchoolMasterWorkspace() {
               {query ? (
                 <button
                   type="button"
-                  className="absolute right-2 top-1/2 rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  className="absolute right-1.5 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                   onClick={() => { setQuery(""); searchInputRef.current?.focus({ preventScroll: true }); }}
                   aria-label="학교명 검색 초기화"
                 >
@@ -477,28 +477,27 @@ export function SchoolMasterWorkspace() {
                 </button>
               ) : null}
             </div>
-            <div className="flex h-9 items-center rounded-md border border-border/70 px-3 text-xs font-medium text-muted-foreground">
+            <div className="flex h-9 items-center rounded-md border border-border/70 px-3 text-xs font-medium tabular-nums text-muted-foreground">
               {dirtyLabel}
             </div>
             {deletedIds.length > 0 ? (
-              <div className="flex h-9 items-center rounded-md border border-destructive/30 bg-destructive/5 px-3 text-xs font-medium text-destructive">
+              <div className="flex h-9 items-center rounded-md border border-destructive/30 bg-destructive/5 px-3 text-xs font-medium tabular-nums text-destructive">
                 삭제 대기 {deletedIds.length}
               </div>
             ) : null}
             {isDirty ? (
-              <Button type="button" variant="outline" size="sm" className="h-9" onClick={handleResetChanges} disabled={editBlocked}>
-                <RotateCcw className="mr-2 size-4" />
+              <Button type="button" variant="outline" size="form" onClick={handleResetChanges} disabled={editBlocked}>
+                <RotateCcw className="size-4" />
                 되돌리기
               </Button>
             ) : null}
-            <Button type="button" variant="outline" size="sm" className="h-9" onClick={handleAdd} disabled={editBlocked} ref={feedbackFocusRef}>
-              <Plus className="mr-2 size-4" />
+            <Button type="button" variant="outline" size="form" onClick={handleAdd} disabled={editBlocked} ref={feedbackFocusRef}>
+              <Plus className="size-4" />
               학교 추가
             </Button>
             <Button
               type="button"
-              size="sm"
-              className="h-9"
+              size="form"
               onClick={() => void handleSaveAll()}
               disabled={!hasLoaded || !isDirty || saving || loading || invalidRows.size > 0}
             >
@@ -509,10 +508,14 @@ export function SchoolMasterWorkspace() {
         }
       />
 
-      {invalidRows.size > 0 && isDirty ? <div id="school-validation" role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
-        비어 있거나 중복된 학교명 {invalidRows.size}개를 확인해 주세요.
-        <Button variant="outline" size="sm" onClick={revealInvalidSchool}>오류 학교로 이동</Button>
-      </div> : null}
+      {invalidRows.size > 0 && isDirty ? (
+        <Alert id="school-validation" variant="destructive">
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+            <span className="tabular-nums">비어 있거나 중복된 학교명 {invalidRows.size}개를 확인해 주세요.</span>
+            <Button variant="outline" size="sm" onClick={revealInvalidSchool}>오류 학교로 이동</Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
       {loadError ? (
         <Alert variant="destructive">
           <AlertDescription className="flex min-w-0 flex-wrap items-center justify-between gap-2 break-words">
@@ -527,15 +530,15 @@ export function SchoolMasterWorkspace() {
         <ActionFeedback returnFocusRef={feedbackFocusRef} message={error || message || ""} error={Boolean(error)} onDismiss={() => { setError(null); setMessage(null); }} />
       ) : null}
 
-      <div data-testid="school-settings-mobile-list" className="grid gap-2 md:hidden">
+      <div data-testid="school-settings-mobile-list" className="grid gap-2.5 md:hidden">
         {loading && rows.length === 0 ? (
           Array.from({ length: 4 }).map((_, index) => (
-            <div key={`school-mobile-loading-${index}`} className="rounded-md border p-3">
+            <div key={`school-mobile-loading-${index}`} className="rounded-[var(--radius-surface)] border border-border/80 bg-background p-3.5 shadow-[var(--shadow-surface)]">
               <Skeleton className="h-24 w-full" />
             </div>
           ))
         ) : filteredRows.length === 0 ? (
-          <div className="rounded-md border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
+          <div className="rounded-[var(--radius-surface)] border border-dashed border-border/80 bg-background px-4 py-10 text-center text-sm text-muted-foreground">
             {query ? "검색 결과가 없습니다." : categoryFilter === "전체" ? "등록된 학교가 없습니다." : `${categoryFilter} 학교가 없습니다.`}
           </div>
         ) : (
@@ -549,17 +552,17 @@ export function SchoolMasterWorkspace() {
               <article
                 key={row.id}
                 data-testid={`school-settings-mobile-card-${row.id}`}
-                className={row.isNew ? "rounded-md border border-primary/30 bg-primary/5 p-3" : "rounded-md border bg-background p-3"}
+                className={row.isNew ? "rounded-[var(--radius-surface)] border border-primary/35 bg-primary/5 p-3.5 shadow-[var(--shadow-surface)]" : "rounded-[var(--radius-surface)] border border-border/80 bg-background p-3.5 shadow-[var(--shadow-surface)]"}
               >
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                      <Badge variant="secondary" className="rounded px-1.5 text-[11px]">
+                      <Badge variant="secondary" className="rounded-md px-1.5 text-[11px]">
                         {normalizeSchoolCategory(row.category) || "분류 미정"}
                       </Badge>
-                      {row.isNew ? <Badge className="rounded px-1.5 text-[11px]">신규</Badge> : null}
+                      {row.isNew ? <Badge className="rounded-md px-1.5 text-[11px]">신규</Badge> : null}
                       {hasDuplicateName ? (
-                        <Badge variant="destructive" className="rounded px-1.5 text-[11px]">
+                        <Badge variant="destructive" className="rounded-md px-1.5 text-[11px]">
                           중복
                         </Badge>
                       ) : null}
@@ -732,14 +735,14 @@ export function SchoolMasterWorkspace() {
                       aria-describedby={isInvalid && isDirty ? "school-validation" : undefined}
                           />
                           {row.isNew ? (
-                            <span className="shrink-0 rounded-md bg-primary/10 px-2 py-1 text-[11px] font-medium text-primary">
+                            <Badge className="shrink-0 rounded-md px-1.5 text-[11px]">
                               신규
-                            </span>
+                            </Badge>
                           ) : null}
                           {hasDuplicateName ? (
-                            <span className="shrink-0 rounded-md bg-destructive/10 px-2 py-1 text-[11px] font-medium text-destructive">
+                            <Badge variant="destructive" className="shrink-0 rounded-md px-1.5 text-[11px]">
                               중복
-                            </span>
+                            </Badge>
                           ) : null}
                         </div>
                       </TableCell>

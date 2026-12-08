@@ -137,12 +137,11 @@ export function ClassFilterPanel({
         {hasCreate ? (
           <Button
             variant={createDisabled ? "outline" : "default"}
-            size="sm"
-            className="h-9 shrink-0"
+            className="shrink-0"
             onClick={onCreate}
             disabled={createDisabled}
           >
-            <Plus className="mr-2 size-4" />
+            <Plus className="size-4" />
             {createLabel}
           </Button>
         ) : null}
@@ -160,8 +159,8 @@ export function ClassFilterPanel({
         {selects.map(renderSelectField)}
         {showReset ? (
           <div className="hidden h-9 items-center md:ml-auto md:flex">
-            <Button type="button" variant="ghost" size="sm" className="h-9 px-2 text-xs" onClick={onReset}>
-              <X className="mr-1.5 size-3.5" />
+            <Button type="button" variant="ghost" className="h-9 px-2.5 text-xs" onClick={onReset}>
+              <X className="size-3.5" />
               조건 초기화
             </Button>
           </div>
