@@ -123,7 +123,7 @@ function RegistrationRefreshRecovery({
   if (!pending) return null
   return (
     <Alert className="border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
-      <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-amber-950">
+      <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-amber-950 dark:text-amber-200">
         <span>{COMMITTED_REFRESH_ERROR}</span>
         <Button type="button" size="sm" variant="outline" onClick={onRetry} disabled={retrying}>최신 내용 다시 불러오기</Button>
       </AlertDescription>
@@ -305,7 +305,7 @@ export function RegistrationInquiryEditor({
       {conflictAttempt ? (
         <Alert className="border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
           <AlertTitle>다른 사용자가 문의 정보를 먼저 저장했습니다.</AlertTitle>
-          <AlertDescription className="grid justify-items-stretch gap-3 text-amber-950">
+          <AlertDescription className="grid justify-items-stretch gap-3 text-amber-950 dark:text-amber-200">
             <p className="text-xs">내가 입력한 값과 최신 저장 값을 확인한 뒤 사용할 내용을 선택하세요.</p>
             {!conflictAttempt.latestReady ? (
               <div className="grid gap-2">
