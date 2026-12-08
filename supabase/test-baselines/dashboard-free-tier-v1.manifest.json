@@ -1081,6 +1081,11 @@
       "sha256": "e554421ed5cb9f757b9653e157f6319dc1fe6bb0c64d335041b4c52e939fd698"
     },
     {
+      "fileName": "20261207132000_retest_central_cohort.sql",
+      "status": "final",
+      "sha256": "799fae7e5a0c6d16f08d4c56d67b5ef6874b5ab3fa63131a697aa9c4686e21ce"
+    },
+    {
       "fileName": "20261207160000_ops_transfer_withdrawal_stats_reuse.sql",
       "status": "final",
       "sha256": "9669ad1dd382e257e381232c0afcd4e42effda1a3ef40693eecc085a49a4f369"
