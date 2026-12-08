@@ -23,7 +23,7 @@ type SettingsMasterHeaderProps = {
 
 export function SettingsWorkspaceShell({ children, className }: SettingsWorkspaceShellProps) {
   return (
-    <div className={cn("mx-auto flex w-full max-w-[1560px] flex-col gap-3 px-4 py-3 sm:px-5 lg:px-6", className)}>
+    <div className={cn("mx-auto flex w-full max-w-[1560px] flex-col gap-3 px-4 pb-6 pt-0 sm:px-5 lg:px-6", className)}>
       {children}
     </div>
   );
@@ -33,7 +33,7 @@ export function SettingsMasterHeader({ filters, actions, className }: SettingsMa
   return (
     <DataTableToolbar
       className={cn(
-        "sticky top-[var(--shell-header-height-mobile)] z-20 rounded-[var(--radius-surface)] border border-border/70 bg-background md:top-[var(--shell-header-height)] md:flex-row md:items-center md:justify-between",
+        "sticky top-[var(--shell-header-height-mobile)] z-20 rounded-[var(--radius-surface)] border border-border/80 bg-background shadow-[var(--shadow-surface)] md:top-[var(--shell-header-height)] md:flex-row md:items-center md:justify-between",
         className,
       )}
     >
@@ -50,14 +50,14 @@ export function SettingsTableFrame({ children }: { children: ReactNode }) {
       role="region"
       aria-label="설정 목록"
       tabIndex={0}
-      className="max-h-[calc(100dvh-12rem)] overflow-x-auto overflow-y-auto rounded-[var(--radius-surface)] border border-border/70 [&>[data-slot=table-container]]:overflow-visible [&_tbody_tr]:h-12"
+      className="max-h-[calc(100dvh-12rem)] overflow-x-auto overflow-y-auto rounded-[var(--radius-surface)] border border-border/80 bg-background shadow-[var(--shadow-surface)] [&>[data-slot=table-container]]:overflow-visible [&_tbody_tr]:h-12"
     >
       {children}
     </DataTableViewport>
   );
 }
 
-export const settingsTableHeadClass = `${DATA_TABLE_HEADER_CELL_CLASS_NAME} z-20`;
+export const settingsTableHeadClass = `${DATA_TABLE_HEADER_CELL_CLASS_NAME} z-20 bg-muted`;
 export const settingsTableCellClass = `${DATA_TABLE_BODY_CELL_CLASS_NAME} border-b border-border/70`;
-export const settingsTableActionHeadClass = `${settingsTableHeadClass} sticky right-0 z-30 text-right`;
-export const settingsTableActionCellClass = `${settingsTableCellClass} sticky right-0 z-10 bg-background shadow-[-8px_0_12px_-12px_rgba(15,23,42,0.45)]`;
+export const settingsTableActionHeadClass = `${settingsTableHeadClass} sticky right-0 z-30 border-l border-border/60 bg-muted text-right`;
+export const settingsTableActionCellClass = `${settingsTableCellClass} sticky right-0 z-10 border-l border-border/60 bg-background`;

@@ -309,7 +309,7 @@ function ClassCapacityInput({
   };
 
   return (
-    <div className={cn("flex h-10 overflow-hidden rounded-md border bg-background focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50", disabled && "bg-muted/30 opacity-75")}>
+    <div className={cn("flex h-[var(--field-height)] max-sm:h-11 overflow-hidden rounded-md border border-input bg-background dark:bg-card/50 focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50", disabled && "bg-muted/30 opacity-75")}>
       <Input
         id={id}
         name={name}
@@ -3643,7 +3643,7 @@ function ManagementPageContent({ kind }: { kind: ManagementKind }) {
               선택한 데이터를 확인하고 필요한 항목을 입력하거나 수정합니다.
             </DialogDescription>
             {kind === "students" ? (
-              <Button type="button" variant="ghost" size="icon" className="student-sheet-close" aria-label="학생 정보 닫기" onClick={() => handleDialogOpenChange(false)}>
+              <Button type="button" variant="ghost" size="icon" className="student-sheet-close size-11 text-muted-foreground sm:size-9" aria-label="학생 정보 닫기" onClick={() => handleDialogOpenChange(false)}>
                 <X className="size-4" aria-hidden="true" />
               </Button>
             ) : null}
@@ -3654,8 +3654,8 @@ function ManagementPageContent({ kind }: { kind: ManagementKind }) {
           ) : null}
           {kind === "classes" && classFormReferencesStatus === "error" ? (
             <Alert variant="destructive" role="alert">
-              <AlertDescription>
-                교사·강의실 목록을 불러오지 못했습니다.
+              <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+                <span>교사·강의실 목록을 불러오지 못했습니다.</span>
                 <Button type="button" variant="outline" size="sm" onClick={retryClassFormReferences}>다시 시도</Button>
               </AlertDescription>
             </Alert>
@@ -3670,21 +3670,21 @@ function ManagementPageContent({ kind }: { kind: ManagementKind }) {
           {isDetail && selectedRow && kind === "classes" ? (
             <div data-testid="class-official-detail" className="class-detail-body space-y-4">
               {renderClassSummaryBar()}
-              <nav data-testid="class-detail-navigation" aria-label="수업 상세 영역" className="class-detail-navigation flex items-center gap-1">
+              <nav data-testid="class-detail-navigation" aria-label="수업 상세 영역" className="class-detail-navigation tips-scroll-strip flex items-center gap-1 overflow-x-auto">
                 {[
                   ["class-detail-basic-section", "수업 정보"],
                   ["class-detail-schedule-section", "시간표"],
                   ["class-detail-textbooks-section", "교재"],
                   ["class-detail-students-section", "학생 명단"],
                 ].map(([id, label]) => (
-                  <Button key={id} type="button" size="form" variant="ghost" aria-label={`${label} 영역으로 이동`} onClick={() => scrollClassSectionIntoView(id)} className="px-2">{label}</Button>
+                  <Button key={id} type="button" size="form" variant="ghost" aria-label={`${label} 영역으로 이동`} onClick={() => scrollClassSectionIntoView(id)} className="shrink-0 px-2.5">{label}</Button>
                 ))}
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon"
                   data-testid="class-detail-sticky-close"
-                  className="ml-auto size-9 shrink-0"
+                  className="ml-auto size-11 shrink-0 text-muted-foreground sm:size-9"
                   aria-label="수업 상세 닫기"
                   title="수업 상세 닫기"
                   onClick={() => handleDialogOpenChange(false)}
@@ -3800,7 +3800,7 @@ function ManagementPageContent({ kind }: { kind: ManagementKind }) {
               <DialogFooter className={cn("items-center gap-3", kind === "students" && "student-sheet-actions", kind === "classes" && "class-sheet-actions")}>
                 {renderSaveStatus()}
                 {kind !== "students" ? <Button type="button" onClick={handleDetailSave} disabled={saving || !canMutateRows}>{saving ? (currentRelationRefresh ? "불러오는 중" : "저장 중") : "저장"}</Button> : null}
-                <Button type="button" variant={kind === "students" ? "ghost" : "destructive"} className={kind === "students" ? "student-withdraw-action" : undefined} onClick={() => actions.onDeleteRow?.(selectedRow)} disabled={saving || !canMutateRows}>
+                <Button type="button" variant={kind === "students" ? "destructive-ghost" : "destructive"} className={kind === "students" ? "student-withdraw-action" : undefined} onClick={() => actions.onDeleteRow?.(selectedRow)} disabled={saving || !canMutateRows}>
                   {kind === "students" ? "퇴원 처리" : deleteActionLabel}
                 </Button>
                 {kind === "students" ? <Button type="button" variant="outline" onClick={() => handleDialogOpenChange(false)} disabled={saving}>닫기</Button> : null}
@@ -3847,12 +3847,12 @@ function ManagementPageContent({ kind }: { kind: ManagementKind }) {
             <DialogTitle>저장하지 않은 변경사항</DialogTitle>
             <DialogDescription>변경사항을 버리고 이동할까요?</DialogDescription>
           </DialogHeader>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => {
+          <DialogFooter className="border-t border-border/70 pt-3">
+            <Button type="button" size="form" variant="outline" onClick={() => {
               navigationGuard.cancelNavigation();
               setDiscardConfirmationOpen(false);
             }}>계속 편집</Button>
-            <Button type="button" variant="destructive" onClick={() => {
+            <Button type="button" size="form" variant="destructive" onClick={() => {
               discardConfirmedRef.current = true;
               setDiscardConfirmationOpen(false);
               navigationGuard.confirmNavigation();
@@ -3869,11 +3869,11 @@ function ManagementPageContent({ kind }: { kind: ManagementKind }) {
 	              {pendingClassStudentDetailName} 학생 상세로 이동할까요?
 	            </DialogDescription>
 	          </DialogHeader>
-	          <DialogFooter>
-	            <Button type="button" variant="outline" onClick={() => setPendingClassStudentDetailId("")}>
+	          <DialogFooter className="border-t border-border/70 pt-3">
+	            <Button type="button" size="form" variant="outline" onClick={() => setPendingClassStudentDetailId("")}>
 	              취소
 	            </Button>
-	            <Button type="button" onClick={confirmClassStudentDetailOpen}>
+	            <Button type="button" size="form" onClick={confirmClassStudentDetailOpen}>
 	              학생 상세 열기
 	            </Button>
 	          </DialogFooter>
@@ -3888,11 +3888,11 @@ function ManagementPageContent({ kind }: { kind: ManagementKind }) {
               {selectedRow?.title || "선택한 항목"}에 {relationConfirmTargetLabel}을(를) {pendingRelationMode === "enrolled" ? "등록" : "대기"}으로 추가할까요?
             </DialogDescription>
           </DialogHeader>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setPendingRelationMode(null)} disabled={saving}>
+          <DialogFooter className="border-t border-border/70 pt-3">
+            <Button type="button" size="form" variant="outline" onClick={() => setPendingRelationMode(null)} disabled={saving}>
               취소
             </Button>
-            <Button type="button" onClick={confirmRelationSave} disabled={saving || !pendingRelationMode || !targetId}>
+            <Button type="button" size="form" onClick={confirmRelationSave} disabled={saving || !pendingRelationMode || !targetId}>
               {saving ? "처리 중" : relationConfirmActionLabel}
             </Button>
           </DialogFooter>
@@ -3907,11 +3907,11 @@ function ManagementPageContent({ kind }: { kind: ManagementKind }) {
               {deleteTargetLabel} {deleteActionLabel}할까요?
             </DialogDescription>
           </DialogHeader>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setDeleteRequest(null)} disabled={saving}>
+          <DialogFooter className="border-t border-border/70 pt-3">
+            <Button type="button" size="form" variant="outline" onClick={() => setDeleteRequest(null)} disabled={saving}>
               취소
             </Button>
-            <Button type="button" variant="destructive" onClick={handleConfirmDelete} disabled={saving}>
+            <Button type="button" size="form" variant="destructive" onClick={handleConfirmDelete} disabled={saving}>
               {saving ? "처리 중" : deleteActionLabel}
             </Button>
           </DialogFooter>

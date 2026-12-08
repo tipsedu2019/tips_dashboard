@@ -1,6 +1,8 @@
 "use client";
 import { useState } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import {
@@ -89,25 +91,27 @@ export function ContentImportDialog({
       }}
     >
       <DialogContent
-        className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl"
+        className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl"
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           onReturnFocus();
         }}
       >
-        <DialogHeader>
+        <DialogHeader className="shrink-0 border-b border-border/70 px-6 py-4 pr-12">
           <DialogTitle>{KIND_LABELS[kind]} 한 번에 가져오기</DialogTitle>
           <DialogDescription>
             파일 또는 엑셀에서 복사한 표를 넣고, 다음 화면에서 공개 내용을
             확인합니다. 초안을 기본으로, 모두 공개할지도 선택할 수 있습니다.
           </DialogDescription>
         </DialogHeader>
-        <div className="space-y-5">
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="min-w-0 flex-1 text-sm font-medium">
-              CSV · TSV · XLSX
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
+          <div className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+            <div className="grid gap-1.5">
+              <Label htmlFor="content-import-file" className="text-xs font-medium text-muted-foreground">
+                CSV · TSV · XLSX
+              </Label>
               <Input
-                className="mt-2"
+                id="content-import-file"
                 type="file"
                 accept=".csv,.tsv,.xlsx"
                 disabled={reading}
@@ -117,20 +121,23 @@ export function ContentImportDialog({
                   void file(selected);
                 }}
               />
-            </label>
-            <Button className="mt-6" variant="outline" onClick={template}>
+            </div>
+            <Button variant="outline" size="form" onClick={template}>
               양식 받기
             </Button>
           </div>
           {fileName && rows && (
-            <p role="status" className="text-sm text-muted-foreground">
+            <p role="status" className="text-sm text-muted-foreground tabular-nums">
               {fileName} · {Math.max(0, rows.length - 1)}행
             </p>
           )}
-          <label className="block text-sm font-medium">
-            표 붙여넣기
+          <div className="grid gap-1.5">
+            <Label htmlFor="content-import-paste" className="text-xs font-medium text-muted-foreground">
+              표 붙여넣기
+            </Label>
             <Textarea
-              className="mt-2 min-h-48 font-mono text-xs"
+              id="content-import-paste"
+              className="min-h-48 font-mono text-xs"
               value={text}
               onChange={(event) => {
                 setText(event.target.value);
@@ -141,26 +148,24 @@ export function ContentImportDialog({
               placeholder="첫 줄의 항목 이름과 함께 붙여넣어 주세요."
               disabled={reading}
             />
-          </label>
+          </div>
           {errors.length > 0 && (
-            <div
-              role="alert"
-              className="max-h-48 space-y-1 overflow-y-auto rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
-            >
-              <p className="font-medium">
-                모든 오류를 수정한 뒤 다시 검토해 주세요.
-              </p>
-              {errors.map((error, index) => (
-                <p key={index}>{error}</p>
-              ))}
-            </div>
+            <Alert variant="destructive" className="max-h-48 overflow-y-auto">
+              <AlertTitle>모든 오류를 수정한 뒤 다시 검토해 주세요.</AlertTitle>
+              <AlertDescription className="space-y-1">
+                {errors.map((error, index) => (
+                  <p key={index}>{error}</p>
+                ))}
+              </AlertDescription>
+            </Alert>
           )}
         </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose} disabled={reading}>
+        <DialogFooter className="shrink-0 gap-2 border-t border-border/70 bg-muted/35 px-6 py-4">
+          <Button variant="outline" size="form" onClick={onClose} disabled={reading}>
             취소
           </Button>
           <Button
+            size="form"
             onClick={review}
             disabled={reading || (!rows && !text.trim())}
           >

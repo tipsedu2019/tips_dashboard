@@ -67,40 +67,42 @@ export function TimetableTransferDialog({ open, onOpenChange, state, selectedIte
   const rows = snapshot.items.filter(item => displayedRequest.itemIds.includes(item.id));
   const close = () => { if (busy) return; session.reset(); onOpenChange(false); };
   return <Dialog open={open} onOpenChange={value => { if (!value) close(); }}>
-    <DialogContent restoreFocusToOpener className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
-      <DialogHeader><DialogTitle>선택 수업 올리기·복사</DialogTitle><DialogDescription>{transferEffect(displayedRequest)}</DialogDescription></DialogHeader>
+    <DialogContent restoreFocusToOpener className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
+      <DialogHeader className="shrink-0 border-b border-border/70 px-5 py-4 pr-14 sm:px-6 sm:pr-14"><DialogTitle>선택 수업 올리기·복사</DialogTitle><DialogDescription>{transferEffect(displayedRequest)}</DialogDescription></DialogHeader>
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">
       <div className="grid gap-3 sm:grid-cols-2">
-        <div className="space-y-2"><Label htmlFor="transfer-target">목적지</Label><Select value={locked ? displayedRequest.target.kind === 'operational' ? displayedRequest.target.status === '개강 준비' ? 'preparing' : 'operational' : displayedRequest.target.planId : target} disabled={locked || busy} onValueChange={setTarget}><SelectTrigger id="transfer-target"><SelectValue /></SelectTrigger><SelectContent>
+        <div className="grid gap-1.5"><Label htmlFor="transfer-target" className="text-xs font-medium text-muted-foreground">목적지</Label><Select value={locked ? displayedRequest.target.kind === 'operational' ? displayedRequest.target.status === '개강 준비' ? 'preparing' : 'operational' : displayedRequest.target.planId : target} disabled={locked || busy} onValueChange={setTarget}><SelectTrigger id="transfer-target" className="w-full"><SelectValue /></SelectTrigger><SelectContent>
           <SelectItem value="preparing" disabled={!snapshot.permissions.canTransfer}>운영 시간표 · 개강 준비</SelectItem>
           <SelectItem value="operational" disabled={!snapshot.permissions.canTransfer}>운영 시간표 · 수강</SelectItem>
           {plans.map(plan => <SelectItem key={plan.id} value={plan.id}>{plan.name}</SelectItem>)}
         </SelectContent></Select></div>
-        <div className="space-y-2"><Label htmlFor="transfer-mode">방식</Label><Select value={displayedRequest.mode} disabled={locked || busy} onValueChange={value => setMode(value as 'copy' | 'move')}><SelectTrigger id="transfer-mode"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="copy">복사 · 원안 보관</SelectItem><SelectItem value="move">이동 · 원안 제거</SelectItem></SelectContent></Select></div>
+        <div className="grid gap-1.5"><Label htmlFor="transfer-mode" className="text-xs font-medium text-muted-foreground">방식</Label><Select value={displayedRequest.mode} disabled={locked || busy} onValueChange={value => setMode(value as 'copy' | 'move')}><SelectTrigger id="transfer-mode" className="w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="copy">복사 · 원안 보관</SelectItem><SelectItem value="move">이동 · 원안 제거</SelectItem></SelectContent></Select></div>
       </div>
-      {displayedRequest.target.kind === 'plan' && displayedRequest.mode === 'copy' ? <label className="flex min-h-11 items-center gap-2 text-sm"><Checkbox checked={locked ? displayedRequest.onConflict === 'keep_pending' : keepPending} disabled={locked || busy} onCheckedChange={value => setKeepPending(value === true)} />충돌·미해결 배치를 미배치로 보존</label> : null}
+      {displayedRequest.target.kind === 'plan' && displayedRequest.mode === 'copy' ? <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm"><Checkbox checked={locked ? displayedRequest.onConflict === 'keep_pending' : keepPending} disabled={locked || busy} onCheckedChange={value => setKeepPending(value === true)} />충돌·미해결 배치를 미배치로 보존</label> : null}
       {listError ? <p role="alert" className="text-sm text-destructive">{listError}</p> : null}
-      <div className="divide-y rounded-lg border">
+      <div className="divide-y divide-border/70 rounded-[var(--radius-surface)] border border-border/75">
         {rows.map(item => {
           const slots = item.state === 'applied' ? snapshot.appliedSnapshots.find(history => history.itemId === item.id)?.slots ?? [] : snapshot.slots.filter(slot => slot.itemId === item.id);
           const issues = [...(transfer.preview?.blockers ?? []), ...(transfer.preview?.warnings ?? [])].filter(issue => issue.sourceId === item.id);
-          return <div key={item.id} className="space-y-1 p-3 text-sm">
+          return <div key={item.id} className="space-y-1.5 p-3.5 text-sm">
             <div className="flex items-start gap-2"><Checkbox aria-label={`${item.name} 전송 선택`} checked disabled={locked || busy} onCheckedChange={() => setSelectedItemIds(selectedItemIds.filter(id => id !== item.id))} /><span className="break-words font-medium">{item.name}</span></div>
-            <p className="text-muted-foreground">{item.subject} · {item.grade || '학년 미정'} · 정원 {item.capacity ?? '미정'} · 수업료 {item.tuition?.toLocaleString() ?? '미정'}</p>
-            <p>{slots.map(slot => `${PLAN_DAYS[slot.weekday]} ${formatPlanTime(slot.startMinute)}–${formatPlanTime(slot.endMinute)} · ${slot.teacherName ?? snapshot.catalogs.teachers.find(t => t.id === slot.teacherId)?.name ?? '선생님 미정'} · ${slot.classroomName ?? snapshot.catalogs.classrooms.find(r => r.id === slot.classroomId)?.name ?? '강의실 미정'}`).join(' / ') || '미배치'}</p>
+            <p className="tabular-nums text-muted-foreground">{item.subject} · {item.grade || '학년 미정'} · 정원 {item.capacity ?? '미정'} · 수업료 {item.tuition?.toLocaleString() ?? '미정'}</p>
+            <p className="tabular-nums">{slots.map(slot => `${PLAN_DAYS[slot.weekday]} ${formatPlanTime(slot.startMinute)}–${formatPlanTime(slot.endMinute)} · ${slot.teacherName ?? snapshot.catalogs.teachers.find(t => t.id === slot.teacherId)?.name ?? '선생님 미정'} · ${slot.classroomName ?? snapshot.catalogs.classrooms.find(r => r.id === slot.classroomId)?.name ?? '강의실 미정'}`).join(' / ') || '미배치'}</p>
             {item.state === 'draft' ? <Button size="sm" variant="outline" disabled={locked || busy || state.dirty || state.referenceStatus !== 'verified'} onClick={() => { if (locked || busy) return; session.reset(); onEditItem(item.id); }}>수업 정보 수정</Button> : null}
             {issues.map((issue, index) => <p key={index} className={displayedRequest.onConflict === 'keep_pending' ? 'text-muted-foreground' : 'text-destructive'}>{issue.label}{displayedRequest.onConflict === 'keep_pending' ? ' 미배치로 복사합니다.' : ''}</p>)}
           </div>;
         })}
       </div>
       {transfer.error ? <p role="alert" className="text-sm text-destructive">{transfer.status === 'refresh_failed' ? '반영은 완료되었습니다. 화면 갱신을 다시 시도하세요.' : transfer.status === 'uncertain' ? '응답을 확인하지 못했습니다. 같은 요청으로 결과를 확인하세요.' : planErrorLabel(transfer.error)}</p> : null}
-      {transfer.status === 'completed' ? <p role="status">반영 완료 · 최신 시간표를 확인했습니다.</p> : null}
-      <DialogFooter>
-        <Button variant="outline" disabled={busy} onClick={close}>{transfer.status === 'completed' ? '닫기' : '나중에 계속'}</Button>
-        {transfer.status === 'uncertain' ? <Button onClick={() => void session.commit()}>같은 요청으로 결과 확인</Button>
-          : transfer.status === 'refresh_failed' ? <Button onClick={() => void session.refreshCommitted()}>화면 갱신 재시도</Button>
+      {transfer.status === 'completed' ? <p role="status" className="text-sm font-medium text-primary">반영 완료 · 최신 시간표를 확인했습니다.</p> : null}
+      </div>
+      <DialogFooter className="shrink-0 border-t border-border/70 bg-muted/35 px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3.5 sm:px-6">
+        <Button variant="outline" size="form" disabled={busy} onClick={close}>{transfer.status === 'completed' ? '닫기' : '나중에 계속'}</Button>
+        {transfer.status === 'uncertain' ? <Button size="form" onClick={() => void session.commit()}>같은 요청으로 결과 확인</Button>
+          : transfer.status === 'refresh_failed' ? <Button size="form" onClick={() => void session.refreshCommitted()}>화면 갱신 재시도</Button>
           : transfer.status === 'completed' ? null
-          : transfer.status === 'ready' && !transfer.preview?.blockers.length ? <Button disabled={!canPreview} onClick={() => void session.commit()}>확인한 수업 {selectedItemIds.length}개 {mode === 'copy' ? '복사' : '이동'}</Button>
-          : <Button disabled={!canPreview} onClick={() => void session.preview(request)}>{busy ? '확인 중…' : '선택 수업 다시 검사'}</Button>}
+          : transfer.status === 'ready' && !transfer.preview?.blockers.length ? <Button size="form" disabled={!canPreview} onClick={() => void session.commit()}>확인한 수업 {selectedItemIds.length}개 {mode === 'copy' ? '복사' : '이동'}</Button>
+          : <Button size="form" disabled={!canPreview} onClick={() => void session.preview(request)}>{busy ? '확인 중…' : '선택 수업 다시 검사'}</Button>}
       </DialogFooter>
     </DialogContent>
   </Dialog>;

@@ -92,14 +92,14 @@ export function LegacyPastStateCorrectionDialog({ open, onOpenChange, classId, e
   };
   const currentLabel = target.currentState === "active" ? "정상" : target.currentState === "exception" ? "휴강" : "해제";
   return <Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogContent layer="nested" restoreFocusToOpener className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
-      <DialogHeader>
+    <DialogContent layer="nested" restoreFocusToOpener className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0">
+      <DialogHeader className="shrink-0 border-b border-border/70 px-5 py-4 pr-14 sm:px-6 sm:pr-14">
         <DialogTitle>과거 상태 정정</DialogTitle>
-        <DialogDescription>{target.date} · 현재 {currentLabel}</DialogDescription>
+        <DialogDescription className="tabular-nums">{target.date} · 현재 {currentLabel}</DialogDescription>
       </DialogHeader>
-      <div className="grid min-w-0 gap-4">
+      <div className="grid min-h-0 flex-1 min-w-0 gap-4 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">
         <label className="grid gap-1.5 text-sm font-medium">
-          <span>정정 상태</span>
+          <span className="text-xs font-medium text-muted-foreground">정정 상태</span>
           <NativeSelect aria-label={`${target.date} 정정 상태`} value={state} disabled={busy === "save" || busy === "reload" || stateLocked}
             onChange={event => { setState(event.target.value as "active" | "exception"); invalidate(); }}>
             <option value="active" disabled={target.currentState === "active"}>정상</option>
@@ -107,15 +107,15 @@ export function LegacyPastStateCorrectionDialog({ open, onOpenChange, classId, e
           </NativeSelect>
         </label>
         <label className="grid gap-1.5 text-sm font-medium">
-          <span>정정 사유 *</span>
+          <span className="text-xs font-medium text-muted-foreground">정정 사유 <span aria-hidden="true" className="text-destructive">*</span><span className="sr-only">필수 입력</span></span>
           <Textarea aria-label={`${target.date} 정정 사유`} value={reason} required maxLength={300} rows={3} disabled={busy === "save" || busy === "reload"}
             onChange={event => { setReason(event.target.value); invalidate(); }} />
         </label>
-        {preview ? <div className="grid min-w-0 gap-3">
-          <p className="text-sm">{target.date} · {currentLabel} → {state === "active" ? "정상" : "휴강"}</p>
+        {preview ? <div className="grid min-w-0 gap-3 rounded-[var(--radius-surface)] border border-border/70 bg-muted/25 p-3.5">
+          <p className="text-sm font-medium tabular-nums">{target.date} · {currentLabel} → {state === "active" ? "정상" : "휴강"}</p>
           {preview.unknownOccupancyCount > 0 ? <>
-            <Alert><AlertDescription className="min-w-0 break-words">시간·강사·강의실 정보가 부족한 일정 {preview.unknownOccupancyCount}건이 있습니다.</AlertDescription></Alert>
-            <label className="flex min-w-0 items-start gap-2 text-sm">
+            <Alert><AlertDescription className="min-w-0 break-words tabular-nums">시간·강사·강의실 정보가 부족한 일정 {preview.unknownOccupancyCount}건이 있습니다.</AlertDescription></Alert>
+            <label className="flex min-w-0 cursor-pointer items-start gap-2 text-sm">
               <Checkbox aria-label="확인이 필요한 일정 경고를 확인했습니다." checked={acknowledge} disabled={Boolean(busy)}
                 onCheckedChange={checked => setAcknowledge(checked === true)} />
               <span className="min-w-0 break-words">확인이 필요한 일정 경고를 확인했습니다.</span>
@@ -126,7 +126,7 @@ export function LegacyPastStateCorrectionDialog({ open, onOpenChange, classId, e
           <AlertDescription className="min-w-0 break-words">{error}</AlertDescription>
         </Alert> : null}
       </div>
-      <DialogFooter>
+      <DialogFooter className="shrink-0 border-t border-border/70 bg-muted/35 px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3.5 sm:px-6">
         <Button type="button" size="form" variant="outline" onClick={() => onOpenChange(false)}>취소</Button>
         {error ? <Button type="button" size="form" variant="outline" disabled={Boolean(busy)}
           onClick={() => void reload()}>회차 다시 불러오기</Button> : null}

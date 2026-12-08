@@ -13,32 +13,32 @@ const PROGRESS_STATE_PRESENTATION = {
   reached: {
     label: "지남",
     Icon: ArrowRight,
-    className: "border-muted-foreground/30 text-muted-foreground",
+    className: "border-transparent bg-muted/55 text-muted-foreground hover:bg-muted",
   },
   current: {
     label: "현재",
     Icon: CircleDot,
-    className: "border-primary bg-primary/5 text-primary",
+    className: "border-primary/45 bg-primary/10 text-primary shadow-2xs",
   },
   upcoming: {
     label: "예정",
     Icon: Circle,
-    className: "border-border text-muted-foreground",
+    className: "border-transparent bg-muted/45 text-muted-foreground hover:bg-muted",
   },
   complete: {
     label: "완료",
     Icon: Check,
-    className: "border-primary/40 bg-primary/5 text-primary",
+    className: "border-primary/25 bg-primary/5 text-primary hover:bg-primary/10",
   },
   terminal: {
     label: "종료",
     Icon: X,
-    className: "border-destructive/40 bg-destructive/5 text-destructive",
+    className: "border-destructive/35 bg-destructive/10 text-destructive",
   },
   skipped: {
     label: "건너뜀",
     Icon: Minus,
-    className: "border-border text-muted-foreground",
+    className: "border-transparent bg-muted/35 text-muted-foreground",
   },
 } as const satisfies Record<
   RegistrationApplicationProgressState,
@@ -73,7 +73,7 @@ export function RegistrationApplicationProgressStepper({
   }
 
   return (
-    <ol ref={listRef} aria-label="과목별 등록 진행 상황" className="flex min-w-0 gap-1 overflow-x-auto pb-1">
+    <ol ref={listRef} aria-label="과목별 등록 진행 상황" className="tips-scroll-strip flex min-w-0 gap-1.5 overflow-x-auto pb-0.5">
       {steps.map((step) => {
         const presentation = PROGRESS_STATE_PRESENTATION[step.state]
         const Icon = presentation.Icon

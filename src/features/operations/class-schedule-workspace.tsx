@@ -4724,11 +4724,11 @@ export function ClassScheduleWorkspace() {
       <time>{text(candidate.sessionDate)}</time> <span className="text-muted-foreground">{candidate.status === "existing" ? "기존" : "신규"}</span>
     </li>)}</ul> : <p className="text-sm text-muted-foreground">추가할 일정 없음</p>}
   </div> : null;
-  const lessonDesignActions = (
-    <div className="min-w-0 max-w-full">
+  const lessonDesignFeedback = (
+    <>
       {generationPreviewList}
       {lessonDesignSaveError ? (
-        <Alert id="lesson-design-save-error" data-testid="lesson-design-save-error" variant="destructive" className="mb-3 min-w-0">
+        <Alert id="lesson-design-save-error" data-testid="lesson-design-save-error" variant="destructive" className="min-w-0">
           <AlertDescription tabIndex={0} aria-label="저장 오류 상세" className="max-h-[min(24rem,45dvh)] min-w-0 overflow-y-auto break-words rounded-sm focus-visible:outline-2 focus-visible:outline-ring">
             <p>{lessonDesignSaveError}</p>
             {lessonDesignSaveFeedback.conflicts ? <LessonSaveConflictDetails details={lessonDesignSaveFeedback.conflicts} /> : null}
@@ -4736,6 +4736,9 @@ export function ClassScheduleWorkspace() {
           </AlertDescription>
         </Alert>
       ) : null}
+    </>
+  );
+  const lessonDesignActionButtons = (
           <div
             data-testid="lesson-design-bottom-action-bar"
             className="flex flex-wrap items-center justify-end gap-2"
@@ -4744,22 +4747,23 @@ export function ClassScheduleWorkspace() {
               <Button
                 type="button"
                 variant="outline"
-                className="h-9 rounded-md px-3 shadow-none"
+                size="form"
+                className="shadow-none"
                 data-testid="lesson-design-bottom-return"
                 aria-label={lessonDesignReturnActionLabel}
                 onClick={requestLessonDesignClose}
               >
-                <ArrowLeft className="mr-1.5 size-4" />
+                <ArrowLeft className="size-4" />
                 {lessonDesignReturnLabel}
               </Button>
             ) : null}
             {canEditLessonPlan && normalizedGenerationContext ? (
               generationPreview ? (
-                <Button type="button" className="h-9 rounded-md px-4" onClick={() => void confirmLessonSessionGeneration()} disabled={generationSaving || Number(generationPreview.creatableCount || 0) === 0}>
+                <Button type="button" size="form" onClick={() => void confirmLessonSessionGeneration()} disabled={generationSaving || Number(generationPreview.creatableCount || 0) === 0}>
                   {generationSaving ? "생성 중" : Number(generationPreview.creatableCount || 0) === 0 ? "추가할 일정 없음" : `생성 확정 · 추가 ${Number(generationPreview.creatableCount || 0)}`}
                 </Button>
               ) : (
-                <Button type="button" variant="outline" className="h-9 rounded-md px-4" onClick={() => void previewLessonSessionGeneration()} disabled={generationSaving}>
+                <Button type="button" variant="outline" size="form" onClick={() => void previewLessonSessionGeneration()} disabled={generationSaving}>
                   {generationSaving ? "미리보기 중" : "일정 미리보기"}
                 </Button>
               )
@@ -4782,6 +4786,11 @@ export function ClassScheduleWorkspace() {
             </Button>
             ) : null}
           </div>
+  );
+  const lessonDesignActions = (
+    <div className="min-w-0 max-w-full space-y-3">
+      {lessonDesignFeedback}
+      {lessonDesignActionButtons}
     </div>
   );
 
@@ -4839,7 +4848,7 @@ export function ClassScheduleWorkspace() {
             {!isNormalizedLessonSchedule && lessonMonthAddition.error ? <p id="lesson-month-add-error" role="status" className="mt-2 text-sm text-destructive">{lessonMonthAddition.error}</p> : null}
 
             {isNormalizedLessonSchedule ? <p className="mt-2 text-sm text-muted-foreground">기존 날짜를 선택해 일정을 수정하세요. 새 회차는 선택한 월의 일정 미리보기에서 생성합니다.</p> : null}
-            {isNormalizedLessonSchedule ? <div data-lesson-annual-feedback role={annualLessonSummaryUnavailable ? "alert" : "status"} className="mt-2 text-sm text-muted-foreground">
+            {isNormalizedLessonSchedule ? <div data-lesson-annual-feedback role={annualLessonSummaryUnavailable ? "alert" : "status"} className={cn("mt-2 text-sm tabular-nums", annualLessonSummaryUnavailable ? "text-destructive" : "text-muted-foreground")}>
               {annualLessonSummaryUnavailable ? "월별 전체 회차를 확인하지 못했습니다. 선택한 월의 조회 결과는 유지됩니다."
                 : annualLessonSummary.status === "loading" ? "월별 전체 회차를 조회하고 있습니다." : `${normalizedReadYear}년 전체 회차`}
               {annualLessonSummaryUnavailable ? <Button type="button" size="sm" variant="outline" className="ml-2"
@@ -4849,7 +4858,7 @@ export function ClassScheduleWorkspace() {
                 }}>다시 조회</Button> : null}
             </div> : null}
             {(normalizedMonthPending || lessonMonthReadPhase === "error" || (!isNormalizedLessonSchedule && lessonMonthReadPhase === "loading")) ? (
-              <div data-lesson-month-feedback role={lessonMonthReadPhase === "error" ? "alert" : "status"} className="mt-2 text-sm text-muted-foreground">
+              <div data-lesson-month-feedback role={lessonMonthReadPhase === "error" ? "alert" : "status"} className={cn("mt-2 text-sm tabular-nums", lessonMonthReadPhase === "error" ? "text-destructive" : "text-muted-foreground")}>
                 {formatLessonMonthLabel(normalizedReadMonthKey)} {lessonMonthReadPhase === "error" ? "일정을 조회하지 못했습니다." : "일정을 조회하고 있습니다."}
                 {isNormalizedLessonSchedule && normalizedLoadedMonth ? ` ${formatLessonMonthLabel(normalizedLoadedMonth)} 이전 조회 결과를 표시합니다.` : " 회차 수는 조회가 완료된 뒤 확인할 수 있습니다."}
                 {!isNormalizedLessonSchedule && lessonMonthReadPhase === "error" ? <Button type="button" size="sm" variant="outline" className="ml-2" onClick={() => setNormalizedScheduleRefreshNonce(value => value + 1)}>다시 조회</Button> : null}
@@ -5708,19 +5717,23 @@ export function ClassScheduleWorkspace() {
           className="min-w-0 space-y-5 outline-none"
           style={{ "--lesson-sticky-top": "calc(var(--shell-header-height) + var(--lesson-toolbar-height, 96px) + 0.5rem)" } as CSSProperties}
         >
-          <div ref={setLessonPageToolbar} className="sticky top-[var(--shell-header-height-mobile)] z-30 flex flex-wrap items-center justify-between gap-3 border-b bg-background px-4 py-3 md:top-[var(--shell-header-height)]">
-            <div className="min-w-0">
-              <p className="truncate text-xl font-semibold text-foreground">{lessonDesignTitle}</p>
-              <p className="text-sm text-muted-foreground">{lessonDesignDescription}</p>
+          <div ref={setLessonPageToolbar} className="sticky top-[var(--shell-header-height-mobile)] z-30 grid gap-3 border-b border-border/70 bg-background/95 px-4 py-3 backdrop-blur-sm sm:px-5 lg:px-6 md:top-[var(--shell-header-height)]">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="truncate text-xl font-semibold text-foreground">{lessonDesignTitle}</p>
+                <p className="text-sm text-muted-foreground">{lessonDesignDescription}</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button type="button" variant="outline" size="form" onClick={requestLessonDesignClose}>
+                  <ArrowLeft className="size-4" />
+                  {lessonDesignReturnActionLabel}
+                </Button>
+                {lessonDesignActionButtons}
+              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button type="button" variant="outline" onClick={requestLessonDesignClose}>
-                <ArrowLeft className="mr-2 size-4" />
-                {lessonDesignReturnActionLabel}
-              </Button>
-              {lessonDesignActions}
-            </div>
+            {lessonDesignFeedback}
           </div>
+          <div className="px-4 pb-6 sm:px-5 lg:px-6">
           {lessonDesignDetailError || teacherScheduleReadDenied ? (
             <Alert variant="destructive">
               <AlertDescription>{teacherScheduleReadDenied ? "수업계획 조회 권한 또는 로그인 상태를 확인해 주세요." : lessonDesignDetailError}</AlertDescription>
@@ -5731,34 +5744,33 @@ export function ClassScheduleWorkspace() {
               <Skeleton className="h-64 w-full" />
             </div>
           ) : lessonDesignSnapshot ? (
-            <div className="overflow-clip rounded-[var(--radius-surface)] border bg-background">
+            <div className="overflow-clip rounded-[var(--radius-surface)] border border-border/80 bg-background shadow-[var(--shadow-surface)]">
               {lessonDesignWorkspaceContent}
             </div>
           ) : (
-            <div className="rounded-[var(--radius-surface)] border border-dashed px-6 py-10 text-sm text-muted-foreground">
+            <div className="rounded-[var(--radius-surface)] border border-dashed border-border/80 bg-background px-6 py-10 text-sm text-muted-foreground">
               <div className="space-y-4">
                 <p className="text-lg font-semibold text-foreground">연결된 수업계획이 없습니다.</p>
-                <div className="grid gap-3 md:grid-cols-3">
-                  <Button type="button" variant="outline" onClick={requestLessonDesignClose}>
-                    <ArrowLeft className="mr-2 size-4" />
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" variant="outline" size="form" onClick={requestLessonDesignClose}>
+                    <ArrowLeft className="size-4" />
                     {lessonDesignReturnActionLabel}
                   </Button>
-                  <Link
-                    href="/admin/classes"
-                    className="inline-flex h-10 items-center justify-center rounded-md border px-4 text-sm font-medium text-foreground transition-colors hover:bg-muted"
-                  >
-                    반 목록 점검
-                  </Link>
-
+                  <Button asChild variant="outline" size="form">
+                    <Link href="/admin/classes">반 목록 점검</Link>
+                  </Button>
                 </div>
               </div>
             </div>
           )}
+          </div>
         </div>
       ) : (
 	        <Dialog open={lessonDesignOpen} onOpenChange={handleLessonDesignOpenChange}>
 	          <DialogContent
 	            data-testid="lesson-design-modal-dialog"
+	            restoreFocusToOpener
+	            overlayClassName="z-[75]"
 	            className="z-[80] flex max-h-[calc(100dvh-5rem)] w-[calc(100vw-2rem)] max-w-6xl flex-col overflow-hidden p-0 sm:max-w-6xl"
 	          >
 	            <DialogHeader className="border-b px-4 py-3 sm:px-5">

@@ -24,10 +24,7 @@ import {
   type AcademicSubjectSetting,
 } from "./academic-subject-settings-service";
 import { managementService } from "./management-service.js";
-import {
-  SettingsMasterHeader,
-  SettingsWorkspaceShell,
-} from "./settings-master-layout";
+import { SettingsWorkspaceShell } from "./settings-master-layout";
 
 const SUBJECT_ROWS = ACADEMIC_SUBJECTS;
 const UNASSIGNED_DIRECTOR_VALUE = "unassigned";
@@ -191,13 +188,6 @@ export function SubjectMasterWorkspace() {
   return (
     <SettingsWorkspaceShell>
       {confirmation}
-      <SettingsMasterHeader
-        filters={(
-          <Badge variant={isAdmin ? "default" : "secondary"}>
-            {isAdmin ? "운영자 편집" : "읽기 전용"}
-          </Badge>
-        )}
-      />
 
       {loadError ? (
         <Alert variant="destructive">
@@ -213,10 +203,16 @@ export function SubjectMasterWorkspace() {
         <ActionFeedback returnFocusRef={feedbackFocusRef} message={error || message || ""} error={Boolean(error)} onDismiss={() => { setError(null); setMessage(null); }} />
       ) : null}
 
-      <div ref={workspaceFocusRef} role="region" aria-label="과목 설정" tabIndex={-1} className="overflow-hidden rounded-md border border-border/70 bg-background">
+      <div ref={workspaceFocusRef} role="region" aria-label="과목 설정" tabIndex={-1} className="overflow-hidden rounded-[var(--radius-surface)] border border-border/80 bg-background shadow-[var(--shadow-surface)]">
+        <div className="flex items-center justify-between gap-3 border-b border-border/70 bg-muted/40 px-4 py-2.5">
+          <span className="text-xs font-semibold text-muted-foreground">과목별 운영 · 등록 · 기본 담당 원장</span>
+          <Badge variant={isAdmin ? "default" : "secondary"}>
+            {isAdmin ? "운영자 편집" : "읽기 전용"}
+          </Badge>
+        </div>
         {loading ? (
           Array.from({ length: 3 }).map((_, index) => (
-            <div key={`subject-setting-loading-${index}`} className="border-b p-4 last:border-b-0">
+            <div key={`subject-setting-loading-${index}`} className="border-b border-border/70 p-4 last:border-b-0">
               <Skeleton className="h-20 w-full" />
             </div>
           ))
@@ -236,11 +232,11 @@ export function SubjectMasterWorkspace() {
               <section
                 key={subject.key}
                 data-subject-key={subject.key}
-                className="grid gap-3 border-b p-4 last:border-b-0 lg:grid-cols-[minmax(180px,0.8fr)_minmax(260px,1.2fr)_minmax(260px,1fr)_auto] lg:items-center"
+                className="grid gap-3.5 border-b border-border/70 p-4 transition-colors hover:bg-muted/20 last:border-b-0 motion-reduce:transition-none lg:grid-cols-[minmax(180px,0.8fr)_minmax(240px,1.1fr)_minmax(260px,1fr)_auto] lg:items-center"
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <h2 className="font-semibold">{subject.value}</h2>
+                    <h2 className="font-semibold text-foreground">{subject.value}</h2>
                     <Badge variant={row.isActive ? "default" : "outline"}>
                       {row.isActive ? "운영" : "중지"}
                     </Badge>
@@ -251,7 +247,7 @@ export function SubjectMasterWorkspace() {
                 </div>
 
                 <div className="flex flex-wrap gap-2">
-                  <label className="flex h-9 items-center gap-2 rounded-md border px-3 text-sm">
+                  <label className="flex h-9 cursor-pointer items-center gap-2 rounded-md border border-border/80 bg-background px-3 text-sm transition-colors hover:bg-muted/50 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60">
                     <Checkbox
                       checked={row.isActive}
                       disabled={!isAdmin || savingSubject !== null}
@@ -261,7 +257,7 @@ export function SubjectMasterWorkspace() {
                     />
                     운영
                   </label>
-                  <label className="flex h-9 items-center gap-2 rounded-md border px-3 text-sm">
+                  <label className="flex h-9 cursor-pointer items-center gap-2 rounded-md border border-border/80 bg-background px-3 text-sm transition-colors hover:bg-muted/50 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60">
                     <Checkbox
                       checked={row.registrationCreateEnabled}
                       disabled={!isAdmin || savingSubject !== null}
@@ -273,41 +269,44 @@ export function SubjectMasterWorkspace() {
                   </label>
                 </div>
 
-                <Select
-                  value={row.defaultDirectorProfileId || UNASSIGNED_DIRECTOR_VALUE}
-                  disabled={!isAdmin || savingSubject !== null}
-                  onValueChange={(value) => updateDraft(subject.value, {
-                    defaultDirectorProfileId: value === UNASSIGNED_DIRECTOR_VALUE
-                      ? null
-                      : value,
-                  })}
-                >
-                  <SelectTrigger aria-label={`${subject.value} 기본 담당 원장`}>
-                    <SelectValue placeholder="담당 원장" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={UNASSIGNED_DIRECTOR_VALUE}>
-                      {subject.key === "science" ? "미지정" : "기존 자동 배정"}
-                    </SelectItem>
-                    {row.defaultDirectorProfileId && !hasCurrentDirector ? (
-                      <SelectItem value={row.defaultDirectorProfileId}>현재 설정</SelectItem>
-                    ) : null}
-                    {directorCandidates.map((teacher) => (
-                      <SelectItem
-                        key={String(teacher.profile_id)}
-                        value={String(teacher.profile_id)}
-                      >
-                        {getTeacherName(teacher)}
+                <div className="grid gap-1">
+                  <span className="text-[11px] font-medium text-muted-foreground lg:sr-only">기본 담당 원장</span>
+                  <Select
+                    value={row.defaultDirectorProfileId || UNASSIGNED_DIRECTOR_VALUE}
+                    disabled={!isAdmin || savingSubject !== null}
+                    onValueChange={(value) => updateDraft(subject.value, {
+                      defaultDirectorProfileId: value === UNASSIGNED_DIRECTOR_VALUE
+                        ? null
+                        : value,
+                    })}
+                  >
+                    <SelectTrigger className="w-full" aria-label={`${subject.value} 기본 담당 원장`}>
+                      <SelectValue placeholder="담당 원장" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={UNASSIGNED_DIRECTOR_VALUE}>
+                        {subject.key === "science" ? "미지정" : "기존 자동 배정"}
                       </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                      {row.defaultDirectorProfileId && !hasCurrentDirector ? (
+                        <SelectItem value={row.defaultDirectorProfileId}>현재 설정</SelectItem>
+                      ) : null}
+                      {directorCandidates.map((teacher) => (
+                        <SelectItem
+                          key={String(teacher.profile_id)}
+                          value={String(teacher.profile_id)}
+                        >
+                          {getTeacherName(teacher)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
 
                 {isAdmin ? (
                   <Button
                     ref={rows[0]?.subject === subject.value ? feedbackFocusRef : undefined}
                     type="button"
-                    size="sm"
+                    size="form"
                     disabled={savingSubject !== null}
                     onClick={() => void handleSave(subject.value)}
                   >

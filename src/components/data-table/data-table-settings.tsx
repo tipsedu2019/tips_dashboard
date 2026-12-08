@@ -31,12 +31,12 @@ export function DataTableSettings({ title, triggerLabel = "표 설정", triggerC
       <PopoverContent
         align="end" side="bottom" sideOffset={8} collisionPadding={12}
         aria-labelledby={titleId}
-        className="flex max-h-[min(780px,var(--radix-popover-content-available-height))] w-[min(440px,calc(100vw-24px))] flex-col overflow-hidden rounded-xl border-border/70 bg-popover p-0 shadow-xl duration-[var(--motion-duration-control)] dark:[color-scheme:dark] motion-reduce:animate-none"
+        className="flex max-h-[min(780px,var(--radix-popover-content-available-height))] w-[min(440px,calc(100vw-24px))] flex-col overflow-hidden rounded-[var(--radius-surface)] border-border/70 bg-popover p-0 shadow-[var(--shadow-popover)] duration-[var(--motion-duration-control)] dark:[color-scheme:dark] motion-reduce:animate-none"
         onOpenAutoFocus={(event) => { event.preventDefault(); closeRef.current?.focus(); }}
       >
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border/60 px-4 py-3">
           <h3 id={titleId} className="text-sm font-semibold tracking-tight">{title}</h3>
-          <Button ref={closeRef} type="button" variant="ghost" size="icon" className="size-8 rounded-full text-muted-foreground max-sm:size-11" aria-label={`${triggerLabel} 닫기`} onClick={() => onOpenChange(false)}>
+          <Button ref={closeRef} type="button" variant="ghost" size="icon" className="size-8 rounded-md text-muted-foreground max-sm:size-11" aria-label={`${triggerLabel} 닫기`} onClick={() => onOpenChange(false)}>
             <X className="size-4" aria-hidden="true" />
           </Button>
         </div>
@@ -74,7 +74,7 @@ export function DataTableSettingsSelect({ label, value, options, onValueChange, 
 }) {
   return (
     <Select value={value} onValueChange={onValueChange}>
-      <SelectTrigger aria-label={label} className="w-full min-w-0 bg-background text-[13px] shadow-none max-sm:data-[size=default]:h-11">
+      <SelectTrigger aria-label={label} className="w-full min-w-0 text-[13px] shadow-none max-sm:data-[size=default]:h-11">
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       <SelectContent>{options.map((option) => <SelectItem key={option.id} value={option.id}>{option.label}</SelectItem>)}</SelectContent>
@@ -100,10 +100,10 @@ export function DataTableColumnSetting({ label, visible, canHide, width, minWidt
         <Checkbox checked={visible} onCheckedChange={(value) => onVisibleChange(!!value)} disabled={!canHide} aria-label={`${label} 표시`} className="size-4 shrink-0" />
         <span className="min-w-0 break-words leading-5">{label}</span>
       </label>
-      <Input aria-label={`${label} 너비`} type="number" min={minWidth} max={420} step={1} value={width} onChange={(event) => onWidthChange(event.target.value)} className="h-8 min-w-0 bg-background px-2 text-right text-xs tabular-nums shadow-none max-sm:h-11" />
+      <Input aria-label={`${label} 너비`} type="number" min={minWidth} max={420} step={1} value={width} onChange={(event) => onWidthChange(event.target.value)} className="h-8 min-w-0 px-2 text-right text-xs tabular-nums shadow-none max-sm:h-11" />
       <div className="flex items-center justify-end">
-        <Button type="button" variant="ghost" size="icon" className="size-9 rounded-md text-muted-foreground max-sm:h-11" aria-label={`${label} 앞으로 이동`} title="앞으로 이동" disabled={!canMoveUp} onClick={() => onMove("up")}><ArrowUp className="size-3.5" aria-hidden="true" /></Button>
-        <Button type="button" variant="ghost" size="icon" className="size-9 rounded-md text-muted-foreground max-sm:h-11" aria-label={`${label} 뒤로 이동`} title="뒤로 이동" disabled={!canMoveDown} onClick={() => onMove("down")}><ArrowDown className="size-3.5" aria-hidden="true" /></Button>
+        <Button type="button" variant="ghost" size="icon" className="size-9 rounded-md text-muted-foreground max-sm:h-11 max-sm:w-10" aria-label={`${label} 앞으로 이동`} title="앞으로 이동" disabled={!canMoveUp} onClick={() => onMove("up")}><ArrowUp className="size-3.5" aria-hidden="true" /></Button>
+        <Button type="button" variant="ghost" size="icon" className="size-9 rounded-md text-muted-foreground max-sm:h-11 max-sm:w-10" aria-label={`${label} 뒤로 이동`} title="뒤로 이동" disabled={!canMoveDown} onClick={() => onMove("down")}><ArrowDown className="size-3.5" aria-hidden="true" /></Button>
       </div>
     </div>
   );
@@ -116,7 +116,7 @@ export function DataTableColumnVisibilitySetting({ label, visible, onVisibleChan
 }) {
   return (
     <label className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-md px-1 text-[13px] transition-colors hover:bg-muted/50 motion-reduce:transition-none">
-      <Checkbox checked={visible} onCheckedChange={(value) => onVisibleChange(!!value)} aria-label={`${label} 표시`} className="size-5 shrink-0" />
+      <Checkbox checked={visible} onCheckedChange={(value) => onVisibleChange(!!value)} aria-label={`${label} 표시`} className="size-4 shrink-0" />
       <span className="min-w-0 break-words leading-5">{label}</span>
     </label>
   );

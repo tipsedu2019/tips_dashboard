@@ -681,7 +681,7 @@ const LINKED_SELECT_SEARCH_THRESHOLD = 12
 const LINKED_SELECT_QUERY_OPTION_LIMIT = 50
 const LINKED_SELECT_MANUAL_VALUE = "__manual__"
 const HORIZONTAL_CHIP_BAR_CLASS = "flex gap-1.5 overflow-x-auto rounded-md border bg-background p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-const HORIZONTAL_MUTED_CHIP_BAR_CLASS = "flex gap-1.5 overflow-x-auto rounded-md bg-muted/45 p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+const HORIZONTAL_MUTED_CHIP_BAR_CLASS = "tips-scroll-strip flex gap-1 overflow-x-auto rounded-[10px] bg-muted/75 p-1 ring-1 ring-inset ring-border/50"
 const TOUCH_SCROLL_AREA_STYLE = {
   WebkitOverflowScrolling: "touch",
   overscrollBehavior: "contain",
@@ -5420,25 +5420,25 @@ function TransferWorkflowChart() {
   const contentId = useId()
 
   return (
-    <section data-testid="transfer-workflow-chart" data-state={open ? "open" : "closed"} className="overflow-hidden rounded-md border bg-muted/20">
+    <section data-testid="transfer-workflow-chart" data-state={open ? "open" : "closed"} className="overflow-hidden rounded-[var(--radius-surface)] border border-border/75 bg-muted/25">
       <button
         type="button"
         aria-expanded={open}
         aria-controls={contentId}
         onClick={() => setOpen((current) => !current)}
-        className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left transition hover:bg-muted/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+        className="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition hover:bg-muted/45 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 motion-reduce:transition-none"
       >
         <span className="min-w-0">
           <span className="block text-sm font-semibold">전반 업무 흐름</span>
           <span className="mt-0.5 block text-xs text-muted-foreground">타당성 검토, 공동 제출, 관리팀 처리</span>
         </span>
-        <ChevronRight className={["size-4 shrink-0 text-muted-foreground transition-transform", open ? "rotate-90" : ""].join(" ")} aria-hidden="true" />
+        <ChevronDown className={["size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none", open ? "rotate-180" : ""].join(" ")} aria-hidden="true" />
       </button>
       {open && (
-        <div id={contentId} className="grid gap-3 border-t bg-background px-3 py-3">
+        <div id={contentId} className="grid gap-3 border-t border-border/70 bg-background/80 px-4 py-3.5 dark:bg-card/60">
           <div className="grid gap-3 lg:grid-cols-2">
             {TRANSFER_WORKFLOW_LANES.map((lane) => (
-              <section key={lane.title} className="grid gap-2 rounded-md border bg-muted/15 p-3">
+              <section key={lane.title} className="grid gap-2 rounded-md border border-border/60 bg-muted/20 p-3">
                 <h4 className="text-sm font-semibold">{lane.title}</h4>
                 <ol className="grid gap-1.5">
                   {lane.steps.map((step, index) => (
@@ -5610,8 +5610,10 @@ function CheckField({
     <label
       title={title}
       className={[
-        "flex min-w-0 items-start gap-2 rounded-md border px-3 py-2 text-sm font-medium",
-        disabled ? "cursor-not-allowed bg-muted/30 text-muted-foreground" : "",
+        "flex min-w-0 items-start gap-2 rounded-md border border-border/80 px-3 py-2 text-sm font-medium transition-colors motion-reduce:transition-none",
+        disabled
+          ? "cursor-not-allowed bg-muted/30 text-muted-foreground"
+          : "cursor-pointer hover:bg-muted/40 has-[:checked]:border-primary/35 has-[:checked]:bg-primary/5",
       ].join(" ")}
     >
       <input
@@ -13718,9 +13720,9 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
                         aria-pressed={activeFormDetailStep === tab.key}
                         onClick={() => setFormDetailStep(tab.key)}
                         className={[
-                          "shrink-0 rounded px-3 py-1.5 text-sm font-medium transition-colors",
+                          "shrink-0 rounded-[7px] px-3 py-1.5 text-sm font-medium transition-colors motion-reduce:transition-none",
                           activeFormDetailStep === tab.key
-                            ? "bg-background text-foreground shadow-xs"
+                            ? "bg-background text-foreground shadow-2xs ring-1 ring-border/60 dark:bg-card"
                             : "text-muted-foreground hover:text-foreground",
                         ].join(" ")}
                       >
@@ -13885,7 +13887,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
           ].join(" ")}
         >
           {!canonicalRegistrationApplicationRendered ? (
-            <DialogHeader>
+            <DialogHeader className="border-b border-border/70 pb-3">
               <DialogTitle>{selectedTaskFresh?.title || "상세"}</DialogTitle>
               <DialogDescription className="sr-only">
                 선택한 운영 업무의 처리 상태를 확인합니다.
@@ -14617,7 +14619,7 @@ function TransitionRequestFormFields({ bindings, owner }: { bindings: Transition
 	            {shouldShowManualField("withdrawalStudent", form.studentId, form.studentName) && <TextField label="학생명" value={form.studentName || ""} autoFocus onChange={(value) => updateForm("studentName", value)} />}
 	          </div>
 	        </div>
-	        <div className="grid gap-3 md:grid-cols-2">
+	        <div className="grid gap-3 rounded-[var(--radius-surface)] border border-border/75 bg-muted/20 p-4 md:grid-cols-2">
 	          <TextareaField label="고객 퇴원사유" value={withdrawal.customerReason || ""} onChange={(value) => updateWithdrawal("customerReason", value)} />
 	          <TextareaField label="선생님 의견" value={withdrawal.teacherOpinion || ""} onChange={(value) => updateWithdrawal("teacherOpinion", value)} />
 		          <UndistributedTextbookListField label="미배부 교재" help={WITHDRAWAL_UNDISTRIBUTED_TEXTBOOK_HELP} value={withdrawal.undistributedTextbooks || ""} onChange={(value) => updateWithdrawal("undistributedTextbooks", value)} />
@@ -14685,7 +14687,7 @@ function TransitionRequestFormFields({ bindings, owner }: { bindings: Transition
           <TextareaField label="전반사유" value={transfer.transferReason || ""} onChange={(value) => updateTransfer("transferReason", value)} />
         </section>
         <div className="grid gap-4 lg:grid-cols-2">
-          <section aria-label="전 수업 정보" className="grid content-start gap-3 rounded-md border bg-muted/20 p-3">
+          <section aria-label="전 수업 정보" className="grid content-start gap-3 rounded-[var(--radius-surface)] border border-border/75 bg-muted/25 p-4">
             <h3 className="text-sm font-semibold">전 수업 정보</h3>
             <LinkedSelect
               label="전 선생님"
@@ -14724,7 +14726,7 @@ function TransitionRequestFormFields({ bindings, owner }: { bindings: Transition
               required
             />
           </section>
-          <section aria-label="후 수업 정보" className="grid content-start gap-3 rounded-md border bg-muted/20 p-3">
+          <section aria-label="후 수업 정보" className="grid content-start gap-3 rounded-[var(--radius-surface)] border border-border/75 bg-muted/25 p-4">
             <h3 className="text-sm font-semibold">후 수업 정보</h3>
             <LinkedSelect
               label="후 선생님"
@@ -17597,23 +17599,27 @@ function WithdrawalDetailPanel({ task }: { task: OpsTask }) {
 
   return (
     <section className="grid gap-4" aria-label="퇴원 상세 신청서">
-      <div className="grid gap-3 rounded-md border p-3">
-        <dl className="grid gap-3 text-sm md:grid-cols-2">
+      <div className="grid gap-4 rounded-[var(--radius-surface)] border border-border/75 bg-muted/15 p-4">
+        <dl className="grid gap-3 border-b border-border/60 pb-3.5 text-sm md:grid-cols-2">
           <Info label="과목" value={task.subject || "미지정"} />
           <Info label="선생님" value={withdrawal.teacherName || task.assigneeLabel || "미지정"} />
           <Info label="수업" value={task.className || "미지정"} />
           <Info label="학생" value={task.studentName || "미지정"} />
           <OptionalInfo label="고객 퇴원사유" value={withdrawal.customerReason} />
           <OptionalInfo label="선생님 의견" value={withdrawal.teacherOpinion} />
+        </dl>
+        <dl className="grid gap-3 border-b border-border/60 pb-3.5 text-sm tabular-nums md:grid-cols-2">
           <Info label="미배부 교재" value={withdrawal.undistributedTextbooks || "-"} />
           <Info label="퇴원일" value={dateInputValue(withdrawal.withdrawalDate) || "미정"} />
           <Info label="퇴원회차" value={withdrawal.withdrawalSession || "미정"} />
           <Info label="진행 수업시수" value={getWithdrawalSavedLessonHoursLabel(withdrawal.completedLessonHours)} />
           <Info label="4주 기준 수업시수" value={getWithdrawalSavedLessonHoursLabel(withdrawal.fourWeekLessonHours)} />
           <Info label="수업진행률" value={progress === "-" ? "계산된 값 없음" : progress} />
-          <div className="md:col-span-2">
-            <dt className="text-xs text-muted-foreground">처리 확인</dt>
-            <dd className="mt-1">
+        </dl>
+        <dl className="grid gap-2 text-sm">
+          <div>
+            <dt className="text-xs font-medium text-muted-foreground">처리 확인</dt>
+            <dd className="mt-1.5">
               <WithdrawalOperationsChecklistChips withdrawal={withdrawal} />
             </dd>
           </div>
@@ -17621,11 +17627,11 @@ function WithdrawalDetailPanel({ task }: { task: OpsTask }) {
       </div>
 
       <details className="group rounded-md border">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-3 text-sm font-semibold [&::-webkit-details-marker]:hidden">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-semibold [&::-webkit-details-marker]:hidden">
           <span>신청 · 처리</span>
-          <ChevronRight className="size-4 text-muted-foreground transition-transform group-open:rotate-90" aria-hidden="true" />
+          <ChevronRight className="size-4 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none" aria-hidden="true" />
         </summary>
-        <dl className="grid gap-3 border-t px-3 py-3 text-sm md:grid-cols-2">
+        <dl className="grid gap-3 border-t border-border/70 px-4 py-3 text-sm tabular-nums md:grid-cols-2">
           <Info label="신청자" value={task.requestedByLabel || "담당선생님"} />
           <Info label="신청일시" value={dateLabel(task.createdAt)} />
           <Info label="처리자" value={getOpsTaskCompletionActorLabel(task)} />
@@ -17642,8 +17648,8 @@ function TransferDetailPanel({ task }: { task: OpsTask }) {
 
   return (
     <section className="grid gap-4" aria-label="전반 상세 신청서">
-      <div className="grid gap-3 rounded-md border p-3">
-        <dl className="grid gap-3 text-sm md:grid-cols-2">
+      <div className="grid gap-4 rounded-[var(--radius-surface)] border border-border/75 bg-muted/15 p-4">
+        <dl className="grid gap-3 border-b border-border/60 pb-3.5 text-sm md:grid-cols-2">
           <Info label="과목" value={task.subject || "미지정"} />
           <Info label="학생" value={task.studentName || "미지정"} />
           <Info label="전 선생님" value={transfer.fromTeacherName || "미지정"} />
@@ -17651,15 +17657,19 @@ function TransferDetailPanel({ task }: { task: OpsTask }) {
           <Info label="전 수업" value={transfer.fromClassName || "미지정"} />
           <Info label="후 수업" value={transfer.toClassName || task.className || "미지정"} />
           <OptionalInfo label="전반사유" value={transfer.transferReason} />
+        </dl>
+        <dl className="grid gap-3 border-b border-border/60 pb-3.5 text-sm tabular-nums md:grid-cols-2">
           <Info label="전 미배부 교재" value={transfer.fromUndistributedTextbooks || "-"} />
           <Info label="후 미배부 교재" value={transfer.toUndistributedTextbooks || "-"} />
           <Info label="전 수업 종료일" value={dateInputValue(transfer.fromClassEndDate) || "미정"} />
           <Info label="전 수업 종료회차" value={transfer.fromClassEndSession || "미정"} />
           <Info label="후 수업 시작일" value={dateInputValue(transfer.toClassStartDate) || "미정"} />
           <Info label="후 수업 시작회차" value={transfer.toClassStartSession || "미정"} />
-          <div className="md:col-span-2">
-            <dt className="text-xs text-muted-foreground">처리 확인</dt>
-            <dd className="mt-1">
+        </dl>
+        <dl className="grid gap-2 text-sm">
+          <div>
+            <dt className="text-xs font-medium text-muted-foreground">처리 확인</dt>
+            <dd className="mt-1.5">
               <TransferOperationsChecklistChips transfer={transfer} />
             </dd>
           </div>
@@ -17667,11 +17677,11 @@ function TransferDetailPanel({ task }: { task: OpsTask }) {
       </div>
 
       <details className="group rounded-md border">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-3 text-sm font-semibold [&::-webkit-details-marker]:hidden">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-semibold [&::-webkit-details-marker]:hidden">
           <span>신청 · 처리</span>
-          <ChevronRight className="size-4 text-muted-foreground transition-transform group-open:rotate-90" aria-hidden="true" />
+          <ChevronRight className="size-4 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none" aria-hidden="true" />
         </summary>
-        <dl className="grid gap-3 border-t px-3 py-3 text-sm md:grid-cols-2">
+        <dl className="grid gap-3 border-t border-border/70 px-4 py-3 text-sm tabular-nums md:grid-cols-2">
           <Info label="신청자" value={task.requestedByLabel || "담당선생님"} />
           <Info label="신청일시" value={dateLabel(task.createdAt)} />
           <Info label="처리자" value={getOpsTaskCompletionActorLabel(task)} />

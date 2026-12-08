@@ -64,8 +64,8 @@ export function RegistrationNotificationSettingsGroups({
 
   return (
     <div className="space-y-3" data-registration-settings-groups>
-      <div className="overflow-hidden rounded-xl border bg-background">
-        <div className="hidden grid-cols-[minmax(0,1fr)_7rem_10rem_4rem] gap-4 border-b bg-muted/25 px-5 py-2.5 text-xs text-muted-foreground md:grid" aria-hidden="true">
+      <div className="overflow-hidden rounded-[var(--radius-surface)] border border-border/80 bg-background shadow-[var(--shadow-surface)]">
+        <div className="hidden grid-cols-[minmax(0,1fr)_7rem_10rem_4rem] gap-4 border-b border-border/70 bg-muted/40 px-5 py-2.5 text-xs font-semibold text-muted-foreground md:grid" aria-hidden="true">
           <span>업무</span><span>받는 곳</span><span>설정</span><span />
         </div>
         {GROUPS.filter((item) => item.key !== "subject" || grouped.subject.length > 0).map((item) => {
@@ -77,7 +77,7 @@ export function RegistrationNotificationSettingsGroups({
               key={item.key}
               type="button"
               variant="ghost"
-              className="grid h-auto min-h-24 w-full grid-cols-[minmax(0,1fr)_auto] justify-start gap-3 rounded-none border-b px-5 py-5 text-left last:border-b-0 md:grid-cols-[minmax(0,1fr)_7rem_10rem_4rem] md:gap-4"
+              className="grid h-auto min-h-24 w-full grid-cols-[minmax(0,1fr)_auto] justify-start gap-3 rounded-none border-b border-border/70 px-5 py-5 text-left last:border-b-0 active:scale-100 md:grid-cols-[minmax(0,1fr)_7rem_10rem_4rem] md:gap-4"
               aria-label={`${item.title} · ${status} · 상세 설정`}
               onClick={() => { setSelectedRuleId(null); onGroupChange(item.key) }}
             >
@@ -94,25 +94,27 @@ export function RegistrationNotificationSettingsGroups({
       </div>
       <p className="text-xs text-muted-foreground"><Link href="/admin/registration?flow=observation" className="font-medium text-primary underline underline-offset-4">청강 담당 전달 · 피드백 요청</Link>은 등록의 청강 화면에서 내용을 확인한 뒤 직접 전달합니다.</p>
       <Dialog open={group !== null} onOpenChange={(open) => { if (!open) onGroupChange(null) }}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl" closeButtonLabel="등록 알림 상세 닫기">
-          <DialogHeader>
+        <DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl" closeButtonLabel="등록 알림 상세 닫기">
+          <DialogHeader className="shrink-0 border-b border-border/70 px-6 py-4 pr-12">
             <DialogTitle>{group === "archive" ? "이전 알림 설정" : selectedGroup?.title ?? "등록 알림"}</DialogTitle>
             <DialogDescription>{group === "archive" ? "현재 업무와 분리된 설정과 이력을 확인합니다." : "상황별 받는 곳과 문구를 확인하고 변경사항에 반영합니다."}</DialogDescription>
           </DialogHeader>
+          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
           {group === "archive" ? (
-            <div className="divide-y rounded-lg border">
+            <div className="divide-y divide-border/70 rounded-[var(--radius-surface)] border border-border/80">
               {grouped.archive.map((rule) => <div key={rule.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"><div><p className="text-sm font-medium">{rule.eventLabel ?? rule.eventKey}</p><p className="text-xs text-muted-foreground">{rule.audienceLabel ?? rule.audienceKey} · {rule.enabled ? "설정 켜짐" : "설정 꺼짐"}</p></div><Badge variant="outline">{archiveCategory(rule.eventKey)}</Badge></div>)}
             </div>
           ) : selectedRule && value ? (
             <div className="space-y-5">
-              <div className="space-y-2"><Label htmlFor="registration-notification-scenario">상황</Label><Select value={selectedRule.id} onValueChange={setSelectedRuleId}><SelectTrigger id="registration-notification-scenario" className="w-full"><SelectValue /></SelectTrigger><SelectContent>{selectedRules.map((rule) => <SelectItem key={rule.id} value={rule.id}>{rule.eventLabel ?? rule.eventKey}</SelectItem>)}</SelectContent></Select></div>
-              <dl className="grid grid-cols-2 gap-4 text-sm"><div><dt className="text-xs text-muted-foreground">받는 곳</dt><dd className="mt-1">{selectedRule.audienceLabel ?? "관리팀"} Google Chat</dd></div><div><dt className="text-xs text-muted-foreground">전달 방식</dt><dd className="mt-1">{policy?.mode === "automatic" ? "등록 완료 시 자동 전달" : policy?.mode === "compatibility" ? "이전 기록 호환" : "내용 확인 후 직접 전달"}</dd></div></dl>
+              <div className="grid gap-1.5"><Label htmlFor="registration-notification-scenario" className="text-xs font-medium text-muted-foreground">상황</Label><Select value={selectedRule.id} onValueChange={setSelectedRuleId}><SelectTrigger id="registration-notification-scenario" className="w-full"><SelectValue /></SelectTrigger><SelectContent>{selectedRules.map((rule) => <SelectItem key={rule.id} value={rule.id}>{rule.eventLabel ?? rule.eventKey}</SelectItem>)}</SelectContent></Select></div>
+              <dl className="grid grid-cols-2 gap-4 rounded-[var(--radius-surface)] border border-border/70 bg-muted/25 p-3.5 text-sm"><div><dt className="text-xs text-muted-foreground">받는 곳</dt><dd className="mt-1 font-medium">{selectedRule.audienceLabel ?? "관리팀"} Google Chat</dd></div><div><dt className="text-xs text-muted-foreground">전달 방식</dt><dd className="mt-1 font-medium">{policy?.mode === "automatic" ? "등록 완료 시 자동 전달" : policy?.mode === "compatibility" ? "이전 기록 호환" : "내용 확인 후 직접 전달"}</dd></div></dl>
               {policy?.mode === "compatibility" ? <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">이전 흐름의 원본 기록과 연결된 설정입니다. 현행 화면의 직접 전달과 구분해 유지합니다.</p> : null}
               {policy?.editable ? renderControl(selectedRule) : <p className="text-xs text-muted-foreground">현재 업무에서 수정하지 않는 설정입니다.</p>}
-              {preview ? <div className="space-y-2"><div className="flex items-center justify-between"><h3 className="text-sm font-medium">내용 미리보기</h3><span className="text-xs text-muted-foreground">변수는 예시 값으로 표시</span></div><div className="rounded-lg border bg-muted/20 p-4"><p className="text-sm font-semibold">{preview.title}</p><p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-muted-foreground">{preview.body}</p></div></div> : null}
+              {preview ? <div className="space-y-2"><div className="flex items-center justify-between"><h3 className="text-sm font-medium">내용 미리보기</h3><span className="text-xs text-muted-foreground">변수는 예시 값으로 표시</span></div><div className="rounded-[var(--radius-surface)] border border-border/80 bg-muted/20 p-4"><p className="text-sm font-semibold">{preview.title}</p><p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-muted-foreground">{preview.body}</p></div></div> : null}
             </div>
           ) : <p className="py-8 text-center text-sm text-muted-foreground">이 업무의 설정을 불러오지 못했습니다.</p>}
-          <DialogFooter><Button type="button" variant="outline" onClick={() => onGroupChange(null)}>닫기</Button></DialogFooter>
+          </div>
+          <DialogFooter className="shrink-0 border-t border-border/70 bg-muted/35 px-6 py-4"><Button type="button" variant="outline" size="form" onClick={() => onGroupChange(null)}>닫기</Button></DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

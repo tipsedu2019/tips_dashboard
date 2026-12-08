@@ -131,10 +131,10 @@ function buildTimetableVisibleRange(days: 7 | 14) {
 function TimetableWorkspaceSkeleton() {
   return (
     <div className="flex flex-col gap-4 px-4 sm:px-5 lg:px-6">
-      <Skeleton className="h-40 w-full rounded-xl" />
+      <Skeleton className="h-40 w-full rounded-[var(--radius-surface)]" />
       <div className="grid gap-6 xl:grid-cols-2">
-        <Skeleton className="h-[820px] w-full rounded-xl" />
-        <Skeleton className="h-[820px] w-full rounded-xl" />
+        <Skeleton className="h-[820px] w-full rounded-[var(--radius-surface)]" />
+        <Skeleton className="h-[820px] w-full rounded-[var(--radius-surface)]" />
       </div>
     </div>
   );
@@ -543,8 +543,8 @@ function OperationalTimetableWorkspace({view, setView, refreshRef}: {refreshRef:
         </Alert>
       ) : null}
 
-      <div className="overflow-hidden rounded-xl border bg-card">
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-b p-3 sm:px-4">
+      <div className="overflow-hidden rounded-[var(--radius-surface)] border border-border/80 bg-card shadow-[var(--shadow-surface)]">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-b border-border/70 p-3 sm:px-4">
           <WorkspaceTabsList
             aria-label="시간표 보기"
             className="grid grid-cols-2 md:flex md:w-auto"
@@ -624,8 +624,8 @@ function OperationalTimetableWorkspace({view, setView, refreshRef}: {refreshRef:
               data-slot="data-table-filters"
               className="grid grid-cols-1 items-end gap-3 md:grid-cols-[9rem_9rem_minmax(10rem,18rem)_auto]"
             >
-              <div className="space-y-2">
-                <Label htmlFor="timetable-status">수업 상태</Label>
+              <div className="grid gap-1.5">
+                <Label htmlFor="timetable-status" className="text-xs font-medium text-muted-foreground">수업 상태</Label>
                 <Select value={status} onValueChange={setStatus}>
                   <SelectTrigger id="timetable-status" className="w-full">
                     <SelectValue />
@@ -639,8 +639,8 @@ function OperationalTimetableWorkspace({view, setView, refreshRef}: {refreshRef:
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="timetable-subject">과목</Label>
+              <div className="grid gap-1.5">
+                <Label htmlFor="timetable-subject" className="text-xs font-medium text-muted-foreground">과목</Label>
                 <Select
                   value={subject || "all"}
                   onValueChange={(value) =>
@@ -707,7 +707,7 @@ function OperationalTimetableWorkspace({view, setView, refreshRef}: {refreshRef:
           </p>
         ) : null}
         {!timetableData && (loading || error || densityError) ? <div role="status" className="grid min-h-64 place-items-center text-sm text-muted-foreground">{loading ? "시간표를 불러오는 중입니다." : "시간표 조회 결과를 확인할 수 없습니다."}</div> : filteredRows.length === 0 || grid.panels.length === 0 ? (
-          <div className="flex min-h-64 items-center justify-center rounded-xl border bg-card px-6 text-center text-sm text-muted-foreground">
+          <div className="flex min-h-64 items-center justify-center rounded-[var(--radius-surface)] border border-border/80 bg-card px-6 text-center text-sm text-muted-foreground shadow-[var(--shadow-surface)]">
             조건에 맞는 시간표가 없습니다.
           </div>
         ) : (
@@ -732,9 +732,9 @@ function OperationalTimetableWorkspace({view, setView, refreshRef}: {refreshRef:
                     ref={(node) => {
                       timetablePanelRefs.current[panel.id] = node;
                     }}
-                    className="min-w-0 bg-background"
+                    className="min-w-0 bg-card"
                   >
-                    <div className="flex min-h-16 flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-3 pr-16">
+                    <div className="flex min-h-16 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border/70 px-4 py-3 pr-16">
                       <h2 className="min-w-0 break-words text-base font-semibold tracking-tight">
                         {panel.title}
                       </h2>
@@ -779,7 +779,7 @@ function OperationalTimetableWorkspace({view, setView, refreshRef}: {refreshRef:
                     className="absolute right-2 top-2 size-11 sm:right-3 sm:top-3 sm:size-9"
                   >
                     {isSavingPanel ? (
-                      <Loader2 className="size-4 animate-spin" />
+                      <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
                     ) : (
                       <ImageDown className="size-4" />
                     )}

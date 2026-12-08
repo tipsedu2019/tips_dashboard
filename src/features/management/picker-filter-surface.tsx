@@ -2,14 +2,14 @@ import type { PropsWithChildren } from "react";
 
 import { cn } from "@/lib/utils";
 
-export const PICKER_FILTER_TRIGGER_CLASS_NAME = "h-8 border-0 bg-background px-2.5 shadow-sm focus:ring-1";
+export const PICKER_FILTER_TRIGGER_CLASS_NAME = "h-8 border border-input px-2.5 shadow-none focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
 export function PickerFilterSurface({
   children,
   className,
 }: PropsWithChildren<{ className?: string }>) {
   return (
-    <div className={cn("grid grid-cols-2 gap-2 rounded-lg border bg-muted/30 p-2", className)}>
+    <div className={cn("grid grid-cols-2 gap-2 rounded-[var(--radius-surface)] border border-border/75 bg-muted/30 p-2.5", className)}>
       {children}
     </div>
   );

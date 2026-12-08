@@ -118,17 +118,27 @@ function CaseHistoryPage({ taskId, client, page, pageSize, refreshKey, onRefresh
   return (
     <div className="flex min-h-0 flex-col gap-3">
       <div className="flex justify-end"><Button variant="ghost" size="sm" disabled={Boolean(checking)} onClick={onRefresh}><RefreshCw className="size-4" />새로고침</Button></div>
-      <div className="min-h-0 overflow-y-auto rounded-md border" aria-busy={loading}>
-        {loading ? <p role="status" className="p-6 text-sm text-muted-foreground">알림톡 이력 불러오는 중…</p> : null}
+      <div className="min-h-0 overflow-y-auto rounded-[var(--radius-surface)] border border-border/75" aria-busy={loading}>
+        {loading ? (
+          <div role="status" className="grid gap-3 p-4">
+            <span className="sr-only">알림톡 이력 불러오는 중…</span>
+            {Array.from({ length: 3 }).map((_, index) => (
+              <div key={index} className="grid gap-2">
+                <div className="tips-skeleton h-4 w-40 rounded-md" />
+                <div className="tips-skeleton h-3 w-56 rounded-md" />
+              </div>
+            ))}
+          </div>
+        ) : null}
         {error ? <p role="alert" className="p-6 text-sm text-destructive">{error}</p> : null}
         {data?.history.length === 0 ? <p className="p-6 text-sm text-muted-foreground">발송 요청 이력이 없습니다.</p> : null}
-        <ul className="divide-y">
+        <ul className="divide-y divide-border/70">
           {data?.history.map((item) => {
             const delivery = deliveryResults[item.messageId]
             return (
               <li key={item.messageId} className="grid gap-2 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-sm font-medium">{REGISTRATION_CUSTOMER_MESSAGE_LABELS[item.messageKind]}</span><span className="text-xs text-muted-foreground">{registrationCustomerMessageStatusLabel(item.currentStatus)}</span></div>
-                <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground"><time dateTime={item.confirmedAt}>{formatRegistrationMessageTimestamp(item.confirmedAt)}</time><span>{item.confirmedByName}</span>{item.recipientLast4 ? <span>수신 번호 끝 {item.recipientLast4}</span> : null}</div>
+                <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-sm font-medium">{REGISTRATION_CUSTOMER_MESSAGE_LABELS[item.messageKind]}</span><span className="inline-flex items-center rounded-md bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground">{registrationCustomerMessageStatusLabel(item.currentStatus)}</span></div>
+                <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs tabular-nums text-muted-foreground"><time dateTime={item.confirmedAt}>{formatRegistrationMessageTimestamp(item.confirmedAt)}</time><span>{item.confirmedByName}</span>{item.recipientLast4 ? <span>수신 번호 끝 {item.recipientLast4}</span> : null}</div>
                 {item.canCheck ? <div className="flex flex-wrap items-center gap-3"><Button variant="outline" size="sm" disabled={Boolean(checking)} onClick={() => void checkReceipt(item.messageId)}>{checking === item.messageId ? "확인 중…" : "발송 결과 확인"}</Button>
                   {checkErrors[item.messageId] ? <span role="alert" className="text-xs text-destructive">{checkErrors[item.messageId]}</span> : null}
                 </div> : null}

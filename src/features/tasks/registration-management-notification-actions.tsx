@@ -128,39 +128,39 @@ function ManagementNotificationScope({ trackId, workflowRevision, sessionToken, 
     }}>
       <DialogTrigger asChild><Button type="button" size="form" variant="outline" disabled={disabled || !sessionToken}>관리팀 알림 미리보기</Button></DialogTrigger>
       <DialogContent className="z-[90] max-h-[85dvh] overflow-y-auto sm:max-w-xl" overlayClassName="z-[90]" closeButtonLabel="관리팀 알림 미리보기 닫기">
-        <DialogHeader>
+        <DialogHeader className="border-b border-border/70 pb-3">
           <DialogTitle>관리팀 알림 보내기</DialogTitle>
           <DialogDescription>저장된 등록 정보와 알림 설정을 확인한 뒤 직접 전달합니다.</DialogDescription>
         </DialogHeader>
         {loading ? <p role="status" className="text-sm text-muted-foreground">알림 내용 확인 중…</p> : null}
-        {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+        {error ? <p role="alert" className="rounded-[var(--radius-surface)] border border-destructive/30 bg-destructive/5 px-3.5 py-2.5 text-sm text-destructive">{error}</p> : null}
         {preview ? <div className="grid min-w-0 gap-4">
-          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
-            <dt className="text-muted-foreground">진행단계</dt><dd>{preview.stepLabel}</dd>
-            <dt className="text-muted-foreground">수신 채팅방</dt><dd>{preview.targetLabel}</dd>
-            <dt className="text-muted-foreground">담당자 멘션</dt><dd>{preview.mentionLabel}</dd>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-[var(--radius-surface)] border border-border/70 bg-muted/25 p-3.5 text-sm">
+            <dt className="text-muted-foreground">진행단계</dt><dd className="font-medium">{preview.stepLabel}</dd>
+            <dt className="text-muted-foreground">수신 채팅방</dt><dd className="font-medium">{preview.targetLabel}</dd>
+            <dt className="text-muted-foreground">담당자 멘션</dt><dd className="font-medium">{preview.mentionLabel}</dd>
           </dl>
           {!preview.canSend ? <p role="status" className="text-sm text-destructive">{preview.reason}</p> : null}
           {preview.recoveryAvailable ? <div role="status" className="grid gap-1 text-sm">
             <p className="font-medium">현재 내용으로 새 안내 준비</p>
             <p className="text-muted-foreground">이전 요청은 발송을 시도하지 않았습니다. 아래 내용을 확인하고 전달하면 이전 기록을 보관하고 새 안내를 준비합니다.</p>
           </div> : null}
-          {!preview.recoveryAvailable && preview.recoveredFromEventId ? <details className="rounded-md border p-3 text-sm">
+          {!preview.recoveryAvailable && preview.recoveredFromEventId ? <details className="rounded-[var(--radius-surface)] border border-border/70 p-3.5 text-sm">
             <summary className="cursor-pointer font-medium">보관된 이전 요청</summary>
             <div className="mt-3 grid gap-2 text-xs text-muted-foreground">
               <p>이전 요청을 보관하고 준비한 새 안내입니다.</p>
               {renderDeliveryStatus ? renderDeliveryStatus(preview.recoveredFromEventId) : <GoogleChatDeliveryControl eventId={preview.recoveredFromEventId} onWarning={onWarning} allowRetry={false} />}
             </div>
           </details> : null}
-          {preview.existingEventId ? <details className="rounded-md border p-3 text-sm">
+          {preview.existingEventId ? <details className="rounded-[var(--radius-surface)] border border-border/70 p-3.5 text-sm">
             <summary className="cursor-pointer font-medium">{preview.recoveryAvailable ? "보관할 이전 요청" : preview.recoveredFromEventId ? "새 안내 전달 기록" : "이전 관리팀 알림 기록"}</summary>
             <div className="mt-3 grid gap-2 text-xs text-muted-foreground">
-              {preview.existingRequestedAt ? <p>요청 시각 · {MANAGEMENT_NOTIFICATION_REQUESTED_AT_FORMATTER.format(new Date(preview.existingRequestedAt))}</p> : null}
+              {preview.existingRequestedAt ? <p className="tabular-nums">요청 시각 · {MANAGEMENT_NOTIFICATION_REQUESTED_AT_FORMATTER.format(new Date(preview.existingRequestedAt))}</p> : null}
               {preview.existingRuleEnabled !== undefined ? <p>요청 당시 설정 · {preview.existingRuleEnabled ? "켜짐" : "꺼짐"}</p> : null}
               {renderDeliveryStatus ? renderDeliveryStatus(preview.existingEventId) : <GoogleChatDeliveryControl eventId={preview.existingEventId} onWarning={onWarning} allowRetry={false} />}
             </div>
           </details> : null}
-          {preview.renderedTitle || preview.renderedBody ? <div className="min-w-0 rounded-md border bg-muted/30 p-4">
+          {preview.renderedTitle || preview.renderedBody ? <div className="min-w-0 rounded-[var(--radius-surface)] border border-border/70 bg-muted/30 p-4">
             <p className="break-words font-semibold">{preview.renderedTitle}</p>
             <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-relaxed">{preview.renderedBody}</p>
           </div> : null}
@@ -168,10 +168,10 @@ function ManagementNotificationScope({ trackId, workflowRevision, sessionToken, 
             href={preview.status === "connection_missing" ? "/admin/settings/notifications?workflow=registration&section=connections" : settingsHref}
             className="w-fit text-sm font-medium text-primary underline underline-offset-4">{preview.status === "connection_missing" ? "수신 채팅방 연결" : "관리팀 진행 공유 설정"}</Link> : null}
         </div> : null}
-        <DialogFooter>
-          <Button type="button" variant="outline" disabled={sending} onClick={() => { setOpen(false); generation.current += 1 }}>취소</Button>
-          {error && !loading ? <Button type="button" variant="outline" disabled={sending} onClick={() => void loadPreview()}>미리보기 다시 확인</Button> : null}
-          <Button type="button" disabled={loading || sending || disabled || !preview?.canSend || Boolean(error)} onClick={() => void send()}>{sending ? "전달 중…" : "이 내용으로 관리팀에 전달"}</Button>
+        <DialogFooter className="border-t border-border/70 pt-3">
+          <Button type="button" size="form" variant="outline" disabled={sending} onClick={() => { setOpen(false); generation.current += 1 }}>취소</Button>
+          {error && !loading ? <Button type="button" size="form" variant="outline" disabled={sending} onClick={() => void loadPreview()}>미리보기 다시 확인</Button> : null}
+          <Button type="button" size="form" disabled={loading || sending || disabled || !preview?.canSend || Boolean(error)} onClick={() => void send()}>{sending ? "전달 중…" : "이 내용으로 관리팀에 전달"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

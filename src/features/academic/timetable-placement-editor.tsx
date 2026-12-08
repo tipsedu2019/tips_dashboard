@@ -113,7 +113,7 @@ export function TimetablePlacementEditor({ draft, snapshot, onSave, onClose, onD
         const selected=field.value;
         const catalog=name==='teacher'?snapshot.catalogs.teachers:snapshot.catalogs.classrooms;
         const shown=selected&&!options.some(option=>option.id===selected)?[...options,{id:selected,name:catalog.find(option=>option.id===selected)?.name||`기존 ${label}`,isVisible:false,isMissing:true}]:options;
-        return <FormItem><FormLabel>{label}</FormLabel><Select value={selected || 'none'} onValueChange={v => field.onChange(v === 'none' ? '' : v)}><FormControl><SelectTrigger><SelectValue /></SelectTrigger></FormControl><SelectContent><SelectItem value="none">미정</SelectItem>{shown.map(o => <SelectItem value={o.id} key={o.id} disabled={!o.isVisible || o.isMissing}>{o.name}{!o.isVisible || o.isMissing ? ' (사용 불가)' : ''}</SelectItem>)}</SelectContent></Select><FormMessage /></FormItem>;
+        return <FormItem><FormLabel>{label}</FormLabel><Select value={selected || 'none'} onValueChange={v => field.onChange(v === 'none' ? '' : v)}><FormControl><SelectTrigger className="w-full"><SelectValue /></SelectTrigger></FormControl><SelectContent><SelectItem value="none">미정</SelectItem>{shown.map(o => <SelectItem value={o.id} key={o.id} disabled={!o.isVisible || o.isMissing}>{o.name}{!o.isVisible || o.isMissing ? ' (사용 불가)' : ''}</SelectItem>)}</SelectContent></Select><FormMessage /></FormItem>;
     }}/>;
     const runRecovery = async (action: () => Promise<void>, after?: () => void) => {
         setBusy(true);
@@ -135,22 +135,23 @@ export function TimetablePlacementEditor({ draft, snapshot, onSave, onClose, onD
         : whole ? '요일별 시간과 담당·강의실을 편집합니다.'
         : localDraft ? '요일을 선택하지 않으면 미배치 수업으로 적용합니다.' : '요일을 선택하지 않으면 미배치 수업으로 저장합니다.';
     return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}>
-        <DialogContent restoreFocusToOpener className="sm:max-w-5xl max-h-[90dvh] overflow-y-auto">
-            <DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription>{description}</DialogDescription></DialogHeader>
+        <DialogContent restoreFocusToOpener className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl">
+            <DialogHeader className="shrink-0 border-b border-border/70 px-5 py-4 pr-14 sm:px-6 sm:pr-14"><DialogTitle>{title}</DialogTitle><DialogDescription>{description}</DialogDescription></DialogHeader>
             <Form {...form}>
-                <form onSubmit={form.handleSubmit(v => save(v))} className="space-y-4">
+                <form onSubmit={form.handleSubmit(v => save(v))} className="flex min-h-0 flex-1 flex-col">
+                    <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">
                     <fieldset disabled={!canEdit || busy} className="space-y-4">
                         <ClassInformationFields fields={[
                             {name:'name',content:input('name','수업명',true)},
                             {name:'grade',content:input('grade','학년')},
-                            {name:'subject',content:<FormField control={form.control} name="subject" render={({field})=><FormItem><FormLabel>과목</FormLabel><Select value={field.value} onValueChange={value=>{field.onChange(value);setSuggestions(null);}}><FormControl><SelectTrigger><SelectValue/></SelectTrigger></FormControl><SelectContent>{TIMETABLE_SUBJECTS.map(value=><SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select><FormMessage/></FormItem>}/>},
-                            ...(science ? [{name:'subjectAreaKey',content:<FormField control={form.control} name="subjectAreaKey" render={({field})=><FormItem><FormLabel>과학 영역</FormLabel><Select value={field.value||'none'} onValueChange={value=>field.onChange(value==='none'?'':value)}><FormControl><SelectTrigger><SelectValue/></SelectTrigger></FormControl><SelectContent><SelectItem value="none">미정</SelectItem>{field.value&&!areas.some(area=>area.key===field.value)?<SelectItem value={field.value} disabled>사용 불가</SelectItem>:null}{areas.map(area=><SelectItem key={area.key} value={area.key}>{area.label}</SelectItem>)}</SelectContent></Select><FormMessage/></FormItem>}/>}]:[]),
+                            {name:'subject',content:<FormField control={form.control} name="subject" render={({field})=><FormItem><FormLabel>과목</FormLabel><Select value={field.value} onValueChange={value=>{field.onChange(value);setSuggestions(null);}}><FormControl><SelectTrigger className="w-full"><SelectValue/></SelectTrigger></FormControl><SelectContent>{TIMETABLE_SUBJECTS.map(value=><SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select><FormMessage/></FormItem>}/>},
+                            ...(science ? [{name:'subjectAreaKey',content:<FormField control={form.control} name="subjectAreaKey" render={({field})=><FormItem><FormLabel>과학 영역</FormLabel><Select value={field.value||'none'} onValueChange={value=>field.onChange(value==='none'?'':value)}><FormControl><SelectTrigger className="w-full"><SelectValue/></SelectTrigger></FormControl><SelectContent><SelectItem value="none">미정</SelectItem>{field.value&&!areas.some(area=>area.key===field.value)?<SelectItem value={field.value} disabled>사용 불가</SelectItem>:null}{areas.map(area=><SelectItem key={area.key} value={area.key}>{area.label}</SelectItem>)}</SelectContent></Select><FormMessage/></FormItem>}/>}]:[]),
                             {name:'capacity',content:input('capacity','정원')},
                             {name:'tuition',content:input('tuition','수업료')},
                         ]}/>
                         {science&&areaError?<p role="alert" className="text-sm text-destructive">{areaError}</p>:null}
                         {scope==='item'&&scheduleRows.length===0?<div className="grid gap-3 sm:grid-cols-2">{resource('teacher','기본 선생님',timetableTeachers(snapshot.catalogs.teachers,form.watch('subject')))}{resource('room','기본 강의실',snapshot.catalogs.classrooms)}</div>:null}
-                        <section className="space-y-3 rounded-md border p-3"><h3 className="text-sm font-semibold">시간표</h3>
+                        <section className="space-y-3 rounded-[var(--radius-surface)] border border-border/75 bg-muted/15 p-4"><h3 className="text-sm font-semibold">시간표</h3>
                         <ClassScheduleRows rows={scheduleRows} disabled={!canEdit||busy}
                             teacherOptions={index=>{
                                 const selected=scheduleRows[index].teacher;
@@ -193,12 +194,13 @@ export function TimetablePlacementEditor({ draft, snapshot, onSave, onClose, onD
                             : <Button type="button" variant="outline" disabled={busy} onClick={() => void acceptServer()}>최신 내용 사용</Button>}
                     </div> : null}
                     {visibleCheck ? <p role="status" className="text-sm text-muted-foreground">{visibleCheck}</p> : null}
-                    <DialogFooter>
-                        {timetableEnginePreviewEnabled ? <Button type="button" variant="outline" disabled={!canEdit || busy || enginePending}
+                    </div>
+                    <DialogFooter className="shrink-0 border-t border-border/70 bg-muted/35 px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3.5 sm:px-6">
+                        {timetableEnginePreviewEnabled ? <Button type="button" variant="outline" size="form" disabled={!canEdit || busy || enginePending}
                             onClick={form.handleSubmit(previewEngine)}>{enginePending ? '검사 중…' : '변경 배치 미리 검사'}</Button> : null}
-                        {slot ? <Button type="button" variant="outline" disabled={!canEdit || busy} onClick={() => void unplace()}>이 배치 해제</Button> : null}
-                        <Button type="button" variant="outline" disabled={busy} onClick={() => onClose()}>닫기</Button>
-                        <Button disabled={!canEdit || busy || failureKind === 'uncertain' || failureKind === 'stale'}>
+                        {slot ? <Button type="button" variant="outline" size="form" disabled={!canEdit || busy} onClick={() => void unplace()}>이 배치 해제</Button> : null}
+                        <Button type="button" variant="outline" size="form" disabled={busy} onClick={() => onClose()}>닫기</Button>
+                        <Button size="form" disabled={!canEdit || busy || failureKind === 'uncertain' || failureKind === 'stale'}>
                             {busy ? localDraft ? '적용 중…' : '저장 중…' : localDraft ? '적용' : failureKind === 'rejected' ? '수정 저장' : '저장'}
                         </Button>
                     </DialogFooter>

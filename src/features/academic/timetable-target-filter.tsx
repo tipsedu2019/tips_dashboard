@@ -32,8 +32,8 @@ export function TimetableTargetFilter({
   );
   const summary = selected.length ? selected.map(value => optionLabels[value] || value).join(", ") : `전체 ${label}`;
   return (
-    <div className="min-w-0 space-y-2">
-      <Label htmlFor={id}>{label}</Label>
+    <div className="grid min-w-0 gap-1.5">
+      <Label htmlFor={id} className="text-xs font-medium text-muted-foreground">{label}</Label>
       <Popover
         onOpenChange={(open) => {
           if (!open) setSearch("");
@@ -44,7 +44,7 @@ export function TimetableTargetFilter({
             id={id}
             type="button"
             variant="outline"
-            className="h-[var(--field-height)] w-full min-w-0 justify-between font-normal"
+            className="h-9 w-full min-w-0 justify-between font-normal"
             aria-label={`${label} 선택: ${summary}`}
           >
             <span className="truncate">{summary}</span>
@@ -69,7 +69,7 @@ export function TimetableTargetFilter({
             role="group"
             aria-label={`${label} 선택`}
           >
-            <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-2 hover:bg-accent">
+            <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-2 transition-colors hover:bg-muted/50 motion-reduce:transition-none">
               <Checkbox
                 checked={selected.length === 0}
                 onCheckedChange={() => onChange([])}
@@ -79,7 +79,7 @@ export function TimetableTargetFilter({
             {filtered.map((option) => (
               <label
                 key={option}
-                className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-2 hover:bg-accent"
+                className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-2 transition-colors hover:bg-muted/50 motion-reduce:transition-none"
               >
                 <Checkbox
                   checked={selected.includes(option)}

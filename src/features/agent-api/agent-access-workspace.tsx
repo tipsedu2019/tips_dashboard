@@ -9,7 +9,10 @@ import { useAuth } from "@/providers/auth-provider";
 import { supabase } from "@/lib/supabase";
 import { useDataTablePageSize } from "@/hooks/use-data-table-page-size";
 import { DataTablePagination } from "@/components/data-table/data-table-pagination";
+import { DATA_TABLE_PAGER_CLASS_NAME } from "@/components/data-table/data-table-surface";
 import { ActionFeedback } from "@/components/ui/action-feedback";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog } from "@/components/ui/dialog";
@@ -17,6 +20,7 @@ import { ConfirmationDialogContent, DetailDialogContent, FormDialogContent } fro
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { SettingsMasterHeader, SettingsTableFrame, SettingsWorkspaceShell, settingsTableCellClass, settingsTableHeadClass, settingsTableActionCellClass, settingsTableActionHeadClass } from "@/features/management/settings-master-layout";
 
@@ -28,10 +32,10 @@ export function AgentAccessWorkspace({ apiEnabled }: { apiEnabled: boolean }) {
   const { role, loading, user } = useAuth();
   const [tab, setTab] = useState("support");
   const allowed = !loading && role === "admin" && user?.isFallbackRole === false;
-  if (loading) return <SettingsWorkspaceShell><p role="status">권한 확인 중…</p></SettingsWorkspaceShell>;
-  if (!allowed) return <SettingsWorkspaceShell><p role="alert">관리자 계정에서만 API 설정을 이용할 수 있습니다.</p></SettingsWorkspaceShell>;
-  return <WorkspaceTabs value={tab} onValueChange={(value) => requestAppNavigation(() => setTab(value))}>
-    <div className="px-4 sm:px-5 lg:px-6"><WorkspaceTabsList aria-label="API 설정"><WorkspaceTabsTrigger value="support">지원 기능</WorkspaceTabsTrigger><WorkspaceTabsTrigger value="connections">연결 키</WorkspaceTabsTrigger><WorkspaceTabsTrigger value="guide">사용 안내</WorkspaceTabsTrigger></WorkspaceTabsList></div>
+  if (loading) return <SettingsWorkspaceShell><div role="status" aria-busy="true" className="space-y-3"><span className="sr-only">권한 확인 중…</span><Skeleton className="h-10 w-60 rounded-[var(--radius-surface)]" /><Skeleton className="h-64 w-full rounded-[var(--radius-surface)]" /></div></SettingsWorkspaceShell>;
+  if (!allowed) return <SettingsWorkspaceShell><Alert variant="destructive"><AlertDescription>관리자 계정에서만 API 설정을 이용할 수 있습니다.</AlertDescription></Alert></SettingsWorkspaceShell>;
+  return <WorkspaceTabs value={tab} onValueChange={(value) => requestAppNavigation(() => setTab(value))} className="space-y-4">
+    <div className="mx-auto w-full max-w-[1560px] px-4 sm:px-5 lg:px-6"><WorkspaceTabsList aria-label="API 설정"><WorkspaceTabsTrigger value="support">지원 기능</WorkspaceTabsTrigger><WorkspaceTabsTrigger value="connections">연결 키</WorkspaceTabsTrigger><WorkspaceTabsTrigger value="guide">사용 안내</WorkspaceTabsTrigger></WorkspaceTabsList></div>
     <WorkspaceTabsPanel>{tab === "connections" ? <AgentConnectionWorkspace key={user.id} apiEnabled={apiEnabled} /> : tab === "guide" ? <ApiUsageGuide /> : <ApiSupportWorkspace apiEnabled={apiEnabled} />}</WorkspaceTabsPanel>
   </WorkspaceTabs>;
 }
@@ -149,33 +153,36 @@ function AgentConnectionWorkspace({ apiEnabled }: { apiEnabled: boolean }) {
     finally { busyRef.current = false; setBusy(false); }
   };
 
-  if (authLoading) return <SettingsWorkspaceShell><p role="status">권한 확인 중…</p></SettingsWorkspaceShell>;
-  if (!allowed) return <SettingsWorkspaceShell><p role="alert">관리자 계정에서만 API 연결을 관리할 수 있습니다.</p></SettingsWorkspaceShell>;
+  if (authLoading) return <SettingsWorkspaceShell><div role="status" aria-busy="true" className="space-y-3"><span className="sr-only">권한 확인 중…</span><Skeleton className="h-12 w-full rounded-[var(--radius-surface)]" /><Skeleton className="h-64 w-full rounded-[var(--radius-surface)]" /></div></SettingsWorkspaceShell>;
+  if (!allowed) return <SettingsWorkspaceShell><Alert variant="destructive"><AlertDescription>관리자 계정에서만 API 연결을 관리할 수 있습니다.</AlertDescription></Alert></SettingsWorkspaceShell>;
   return <SettingsWorkspaceShell>
-    <SettingsMasterHeader filters={<span className="text-sm text-muted-foreground">내가 발급한 연결</span>} actions={<>
-      <Button variant="outline" onClick={() => setRevision((value) => value + 1)} disabled={loading} aria-label="연결 목록 새로고침"><RefreshCw />새로고침</Button>
-      <Button ref={createRef} onClick={beginCreate} disabled={!apiEnabled || busy || loading || Boolean(loadError || mutationError)}><Plus />연결 키 발급</Button>
+    <SettingsMasterHeader filters={<span className="text-sm font-medium text-muted-foreground">내가 발급한 연결</span>} actions={<>
+      <Button variant="outline" size="form" onClick={() => setRevision((value) => value + 1)} disabled={loading} aria-label="연결 목록 새로고침"><RefreshCw />새로고침</Button>
+      <Button ref={createRef} size="form" onClick={beginCreate} disabled={!apiEnabled || busy || loading || Boolean(loadError || mutationError)}><Plus />연결 키 발급</Button>
     </>} />
-    {!apiEnabled ? <p role="status" className="text-sm text-muted-foreground">업무 API가 아직 활성화되지 않았습니다.</p> : null}
-    {loadError ? <p role="alert" className="text-sm text-destructive">{loadError}</p> : null}
+    {!apiEnabled ? <Alert><AlertDescription>업무 API가 아직 활성화되지 않았습니다.</AlertDescription></Alert> : null}
+    {loadError ? <Alert variant="destructive"><AlertDescription>{loadError}</AlertDescription></Alert> : null}
     <SettingsTableFrame><Table className="min-w-[860px]"><TableHeader><TableRow>
       {["연결 이름", "권한", "대상 수업", "만료", "마지막 사용", "작업"].map((title) => <TableHead className={title === "작업" ? settingsTableActionHeadClass : settingsTableHeadClass} key={title}>{title}</TableHead>)}
     </TableRow></TableHeader><TableBody>
-      {rows.map((row) => {
+      {loading && !rows.length ? Array.from({ length: 3 }).map((_, index) => <TableRow key={`cred-skeleton-${index}`}><TableCell colSpan={6} className="px-3 py-2.5"><Skeleton className="h-8 w-full" /></TableCell></TableRow>) : rows.map((row) => {
         const status = row.revokedAt ? "폐기됨" : row.expiresAt !== null && Date.parse(row.expiresAt) <= Date.now() ? "만료됨" : "사용 가능";
         return <TableRow key={row.id}>
-          <TableCell className={settingsTableCellClass}>{row.label}<span className="block text-xs text-muted-foreground">{status}</span></TableCell>
+          <TableCell className={settingsTableCellClass}><div className="flex flex-wrap items-center gap-2"><span className="font-medium text-foreground">{row.label}</span><Badge variant={status === "사용 가능" ? "default" : status === "폐기됨" ? "destructive" : "secondary"} className="rounded-md">{status}</Badge></div></TableCell>
           <TableCell className={settingsTableCellClass}>{["조회", ...(row.scopes.includes("students:read") ? ["학생 명단"] : []), ...(row.scopes.includes("class-info:write") ? ["기본 정보"] : []), ...(row.scopes.includes("weekly-plan:write") ? ["주간 일정"] : row.scopes.includes("schedule:write") ? ["주간 시간 변경"] : []), ...(row.scopes.includes("lesson-plan:write") ? ["날짜별 일정·휴보강"] : [])].join(" · ")}{row.scopes.includes("calendar:write") ? " · 학사일정 수정" : row.scopes.includes("calendar:read") ? " · 학사일정 조회" : ""}</TableCell>
-          <TableCell className={settingsTableCellClass}>{row.classAccess?.mode === "all" ? "전체 수업 (신규 포함)" : row.classIds.length ? `${row.classIds.length}개 수업` : "전체 조회"}</TableCell>
-          <TableCell className={settingsTableCellClass}>{row.expiresAt === null ? "무제한" : dateLabel(row.expiresAt)}</TableCell><TableCell className={settingsTableCellClass}>{dateLabel(row.lastUsedAt)}</TableCell>
-          <TableCell className={settingsTableActionCellClass}><Button variant="outline" size="sm" disabled={status !== "사용 가능" || busy} aria-label={`${row.label} 연결 키 폐기`} onClick={() => { setError(""); setRevokeTarget(row); }}>폐기</Button></TableCell>
+          <TableCell className={`${settingsTableCellClass} tabular-nums`}>{row.classAccess?.mode === "all" ? "전체 수업 (신규 포함)" : row.classIds.length ? `${row.classIds.length}개 수업` : "전체 조회"}</TableCell>
+          <TableCell className={`${settingsTableCellClass} tabular-nums`}>{row.expiresAt === null ? "무제한" : dateLabel(row.expiresAt)}</TableCell><TableCell className={`${settingsTableCellClass} tabular-nums`}>{dateLabel(row.lastUsedAt)}</TableCell>
+          <TableCell className={settingsTableActionCellClass}><Button variant="destructive-outline" size="sm" disabled={status !== "사용 가능" || busy} aria-label={`${row.label} 연결 키 폐기`} onClick={() => { setError(""); setRevokeTarget(row); }}>폐기</Button></TableCell>
         </TableRow>;
       })}
-      {!rows.length ? <TableRow><TableCell colSpan={6} className="h-24 text-center text-muted-foreground">{loading ? "불러오는 중…" : loadError ? "목록을 확인할 수 없습니다." : "발급한 연결 키가 없습니다."}</TableCell></TableRow> : null}
-    </TableBody></Table></SettingsTableFrame>
-    <DataTablePagination page={page} pageSize={pageSize} totalCount={loadError ? null : total} loading={loading} onPageChange={setPage} onPageSizeChange={(size) => { setPreference(size); setPage(1); }} ariaLabel="API 연결 페이지" />
+      {!loading && !rows.length ? <TableRow><TableCell colSpan={6} className="h-24 text-center text-sm text-muted-foreground">{loadError ? "목록을 확인할 수 없습니다." : "발급한 연결 키가 없습니다."}</TableCell></TableRow> : null}
+    </TableBody></Table>
+    <div className={DATA_TABLE_PAGER_CLASS_NAME}>
+      <DataTablePagination page={page} pageSize={pageSize} totalCount={loadError ? null : total} loading={loading} onPageChange={setPage} onPageSizeChange={(size) => { setPreference(size); setPage(1); }} ariaLabel="API 연결 페이지" />
+    </div>
+    </SettingsTableFrame>
     {message || mutationError ? <ActionFeedback message={mutationError || message} error={Boolean(mutationError)} onDismiss={() => { setMessage(""); setMutationError(""); }} /> : null}
-    <Dialog open={createOpen} onOpenChange={(open) => { if (!open) closeCreate(); }}><FormDialogContent title="연결 키 발급" description="수업 범위와 허용 작업을 지정해 연결 키를 발급합니다." onSubmit={create} onCancel={closeCreate} cancelLabel="키 발급 취소" submitLabel="키 발급" busy={busy} submitDisabled={(classAccess === "selected" && (!selected.length || selected.length > 50)) || !label.trim() || (mode === "write" && !edits.length && calendar !== "write")} error={error} returnFocusRef={createRef} height={650}>
+    <Dialog open={createOpen} onOpenChange={(open) => { if (!open) closeCreate(); }}><FormDialogContent title="연결 키 발급" description="수업 범위와 허용 작업을 지정해 연결 키를 발급합니다." onSubmit={create} onCancel={closeCreate} cancelLabel="키 발급 취소" submitLabel="키 발급" busy={busy} submitDisabled={(classAccess === "selected" && (!selected.length || selected.length > 50)) || !label.trim() || (mode === "write" && !edits.length && calendar !== "write")} error={error} returnFocusRef={createRef}>
       <div className="grid gap-2"><Label htmlFor="agent-label">연결 이름</Label><Input id="agent-label" value={label} onChange={(event) => setLabel(event.target.value)} maxLength={80} required disabled={busy} /></div>
       <div className="grid grid-cols-2 gap-3"><div className="grid gap-2"><Label htmlFor="agent-mode">허용 작업</Label><NativeSelect id="agent-mode" value={mode} onChange={(event) => { setMode(event.target.value); if (event.target.value === "read" && calendar === "write") setCalendar("read"); }} disabled={busy}><option value="read">조회만</option><option value="write">조회 + 수정</option></NativeSelect></div><div className="grid gap-2"><Label htmlFor="agent-days">유효 기간</Label><NativeSelect id="agent-days" value={days} onChange={(event) => setDays(event.target.value)} disabled={busy}>{[1,7,30].map((day) => <option key={day} value={day}>{day}일</option>)}<option value="never">무제한</option></NativeSelect></div></div>
       {mode === "write" ? <fieldset className="grid gap-2"><legend className="mb-2 text-sm font-medium">수정 허용 범위</legend>{[

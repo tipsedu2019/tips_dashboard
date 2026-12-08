@@ -111,7 +111,7 @@ function ClassroomCampusSelect({
           }
         }}
       >
-        <SelectTrigger className="h-9 w-full" aria-label="강의실 건물">
+        <SelectTrigger className="h-9 w-full" aria-label="강의실 건물" aria-invalid={!campus}>
           <SelectValue placeholder="건물 선택" />
         </SelectTrigger>
         <SelectContent>
@@ -121,7 +121,7 @@ function ClassroomCampusSelect({
         </SelectContent>
       </Select>
       {!campus ? (
-        <Badge variant="outline" className="w-fit rounded px-1.5 text-[11px] text-destructive">
+        <Badge variant="outline" className="w-fit rounded-md border-destructive/30 px-1.5 text-[11px] text-destructive">
           건물 미지정
         </Badge>
       ) : null}
@@ -452,6 +452,7 @@ function ClassroomMasterEditor({ canEdit, accessRole }: { canEdit: boolean; acce
             variant={subjectFilter === filter ? "default" : "outline"}
             size="sm"
             className="h-8 px-3 text-xs"
+            aria-pressed={subjectFilter === filter}
             onClick={() => setSubjectFilter(filter)}
           >
             {filter}
@@ -459,11 +460,11 @@ function ClassroomMasterEditor({ canEdit, accessRole }: { canEdit: boolean; acce
         ))}
         actions={
           <>
-            <Button type="button" variant="outline" size="sm" className="h-9" onClick={handleAdd} disabled={editBlocked} ref={feedbackFocusRef}>
-              <Plus className="mr-2 size-4" />
+            <Button type="button" variant="outline" size="form" onClick={handleAdd} disabled={editBlocked} ref={feedbackFocusRef}>
+              <Plus className="size-4" />
               강의실 추가
             </Button>
-            <Button type="button" size="sm" className="h-9" onClick={() => void handleSaveAll()} disabled={!hasLoaded || !canEdit || !isDirty || saving || loading}>
+            <Button type="button" size="form" onClick={() => void handleSaveAll()} disabled={!hasLoaded || !canEdit || !isDirty || saving || loading}>
               {saving ? "저장 중" : "변경 저장"}
             </Button>
             {columnSettingsControl}
@@ -489,15 +490,15 @@ function ClassroomMasterEditor({ canEdit, accessRole }: { canEdit: boolean; acce
         <ActionFeedback returnFocusRef={feedbackFocusRef} message={error || message || ""} error={Boolean(error)} onDismiss={() => { setError(null); setMessage(null); }} />
       ) : null}
 
-      <div data-testid="classroom-settings-mobile-list" className="grid gap-2 md:hidden">
+      <div data-testid="classroom-settings-mobile-list" className="grid gap-2.5 md:hidden">
         {loading && rows.length === 0 ? (
           Array.from({ length: 4 }).map((_, index) => (
-            <div key={`classroom-mobile-loading-${index}`} className="rounded-md border p-3">
+            <div key={`classroom-mobile-loading-${index}`} className="rounded-[var(--radius-surface)] border border-border/80 bg-background p-3.5 shadow-[var(--shadow-surface)]">
               <Skeleton className="h-24 w-full" />
             </div>
           ))
         ) : filteredRows.length === 0 ? (
-          <div className="rounded-md border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
+          <div className="rounded-[var(--radius-surface)] border border-dashed border-border/80 bg-background px-4 py-10 text-center text-sm text-muted-foreground">
             {subjectFilter === "전체" ? "등록된 강의실이 없습니다." : `${subjectFilter} 과목 강의실이 없습니다.`}
           </div>
         ) : (
@@ -508,20 +509,20 @@ function ClassroomMasterEditor({ canEdit, accessRole }: { canEdit: boolean; acce
               <article
                 key={row.id}
                 data-testid={`classroom-settings-mobile-card-${row.id}`}
-                className={row.isNew ? "rounded-md border border-primary/30 bg-primary/5 p-3" : "rounded-md border bg-background p-3"}
+                className={row.isNew ? "rounded-[var(--radius-surface)] border border-primary/35 bg-primary/5 p-3.5 shadow-[var(--shadow-surface)]" : "rounded-[var(--radius-surface)] border border-border/80 bg-background p-3.5 shadow-[var(--shadow-surface)]"}
               >
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                      <Badge variant="secondary" className="rounded px-1.5 text-[11px]">
+                      <Badge variant="secondary" className="rounded-md px-1.5 text-[11px]">
                         {row.subjects.join(", ") || "과목 미선택"}
                       </Badge>
                       {row.isVisible ? (
-                        <Badge variant="outline" className="rounded px-1.5 text-[11px]">
+                        <Badge variant="outline" className="rounded-md px-1.5 text-[11px]">
                           표시
                         </Badge>
                       ) : (
-                        <Badge variant="outline" className="rounded px-1.5 text-[11px] text-muted-foreground">
+                        <Badge variant="outline" className="rounded-md px-1.5 text-[11px] text-muted-foreground">
                           숨김
                         </Badge>
                       )}
@@ -580,14 +581,14 @@ function ClassroomMasterEditor({ canEdit, accessRole }: { canEdit: boolean; acce
 
       <div className="hidden md:block">
       <SettingsTableFrame>
-        <Table className="table-fixed">
+        <Table className="table-fixed min-w-[720px]">
           <caption className="sr-only">강의실 목록</caption>
           <TableHeader>
             <TableRow>
-              {isColumnVisible("subjects") ? <TableHead className={`w-[22%] ${settingsTableHeadClass}`}>과목</TableHead> : null}
-              {isColumnVisible("name") ? <TableHead className={`w-[26%] ${settingsTableHeadClass}`}>이름</TableHead> : null}
-              {isColumnVisible("visible") ? <TableHead className={`w-[10%] text-center ${settingsTableHeadClass}`}>표시</TableHead> : null}
-              {isColumnVisible("action") ? <TableHead className={`w-[42%] ${settingsTableActionHeadClass}`}>작업</TableHead> : null}
+              {isColumnVisible("subjects") ? <TableHead className={`w-[26%] ${settingsTableHeadClass}`}>과목</TableHead> : null}
+              {isColumnVisible("name") ? <TableHead className={`w-[46%] ${settingsTableHeadClass}`}>이름</TableHead> : null}
+              {isColumnVisible("visible") ? <TableHead className={`w-[12%] text-center ${settingsTableHeadClass}`}>표시</TableHead> : null}
+              {isColumnVisible("action") ? <TableHead className={`w-[16%] ${settingsTableActionHeadClass}`}>작업</TableHead> : null}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -610,7 +611,7 @@ function ClassroomMasterEditor({ canEdit, accessRole }: { canEdit: boolean; acce
                 const currentIndex = rows.findIndex((item) => item.id === row.id);
 
                 return (
-                  <TableRow key={row.id}>
+                  <TableRow key={row.id} className={row.isNew ? "bg-primary/5" : undefined}>
                     {isColumnVisible("subjects") ? <TableCell className={settingsTableCellClass}>
                       <ClassroomSubjectToggles
                         subjects={row.subjects}

@@ -17,7 +17,6 @@
   font-size: 14px;
   line-height: 20px;
 }
-.student-list-toolbar [aria-label$="검색어 지우기"] { height: 32px; }
 
 .student-edit-overlay,
 .class-edit-overlay {
@@ -32,7 +31,7 @@
   max-width: 920px;
   max-height: min(860px, calc(100dvh - 64px));
   padding: 28px 32px 0;
-  border: 1px solid color-mix(in oklch, var(--border), transparent 50%);
+  border: 1px solid color-mix(in oklch, var(--border) 75%, transparent);
   border-radius: var(--radius-overlay);
   box-shadow: var(--shadow-overlay);
   overscroll-behavior: contain;
@@ -41,13 +40,17 @@
 .student-edit-sheet[data-state="open"] { animation: student-sheet-enter var(--motion-duration-dialog) var(--student-motion-ease); }
 /* Closed dialogs release pointers immediately, following the existing dialog contract. */
 .student-edit-sheet > [data-slot="dialog-header"] {
-  margin: -28px -32px 28px;
-  padding: 28px 64px 20px 32px;
+  margin: -28px -32px 24px;
+  padding: 24px 64px 16px 32px;
   position: sticky;
   top: -28px;
   z-index: 25;
   background: var(--background);
+  border-bottom: 1px solid color-mix(in oklch, var(--border) 70%, transparent);
   text-align: left;
+}
+.dark .student-edit-sheet > [data-slot="dialog-header"] {
+  background: var(--card);
 }
 .student-edit-sheet [data-slot="dialog-title"] {
   font-size: 20px;
@@ -95,25 +98,26 @@
   display: flex;
   flex-flow: row wrap;
   justify-content: flex-end;
-  gap: 12px;
+  gap: 10px;
   margin: 28px -32px 0;
-  padding: 20px 32px 28px;
-  background: var(--background);
-  border-top: 1px solid var(--border);
+  padding: 16px 32px 20px;
+  background: color-mix(in oklch, var(--muted) 35%, var(--background));
+  border-top: 1px solid color-mix(in oklch, var(--border) 70%, transparent);
+}
+.dark .student-sheet-actions {
+  background: color-mix(in oklch, var(--muted) 40%, var(--card));
 }
 .student-sheet-actions [data-testid="management-save-status"] { flex: 1 1 auto; }
-.student-sheet-actions > [data-slot="button"] { min-width: 76px; height: 42px; padding-inline: 20px; }
+.student-sheet-actions > [data-slot="button"] { min-width: 76px; height: var(--control-height); padding-inline: 16px; }
 .student-sheet-actions .student-withdraw-action {
   min-width: 0;
   margin-right: auto;
-  padding-inline: 8px;
-  color: var(--destructive);
+  padding-inline: 10px;
 }
 .student-edit-sheet > [data-slot="alert"] { margin-bottom: 24px; }
 
 .dark .student-fields input[type="date"] { color-scheme: dark; }
 body:has(:is(.student-workspace, .class-workspace)) :is([data-slot="select-content"], [data-slot="popover-content"]) {
-  border-radius: 8px;
   animation-duration: var(--motion-duration-control);
   --tw-enter-scale: 1;
   --tw-exit-scale: 1;
@@ -126,6 +130,8 @@ body:has(:is(.student-workspace, .class-workspace)) :is([data-slot="select-conte
 @media (min-width: 1024px) {
   body:has(:is(.student-workspace, .class-workspace)):has([data-slot="sidebar"][data-state="expanded"][data-side="left"]) .student-edit-sheet { left: calc(50% + var(--shell-sidebar-width) / 2); width: min(920px, calc(100vw - var(--shell-sidebar-width) - 64px)); }
   body:has(:is(.student-workspace, .class-workspace)):has([data-slot="sidebar"][data-state="expanded"][data-side="right"]) .student-edit-sheet { left: calc(50% - var(--shell-sidebar-width) / 2); width: min(920px, calc(100vw - var(--shell-sidebar-width) - 64px)); }
+  body:has(:is(.student-workspace, .class-workspace)):has([data-slot="sidebar"][data-state="expanded"][data-side="left"]) .class-edit-sheet { left: calc(50% + var(--shell-sidebar-width) / 2); width: min(1024px, calc(100vw - var(--shell-sidebar-width) - 64px)); }
+  body:has(:is(.student-workspace, .class-workspace)):has([data-slot="sidebar"][data-state="expanded"][data-side="right"]) .class-edit-sheet { left: calc(50% - var(--shell-sidebar-width) / 2); width: min(1024px, calc(100vw - var(--shell-sidebar-width) - 64px)); }
 }
 @media (max-width: 639px) {
   .student-edit-sheet {

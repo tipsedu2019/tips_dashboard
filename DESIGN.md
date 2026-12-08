@@ -263,3 +263,10 @@ CI의 `Verify shared dashboard design contracts` 단계는 공통 표, 선택 �
 등록 신규창은 같은 DialogContent host와 native form 안에서 `ScrollableDialogBody`와 `ScrollableDialogFooter`만 재사용한다. 데스크톱의 자연 높이를 유지하고 가용 높이가 부족할 때 본문만 줄어들며 제출 영역은 겹침 없이 남는다. 모바일의 제출·보조 행동과 단일 닫기는 44px, 데스크톱은 기존 36px 기준이다. Shell의 제목·닫기 소유권과 600px 미만에서 제목을 본문과 함께 스크롤하는 예외를 보존하고, 본문 padding은 Shell의 기준선에 맞춘다. 상세·불러오기·재조회 실패 상태는 기존 구조를 유지하며 저장/초안/receipt/권한 로직을 표시 컴포넌트로 옮기지 않는다.
 
 전반·퇴원·휴보강 신청 입력은 관리팀과 교사가 같은 업무 양식 본문을 사용한다. 역할별 연결부는 허용된 조회와 신청 DTO만 다루며, 관리 처리 필드는 교사에게 표시하지 않는다. 교사 수업 선택은 번호 페이지와 검색으로 범위를 명시하고, 일정 조회 실패나 빈 결과에서 회차를 만들어 표시하지 않는다. 월 범위 일정은 기존 달력의 월 이동으로 조회한다. 예약 충돌 자료가 없는 역할에는 강의실을 비어 있다고 표시하지 않는다.
+
+### 공통 모달·표면·다크모드 정교화 기준
+
+- **다크모드 오버레이 고도 분리**: `DialogContent`와 `SheetContent`는 다크모드에서 `dark:bg-card dark:border-border/80`을 사용해 어두운 워크스페이스 배경과 명확히 구분한다.
+- **모달 머리·하단 및 버튼 규격**: 긴 편집·검토 모달은 `border-b border-border/70` 고정 헤더, 스크롤 본문, `border-t border-border/70 bg-muted/35` 고정 하단과 `size="form"` 버튼을 사용한다. 삭제 최종 확인 버튼에는 `variant="destructive"`를 적용한다.
+- **반경 토큰 구분**: `--radius`가 `0.375rem`(6px)이므로 카드·표·알림·모바일 카드·팝오버는 `rounded-[var(--radius-surface)]`(12px), 버튼·입력·배지 제어는 `rounded-md`(8px)를 사용한다. `Badge`의 `destructive` 변형은 `text-destructive-foreground` 시맨틱 토큰을 사용한다.
+- **설정 마스터 프레임**: `SettingsMasterHeader`와 `SettingsTableFrame`은 `border-border/80 shadow-[var(--shadow-surface)]`와 고정 헤더 `bg-muted` 배경을 공유해 모든 환경 설정 하위 메뉴의 밀도와 경계를 통일한다.

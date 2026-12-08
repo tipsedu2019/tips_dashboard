@@ -13,6 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { DataTablePagination } from "@/components/data-table/data-table-pagination";
 import {
   DATA_TABLE_LAYOUT_CLASS_NAME,
+  DATA_TABLE_MOBILE_ITEM_CLASS_NAME,
   DATA_TABLE_MOBILE_LIST_CLASS_NAME,
   DATA_TABLE_PAGER_CLASS_NAME,
   DATA_TABLE_TOOLBAR_CLASS_NAME,
@@ -23,6 +24,7 @@ import {
   DataTableViewport,
 } from "@/components/data-table/data-table-surface";
 import { normalizePage } from "@/lib/numbered-pagination";
+import { cn } from "@/lib/utils";
 import {
   Table,
   TableBody,
@@ -174,7 +176,7 @@ function CurriculumClassIdentity({ row }: { row: CurriculumRow }) {
       <p className="break-words text-xs leading-5 text-muted-foreground">
         {[row.subject, row.grade, row.teacherSummary || "선생님 미정"].filter(Boolean).join(" · ")}
       </p>
-      <Badge variant={getStateVariant(row.stateLabel)} className="text-[11px]">{row.stateLabel}</Badge>
+      <Badge variant={getStateVariant(row.stateLabel)}>{row.stateLabel}</Badge>
     </div>
   );
 }
@@ -197,7 +199,7 @@ function CurriculumSessions({ row }: { row: CurriculumRow }) {
 
 function CurriculumWorkspaceSkeleton() {
   return (
-    <div className="px-4 lg:px-6" role="status" aria-label="수업계획 불러오는 중">
+    <div className="px-4 pb-6 sm:px-5 lg:px-6" role="status" aria-label="수업계획 불러오는 중">
       <div className={DATA_TABLE_LAYOUT_CLASS_NAME}>
         <div className={DATA_TABLE_TOOLBAR_CLASS_NAME}>
           <Skeleton className="h-11 w-full sm:h-9 lg:max-w-xl" />
@@ -209,7 +211,7 @@ function CurriculumWorkspaceSkeleton() {
           </div>
         </div>
         <div className="flex flex-wrap gap-2 border-b p-3">
-          {Array.from({ length: 5 }).map((_, index) => (
+          {Array.from({ length: 4 }).map((_, index) => (
             <Skeleton key={`mode-${index}`} className="h-9 w-24" />
           ))}
         </div>
@@ -547,7 +549,7 @@ export function AcademicCurriculumWorkspace() {
   };
 
   return (
-    <div className="flex flex-col gap-3 px-4 lg:px-6">
+    <div className="flex flex-col gap-3 px-4 pb-6 sm:px-5 lg:px-6">
       {error ? (
         <Alert variant="destructive">
           <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
@@ -586,9 +588,13 @@ export function AcademicCurriculumWorkspace() {
               variant={viewMode === item.value ? "secondary" : "ghost"}
               aria-pressed={viewMode === item.value}
               onClick={() => setViewMode(item.value)}
+              className={cn(
+                "min-h-10 md:min-h-8",
+                viewMode === item.value && "bg-background text-foreground shadow-2xs ring-1 ring-border/70 hover:bg-background dark:bg-card",
+              )}
             >
               <span className="whitespace-nowrap">{item.label}</span>
-              <span className="tabular-nums text-muted-foreground">{renderData ? item.count : "—"}</span>
+              <span className={cn("tabular-nums", viewMode === item.value ? "text-foreground/80" : "text-muted-foreground")}>{renderData ? item.count : "—"}</span>
             </Button>
           ))}
         </div>
@@ -620,7 +626,7 @@ export function AcademicCurriculumWorkspace() {
                       role="link"
                       tabIndex={0}
                       aria-label={`${row.title} ${rowDesignAction.label} ${rowDesignAction.reason}`}
-                      className="min-w-0 cursor-pointer space-y-4 rounded-lg border border-border/70 bg-background p-3 transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+                      className={cn(DATA_TABLE_MOBILE_ITEM_CLASS_NAME, "cursor-pointer space-y-4 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50")}
                       onClick={() => openCurriculumRow(row, rowDesignAction)}
                       onKeyDown={(event) => handleCurriculumRowKeyDown(event, row, rowDesignAction)}
                     >
@@ -647,10 +653,10 @@ export function AcademicCurriculumWorkspace() {
                   <Table className="w-full min-w-[760px] table-fixed">
                     <TableHeader>
                       <DataTableHeaderRow>
-                        <DataTableHeaderCell className="w-[30%]">수업</DataTableHeaderCell>
-                        <DataTableHeaderCell className="w-[35%]">정규 시간표</DataTableHeaderCell>
-                        <DataTableHeaderCell className="w-[23%]">편성 회차</DataTableHeaderCell>
-                        <DataTableHeaderCell className="w-[12%] text-right"><span className="sr-only">일정 편성</span></DataTableHeaderCell>
+                        <DataTableHeaderCell className="w-[29%]">수업</DataTableHeaderCell>
+                        <DataTableHeaderCell className="w-[34%]">정규 시간표</DataTableHeaderCell>
+                        <DataTableHeaderCell className="w-[22%]">편성 회차</DataTableHeaderCell>
+                        <DataTableHeaderCell className="w-[15%] text-right"><span className="sr-only">일정 편성</span></DataTableHeaderCell>
                       </DataTableHeaderRow>
                     </TableHeader>
                     <TableBody>
@@ -662,7 +668,7 @@ export function AcademicCurriculumWorkspace() {
                             data-testid={`curriculum-desktop-row-${row.id}`}
                             tabIndex={0}
                             aria-label={`${row.title} ${rowDesignAction.label} ${rowDesignAction.reason}`}
-                            className="cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                            className="cursor-pointer focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50"
                             onClick={() => openCurriculumRow(row, rowDesignAction)}
                             onKeyDown={(event) => handleCurriculumRowKeyDown(event, row, rowDesignAction)}
                           >

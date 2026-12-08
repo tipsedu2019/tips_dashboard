@@ -344,7 +344,7 @@ export function RegistrationAlimtalkPreviewDialog({
         showCloseButton={false}
         onEscapeKeyDown={(event) => { event.preventDefault(); handleOpenChange(false) }}
       >
-        <DialogHeader>
+        <DialogHeader className="border-b border-border/70 pb-3">
           <div className="flex items-start justify-between gap-3">
             <div>
               <DialogTitle>알림톡 미리보기</DialogTitle>
@@ -353,7 +353,7 @@ export function RegistrationAlimtalkPreviewDialog({
               : "내용과 수신자 끝자리를 확인한 뒤 발송합니다."}</DialogDescription>
             </div>
             <DialogClose asChild>
-              <Button type="button" className="min-h-11 min-w-11" variant="outline" aria-label="알림톡 미리보기 닫기">닫기</Button>
+              <Button type="button" className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9" variant="outline" aria-label="알림톡 미리보기 닫기">닫기</Button>
             </DialogClose>
           </div>
         </DialogHeader>
@@ -377,7 +377,7 @@ export function RegistrationAlimtalkPreviewDialog({
         {loading ? <p className="text-sm text-muted-foreground">미리보기를 불러오는 중입니다.</p> : null}
         {preview ? (
           <div className="grid gap-4 text-sm">
-            <dl className="grid gap-1">
+            <dl className="grid gap-1.5 rounded-[var(--radius-surface)] border border-border/70 bg-muted/25 p-3.5 tabular-nums">
               <div><dt className="inline text-muted-foreground">학생 · </dt><dd className="inline">{preview.studentName}</dd></div>
               <div><dt className="inline text-muted-foreground">학부모 전화 · </dt><dd className="inline">끝 {preview.recipientLast4}</dd></div>
               <div><dt className="inline text-muted-foreground">대상 · </dt><dd className="inline">{preview.facts.subjectLabel}</dd></div>
@@ -388,7 +388,7 @@ export function RegistrationAlimtalkPreviewDialog({
               {preview.facts.waitingKindLabel ? <div><dt className="inline text-muted-foreground">대기 · </dt><dd className="inline">{preview.facts.waitingKindLabel} {preview.facts.waitingDetailLabel || ""}</dd></div> : null}
             </dl>
             {preview.facts.reservations?.length ? (
-              <section aria-label="예약 목록" className="rounded-md border p-3">
+              <section aria-label="예약 목록" className="rounded-[var(--radius-surface)] border border-border/70 p-3.5 tabular-nums">
                 <h3 className="mb-2 font-medium">예약 목록</h3>
                 <ol className="grid gap-3">
                   {preview.facts.reservations.map((reservation, index) => (
@@ -401,8 +401,8 @@ export function RegistrationAlimtalkPreviewDialog({
               </section>
             ) : null}
             {preview.facts.admissionPlans?.map((plan, index) => (
-              <section key={`${plan.subjectLabel}:${plan.className}:${index}`} className="rounded-md border p-3">
-                <dl className="grid gap-1">
+              <section key={`${plan.subjectLabel}:${plan.className}:${index}`}>
+                <dl className="grid gap-1.5 rounded-[var(--radius-surface)] border border-border/70 bg-muted/25 p-3.5 tabular-nums">
                   <div><dt className="inline text-muted-foreground">과목/수업 · </dt><dd className="inline">[{plan.subjectLabel}] {plan.className}</dd></div>
                   <div><dt className="inline text-muted-foreground">교재 · </dt><dd className="inline">{plan.textbookLabel}</dd></div>
                   <div><dt className="inline text-muted-foreground">요일/시간 · </dt><dd className="inline">{plan.scheduleLabel}</dd></div>
@@ -440,7 +440,7 @@ export function RegistrationAlimtalkPreviewDialog({
           </details>
         ) : null}
 
-        <DialogFooter>
+        <DialogFooter className="border-t border-border/70 pt-3">
           <Button type="button" className="min-h-11" variant="outline" onClick={() => handleOpenChange(false)}>돌아가기</Button>
           {currentStatus === "accepted" && client.checkDelivery && (viewerRole === "admin" || viewerRole === "staff") ? <>
             <Button type="button" className="min-h-11" variant={hasReadyBookingPreview ? "outline" : "default"} disabled={sending} onClick={() => void checkDelivery()}>{sending ? "확인 중" : "전달 결과 확인"}</Button>

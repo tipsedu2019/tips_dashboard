@@ -9,9 +9,12 @@ import {
   RefreshCw,
   Upload,
 } from "lucide-react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
@@ -677,9 +680,11 @@ export function PublicContentWorkspace({
               </WorkspaceTabsTrigger>
             ))}
           </WorkspaceTabsList>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
+            size="icon"
+            className="size-11 sm:size-9"
             onClick={refreshList}
             disabled={loading}
             aria-label="홈페이지 자료 새로고침"
@@ -689,6 +694,7 @@ export function PublicContentWorkspace({
           {kind !== "teacher" && (
             <Button
               variant="outline"
+              size="form"
               onClick={() => {
                 cancelReviewRead();
                 rememberOpener();
@@ -700,7 +706,7 @@ export function PublicContentWorkspace({
               자료 가져오기
             </Button>
           )}
-          <Button ref={addButton} onClick={() => edit()}>
+          <Button ref={addButton} size="form" onClick={() => edit()}>
             <Plus className="size-4" />
             {kind === "teacher" ? "선생님 추가" : "직접 추가"}
           </Button>
@@ -746,45 +752,58 @@ export function PublicContentWorkspace({
         </div>
       </DataTableToolbar>
       {notice && (
-        <p role="status" className="text-sm">
+        <p role="status" className="border-b border-border/70 bg-muted/25 px-4 py-2.5 text-sm text-foreground">
           {notice} 공개 화면에 반영되기까지 최대 1분 정도 걸릴 수 있습니다.
         </p>
       )}
       {error && (
-        <div role="alert" className="space-y-3 rounded-lg border p-4 text-sm">
-          <p>{error}</p>
-          <Button
-            variant="outline"
-            onClick={refreshList}
-          >
-            다시 불러오기
-          </Button>
+        <div className="p-4">
+          <Alert variant="destructive">
+            <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+              <span>{error}</span>
+              <Button variant="outline" size="sm" onClick={refreshList}>
+                다시 불러오기
+              </Button>
+            </AlertDescription>
+          </Alert>
         </div>
       )}
       <section aria-label={KIND_LABELS[kind]} aria-busy={loading}>
         {loading && !list ? (
-          <p role="status" className="py-16 text-center text-muted-foreground">
-            자료를 불러오고 있습니다.
-          </p>
+          <div role="status" className="divide-y divide-border/70">
+            <span className="sr-only">자료를 불러오고 있습니다.</span>
+            {Array.from({ length: 4 }).map((_, idx) => (
+              <div key={idx} className="flex items-center justify-between gap-4 p-4">
+                <div className="min-w-0 flex-1 space-y-2">
+                  <div className="flex items-center gap-2">
+                    <Skeleton className="h-5 w-44" />
+                    <Skeleton className="h-5 w-12 rounded-md" />
+                  </div>
+                  <Skeleton className="h-4 w-3/4" />
+                </div>
+                <Skeleton className="h-9 w-16 rounded-md" />
+              </div>
+            ))}
+          </div>
         ) : !error && !rows.length ? (
           <div className="space-y-4 py-16 text-center">
-            <p className="text-muted-foreground">
+            <p className="text-sm text-muted-foreground">
               {q || subject || status !== "all"
                 ? "조건에 맞는 자료가 없습니다."
                 : "아직 등록된 자료가 없습니다."}
             </p>
             {includeArchivedTeacherWorkspace && !q && !subject && status === "all" && (
-              <Button variant="outline" onClick={() => void bootstrap()}>
+              <Button variant="outline" size="form" onClick={() => void bootstrap()}>
                 기존 홈페이지 자료 가져오기
               </Button>
             )}
           </div>
         ) : (
-          <ul className="divide-y">
+          <ul className="divide-y divide-border/70">
             {rows.map((entry, index) => (
               <li
                 key={entry.id}
-                className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+                className="flex flex-col gap-3 p-4 transition-colors hover:bg-muted/40 motion-reduce:transition-none sm:flex-row sm:items-center sm:justify-between"
               >
                 {kind === "teacher" && (
                   <TeacherThumbnail
@@ -794,11 +813,12 @@ export function PublicContentWorkspace({
                   />
                 )}
                 <button
-                  className="min-w-0 flex-1 space-y-1.5 text-left outline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
+                  type="button"
+                  className="min-w-0 flex-1 cursor-pointer space-y-1.5 rounded-md text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                   onClick={() => edit(entry)}
                   disabled={loading}
                 >
-                  <span className="flex flex-wrap items-center gap-2 font-medium">
+                  <span className="flex flex-wrap items-center gap-2 font-medium text-foreground">
                     {label(entry)}
                     <Badge
                       variant={entry.isPublished ? "default" : "secondary"}
@@ -857,6 +877,7 @@ export function PublicContentWorkspace({
                   )}
                   <Button
                     variant="outline"
+                    size="form"
                     onClick={() => edit(entry)}
                     disabled={loading}
                   >
@@ -930,14 +951,14 @@ export function PublicContentWorkspace({
       >
         <DialogContent
           data-content-review-dialog
-          className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl"
+          className="flex max-h-[92dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl"
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             importReviewOpening.current = false;
             returnFocus();
           }}
         >
-          <DialogHeader>
+          <DialogHeader className="shrink-0 border-b border-border/70 px-6 py-4 pr-12">
             <DialogTitle>
               {review
                 ? review.title
@@ -951,21 +972,19 @@ export function PublicContentWorkspace({
                   : "공개 이름은 자동으로 가려집니다. 후기 원문과 성적을 확인해 주세요."}
             </DialogDescription>
           </DialogHeader>
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5">
           {dialogError && (
-            <p
-              role="alert"
-              className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
-            >
-              {dialogError}
-            </p>
+            <Alert variant="destructive">
+              <AlertDescription>{dialogError}</AlertDescription>
+            </Alert>
           )}
           {review ? (
             <div className="space-y-4">
               {review.bootstrap ? (
                 <>
                   <p className="text-sm leading-7">
-                    현재 홈페이지에 공개된 선생님 {review.counts?.teacher}명,
-                    후기 {review.counts?.review}건, 성적 {review.counts?.result}
+                    현재 홈페이지에 공개된 선생님 <span className="tabular-nums">{review.counts?.teacher}</span>명,
+                    후기 <span className="tabular-nums">{review.counts?.review}</span>건, 성적 <span className="tabular-nums">{review.counts?.result}</span>
                     건을 가져옵니다. 이후 이 화면에서 추가·수정·숨김을 관리할 수
                     있습니다.
                   </p>
@@ -977,7 +996,7 @@ export function PublicContentWorkspace({
               ) : (
                 <>
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <p className="text-sm font-medium">
+                    <p className="text-sm font-medium tabular-nums">
                       {review.changes.length}개 항목
                     </p>
                     {review.allowBulkStatus && (
@@ -1017,13 +1036,13 @@ export function PublicContentWorkspace({
                       </div>
                     )}
                   </div>
-                  <ul className="divide-y rounded-lg border">
+                  <ul className="divide-y divide-border/70 rounded-[var(--radius-surface)] border border-border/80">
                     {review.changes
                       .slice((reviewPage - 1) * 10, reviewPage * 10)
                       .map((change) => (
                         <li className="space-y-2 p-4" key={change.id}>
                           {change.action === "delete" ? (
-                            <p className="text-destructive">
+                            <p className="text-sm text-destructive">
                               {editing?.draft.data.name || "선택한 콘텐츠"}를
                               홈페이지 관리에서 삭제합니다.
                             </p>
@@ -1074,14 +1093,14 @@ export function PublicContentWorkspace({
                 {FIELDS[kind]
                   .filter((field) => field.key !== "legacyId")
                   .map((field) => (
-                    <div key={field.key} className="space-y-2">
-                      <label
+                    <div key={field.key} className="grid gap-1.5">
+                      <Label
                         htmlFor={`content-${field.key}`}
-                        className="text-sm font-medium"
+                        className="text-xs font-medium text-muted-foreground"
                       >
                         {field.label}
-                        {field.required && <span aria-hidden="true"> *</span>}
-                      </label>
+                        {field.required && <span aria-hidden="true" className="text-destructive"> *</span>}
+                      </Label>
                       {field.key === "portraitUrl" ||
                       field.key === "videoUrl" ? (
                         <div className="space-y-2">
@@ -1120,7 +1139,7 @@ export function PublicContentWorkspace({
                               <div className="space-y-2">
                                 {field.key === "portraitUrl" ? (
                                   <img
-                                    className="h-44 max-w-full rounded-lg border object-contain"
+                                    className="h-44 max-w-full rounded-[var(--radius-surface)] border border-border/80 object-contain"
                                     src={mediaSource(
                                       editing.draft.data[field.key],
                                       editing.previewUrls[field.key],
@@ -1130,7 +1149,7 @@ export function PublicContentWorkspace({
                                   />
                                 ) : (
                                   <video
-                                    className="max-h-48 w-full rounded-lg"
+                                    className="max-h-48 w-full rounded-[var(--radius-surface)]"
                                     src={mediaSource(
                                       editing.draft.data[field.key],
                                       editing.previewUrls[field.key],
@@ -1200,7 +1219,7 @@ export function PublicContentWorkspace({
                               : undefined
                           }
                         />
-                      )}{" "}
+                      )}
                       {fieldErrors[field.key] && (
                         <p
                           id={`content-${field.key}-error`}
@@ -1212,9 +1231,11 @@ export function PublicContentWorkspace({
                       )}
                     </div>
                   ))}
-                <div className="grid grid-cols-2 gap-4">
-                  <label className="space-y-2 text-sm font-medium">
-                    공개 상태
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="grid gap-1.5">
+                    <Label className="text-xs font-medium text-muted-foreground">
+                      공개 상태
+                    </Label>
                     {options(
                       editing.draft.isPublished ? "published" : "draft",
                       (value) =>
@@ -1235,12 +1256,14 @@ export function PublicContentWorkspace({
                       ],
                       "콘텐츠 공개 상태",
                     )}
-                  </label>
-                  <label
-                    htmlFor="content-sortOrder"
-                    className="space-y-2 text-sm font-medium"
-                  >
-                    표시 순서
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label
+                      htmlFor="content-sortOrder"
+                      className="text-xs font-medium text-muted-foreground"
+                    >
+                      표시 순서
+                    </Label>
                     <Input
                       id="content-sortOrder"
                       type="number"
@@ -1261,7 +1284,7 @@ export function PublicContentWorkspace({
                         )
                       }
                     />
-                  </label>
+                  </div>
                 </div>
                 {fieldErrors.sortOrder && (
                   <p role="alert" className="text-sm text-destructive">
@@ -1271,11 +1294,12 @@ export function PublicContentWorkspace({
               </div>
             )
           )}
-          <DialogFooter className="gap-2 sm:justify-between">
+          </div>
+          <DialogFooter className="shrink-0 flex-col-reverse gap-2 border-t border-border/70 bg-muted/35 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
             {!review && editing?.version ? (
               <Button
-                variant="ghost"
-                className="text-destructive"
+                variant="destructive-ghost"
+                size="form"
                 onClick={() =>
                   showReview(
                     [
@@ -1293,11 +1317,12 @@ export function PublicContentWorkspace({
                 삭제
               </Button>
             ) : (
-              <span />
+              <span className="hidden sm:block" />
             )}
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               <Button
                 variant="outline"
+                size="form"
                 onClick={() => {
                   if (review && editing) {
                     cancelReviewRead();
@@ -1310,11 +1335,22 @@ export function PublicContentWorkspace({
                 {review && editing ? "수정으로 돌아가기" : "취소"}
               </Button>
               {review ? (
-                <Button onClick={() => void apply()} disabled={saving}>
+                <Button
+                  size="form"
+                  variant={
+                    !review.bootstrap &&
+                    review.changes.length > 0 &&
+                    review.changes.every((change) => change.action === "delete")
+                      ? "destructive"
+                      : "default"
+                  }
+                  onClick={() => void apply()}
+                  disabled={saving}
+                >
                   {saving ? "적용 중…" : "확인 후 적용"}
                 </Button>
               ) : (
-                <Button onClick={reviewEditor} disabled={Boolean(uploading)}>
+                <Button size="form" onClick={reviewEditor} disabled={Boolean(uploading)}>
                   내용 검토
                 </Button>
               )}

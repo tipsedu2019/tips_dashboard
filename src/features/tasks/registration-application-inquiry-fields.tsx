@@ -60,7 +60,7 @@ export function RegistrationInquiryCommonFields({
   return (
     <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3">
       <Label className="grid min-w-0 gap-1.5" data-registration-focus="studentName">
-        <span>학생명</span>
+        <span className="text-xs font-medium text-muted-foreground">학생명</span>
         <Input
           data-common-field="student-name"
           value={values.studentName}
@@ -70,7 +70,7 @@ export function RegistrationInquiryCommonFields({
       </Label>
 
       <Label className="grid min-w-0 gap-1.5" data-registration-focus="schoolGrade">
-        <span>학년</span>
+        <span className="text-xs font-medium text-muted-foreground">학년</span>
         <RegistrationSelect
           data-common-field="school-grade"
           value={values.schoolGrade}
@@ -84,12 +84,11 @@ export function RegistrationInquiryCommonFields({
           ]}
           disabled={disabled || disabledFields.schoolGrade}
           onValueChange={(value) => onChange("schoolGrade", value)}
-          className="h-10"
         />
       </Label>
 
       <Label className="grid min-w-0 gap-1.5">
-        <span>학교</span>
+        <span className="text-xs font-medium text-muted-foreground">학교</span>
         <Input
           data-common-field="school-name"
           value={values.schoolName}
@@ -99,7 +98,7 @@ export function RegistrationInquiryCommonFields({
       </Label>
 
       <Label className="grid min-w-0 gap-1.5" data-registration-focus="parentPhone">
-        <span>학부모 전화</span>
+        <span className="text-xs font-medium text-muted-foreground">학부모 전화</span>
         <Input
           data-common-field="parent-phone"
           inputMode="tel"
@@ -110,7 +109,7 @@ export function RegistrationInquiryCommonFields({
       </Label>
 
       <Label className="grid min-w-0 gap-1.5">
-        <span>학생 전화</span>
+        <span className="text-xs font-medium text-muted-foreground">학생 전화</span>
         <Input
           data-common-field="student-phone"
           inputMode="tel"
@@ -121,10 +120,11 @@ export function RegistrationInquiryCommonFields({
       </Label>
 
       <Label className="grid min-w-0 gap-1.5">
-        <span>문의일시</span>
+        <span className="text-xs font-medium text-muted-foreground">문의일시</span>
         <Input
           data-common-field="inquiry-at"
           type="datetime-local"
+          className="dark:[color-scheme:dark]"
           value={toRegistrationInquiryDateTimeLocal(values.inquiryAt)}
           disabled={disabled || disabledFields.inquiryAt}
           onChange={(event) => onChange("inquiryAt", event.target.value)}
@@ -132,7 +132,7 @@ export function RegistrationInquiryCommonFields({
       </Label>
 
       <Label className="grid min-w-0 gap-1.5 sm:col-span-2 xl:col-span-3">
-        <span>요청 사항</span>
+        <span className="text-xs font-medium text-muted-foreground">요청 사항</span>
         <Textarea
           value={values.requestNote}
           rows={3}
