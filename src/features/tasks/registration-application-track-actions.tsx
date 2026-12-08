@@ -2,8 +2,10 @@
 
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, type JSX } from "react"
 
+import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { selectionToggleClassName } from "@/components/ui/control-styles"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import {
   Dialog,
@@ -1193,9 +1195,7 @@ export function RegistrationConsultationOutcomeEditor({
                   type="button"
                   aria-label={`${subject} 상담 결과 ${option.label}`}
                   variant={outcome === option.value ? "default" : "outline"}
-                  className={outcome === option.value
-                    ? "h-9 border border-primary/40 bg-primary/10 font-semibold text-primary shadow-none hover:bg-primary/15 dark:border-primary/50 dark:bg-primary/15 dark:text-primary"
-                    : "h-9 border-border/80 bg-background text-muted-foreground hover:bg-muted/50 hover:text-foreground"}
+                  className={cn("h-9", selectionToggleClassName(outcome === option.value))}
                   aria-pressed={outcome === option.value}
                   disabled={saving || !saveState.editable}
                   onClick={() => setOutcome(option.value)}

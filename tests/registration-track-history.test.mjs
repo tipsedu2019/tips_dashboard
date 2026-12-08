@@ -1127,3 +1127,68 @@ test("flat-fact audit events and workflow status changes replace migration fallb
   assert.match(consResultItem.description, /대기/);
   assert.doesNotMatch(JSON.stringify(history), /cons-math|lt-math|appt-1/);
 });
+
+test("appointment_details audit events preserve their recorded trackIds when an appointment later expands subjects", () => {
+  const history = buildRegistrationSubjectHistory(historyTruthDetail({
+    tracks: [
+      { id: "eng", subject: "영어" },
+      { id: "math", subject: "수학" },
+    ],
+    appointments: [
+      {
+        id: "appt-expand",
+        kind: "level_test",
+        scheduledAt: "2026-12-08T10:30:00Z",
+        place: "본관",
+        status: "scheduled",
+      },
+    ],
+    levelTests: [
+      { id: "lt-math", trackId: "math", appointmentId: "appt-expand", attemptNumber: 1, status: "scheduled" },
+      { id: "lt-eng", trackId: "eng", appointmentId: "appt-expand", attemptNumber: 1, status: "scheduled" },
+    ],
+    events: [
+      milestoneEvent({
+        id: "ev-appt-math-only",
+        eventType: "registration_fact:appointment_details",
+        actorId: "staff-1",
+        occurredAt: "2026-12-03T04:35:00Z",
+        trackId: null,
+        subject: null,
+        metadata: {
+          appointmentId: "appt-expand",
+          kind: "level_test",
+          scheduledAt: "2026-12-08T10:30:00Z",
+          place: "본관",
+          trackIds: ["math"],
+          revision: 1,
+          changed: true,
+        },
+      }),
+      milestoneEvent({
+        id: "ev-appt-expanded",
+        eventType: "registration_fact:appointment_details",
+        actorId: "staff-1",
+        occurredAt: "2026-12-04T06:00:00Z",
+        trackId: null,
+        subject: null,
+        metadata: {
+          appointmentId: "appt-expand",
+          kind: "level_test",
+          scheduledAt: "2026-12-08T10:30:00Z",
+          place: "본관",
+          trackIds: ["eng", "math"],
+          revision: 2,
+          changed: true,
+        },
+      }),
+    ],
+  }));
+
+  const initialSave = history.find((item) => item.id === "event:ev-appt-math-only");
+  const expandedSave = history.find((item) => item.id === "event:ev-appt-expanded");
+  assert.ok(initialSave);
+  assert.ok(expandedSave);
+  assert.deepEqual(initialSave.subjects, ["수학"]);
+  assert.deepEqual(expandedSave.subjects, ["영어", "수학"]);
+});

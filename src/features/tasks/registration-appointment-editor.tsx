@@ -2,8 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 
+import { cn } from "@/lib/utils"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { selectionToggleClassName } from "@/components/ui/control-styles"
 import { DateTimePickerControl } from "@/components/ui/date-time-picker"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -877,9 +879,7 @@ export function RegistrationAppointmentEditor({
                   aria-label={`${appointmentParticipantSubjectLabel} 예약 장소 ${option}`}
                   aria-pressed={selectedPlace === option}
                   variant={selectedPlace === option ? "default" : "outline"}
-                  className={selectedPlace === option
-                    ? "h-9 border border-primary/40 bg-primary/10 font-semibold text-primary shadow-none hover:bg-primary/15 dark:border-primary/50 dark:bg-primary/15 dark:text-primary"
-                    : "h-9 border-border/80 bg-background text-muted-foreground hover:bg-muted/50 hover:text-foreground"}
+                  className={cn("h-9", selectionToggleClassName(selectedPlace === option))}
                   onClick={() => {
                     if (readOnly) return
                     setValidationError("")

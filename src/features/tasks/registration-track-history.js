@@ -793,7 +793,8 @@ export function buildRegistrationSubjectHistory(detail = {}) {
         referenced.appointment.add(factAppointmentId);
         referenced.appointmentSchedule.add(factAppointmentId);
         const trackSubjects = list(metadata.trackIds).map((id) => subjectByTrackId.get(text(id))).filter(Boolean);
-        eventSubjects = uniqueSubjects([...eventSubjects, ...trackSubjects, ...subjectsForAppointment(factAppointmentId)]);
+        const recordedSubjects = uniqueSubjects([...eventSubjects, ...trackSubjects]);
+        eventSubjects = recordedSubjects.length > 0 ? recordedSubjects : subjectsForAppointment(factAppointmentId);
       } else if (eventType === "registration_fact:appointment_canceled" && factAppointmentId) {
         referenced.appointment.add(factAppointmentId);
         eventSubjects = uniqueSubjects([...eventSubjects, ...subjectsForAppointment(factAppointmentId)]);

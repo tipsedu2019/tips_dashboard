@@ -124,7 +124,7 @@ TIPS는 학원 구성원이 학생, 수업, 일정, 교재, 등록, 알림 업�
 - 사이드바 선택은 중립적인 면(`--sidebar-accent`)과 미세한 외곽선, 아이콘의 primary 색, `aria-current`로 표시한다. 세로 강조선·파란 면·굵은 글자를 중복해 사용하지 않는다. 빠른 이동과 테마는 상단의 보조 행동으로 유지하며, 외부 즐겨찾기 앱은 구분선과 새 탭 아이콘으로 내부 메뉴와 구분한다.
 - 탐색 섹션은 운영 → 영어 → 관리 → 설정 순서다. 영어 단어 재시험은 영어 섹션, 통계는 관리 섹션의 마지막에 둔다. 각 메뉴의 기존 접근 권한은 유지하고, 화면 제목의 섹션명과 빠른 이동도 같은 분류를 사용한다.
 - 운영의 수업계획·교재요청은 선생님이 조회하고 관리팀이 처리한다. 교재요청은 요청 전용 경로를 사용하며 교재 재고·구매·출고·정산은 관리에 남긴다. 선생님에게 관리·설정 메뉴를 표시하지 않고 직접 경로도 차단한다. 조교·조회자 권한은 이 변경에 포함하지 않는다.
-- 일반 입력·보조 버튼은 테두리와 상태 변화로 구분한다. 주요 제출 행동과 실제 선택 상태에 primary를 사용하고, 설정 화면의 `추가` 버튼은 `outline`으로 두어 `변경 저장`과 대표 행동이 경쟁하지 않게 한다. 로딩 skeleton은 중립적인 secondary를 사용한다.
+- 일반 입력·보조 버튼은 테두리와 상태 변화로 구분한다. 주요 제출 행동에 solid primary를 사용하고, 다중·단일 선택 토글(`selectionToggleClassName`, `src/components/ui/control-styles.ts`)은 primary tint와 경계선으로 표현해 저장 CTA와 시각적으로 경쟁하지 않게 한다. 설정 화면의 `추가` 버튼은 `outline`으로 두어 `변경 저장`과 대표 행동이 경쟁하지 않게 한다. 로딩 skeleton은 중립적인 secondary를 사용한다.
 - `WorkspaceTabsList`는 내용 폭(`w-fit max-w-full`)으로 묶고 가로 넘침 시 `.tips-scroll-strip`으로 스크롤바 대신 가장자리 페이드를 표시한다. 전역 스크롤바는 얇은 중립 톤으로 통일한다. 아래 접힘 영역의 반복 중량 카드에는 `.tips-deferred-card`(`content-visibility: auto`)를 적용한다.
 - dialog·sheet는 `--radius-overlay`, `--overlay-scrim`, `--shadow-overlay`를 공유한다. 표와 카드의 surface 반경과 구분한다. 입력 창의 고정 머리·바닥, 본문 스크롤, 취소·오류·초안 보존은 유지한다.
 - 고정 도구막대는 상단바 높이 아래에 머물러야 한다. 본문 바로가기는 기본 키보드 접근을 제공하며 새 단축키를 도입하지 않는다.
@@ -142,7 +142,7 @@ TIPS는 학원 구성원이 학생, 수업, 일정, 교재, 등록, 알림 업�
 | 앱 바탕·메뉴·화면 제목 | `src/app/globals.css`, `src/components/app-sidebar.tsx`, `src/components/site-header.tsx`, `src/components/command-search.tsx` | 중립적인 바탕, 작은 섹션명과 명확한 제목, 스크롤 시 상단 헤더 표면 분리(`data-scrolled="true"`), 빠른 이동의 semantic token 통일 |
 | 검색·필터·목록·페이지 이동 | `src/components/data-table/data-table-surface.tsx`, `data-table-filter-panel.tsx`, `data-table-pagination.tsx` | 검색/행동 → 조건 → 데이터 → 페이지 이동; 하나의 외곽면과 내부 구분선, 표·건수·페이지 번호 `tabular-nums`, 가로 스크롤 체이닝 방지(`overscroll-x-contain`) |
 | 선택·일괄 작업·행 메뉴 | `src/components/data-table/data-table-selection.tsx`, `data-table-row-actions.tsx` | 선택해도 표 위치 유지, 고정된 작업 영역, 기존 선택/권한 계약 |
-| 일반 입력과 행동 | `src/components/ui/button.tsx`, `input.tsx`, `select.tsx`, `native-select.tsx`, `textarea.tsx` | 공통 variant·size·focus 상태, `touch-action: manipulation`·`select-none`; 기능마다 다른 테두리·그림자를 덧씌우지 않음 |
+| 일반 입력과 행동 | `src/components/ui/button.tsx`, `control-styles.ts`, `input.tsx`, `select.tsx`, `native-select.tsx`, `textarea.tsx` | 공통 variant·size·focus 상태, `selectionToggleClassName`의 tint 선택 토글, `touch-action: manipulation`·`select-none`; 기능마다 다른 테두리·그림자를 덧씌우지 않음 |
 | 편집·확인·문서 창 | `src/components/ui/form-dialog.tsx`, `dialog.tsx`, `sheet.tsx`, `popover.tsx`, `dropdown-menu.tsx` | 공통 반경·배경·그림자, 고정 머리/바닥, 본문 스크롤, 초안과 초점 복귀, `overscroll-behavior: contain`과 절제된 scrim blur(`backdrop-blur-[2px]`) |
 | 업무 탭 | `src/components/ui/workspace-tabs.tsx` | 지연 조회는 수동 활성화, 선택과 포커스 구분, 기존 패널 상태 유지 |
 | 로딩·처리 결과 | `src/components/ui/skeleton.tsx`, `alert.tsx`, `action-feedback.tsx` | 중립적인 로딩(`prefers-reduced-motion: no-preference`에서만 GPU 합성 shimmer), 레이아웃 유지, `Alert`는 `minmax(0,1fr)`·`min-w-0`·`[overflow-wrap:anywhere]`로 390px 가로 넘침 방지, 기존 alert/status와 재시도 의미 |

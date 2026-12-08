@@ -3,6 +3,7 @@ import { Check } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
+import { selectionToggleClassName } from "@/components/ui/control-styles"
 
 import type { RegistrationSubject } from "./registration-track-service"
 
@@ -36,8 +37,7 @@ export function RegistrationSubjectPicker(props: RegistrationSubjectPickerProps)
               variant={selected && locked ? "secondary" : selected ? "default" : "outline"}
               className={cn(
                 "h-9 font-medium",
-                selected && !locked && "border border-primary/40 bg-primary/10 text-primary shadow-none hover:bg-primary/15 dark:border-primary/50 dark:bg-primary/15 dark:text-primary",
-                !selected && "border-border/80 bg-background text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+                !locked && selectionToggleClassName(selected),
               )}
               aria-pressed={selected}
               aria-label={`${subject} 문의 과목 ${selected ? "선택됨" : "선택 안 됨"}`}
