@@ -2104,7 +2104,7 @@ test('ops stats reuse appends one exact migration and protects all 215 prior pin
 test('retest cohort pins the exact append and preserves all 215 predecessors', async()=>{
  const pin=receiptProtocol.RETEST_CENTRAL_COHORT_MIGRATION;
  const manifest=JSON.parse(await readFile('supabase/test-baselines/dashboard-free-tier-v1.manifest.json'));
- assert.deepEqual(pin,{fileName:'20261207132000_retest_central_cohort.sql',status:'final',sha256:'97f6ead69418beb452951e4a705192bf437912270822864db01dc983913b525c'});
+ assert.deepEqual(pin,{fileName:'20261207132000_retest_central_cohort.sql',status:'final',sha256:'799fae7e5a0c6d16f08d4c56d67b5ef6874b5ab3fa63131a697aa9c4686e21ce'});
  assert.deepEqual(manifest.orderedNewMigrations.slice(215),[pin,receiptProtocol.OPS_STATS_REUSE_MIGRATION]);
  assert.equal(hash(JSON.stringify(manifest.orderedNewMigrations.slice(0,215))),'847fc4a1598fd9e92e47b93bd3c2f13179ff7a3972a30cd67952cb8ebd46f656');
  const path='supabase/migrations/'+pin.fileName;

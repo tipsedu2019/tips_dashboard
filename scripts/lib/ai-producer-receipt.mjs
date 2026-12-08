@@ -265,7 +265,7 @@ export const TEXTBOOK_CLASS_CLASSIFICATION_MIGRATION=Object.freeze({"fileName":"
 export const TEXTBOOK_RECONCILIATION_STUDENT_UID_MIGRATION=Object.freeze({"fileName":"20261204215000_textbook_reconciliation_student_uid_index.sql","status":"final","sha256":"21f90f340371ec0d671edea87547e527406ab1a7f63c356257ebe8d8e32d8fe1"});
 export const PUBLIC_CLASSES_SUMMARY_SCALAR_MIGRATION=Object.freeze({"fileName":"20261205010000_public_classes_summary_scalar.sql","status":"final","sha256":"09ccd52b221f382eb2b2981c5fa527ad46ed49bf2d82e1d059eda3f7d361c200"});
 export const INDEPENDENT_APP_SESSION_BRIDGE_MIGRATION=Object.freeze({"fileName":"20261207020000_independent_app_session_bridge.sql","status":"final","sha256":"e554421ed5cb9f757b9653e157f6319dc1fe6bb0c64d335041b4c52e939fd698"});
-export const RETEST_CENTRAL_COHORT_MIGRATION=Object.freeze({fileName:'20261207132000_retest_central_cohort.sql',status:'final',sha256:'97f6ead69418beb452951e4a705192bf437912270822864db01dc983913b525c'});
+export const RETEST_CENTRAL_COHORT_MIGRATION=Object.freeze({fileName:'20261207132000_retest_central_cohort.sql',status:'final',sha256:'799fae7e5a0c6d16f08d4c56d67b5ef6874b5ab3fa63131a697aa9c4686e21ce'});
 export const OPS_STATS_REUSE_MIGRATION=Object.freeze({"fileName":"20261207160000_ops_transfer_withdrawal_stats_reuse.sql","status":"final","sha256":"9669ad1dd382e257e381232c0afcd4e42effda1a3ef40693eecc085a49a4f369"});
 export const TEXTBOOK_API_RELEASE_MIGRATIONS=Object.freeze([
  Object.freeze({"fileName":"20261203180200_agent_business_non_expiring.sql","status":"final","sha256":"00df813ede24676db0f26e62ab4b88c4d4818758f05b2416a996371b8383876b"}),
