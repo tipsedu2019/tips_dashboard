@@ -98,7 +98,8 @@ test('publishedEntries fetches multi-page results concurrently after page 0 coun
   assert.equal(rows[0].id, 'r-0');
   assert.equal(rows[1000].id, 'r-1000');
   assert.equal(rows[2499].id, 'r-2499');
-  assert.deepEqual(ranges, ['0-999', '1000-1999', '2000-2999']);
+  assert.equal(ranges[0], '0-999');
+  assert.deepEqual(ranges.slice(1).sort(), ['1000-1999', '2000-2999']);
   assert.ok(maxInFlight >= 2, `expected concurrent page fetches, got maxInFlight=${maxInFlight}`);
 });
 
@@ -118,7 +119,7 @@ test('public content GET emits ETag + canonical CDN cache headers, honors If-Non
 
   const first = await handler(new Request('https://fixture.invalid/api/public-content?kind=reviews'));
   assert.equal(first.status, 200);
-  assert.equal(first.headers.get('Cache-Control'), 'public, max-age=0, s-maxage=600, stale-while-revalidate=3600');
+  assert.equal(first.headers.get('Cache-Control'), 'public, max-age=0, s-maxage=60, stale-while-revalidate=120');
   const etag = first.headers.get('ETag');
   assert.match(etag || '', /^W\/"[a-f0-9]{16}"$/);
   const body = await first.json();

@@ -23,7 +23,7 @@ import {
 } from "./content-store.ts";
 import seed from "../data/approved-seed.json" with { type: "json" };
 const PUBLIC_CONTENT_CACHE_CONTROL =
-  "public, max-age=0, s-maxage=600, stale-while-revalidate=3600";
+  "public, max-age=0, s-maxage=60, stale-while-revalidate=120";
 const PUBLIC_CONTENT_MEMORY_TTL_MS = 30_000;
 const publicContentMemoryCache = new Map<
   string,
