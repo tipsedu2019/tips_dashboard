@@ -19,7 +19,7 @@ const TeacherRequestActions = dynamic(
   () => import("@/features/teacher-requests/teacher-request-actions").then((module) => module.TeacherRequestActions),
   { ssr: false },
 )
-import { ArrowDown, ArrowUp, CalendarDays, Check, ChevronLeft, ChevronRight, ChevronsUpDown, CircleHelp, FileText, Inbox, List, Plus, RefreshCw, Search, Trash2, UserRound, X } from "lucide-react"
+import { ArrowDown, ArrowUp, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsUpDown, CircleHelp, FileText, Inbox, List, Plus, RefreshCw, Search, Trash2, UserRound, X } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { DataTablePagination } from "@/components/data-table/data-table-pagination"
@@ -3414,7 +3414,7 @@ function TaskListboxField({
         ].join(" ")}
       >
         <span className={value ? "truncate text-foreground" : `truncate ${emptyClassName}`}>{selectedLabel}</span>
-        <ChevronRight className={["size-4 shrink-0 text-muted-foreground transition-transform", listboxOpen ? "rotate-90" : ""].join(" ")} />
+        <ChevronDown className={["size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none", listboxOpen ? "rotate-180" : ""].join(" ")} />
       </button>
       {listboxOpen && (
         <div
@@ -3688,7 +3688,7 @@ function LinkedSelect({
       {shouldShowLinkedSearch ? (
         <Search className="size-4 shrink-0 text-muted-foreground" />
       ) : (
-        <ChevronRight className={["size-4 shrink-0 text-muted-foreground transition-transform", isLinkedSelectOpen ? "rotate-90" : ""].join(" ")} />
+        <ChevronDown className={["size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none", isLinkedSelectOpen ? "rotate-180" : ""].join(" ")} />
       )}
     </button>
   )
@@ -12773,7 +12773,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     ].filter((filter) => Boolean(filter.value))}>
       <DataTableFilters aria-label="단어 재시험 검색 조건">
         <div className="grid min-w-0 gap-1.5">
-          <Label>지점</Label>
+          <Label className="text-xs font-medium text-muted-foreground">지점</Label>
           <div role="group" aria-label="단어 재시험 지점" className="flex w-fit gap-1">
             {WORD_RETEST_BRANCH_FILTERS.map((filter) => (
               <Button key={filter.key} type="button" variant={wordRetestBranchFilter === filter.key ? "secondary" : "ghost"} size="form"
@@ -12783,7 +12783,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
           </div>
         </div>
         <div className="grid min-w-0 gap-1.5">
-          <Label>본시험일</Label>
+          <Label className="text-xs font-medium text-muted-foreground">본시험일</Label>
           <WordRetestPeriodFilterBar value={wordRetestPeriodFilter} startDate={wordRetestCustomStartDate} endDate={wordRetestCustomEndDate}
             onChange={syncWordRetestPeriodFilter} onStartDateChange={(value) => syncWordRetestCustomDate("from", value)}
             onEndDateChange={(value) => syncWordRetestCustomDate("to", value)} />
@@ -12826,15 +12826,16 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       )}
 
       <div className={workspaceSurfaceClassName}>
+        <div className={isTodoWorkspace ? "flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start" : isWordRetestWorkspace ? "flex min-w-0 items-center justify-between gap-2" : isRegistrationWorkspace ? "flex min-w-0 flex-col gap-2 xl:flex-row xl:items-center xl:gap-2.5" : "flex flex-col gap-2 lg:flex-row lg:items-start lg:justify-between"}>
         {isRegistrationWorkspace ? (
-          <div role="group" aria-label="등록 화면 보기" className="inline-flex w-fit rounded-lg bg-secondary/70 p-1">
+          <div role="group" aria-label="등록 화면 보기" className="inline-flex w-fit shrink-0 rounded-[10px] bg-secondary/85 p-1 ring-1 ring-inset ring-border/50 dark:bg-muted/85 dark:ring-white/[0.06]">
             <button
               type="button"
               aria-pressed={registrationMode === "list"}
               onClick={() => syncRegistrationMode("list")}
               className={[
-                "inline-flex h-11 items-center gap-1.5 rounded-md px-3 text-sm font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-9",
-                registrationMode === "list" ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:bg-muted",
+                "inline-flex h-11 items-center gap-1.5 rounded-md px-3 text-sm font-medium outline-none transition-[background-color,color,box-shadow] duration-[var(--motion-duration-control)] motion-reduce:transition-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-9",
+                registrationMode === "list" ? "bg-background text-foreground shadow-[0_1px_2px_oklch(0.2_0.015_260/0.08),0_0_0_1px_oklch(0.2_0.015_260/0.05)] dark:bg-card dark:ring-1 dark:ring-white/[0.09]" : "text-muted-foreground hover:bg-background/60 hover:text-foreground",
               ].join(" ")}
             >
               <List className="size-4" />
@@ -12845,8 +12846,8 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
               aria-pressed={registrationMode === "calendar"}
               onClick={() => syncRegistrationMode("calendar")}
               className={[
-                "inline-flex h-11 items-center gap-1.5 rounded-md px-3 text-sm font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-9",
-                registrationMode === "calendar" ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:bg-muted",
+                "inline-flex h-11 items-center gap-1.5 rounded-md px-3 text-sm font-medium outline-none transition-[background-color,color,box-shadow] duration-[var(--motion-duration-control)] motion-reduce:transition-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-9",
+                registrationMode === "calendar" ? "bg-background text-foreground shadow-[0_1px_2px_oklch(0.2_0.015_260/0.08),0_0_0_1px_oklch(0.2_0.015_260/0.05)] dark:bg-card dark:ring-1 dark:ring-white/[0.09]" : "text-muted-foreground hover:bg-background/60 hover:text-foreground",
               ].join(" ")}
             >
               <CalendarDays className="size-4" />
@@ -12854,8 +12855,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
             </button>
           </div>
         ) : null}
-        <div className={isTodoWorkspace ? "flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start" : isWordRetestWorkspace ? "flex min-w-0 items-center justify-between gap-2" : "flex flex-col gap-2 lg:flex-row lg:items-start lg:justify-between"}>
-          <WorkspaceTabsList className="lg:w-auto lg:flex-1" aria-label={isTodoWorkspace ? "할 일 목록" : isWordRetestWorkspace ? "단어 재시험 역할" : isRegistrationWorkspace ? registrationMode === "calendar" ? "등록 예약 종류" : "등록 흐름" : isWithdrawalWorkspace ? "퇴원 흐름" : isTransferWorkspace ? "전반 흐름" : `${workspaceLabel} 보기`}>
+          <WorkspaceTabsList className="w-fit max-w-full" aria-label={isTodoWorkspace ? "할 일 목록" : isWordRetestWorkspace ? "단어 재시험 역할" : isRegistrationWorkspace ? registrationMode === "calendar" ? "등록 예약 종류" : "등록 흐름" : isWithdrawalWorkspace ? "퇴원 흐름" : isTransferWorkspace ? "전반 흐름" : `${workspaceLabel} 보기`}>
 	            {isWordRetestWorkspace
 	              ? wordRetestRoleTabs.map((tab) => {
 	                const roleCount = wordRetestRoleCounts[tab.key]
@@ -15858,19 +15858,19 @@ function TodoFilterListbox({
           return !current
         })}
         className={[
-          "flex h-9 min-w-0 items-center justify-between gap-2 rounded-md border bg-background px-2.5 text-left text-sm text-foreground shadow-xs outline-none transition",
-          open ? "border-ring ring-2 ring-ring/40" : "hover:border-foreground/30",
+          "flex h-9 min-w-0 items-center justify-between gap-2 rounded-md border border-input bg-background px-2.5 text-left text-sm text-foreground shadow-[inset_0_1px_1px_oklch(0.2_0.015_260/0.03)] outline-none transition dark:bg-card/55",
+          open ? "border-ring ring-2 ring-ring/40" : "hover:border-ring/50",
         ].join(" ")}
       >
         <span className="min-w-0 truncate">{selectedOption.label}{selectedOption.count ? ` ${selectedOption.count}` : ""}</span>
-        <ChevronRight className={["size-4 shrink-0 text-muted-foreground transition-transform", open ? "rotate-90" : ""].join(" ")} />
+        <ChevronDown className={["size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none", open ? "rotate-180" : ""].join(" ")} />
       </button>
       {open && (
         <div
           id={listId}
           role="listbox"
           aria-labelledby={fieldId}
-          className="absolute left-0 right-0 top-full z-40 mt-1 max-h-64 overflow-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-lg"
+          className="absolute left-0 right-0 top-full z-40 mt-1 max-h-64 overflow-auto overscroll-contain rounded-[var(--radius-surface)] border border-border/80 bg-popover p-1 text-popover-foreground shadow-[var(--shadow-popover)]"
         >
           {listboxOptions.map((option) => {
             const selected = option.value === value

@@ -835,7 +835,7 @@ function TeacherMasterEditor({ canEdit, accessRole }: { canEdit: boolean; access
               <RefreshCw className="mr-2 size-4" />
               계정 새로고침
             </Button>
-            <Button type="button" size="sm" className="h-9" onClick={handleAdd} disabled={editBlocked} ref={feedbackFocusRef}>
+            <Button type="button" variant="outline" size="sm" className="h-9" onClick={handleAdd} disabled={editBlocked} ref={feedbackFocusRef}>
               <Plus className="mr-2 size-4" />
               선생님 추가
             </Button>

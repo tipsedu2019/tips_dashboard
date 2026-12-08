@@ -491,7 +491,7 @@ export function SchoolMasterWorkspace() {
                 되돌리기
               </Button>
             ) : null}
-            <Button type="button" size="sm" className="h-9" onClick={handleAdd} disabled={editBlocked} ref={feedbackFocusRef}>
+            <Button type="button" variant="outline" size="sm" className="h-9" onClick={handleAdd} disabled={editBlocked} ref={feedbackFocusRef}>
               <Plus className="mr-2 size-4" />
               학교 추가
             </Button>

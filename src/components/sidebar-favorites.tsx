@@ -1,6 +1,6 @@
 "use client"
 
-import { BookImage, BookOpen, CalendarDays, ChevronRight, Languages, ListTodo, Star } from "lucide-react"
+import { ArrowUpRight, BookImage, BookOpen, CalendarDays, ChevronRight, Languages, ListTodo, Star } from "lucide-react"
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { SidebarGroup, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar"
@@ -18,7 +18,7 @@ export function SidebarFavorites({ showEnglishStudio }: { showEnglishStudio: boo
   const visibleFavorites = showEnglishStudio ? favorites : favorites.filter(({ href }) => href !== independentAppUrls.englishStudio)
   return (
     <Collapsible asChild defaultOpen>
-      <SidebarGroup role="group" aria-label="즐겨찾기">
+      <SidebarGroup role="group" aria-label="즐겨찾기" className="border-b border-sidebar-border/60 pb-2">
         <CollapsibleTrigger asChild>
           <SidebarMenuButton
             type="button"
@@ -35,10 +35,11 @@ export function SidebarFavorites({ showEnglishStudio }: { showEnglishStudio: boo
           <SidebarMenu className="mt-1">
             {visibleFavorites.map(({ title, href, Icon }) => (
               <SidebarMenuItem key={href}>
-                <SidebarMenuButton asChild tooltip={`${title} (새 탭)`}>
+                <SidebarMenuButton asChild tooltip={`${title} (새 탭)`} className="group/fav">
                   <a href={href} target="_blank" rel="noopener noreferrer" aria-label={`${title} (새 탭)`}>
                     <Icon aria-hidden="true" />
-                    <span>{title}</span>
+                    <span className="min-w-0 flex-1 truncate">{title}</span>
+                    <ArrowUpRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground/45 transition-colors group-hover/fav:text-muted-foreground group-data-[collapsible=icon]:hidden" />
                   </a>
                 </SidebarMenuButton>
               </SidebarMenuItem>

@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 export const DATA_TABLE_LAYOUT_CLASS_NAME =
-  "w-full overflow-hidden rounded-[var(--radius-surface)] border border-border/70 bg-background shadow-none";
+  "w-full overflow-hidden rounded-[var(--radius-surface)] border border-border/80 bg-background shadow-[var(--shadow-surface)]";
 export const DATA_TABLE_TOOLBAR_CLASS_NAME =
   "flex flex-col gap-3 rounded-none border-x-0 border-t-0 border-b border-border/70 bg-background px-3 py-3 shadow-none sm:p-4";
 export const DATA_TABLE_FILTER_FIELD_CLASS_NAME = "grid min-w-0 gap-1.5 md:w-36";
@@ -20,9 +20,9 @@ export const DATA_TABLE_MOBILE_LIST_CLASS_NAME = "grid gap-2.5 bg-muted/50 p-3 m
 export const DATA_TABLE_MOBILE_ITEM_CLASS_NAME =
   "min-w-0 rounded-[var(--radius-surface)] border border-border/70 bg-background p-4 transition-colors duration-[var(--motion-duration-control)] data-[state=selected]:border-primary/40 data-[state=selected]:bg-accent motion-reduce:transition-none";
 export const DATA_TABLE_PAGER_CLASS_NAME =
-  "flex min-h-12 flex-col gap-2 border-x-0 border-b-0 border-t border-border/70 bg-background px-3 py-2 text-sm shadow-none sm:flex-row sm:items-center sm:justify-between sm:px-4";
+  "flex min-h-12 flex-col gap-2 border-x-0 border-b-0 border-t border-border/75 bg-muted/25 px-3 py-2 text-sm shadow-none sm:flex-row sm:items-center sm:justify-between sm:px-4";
 export const DATA_TABLE_HEADER_CELL_CLASS_NAME =
-  "sticky top-0 h-[var(--table-header-height)] border-b border-border/80 bg-muted px-[var(--table-cell-padding-inline)] py-1 text-xs font-medium text-muted-foreground";
+  "sticky top-0 h-[var(--table-header-height)] border-b border-border/80 bg-muted/85 px-[var(--table-cell-padding-inline)] py-1 text-xs font-semibold tracking-[0.005em] text-muted-foreground";
 export const DATA_TABLE_BODY_CELL_CLASS_NAME = "h-[var(--table-row-height)] px-[var(--table-cell-padding-inline)] py-2 align-middle";
 
 export type DataTablePinnedColumn = {
@@ -169,7 +169,7 @@ export function DataTableBodyRow({ className, children, ...props }: React.Compon
   return (
     <TableRow
       className={cn(
-        "group/data-table-row h-[var(--table-row-height)] border-b border-border/70 transition-colors duration-[var(--motion-duration-control)] ease-[var(--motion-easing-control)] hover:bg-muted data-[state=selected]:bg-accent motion-reduce:transition-none last:border-b-0",
+        "group/data-table-row h-[var(--table-row-height)] border-b border-border/65 transition-colors duration-[var(--motion-duration-control)] ease-[var(--motion-easing-control)] hover:bg-muted/65 data-[state=selected]:bg-accent motion-reduce:transition-none last:border-b-0",
         className,
       )}
       {...props}

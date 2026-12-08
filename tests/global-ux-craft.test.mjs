@@ -183,3 +183,50 @@ test("Wave C: auth-guard uses zero-dep fixture flag, ops-task-workspace lazy-loa
   assert.match(contentRoutes, /clearPublicContentResponseCache/);
   assert.match(contentRoutes, /status: 304/);
 });
+
+test("Wave D: calibrated surface elevation, unified control radii, scroll-driven tab fades, and single-primary settings hierarchy", async () => {
+  const [css, selectSource, sidebarSource, workspaceTabs, opsWorkspace, registrationList, schoolSettings, teacherSettings, classroomSettings] = await Promise.all([
+    readSource("src/app/globals.css"),
+    readSource("src/components/ui/select.tsx"),
+    readSource("src/components/ui/sidebar.tsx"),
+    readSource("src/components/ui/workspace-tabs.tsx"),
+    readSource("src/features/tasks/ops-task-workspace.tsx"),
+    readSource("src/features/tasks/registration-case-list.tsx"),
+    readSource("src/features/management/school-master-workspace.tsx"),
+    readSource("src/features/management/teacher-master-workspace.tsx"),
+    readSource("src/features/management/classroom-master-workspace.tsx"),
+  ]);
+
+  assert.match(css, /--shadow-surface:/);
+  assert.match(css, /@property --fade-start/);
+  assert.match(css, /\.tips-scroll-strip/);
+  assert.match(css, /\.tips-deferred-card/);
+  assert.match(css, /scrollbar-width:\s*thin;/);
+
+  const triggerBlock = selectSource.slice(selectSource.indexOf("function SelectTrigger"), selectSource.indexOf("function SelectContent"));
+  assert.match(triggerBlock, /rounded-md/);
+  assert.doesNotMatch(triggerBlock, /rounded-\[var\(--radius-surface\)\]/);
+
+  const groupLabelBlock = sidebarSource.slice(sidebarSource.indexOf("function SidebarGroupLabel"), sidebarSource.indexOf("function SidebarGroupAction"));
+  assert.match(groupLabelBlock, /\btext-muted-foreground\b/);
+  assert.doesNotMatch(groupLabelBlock, /text-muted-foreground\/85/);
+  assert.doesNotMatch(groupLabelBlock, /tracking-\[0\.02em\]/);
+
+  const templateBlock = registrationList.slice(
+    registrationList.indexOf("REGISTRATION_CASE_VIEW_COLUMN_TEMPLATES"),
+    registrationList.indexOf("TRACK_ALIGNED_VIEWS"),
+  );
+  assert.match(templateBlock, /minmax\(0,/);
+  assert.doesNotMatch(templateBlock, /minmax\(\d+(?:\.\d+)?rem,/);
+
+  assert.match(workspaceTabs, /tips-scroll-strip/);
+  assert.match(workspaceTabs, /w-fit max-w-full/);
+
+  const listboxBlock = opsWorkspace.slice(opsWorkspace.indexOf("function TodoFilterListbox"), opsWorkspace.indexOf("function TodoFilterListbox") + 3200);
+  assert.match(listboxBlock, /<ChevronDown/);
+  assert.doesNotMatch(listboxBlock, /<ChevronRight/);
+
+  assert.match(schoolSettings, /variant="outline"[^>]*onClick=\{handleAdd\}/);
+  assert.match(teacherSettings, /variant="outline"[^>]*onClick=\{handleAdd\}/);
+  assert.match(classroomSettings, /variant="outline"[^>]*onClick=\{handleAdd\}/);
+});

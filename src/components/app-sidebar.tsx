@@ -74,7 +74,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                   title="첫 화면"
                   data-testid="admin-sidebar-brand"
                 >
-                  <div className="flex aspect-square size-[var(--shell-logo-size)] shrink-0 items-center justify-center overflow-hidden rounded-md bg-white">
+                  <div className="flex aspect-square size-[var(--shell-logo-size)] shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white shadow-2xs ring-1 ring-border/60 dark:bg-white/95 dark:ring-white/15">
                     <Image
                       src={sidebarBrand.src}
                       alt={sidebarBrand.alt}
@@ -93,13 +93,13 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             </SidebarMenuItem>
           </SidebarMenu>
         </SidebarHeader>
-        <SidebarContent className="gap-3 px-2 pb-4 group-data-[collapsible=icon]:px-0">
+        <SidebarContent className="gap-2 px-2 pb-4 group-data-[collapsible=icon]:px-0">
           <SidebarFavorites showEnglishStudio={!canUseAssistantOperations} />
           {navGroups.map((group) => (
             <NavMain key={group.label} label={group.label} items={group.items} />
           ))}
         </SidebarContent>
-        <SidebarFooter className="border-t border-sidebar-border/60 p-3 group-data-[collapsible=icon]:p-2">
+        <SidebarFooter className="border-t border-sidebar-border/70 p-2.5 group-data-[collapsible=icon]:p-2">
           {!user?.isFallbackRole && user?.email ? null : (
             <div className="flex items-center gap-2 rounded-md border border-dashed border-sidebar-border px-2.5 py-1.5 text-xs font-medium text-sidebar-foreground/70">
               <Lock className="size-3.5" />
