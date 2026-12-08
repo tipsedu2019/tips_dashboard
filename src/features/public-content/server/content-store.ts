@@ -250,11 +250,13 @@ export async function publishedEntries(
   const config = settings(env);
   if (!config.url || !config.key) throw new ContentStoreError("unavailable");
   const db = client(config.url, config.key);
-  const all: ContentEntry[] = [];
-  for (let from = 0; from < 10000; from += 1000) {
+  const readPage = async (from: number, includeCount = false) => {
     const result = await db
       .from("public_site_entries")
-      .select("id,kind,data,sort_order,is_published")
+      .select(
+        "id,kind,data,sort_order,is_published",
+        includeCount ? { count: "exact" } : undefined,
+      )
       .eq("kind", kind)
       .eq("is_published", true)
       .order("sort_order")
@@ -262,9 +264,29 @@ export async function publishedEntries(
       .range(from, from + 999)
       .retry(false);
     if (result.error) throw new ContentStoreError("unavailable");
-    const rows = (result.data || []).map(entry);
-    all.push(...rows);
-    if (rows.length < 1000) return all;
+    return {
+      rows: (result.data || []).map(entry),
+      count: typeof result.count === "number" ? result.count : null,
+    };
+  };
+
+  const first = await readPage(0, true);
+  if (first.rows.length < 1000) return first.rows;
+
+  if (first.count !== null) {
+    if (first.count >= 10000) throw new ContentStoreError("unavailable");
+    const offsets: number[] = [];
+    for (let from = 1000; from < first.count; from += 1000) offsets.push(from);
+    if (offsets.length === 0) return first.rows;
+    const pages = await Promise.all(offsets.map((from) => readPage(from)));
+    return [first.rows, ...pages.map((page) => page.rows)].flat();
+  }
+
+  const all: ContentEntry[] = [...first.rows];
+  for (let from = 1000; from < 10000; from += 1000) {
+    const next = await readPage(from);
+    all.push(...next.rows);
+    if (next.rows.length < 1000) return all;
   }
   throw new ContentStoreError("unavailable");
 }

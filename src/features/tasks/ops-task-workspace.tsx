@@ -15,7 +15,10 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { memo, useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref, type TouchEvent, type WheelEvent } from "react"
 import { useTeacherFormClass, TeacherFormClassPager } from "@/features/teacher-requests/teacher-form-context"
 import type { TeacherRequestFieldProps } from "@/features/teacher-requests/teacher-request-fields"
-import { TeacherRequestActions } from "@/features/teacher-requests/teacher-request-actions"
+const TeacherRequestActions = dynamic(
+  () => import("@/features/teacher-requests/teacher-request-actions").then((module) => module.TeacherRequestActions),
+  { ssr: false },
+)
 import { ArrowDown, ArrowUp, CalendarDays, Check, ChevronLeft, ChevronRight, ChevronsUpDown, CircleHelp, FileText, Inbox, List, Plus, RefreshCw, Search, Trash2, UserRound, X } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
@@ -48,7 +51,10 @@ import type { DateTimePickerDraftState } from "@/components/ui/date-time-picker"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { GoogleChatDeliveryControl } from "@/features/notifications/notification-delivery-control"
+const GoogleChatDeliveryControl = dynamic(
+  () => import("@/features/notifications/notification-delivery-control").then((module) => module.GoogleChatDeliveryControl),
+  { ssr: false },
+)
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Textarea } from "@/components/ui/textarea"
 import {
@@ -164,10 +170,11 @@ import {
 import { mergeOpsTaskPageSupplement } from "./ops-task-page-supplement"
 import { getOpsTaskPageStatsScope } from "./ops-task-page-stats-cache"
 import { RegistrationTabCountSlot } from "./registration-tab-count-slot"
-import {
-  ClassScheduleCalendarSurface,
-  type ClassScheduleCalendarDay,
-} from "./class-schedule-calendar-surface"
+import type { ClassScheduleCalendarDay } from "./class-schedule-calendar-surface"
+const ClassScheduleCalendarSurface = dynamic(
+  () => import("./class-schedule-calendar-surface").then((module) => module.ClassScheduleCalendarSurface),
+  { loading: () => <Skeleton className="h-56 w-full" /> },
+)
 import {
   getWordRetestBrowserFixtureData,
   resolveWordRetestBrowserFixtureViewer,
@@ -214,8 +221,14 @@ import {
   probeRegistrationSubjectCapabilities,
   type RegistrationSubjectCapability,
 } from "./registration-subject-capability-probe"
-import { RegistrationCaseList } from "./registration-case-list"
-import { RegistrationListToolbar } from "./registration-list-toolbar"
+const RegistrationCaseList = dynamic(
+  () => import("./registration-case-list").then((module) => module.RegistrationCaseList),
+  { loading: () => <Skeleton className="h-64 w-full" /> },
+)
+const RegistrationListToolbar = dynamic(
+  () => import("./registration-list-toolbar").then((module) => module.RegistrationListToolbar),
+  { loading: () => <Skeleton className="h-10 w-full" /> },
+)
 import {
   buildRegistrationCaseListItems,
   canDeleteRegistrationCase,
@@ -7940,12 +7953,14 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       return
     }
     let disposed = false
-    void import("./registration-track-fixtures").then((fixtureModule) => {
-      if (disposed) return
-      registrationFixtureStateRef.current = fixtureModule.createRegistrationSubjectTrackFixtureState()
-      setRegistrationFixtureModule(fixtureModule)
-      setRegistrationFixtureRevision((current) => current + 1)
-    })
+    if (process.env.NODE_ENV !== "production") {
+      void import("./registration-track-fixtures").then((fixtureModule) => {
+        if (disposed) return
+        registrationFixtureStateRef.current = fixtureModule.createRegistrationSubjectTrackFixtureState()
+        setRegistrationFixtureModule(fixtureModule)
+        setRegistrationFixtureRevision((current) => current + 1)
+      })
+    }
     return () => {
       disposed = true
       registrationFixtureStateRef.current = null

@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation"
 
 import { Skeleton } from "@/components/ui/skeleton"
 import { canTeacherAccessPath } from "@/lib/auth-utils"
-import { shouldEnableRegistrationSubjectTrackFixture } from "@/features/tasks/registration-track-fixture-runtime"
+import { shouldEnableRegistrationSubjectTrackFixture } from "@/features/tasks/registration-track-fixture-flag"
 import { useAuth } from "@/providers/auth-provider"
 
 const ASSISTANT_ALLOWED_ADMIN_PATHS = [

@@ -22,6 +22,31 @@ import {
   type ContentIdentity,
 } from "./content-store.ts";
 import seed from "../data/approved-seed.json" with { type: "json" };
+const PUBLIC_CONTENT_CACHE_CONTROL =
+  "public, max-age=0, s-maxage=60, stale-while-revalidate=120";
+const PUBLIC_CONTENT_MEMORY_TTL_MS = 30_000;
+const publicContentMemoryCache = new Map<
+  string,
+  { bodyText: string; etag: string; expiresAt: number }
+>();
+
+export function clearPublicContentResponseCache() {
+  publicContentMemoryCache.clear();
+}
+
+function buildWeakEtag(bodyText: string) {
+  return `W/"${createHash("sha256").update(bodyText).digest("hex").slice(0, 16)}"`;
+}
+
+function etagMatches(ifNoneMatch: string | null, etag: string) {
+  if (!ifNoneMatch) return false;
+  const normalizedTarget = etag.replace(/^W\//, "");
+  return ifNoneMatch
+    .split(",")
+    .map((part) => part.trim())
+    .some((part) => part === "*" || part === etag || part.replace(/^W\//, "") === normalizedTarget);
+}
+
 const plural: Record<string, ContentKind> = {
   teachers: "teacher",
   reviews: "review",
@@ -157,9 +182,11 @@ export function createContentAdminHandlers({
             direction = Number(url.searchParams.get("direction"));
           if (!UUID.test(id) || ![-1, 1].includes(direction))
             return error("invalid_input", 400);
+          const changes = await identity.store.reorder(id, direction);
+          clearPublicContentResponseCache();
           return json({
             ok: true,
-            changes: await identity.store.reorder(id, direction),
+            changes,
           });
         }
         if (url.searchParams.get("action") === "bootstrap") {
@@ -262,19 +289,23 @@ export function createContentAdminHandlers({
           )
         )
           return error("invalid_input", 400);
+        const applied = await identity.store.apply(
+          body.requestId,
+          approvedSeedChanges(),
+          true,
+        );
+        clearPublicContentResponseCache();
         return json({
           ok: true,
-          result: await identity.store.apply(
-            body.requestId,
-            approvedSeedChanges(),
-            true,
-          ),
+          result: applied,
         });
       }
       const input = normalizeChanges(body);
+      const applied = await identity.store.apply(input.requestId, input.changes);
+      clearPublicContentResponseCache();
       return json({
         ok: true,
-        result: await identity.store.apply(input.requestId, input.changes),
+        result: applied,
       });
     } catch (failure) {
       return resultError(failure);
@@ -298,11 +329,13 @@ function publicRecord(row: ContentEntry) {
 }
 export function createPublicContentHandler({
   env = process.env,
-  read = (kind: ContentKind) => publishedEntries(env, kind),
+  read,
 }: {
   env?: ContentEnvironment;
   read?: (kind: ContentKind) => Promise<ContentEntry[]>;
 } = {}) {
+  const useMemoryCache = !read;
+  const readEntries = read || ((kind: ContentKind) => publishedEntries(env, kind));
   return async (request: Request) => {
     if (request.method !== "GET") return error("method_not_allowed", 405);
     if (env.PUBLIC_CONTENT_PUBLIC_READ_ENABLED !== "true")
@@ -315,35 +348,76 @@ export function createPublicContentHandler({
         Array.from(params.keys()).some((k) => !["kind", "refresh"].includes(k))
       )
         return error("invalid_input", 400);
-      const headers = {
-        "Cache-Control": params.has("refresh")
-          ? "no-store"
-          : "public, max-age=0, s-maxage=60, stale-while-revalidate=120",
-      };
-      if (key)
-        return json(
-          {
+      const isRefresh = params.has("refresh");
+      const cacheControl = isRefresh ? "no-store" : PUBLIC_CONTENT_CACHE_CONTROL;
+      const cacheKey = key || "all";
+      const now = Date.now();
+      let cached =
+        useMemoryCache && !isRefresh
+          ? publicContentMemoryCache.get(cacheKey)
+          : undefined;
+      if (cached && cached.expiresAt <= now) {
+        publicContentMemoryCache.delete(cacheKey);
+        cached = undefined;
+      }
+
+      if (!cached) {
+        let payload: Record<string, unknown>;
+        if (key) {
+          payload = {
             ok: true,
             schemaVersion: 1,
             kind: key,
-            records: (await read(plural[key]))
+            records: (await readEntries(plural[key]))
               .filter((row) => row.isPublished)
               .map(publicRecord),
+          };
+        } else {
+          const values = await Promise.all(
+            Object.entries(plural).map(async ([label, kind]) => [
+              label,
+              (await readEntries(kind))
+                .filter((row) => row.isPublished)
+                .map(publicRecord),
+            ]),
+          );
+          payload = {
+            ok: true,
+            schemaVersion: 1,
+            ...Object.fromEntries(values),
+          };
+        }
+        const bodyText = JSON.stringify(payload);
+        cached = {
+          bodyText,
+          etag: buildWeakEtag(bodyText),
+          expiresAt: now + PUBLIC_CONTENT_MEMORY_TTL_MS,
+        };
+        if (useMemoryCache && !isRefresh) {
+          publicContentMemoryCache.set(cacheKey, cached);
+        }
+      }
+
+      if (!isRefresh && etagMatches(request.headers.get("if-none-match"), cached.etag)) {
+        return new Response(null, {
+          status: 304,
+          headers: {
+            "Cache-Control": cacheControl,
+            ETag: cached.etag,
+            "X-Content-Type-Options": "nosniff",
           },
-          200,
-          headers,
-        );
-      const values = await Promise.all(
-        Object.entries(plural).map(async ([label, kind]) => [
-          label,
-          (await read(kind)).filter((row) => row.isPublished).map(publicRecord),
-        ]),
-      );
-      return json(
-        { ok: true, schemaVersion: 1, ...Object.fromEntries(values) },
-        200,
-        headers,
-      );
+        });
+      }
+
+      return new Response(cached.bodyText, {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": cacheControl,
+          ETag: cached.etag,
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
     } catch (failure) {
       return resultError(failure);
     }
