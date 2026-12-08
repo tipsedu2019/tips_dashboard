@@ -776,3 +776,40 @@ test("a conflict attempt remains available until a refresh actually succeeds", (
   assert.equal(retried.latestReady, true)
   assert.equal(retried.refreshError, "")
 })
+
+test("progress stepper and active section honor decoupled workflowStatus even when legacy status remains inquiry", () => {
+  const cases = [
+    ["inquiry", { inquiry: "current", level_test: "upcoming", consultation: "upcoming", waiting: "upcoming", observation: "upcoming", registration: "upcoming", admission: "upcoming" }, "inquiry"],
+    ["inquiry_only", { inquiry: "terminal", level_test: "upcoming", consultation: "upcoming", waiting: "upcoming", observation: "upcoming", registration: "upcoming", admission: "upcoming" }, "inquiry"],
+    ["level_test_requested", { inquiry: "reached", level_test: "current", consultation: "upcoming", waiting: "upcoming", observation: "upcoming", registration: "upcoming", admission: "upcoming" }, "level_test"],
+    ["consultation_requested", { inquiry: "reached", level_test: "reached", consultation: "current", waiting: "upcoming", observation: "upcoming", registration: "upcoming", admission: "upcoming" }, "consultation"],
+    ["consultation_completed", { inquiry: "reached", level_test: "reached", consultation: "current", waiting: "upcoming", observation: "upcoming", registration: "upcoming", admission: "upcoming" }, "consultation"],
+    ["waiting_current_class", { inquiry: "reached", level_test: "reached", consultation: "reached", waiting: "current", observation: "upcoming", registration: "upcoming", admission: "upcoming" }, "placement"],
+    ["waiting_new_class", { inquiry: "reached", level_test: "reached", consultation: "reached", waiting: "current", observation: "upcoming", registration: "upcoming", admission: "upcoming" }, "placement"],
+    ["waiting_next_opening", { inquiry: "reached", level_test: "reached", consultation: "reached", waiting: "current", observation: "upcoming", registration: "upcoming", admission: "upcoming" }, "placement"],
+    ["observation_requested", { inquiry: "reached", level_test: "reached", consultation: "reached", waiting: "skipped", observation: "current", registration: "upcoming", admission: "upcoming" }, "observation"],
+    ["observation_feedback_pending", { inquiry: "reached", level_test: "reached", consultation: "reached", waiting: "skipped", observation: "current", registration: "upcoming", admission: "upcoming" }, "observation"],
+    ["observation_completed", { inquiry: "reached", level_test: "reached", consultation: "reached", waiting: "skipped", observation: "current", registration: "upcoming", admission: "upcoming" }, "observation"],
+    ["enrollment_requested", { inquiry: "reached", level_test: "reached", consultation: "reached", waiting: "skipped", observation: "skipped", registration: "current", admission: "upcoming" }, "placement"],
+    ["payment_in_progress", { inquiry: "reached", level_test: "reached", consultation: "reached", waiting: "skipped", observation: "skipped", registration: "reached", admission: "current" }, "admission"],
+    ["registered", { inquiry: "complete", level_test: "complete", consultation: "complete", waiting: "skipped", observation: "skipped", registration: "complete", admission: "complete" }, "admission"],
+    ["not_registered", { inquiry: "reached", level_test: "reached", consultation: "reached", waiting: "skipped", observation: "skipped", registration: "terminal", admission: "upcoming" }, "placement"],
+  ]
+
+  for (const [workflowStatus, expectedStates, expectedSection] of cases) {
+    const progress = getRegistrationApplicationProgress("inquiry", null, workflowStatus)
+    const actualStates = Object.fromEntries(progress.map((step) => [step.key, step.state]))
+    assert.deepEqual(actualStates, expectedStates, `progress mismatch for workflowStatus=${workflowStatus}`)
+
+    const trackState = getRegistrationApplicationTrackState({
+      track: {
+        ...makeTrack("inquiry"),
+        workflowStatus,
+      },
+      canManage: true,
+      canCompleteConsultation: true,
+    })
+    assert.equal(trackState.currentSection, expectedSection, `currentSection mismatch for workflowStatus=${workflowStatus}`)
+    assert.equal(trackState.sections[expectedSection].current, true, `active section flag missing for workflowStatus=${workflowStatus}`)
+  }
+})

@@ -954,7 +954,7 @@ export function RegistrationEnrollmentEditor({
             </Label>
             <Button
               type="button"
-              variant="ghost"
+              variant="destructive-ghost"
               size="sm"
               onClick={() => {
                 if (row.id === null) {

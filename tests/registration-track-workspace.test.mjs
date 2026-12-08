@@ -576,6 +576,8 @@ async function loadMountedRegistrationApplication({
       getRegistrationWorkflowStatusOptions: workflowStatusOptions,
       isRegistrationObservationWorkflowStatus: (status) => String(status).startsWith("observation_"),
     }],
+    ["@/lib/utils", { cn: (...parts) => parts.filter(Boolean).join(" ") }],
+    ["@/components/ui/control-styles", { selectionToggleClassName: (selected) => (selected ? "selected" : "idle") }],
   ])
   const runtimeModule = { exports: {} }
   const runtimeRequire = (specifier) => {

@@ -103,7 +103,34 @@ function appointmentChangeLine(value: unknown) {
   return facts.length > 0 ? `${label} · ${facts.join(" · ")}` : label
 }
 
-function historyDetailLines(item: RegistrationSubjectHistoryItem) {
+function historyInlineSummary(
+  item: RegistrationSubjectHistoryItem,
+  profileById: Map<string, string>,
+) {
+  const metadata = record(item.metadata)
+  const parts: string[] = []
+  if (typeof metadata.scheduledAt === "string" && metadata.scheduledAt) {
+    const formatted = historyDetailValue(metadata.scheduledAt, true)
+    if (formatted) parts.push(formatted)
+  }
+  if (typeof metadata.place === "string" && metadata.place) {
+    parts.push(metadata.place)
+  }
+  if (typeof metadata.directorProfileId === "string" && metadata.directorProfileId) {
+    const directorName = profileById.get(metadata.directorProfileId)
+    if (directorName) parts.push(`담당: ${directorName}`)
+  }
+  if (parts.length > 0) return parts.join(" · ")
+  if (item.description && !/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(item.description)) {
+    return item.description
+  }
+  return ""
+}
+
+function historyDetailLines(
+  item: RegistrationSubjectHistoryItem,
+  profileById: Map<string, string>,
+) {
   const metadata = record(item.metadata)
   const appointmentChanges = Array.isArray(metadata.appointmentChanges) ? metadata.appointmentChanges : []
   const subjectTransitions = Array.isArray(metadata.subjectTransitions) ? metadata.subjectTransitions : []
@@ -118,6 +145,10 @@ function historyDetailLines(item: RegistrationSubjectHistoryItem) {
     lines.push(`예약 시각: ${Number.isNaN(scheduledAt.getTime()) ? metadata.scheduledAt : HISTORY_DATE_FORMATTER.format(scheduledAt)}`)
   }
   if (typeof metadata.place === "string" && metadata.place) lines.push(`장소: ${metadata.place}`)
+  if (typeof metadata.directorProfileId === "string" && metadata.directorProfileId) {
+    const directorName = profileById.get(metadata.directorProfileId)
+    if (directorName) lines.push(`상담 책임자: ${directorName}`)
+  }
   if (item.description) lines.push(`기록 요약: ${item.description}`)
   if (lines.length === 0) lines.push("자동 기록의 세부 정보가 보존되어 있습니다.")
   return lines
@@ -128,11 +159,11 @@ function RegistrationHistoryDetails({ lines }: { lines: string[] }) {
 
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="text-xs text-muted-foreground">
-      <CollapsibleTrigger type="button" className="w-fit cursor-pointer font-medium text-foreground">
+      <CollapsibleTrigger type="button" className="w-fit cursor-pointer font-medium text-muted-foreground transition-colors hover:text-foreground">
         {open ? "상세 닫기" : "상세 보기"}
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <ul className="mt-1.5 grid gap-1 pl-4">
+        <ul className="mt-1.5 grid gap-1 border-t border-border/50 pt-2 pl-4">
           {lines.map((line) => <li key={line} className="list-disc break-words">{line}</li>)}
         </ul>
       </CollapsibleContent>
@@ -149,33 +180,37 @@ export function RegistrationHistoryTimeline({ detail, profiles, embedded = false
   return (
     <section
       className={embedded
-        ? "grid min-w-0 gap-3 p-3"
-        : "grid min-w-0 gap-3 rounded-md border p-3"}
+        ? "grid min-w-0 gap-3 p-3.5"
+        : "grid min-w-0 gap-3 rounded-[var(--radius-surface)] border border-border/75 p-3.5"}
       aria-label="등록 자동 이력"
     >
-      <div>
-        <h3 className="text-sm font-semibold">자동 이력</h3>
-        <p className="text-xs text-muted-foreground">누가 · 언제 · 무엇을 · 어떻게 처리했는지 시간순으로 보여 줍니다.</p>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold tracking-tight">자동 이력</h3>
+        <p className="sr-only">누가 · 언제 · 무엇을 · 어떻게 처리했는지 시간순으로 보여 줍니다.</p>
       </div>
       {history.length === 0 ? (
-        <p className="rounded-md bg-muted/30 px-3 py-6 text-center text-sm text-muted-foreground">
+        <p className="rounded-[var(--radius-surface)] border border-dashed border-border/75 bg-muted/20 px-3 py-6 text-center text-sm text-muted-foreground">
           아직 자동 이력이 없습니다.
         </p>
       ) : (
         <ol className="grid gap-2">
           {history.map((item) => {
-            const detailLines = historyDetailLines(item)
+            const detailLines = historyDetailLines(item, profileById)
+            const summary = historyInlineSummary(item, profileById)
             return (
-              <li key={item.id} className="grid min-w-0 gap-2 rounded-md bg-muted/30 px-3 py-2.5">
+              <li key={item.id} className="grid min-w-0 gap-1.5 rounded-[var(--radius-surface)] border border-border/70 bg-card/70 px-3.5 py-2.5">
                 <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-medium">{item.title}</span>
-                      {item.subjects.map((subject) => <Badge key={subject} variant="secondary">{subject}</Badge>)}
+                      <span className="text-sm font-semibold text-foreground">{item.title}</span>
+                      {item.subjects.map((subject) => <Badge key={subject} variant="secondary" className="h-5 px-1.5 text-[11px] font-medium">{subject}</Badge>)}
                     </div>
-                    <p className="mt-1 text-xs text-muted-foreground">
+                    <p className="mt-1 text-xs tabular-nums text-muted-foreground">
                       {historyActorLabel(item, profileById)} · {historyTimeLabel(item)}
                     </p>
+                    {summary ? (
+                      <div className="mt-1 text-xs text-foreground/85 break-words">{summary}</div>
+                    ) : null}
                   </div>
                 </div>
                 <RegistrationHistoryDetails lines={detailLines} />

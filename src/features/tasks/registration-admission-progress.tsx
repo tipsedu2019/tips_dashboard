@@ -25,10 +25,10 @@ export function RegistrationAdmissionChecklist({
   onCheckedChange: (item: RegistrationAdmissionChecklistItem, checked: boolean) => void
 }) {
   return (
-    <ul aria-label="입학 처리 체크리스트" className="divide-y rounded-md border bg-background">
+    <ul aria-label="입학 처리 체크리스트" className="divide-y divide-border/60 rounded-[var(--radius-surface)] border border-border/75 bg-background">
       {REGISTRATION_ADMISSION_CHECKLIST_ITEMS.map((item) => (
         <li key={item.key} className="min-w-0">
-          <label className="flex min-h-12 cursor-pointer items-center gap-3 px-3 py-2 text-sm font-medium">
+          <label className="flex min-h-11 cursor-pointer items-center gap-3 px-3.5 py-2 text-sm font-medium transition-colors hover:bg-muted/35">
             <input
               type="checkbox"
               checked={checklist[item.key]}
@@ -36,7 +36,7 @@ export function RegistrationAdmissionChecklist({
               onChange={(event) => onCheckedChange(item.key, event.target.checked)}
               className="size-4 shrink-0 accent-primary"
             />
-            <span className="min-w-0 break-words">{item.label}</span>
+            <span className={`min-w-0 break-words ${checklist[item.key] ? "text-foreground" : "text-muted-foreground"}`}>{item.label}</span>
           </label>
         </li>
       ))}

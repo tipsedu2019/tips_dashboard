@@ -97,27 +97,35 @@ function RegistrationApplicationSection({
       data-registration-application-section={section}
       data-registration-state={contentDisabled ? "locked" : state.current ? "current" : "ready"}
       aria-label={stateLabel}
-      className="scroll-mt-[var(--registration-section-scroll-margin,13rem)] border-t border-border/70 py-4 first:border-t-0 lg:grid lg:grid-cols-[7rem_minmax(0,1fr)] lg:gap-6 lg:py-5"
+      className="scroll-mt-[var(--registration-section-scroll-margin,13rem)] py-2.5 lg:grid lg:grid-cols-[7rem_minmax(0,1fr)] lg:gap-5 lg:py-3"
     >
-      <header className="mb-3 lg:mb-0 lg:pt-0.5">
+      <header className="mb-2 lg:mb-0 lg:pt-3.5">
         <h3
           data-registration-section-heading
           tabIndex={-1}
-          className={`inline-flex items-center gap-1.5 rounded-sm text-sm font-semibold outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 ${
-            contentDisabled ? "text-muted-foreground" : state.current ? "text-primary" : "text-foreground"
+          className={`inline-flex items-center gap-1.5 rounded-sm text-xs font-semibold tracking-tight outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 ${
+            contentDisabled ? "text-muted-foreground/75" : state.current ? "text-primary" : "text-muted-foreground"
           }`}
         >
           {state.current && !contentDisabled ? <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary" /> : null}
           {SECTION_TITLES[section]}
         </h3>
       </header>
-      <div className={`grid min-w-0 gap-3 ${contentDisabled ? "opacity-70" : ""}`}>
+      <div
+        className={`grid min-w-0 gap-3.5 rounded-[var(--radius-surface)] border p-4 transition-colors sm:p-5 ${
+          contentDisabled
+            ? "border-border/60 bg-muted/20 opacity-70"
+            : state.current
+              ? "border-primary/35 bg-primary/5 ring-1 ring-primary/15"
+              : "border-border/75 bg-card/60"
+        }`}
+      >
         {notice}
         <div
           role="group"
           aria-disabled={contentDisabled}
           aria-describedby={visibleLockReason ? lockReasonId : undefined}
-          className="grid gap-3"
+          className="grid gap-3.5"
         >
           {visibleLockReason ? (
             <p id={lockReasonId} className="text-xs text-muted-foreground">{visibleLockReason}</p>
@@ -126,7 +134,7 @@ function RegistrationApplicationSection({
             {children}
           </fieldset>
         </div>
-        {actions ? <div className="flex flex-wrap items-start justify-end gap-2">{actions}</div> : null}
+        {actions ? <div className="flex flex-wrap items-start justify-end gap-2 border-t border-border/60 pt-3">{actions}</div> : null}
       </div>
     </section>
   )
@@ -162,16 +170,16 @@ export function RegistrationApplicationShell(props: RegistrationApplicationShell
 
   return (
     <div ref={shellRef} data-registration-application-mode={props.mode} className="group/registration-shell min-w-0 [&_select:disabled]:border-muted-foreground/20 [&_select:disabled]:bg-muted [&_select:disabled]:text-muted-foreground [&_select:disabled]:opacity-100">
-      <header ref={headerRef} className="sticky -top-6 z-20 group-data-[registration-compact-viewport=true]/registration-shell:static -mx-6 -mt-6 border-b border-border/70 bg-background dark:bg-card px-6 pb-3 pt-4">
+      <header ref={headerRef} className="sticky -top-6 z-20 group-data-[registration-compact-viewport=true]/registration-shell:static -mx-6 -mt-6 border-b border-border/80 bg-background/95 backdrop-blur-sm dark:bg-card/95 px-6 pb-3 pt-4">
         <div className="flex min-w-0 items-center justify-between gap-3">
-          <h2 className="min-w-0 break-words text-lg font-semibold [overflow-wrap:anywhere]">{props.studentName}</h2>
-          <div className="flex items-center justify-end gap-2">
+          <h2 className="min-w-0 break-words text-lg font-semibold tracking-tight [overflow-wrap:anywhere]">{props.studentName}</h2>
+          <div className="flex items-center justify-end gap-1.5">
             {props.historyAction}
             {props.closeAction}
           </div>
         </div>
-        {props.subjectNavigation ? <div className="mt-3">{props.subjectNavigation}</div> : null}
-        {props.mode === "detail" && props.progress ? <div className="mt-3">{props.progress}</div> : null}
+        {props.subjectNavigation ? <div className="mt-2.5">{props.subjectNavigation}</div> : null}
+        {props.mode === "detail" && props.progress ? <div className="mt-2.5 border-t border-border/60 pt-2.5">{props.progress}</div> : null}
       </header>
 
       <div className="pb-4">

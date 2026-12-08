@@ -998,3 +998,197 @@ test("migration fallback is explicitly unavailable and never borrows mutable sna
   assert.equal(fallback.actorId, null);
   assert.doesNotMatch(JSON.stringify(fallback), /current-owner|2026-07-31T23:59:59Z/);
 });
+
+test("flat-fact audit events and workflow status changes replace migration fallbacks with real actor and timestamp", () => {
+  const history = buildRegistrationSubjectHistory(historyTruthDetail({
+    tracks: [
+      { id: "eng", subject: "영어", workflowStatus: "consultation_requested" },
+      { id: "math", subject: "수학", workflowStatus: "consultation_completed" },
+    ],
+    appointments: [
+      {
+        id: "appt-1",
+        kind: "level_test",
+        scheduledAt: "2026-12-07T10:30:00Z",
+        place: "본관",
+        status: "scheduled",
+      },
+    ],
+    levelTests: [
+      { id: "lt-eng", trackId: "eng", appointmentId: "appt-1", attemptNumber: 1, status: "scheduled" },
+      { id: "lt-math", trackId: "math", appointmentId: "appt-1", attemptNumber: 1, status: "completed", materialLink: "https://example.com/result" },
+    ],
+    consultations: [
+      { id: "cons-eng", trackId: "eng", mode: "phone", status: "scheduled" },
+      { id: "cons-math", trackId: "math", mode: "phone", status: "completed", outcome: "waiting" },
+    ],
+    events: [
+      milestoneEvent({
+        id: "ev-created",
+        eventType: "registration_case_created",
+        actorId: "staff-1",
+        occurredAt: "2026-12-03T04:33:00Z",
+        trackId: null,
+        subject: null,
+      }),
+      milestoneEvent({
+        id: "ev-appt",
+        eventType: "registration_fact:appointment_details",
+        actorId: "staff-1",
+        occurredAt: "2026-12-03T04:35:00Z",
+        trackId: null,
+        subject: null,
+        metadata: {
+          appointmentId: "appt-1",
+          kind: "level_test",
+          scheduledAt: "2026-12-07T10:30:00Z",
+          place: "본관",
+          trackIds: ["eng", "math"],
+          revision: 1,
+          changed: true,
+        },
+      }),
+      milestoneEvent({
+        id: "ev-phone-eng",
+        eventType: "registration_fact:phone_consultation",
+        actorId: "staff-1",
+        occurredAt: "2026-12-03T04:36:00Z",
+        trackId: "eng",
+        subject: null,
+        metadata: { consultationId: "cons-eng" },
+      }),
+      milestoneEvent({
+        id: "ev-phone-math",
+        eventType: "registration_fact:phone_consultation",
+        actorId: "staff-1",
+        occurredAt: "2026-12-03T04:37:00Z",
+        trackId: "math",
+        subject: null,
+        metadata: { consultationId: "cons-math" },
+      }),
+      milestoneEvent({
+        id: "ev-lt-result",
+        eventType: "registration_fact:level_test_result",
+        actorId: "director-math",
+        occurredAt: "2026-12-07T12:00:00Z",
+        trackId: "math",
+        subject: null,
+        metadata: { attemptId: "lt-math", status: "completed" },
+      }),
+      milestoneEvent({
+        id: "ev-cons-result",
+        eventType: "registration_fact:consultation_result",
+        actorId: "director-math",
+        occurredAt: "2026-12-07T12:30:00Z",
+        trackId: "math",
+        subject: null,
+        metadata: { consultationId: "cons-math", outcome: "waiting", note: "내달 개강반 대기" },
+      }),
+      milestoneEvent({
+        id: "ev-status",
+        eventType: "registration_workflow_status_changed",
+        actorId: "director-math",
+        occurredAt: "2026-12-07T12:31:00Z",
+        trackId: "math",
+        subject: "수학",
+        source: "consultation_requested",
+        destination: "consultation_completed",
+        reason: "manual_status_change",
+        metadata: {},
+      }),
+    ],
+  }));
+
+  const migrationItems = history.filter((item) => item.actorKind === "migration" || item.timeKind === "unavailable");
+  assert.equal(migrationItems.length, 0, `unexpected migration fallbacks: ${JSON.stringify(migrationItems)}`);
+
+  const statusItem = history.find((item) => item.id === "event:ev-status");
+  assert.ok(statusItem, "workflow status change must appear in automatic history");
+  assert.equal(statusItem.title, "진행상태 변경");
+  assert.equal(statusItem.actorId, "director-math");
+  assert.equal(statusItem.actorKind, "user");
+  assert.match(statusItem.description, /상담 신청 → 상담 완료/);
+  assert.doesNotMatch(statusItem.description, /consultation_requested|consultation_completed/);
+
+  const apptItem = history.find((item) => item.id === "event:ev-appt");
+  assert.ok(apptItem, "appointment_details fact event must appear in automatic history");
+  assert.equal(apptItem.title, "레벨테스트 예약");
+  assert.deepEqual(apptItem.subjects, ["영어", "수학"]);
+  assert.equal(apptItem.actorId, "staff-1");
+  assert.equal(apptItem.occurredAt, "2026-12-03T04:35:00Z");
+
+  const resultItem = history.find((item) => item.id === "event:ev-lt-result");
+  assert.ok(resultItem, "level_test_result fact event must appear");
+  assert.equal(resultItem.title, "레벨테스트 결과 저장");
+  assert.equal(resultItem.actorId, "director-math");
+
+  const consResultItem = history.find((item) => item.id === "event:ev-cons-result");
+  assert.ok(consResultItem, "consultation_result fact event must appear");
+  assert.match(consResultItem.description, /대기/);
+  assert.doesNotMatch(JSON.stringify(history), /cons-math|lt-math|appt-1/);
+});
+
+test("appointment_details audit events preserve their recorded trackIds when an appointment later expands subjects", () => {
+  const history = buildRegistrationSubjectHistory(historyTruthDetail({
+    tracks: [
+      { id: "eng", subject: "영어" },
+      { id: "math", subject: "수학" },
+    ],
+    appointments: [
+      {
+        id: "appt-expand",
+        kind: "level_test",
+        scheduledAt: "2026-12-08T10:30:00Z",
+        place: "본관",
+        status: "scheduled",
+      },
+    ],
+    levelTests: [
+      { id: "lt-math", trackId: "math", appointmentId: "appt-expand", attemptNumber: 1, status: "scheduled" },
+      { id: "lt-eng", trackId: "eng", appointmentId: "appt-expand", attemptNumber: 1, status: "scheduled" },
+    ],
+    events: [
+      milestoneEvent({
+        id: "ev-appt-math-only",
+        eventType: "registration_fact:appointment_details",
+        actorId: "staff-1",
+        occurredAt: "2026-12-03T04:35:00Z",
+        trackId: null,
+        subject: null,
+        metadata: {
+          appointmentId: "appt-expand",
+          kind: "level_test",
+          scheduledAt: "2026-12-08T10:30:00Z",
+          place: "본관",
+          trackIds: ["math"],
+          revision: 1,
+          changed: true,
+        },
+      }),
+      milestoneEvent({
+        id: "ev-appt-expanded",
+        eventType: "registration_fact:appointment_details",
+        actorId: "staff-1",
+        occurredAt: "2026-12-04T06:00:00Z",
+        trackId: null,
+        subject: null,
+        metadata: {
+          appointmentId: "appt-expand",
+          kind: "level_test",
+          scheduledAt: "2026-12-08T10:30:00Z",
+          place: "본관",
+          trackIds: ["eng", "math"],
+          revision: 2,
+          changed: true,
+        },
+      }),
+    ],
+  }));
+
+  const initialSave = history.find((item) => item.id === "event:ev-appt-math-only");
+  const expandedSave = history.find((item) => item.id === "event:ev-appt-expanded");
+  assert.ok(initialSave);
+  assert.ok(expandedSave);
+  assert.deepEqual(initialSave.subjects, ["수학"]);
+  assert.deepEqual(expandedSave.subjects, ["영어", "수학"]);
+});

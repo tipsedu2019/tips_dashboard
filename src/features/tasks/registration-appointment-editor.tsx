@@ -2,8 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 
+import { cn } from "@/lib/utils"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { selectionToggleClassName } from "@/components/ui/control-styles"
 import { DateTimePickerControl } from "@/components/ui/date-time-picker"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -848,9 +850,9 @@ export function RegistrationAppointmentEditor({
         data-registration-appointment-subjects={appointmentParticipantSubjects.join("|")}
         className="grid gap-3"
       >
-        <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1.5fr)_minmax(12rem,1fr)]">
+        <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1.55fr)_minmax(11.5rem,1fr)] sm:items-end">
           <Label data-appointment-field="scheduled-at" className="grid min-w-0 gap-1.5">
-            <span>예약 일시 <span aria-hidden="true" className="text-destructive">*</span></span>
+            <span className="text-xs font-medium text-muted-foreground">예약 일시 <span aria-hidden="true" className="text-destructive">*</span></span>
             <DateTimePickerControl
               value={scheduledAt}
               onChange={(value) => {
@@ -868,7 +870,7 @@ export function RegistrationAppointmentEditor({
             />
           </Label>
           <fieldset data-appointment-field="place" className="grid min-w-0 gap-1.5">
-            <legend>장소 <span aria-hidden="true" className="text-destructive">*</span><span className="sr-only">필수 입력</span></legend>
+            <legend className="mb-1.5 text-xs font-medium text-muted-foreground">장소 <span aria-hidden="true" className="text-destructive">*</span><span className="sr-only">필수 입력</span></legend>
             <div role="group" aria-label={`${appointmentParticipantSubjectLabel} 예약 장소`} className="grid grid-cols-2 gap-2">
               {REGISTRATION_LEVEL_TEST_PLACES.map((option) => (
                 <Button
@@ -877,7 +879,7 @@ export function RegistrationAppointmentEditor({
                   aria-label={`${appointmentParticipantSubjectLabel} 예약 장소 ${option}`}
                   aria-pressed={selectedPlace === option}
                   variant={selectedPlace === option ? "default" : "outline"}
-                  className="h-9"
+                  className={cn("h-9", selectionToggleClassName(selectedPlace === option))}
                   onClick={() => {
                     if (readOnly) return
                     setValidationError("")
@@ -895,7 +897,7 @@ export function RegistrationAppointmentEditor({
           </fieldset>
         </div>
 
-        <div className="flex flex-wrap justify-end gap-2">
+        <div className="flex flex-wrap justify-end gap-2 border-t border-border/60 pt-3">
           {canCancelAppointment ? (
             <Button
               type="button"
@@ -943,6 +945,11 @@ export function RegistrationAppointmentEditor({
                 size="form"
                 variant="outline"
                 disabled={customerMessageBlocked}
+                title={customerMessageBlocked && appointmentNotificationReadiness.ready
+                  ? (appointment?.status === "completed"
+                    ? "완료된 예약에는 예약 안내 알림톡을 보낼 수 없습니다."
+                    : "예약을 저장한 뒤 알림톡을 보낼 수 있습니다.")
+                  : undefined}
                 onClick={() => {
                   if (!appointment || customerMessageBlocked) return
                   onOpenCustomerMessage?.({
@@ -961,15 +968,11 @@ export function RegistrationAppointmentEditor({
             {customerReminderHistoryLabel}
           </p>
         ) : null}
-        {(canOpenCustomerMessage || (canSendManagementNotification && kind === "visit_consultation")) ? (
+        {(canOpenCustomerMessage || (canSendManagementNotification && kind === "visit_consultation")) && appointmentNotificationReadiness.missingFields.length > 0 ? (
           <p data-registration-appointment-notification-readiness className="text-right text-xs text-muted-foreground">
-            알림 필수 정보: 학생, 일시, 장소, 과목, 담당자
-            {appointmentNotificationReadiness.missingFields.length > 0
-              ? ` · 미입력: ${appointmentNotificationReadiness.missingFields.join(", ")}`
-              : " · 준비됨"}
+            알림 필수 정보: 학생, 일시, 장소, 과목, 담당자 · 미입력: {appointmentNotificationReadiness.missingFields.join(", ")}
           </p>
         ) : null}
-        {canOpenCustomerMessage && customerMessageBlocked && appointmentNotificationReadiness.ready ? <p className="text-right text-xs text-muted-foreground">예약을 저장한 뒤 알림톡을 보낼 수 있습니다.</p> : null}
         {canSendManagementNotification && kind === "visit_consultation" && !notificationToken ? <p className="text-right text-xs text-muted-foreground">관리 알림 연결을 확인한 뒤 보낼 수 있습니다.</p> : null}
         {pendingConfirmation ? (
           <div

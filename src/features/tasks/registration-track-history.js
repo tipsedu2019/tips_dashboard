@@ -57,6 +57,22 @@ const AUTHORITATIVE_EVENT_ALIASES = {
   registration_enrollment_roster_released: "track_reopened",
   admission_batch_canceled: "track_reopened",
   migration_review_resolved: "track_reopened",
+  registration_workflow_status_changed: "inquiry_routed",
+  registration_common_info_updated: "inquiry_routed",
+  registration_subjects_synced: "inquiry_routed",
+  registration_subject_removed: "inquiry_routed",
+  registration_subject_archived: "inquiry_routed",
+  registration_subject_restored: "inquiry_routed",
+  "registration_fact:appointment_details": "level_test_scheduled",
+  "registration_fact:appointment_canceled": "level_test_completed",
+  "registration_fact:level_test_result": "level_test_completed",
+  "registration_fact:phone_consultation": "consultation_waiting",
+  "registration_fact:consultation_details": "consultation_completed",
+  "registration_fact:consultation_result": "consultation_completed",
+  "registration_fact:director_assignment": "director_manual_override",
+  "registration_fact:waiting_details": "waiting_started",
+  "registration_fact:enrollment_rows": "enrollment_decided",
+  "registration_fact:enrollment_details_external_correction": "enrollment_decided",
 };
 
 const FINE_APPOINTMENT_EVENT_TYPES = new Set([
@@ -140,7 +156,27 @@ const PROCESS_VALUE_LABELS = {
   payment_confirmed: "수납 확인",
   started: "시작",
   appointment_subject_deselected: "예약 과목 제외",
+  level_test_requested: "레벨테스트 신청",
+  consultation_requested: "상담 신청",
+  consultation_completed: "상담 완료",
+  waiting_current_class: "현재 학기 수강반 대기",
+  waiting_new_class: "현재 학기 개강반 대기",
+  waiting_next_opening: "다음 학기 개강반 대기",
+  observation_requested: "청강 신청",
+  observation_feedback_pending: "청강 후 피드백 대기",
+  observation_completed: "청강 완료",
+  enrollment_requested: "등록 신청",
+  payment_in_progress: "입학 진행",
+  inquiry_only: "문의만 완료",
+  manual_status_change: "직접 변경",
+  enrollment_details_saved: "수강 정보 저장",
+  undecided: "미정",
+  observation: "청강",
 };
+
+function isFlatFactEventType(eventType) {
+  return text(eventType).startsWith("registration_fact:");
+}
 
 function displayValue(value) {
   const normalized = text(value);
@@ -154,6 +190,21 @@ function canonicalMilestoneEventType(event) {
 }
 
 function eventStage(event) {
+  const eventType = text(event.eventType);
+  const metadata = record(event.metadata);
+  if (eventType === "registration_fact:appointment_details" || eventType === "registration_fact:appointment_canceled") {
+    return text(metadata.kind) === "visit_consultation" ? "consultation" : "level_test";
+  }
+  if (eventType === "registration_workflow_status_changed") {
+    const dest = text(event.destination);
+    if (dest === "level_test_requested") return "level_test";
+    if (dest === "consultation_requested" || dest === "consultation_completed") return "consultation";
+    if (dest.startsWith("waiting_")) return "waiting";
+    if (dest === "enrollment_requested" || dest === "payment_in_progress") return "admission";
+    if (dest === "registered") return "registration";
+    if (dest === "not_registered" || dest === "inquiry_only") return "closure";
+    return "inquiry";
+  }
   const canonicalEventType = canonicalMilestoneEventType(event);
   return canonicalEventType ? DEFAULT_STAGE_BY_EVENT[canonicalEventType] : null;
 }
@@ -237,6 +288,25 @@ function eventTitle(event, metadata = record(event.metadata), eventTypes = [text
   if (changeKind === "appointment_updated" && types.size > 1) return "예약 변경";
   if (text(event.eventType) === "consultation_completed" && text(metadata.mode) === "phone") return "전화상담 결과 저장";
   if (text(event.eventType) === "consultation_completed" && text(metadata.mode) === "visit") return "방문상담 결과 저장";
+  if (text(event.eventType) === "registration_fact:appointment_details") {
+    return text(metadata.kind) === "visit_consultation" ? "방문상담 예약" : "레벨테스트 예약";
+  }
+  if (text(event.eventType) === "registration_fact:appointment_canceled") {
+    return text(metadata.kind) === "visit_consultation" ? "방문상담 예약 취소" : "레벨테스트 예약 취소";
+  }
+  if (text(event.eventType) === "registration_fact:consultation_details") {
+    if (text(metadata.mode) === "phone") return "전화상담 내용 저장";
+    if (text(metadata.mode) === "visit") return "방문상담 내용 저장";
+    return "상담 내용 저장";
+  }
+  if (text(event.eventType) === "registration_fact:consultation_result") {
+    if (text(metadata.mode) === "phone") return "전화상담 결과 저장";
+    if (text(metadata.mode) === "visit") return "방문상담 결과 저장";
+    return "상담 결과 저장";
+  }
+  if (text(event.eventType) === "registration_fact:director_assignment") {
+    return text(metadata.assignmentSource) === "default" ? "상담 책임자 자동 배정" : "상담 책임자 변경";
+  }
   if (text(event.eventType) === "admission_batch_advanced") {
     if (text(metadata.action) === "invoice_sent") return "청구서 발송";
     if (text(metadata.action) === "payment_confirmed") return "수납 완료 확인";
@@ -244,6 +314,7 @@ function eventTitle(event, metadata = record(event.metadata), eventTypes = [text
   const labels = {
     case_created: "등록 문의 생성",
     inquiry_routed: "문의 다음 단계 결정",
+    registration_workflow_status_changed: "진행상태 변경",
     director_default_resolved: "상담 책임자 자동 배정",
     director_manual_override: "상담 책임자 변경",
     level_test_scheduled: "레벨테스트 예약",
@@ -258,6 +329,13 @@ function eventTitle(event, metadata = record(event.metadata), eventTypes = [text
     registration_common_info_updated: "공통 정보 변경",
     registration_subjects_synced: "문의 과목 변경",
     registration_subject_removed: "문의 과목 삭제",
+    registration_subject_archived: "문의 과목 보관",
+    registration_subject_restored: "문의 과목 복원",
+    "registration_fact:level_test_result": "레벨테스트 결과 저장",
+    "registration_fact:phone_consultation": "전화상담 등록",
+    "registration_fact:waiting_details": "대기 정보 저장",
+    "registration_fact:enrollment_rows": "수업 등록 정보 저장",
+    "registration_fact:enrollment_details_external_correction": "수강 정보 정정",
     level_test_retake_scheduled: "레벨테스트 재응시 예약",
     visit_scheduled: "방문상담 예약",
     appointment_updated: "예약 변경",
@@ -289,7 +367,112 @@ function eventTitle(event, metadata = record(event.metadata), eventTypes = [text
   return labels[eventType] || labels[canonicalEventType] || "기존 이력";
 }
 
+function formatFlatAuditDescription(event) {
+  const eventType = text(event.eventType);
+  const metadata = record(event.metadata);
+  if (eventType === "registration_common_info_updated") {
+    const fields = list(metadata.changedFields).map(text).filter(Boolean);
+    return fields.length > 0 ? `수정 항목: ${fields.join(", ")}` : "";
+  }
+  if (eventType === "registration_subjects_synced") {
+    const before = list(metadata.beforeSubjects).map(text).filter(Boolean);
+    const after = list(metadata.subjects).map(text).filter(Boolean);
+    if (before.length > 0 && after.length > 0) return `${before.join(", ")} → ${after.join(", ")}`;
+    return after.length > 0 ? after.join(", ") : "";
+  }
+  if (eventType === "registration_fact:appointment_details") {
+    return [text(metadata.place)].filter(Boolean).join(" · ");
+  }
+  if (eventType === "registration_fact:appointment_canceled") {
+    return [displayValue(metadata.reason)].filter(Boolean).join(" · ");
+  }
+  if (eventType === "registration_fact:level_test_result") {
+    return [displayValue(metadata.status)].filter(Boolean).join(" · ");
+  }
+  if (eventType === "registration_fact:phone_consultation") {
+    return "전화상담 접수";
+  }
+  if (eventType === "registration_fact:consultation_details" || eventType === "registration_fact:consultation_result") {
+    const parts = [
+      text(metadata.status) ? displayValue(metadata.status) : "",
+      text(metadata.outcome) ? `결과: ${displayValue(metadata.outcome)}` : "",
+      text(metadata.note) ? text(metadata.note).slice(0, 60) : "",
+    ].filter(Boolean);
+    return parts.join(" · ");
+  }
+  if (eventType === "registration_fact:director_assignment") {
+    return text(metadata.assignmentSource) ? displayValue(metadata.assignmentSource) : "";
+  }
+  if (eventType === "registration_fact:waiting_details") {
+    const parts = [
+      text(metadata.waitingKind) ? displayValue(metadata.waitingKind) : "",
+      text(metadata.retakeDecision) ? `재응시: ${displayValue(metadata.retakeDecision)}` : "",
+    ].filter(Boolean);
+    return parts.join(" · ");
+  }
+  if (eventType === "registration_fact:enrollment_rows" || eventType === "registration_fact:enrollment_details_external_correction") {
+    const count = Number(metadata.rowCount) || list(metadata.rows).length;
+    return count > 0 ? `${count}개 수업 저장` : "수강 정보 저장";
+  }
+  return null;
+}
+
+function sanitizeFlatAuditMetadata(event, { consultationById }) {
+  const eventType = text(event.eventType);
+  const metadata = record(event.metadata);
+  if (eventType === "registration_fact:appointment_details") {
+    return {
+      ...(text(metadata.kind) ? { kind: text(metadata.kind) } : {}),
+      ...(text(metadata.scheduledAt) ? { scheduledAt: text(metadata.scheduledAt) } : {}),
+      ...(text(metadata.place) ? { place: text(metadata.place) } : {}),
+    };
+  }
+  if (eventType === "registration_fact:appointment_canceled") {
+    return {
+      ...(text(metadata.kind) ? { kind: text(metadata.kind) } : {}),
+      ...(text(metadata.reason) ? { reason: text(metadata.reason) } : {}),
+    };
+  }
+  if (eventType === "registration_fact:level_test_result") {
+    return {
+      ...(text(metadata.status) ? { status: text(metadata.status) } : {}),
+    };
+  }
+  if (eventType === "registration_fact:phone_consultation") {
+    return { mode: "phone" };
+  }
+  if (eventType === "registration_fact:consultation_details" || eventType === "registration_fact:consultation_result") {
+    const consultation = consultationById.get(text(metadata.consultationId));
+    const mode = text(metadata.mode) || text(consultation?.mode);
+    return {
+      ...(mode ? { mode } : {}),
+      ...(text(metadata.status) ? { status: text(metadata.status) } : {}),
+      ...(text(metadata.outcome) ? { outcome: text(metadata.outcome) } : {}),
+      ...(text(metadata.note) ? { note: text(metadata.note) } : {}),
+    };
+  }
+  if (eventType === "registration_fact:director_assignment") {
+    return {
+      ...(text(metadata.directorProfileId) ? { directorProfileId: text(metadata.directorProfileId) } : {}),
+      ...(text(metadata.assignmentSource) ? { assignmentSource: text(metadata.assignmentSource) } : {}),
+    };
+  }
+  if (eventType === "registration_fact:waiting_details") {
+    return {
+      ...(text(metadata.waitingKind) ? { waitingKind: text(metadata.waitingKind) } : {}),
+      ...(text(metadata.retakeDecision) ? { retakeDecision: text(metadata.retakeDecision) } : {}),
+    };
+  }
+  if (eventType === "registration_fact:enrollment_rows" || eventType === "registration_fact:enrollment_details_external_correction") {
+    const count = Number(metadata.rowCount) || list(metadata.rows).length;
+    return count > 0 ? { rowCount: count } : {};
+  }
+  return metadata;
+}
+
 function snapshotDescription(event) {
+  const flatDescription = formatFlatAuditDescription(event);
+  if (flatDescription !== null) return flatDescription;
   const metadata = record(event.metadata);
   const subjectTransitions = list(metadata.subjectTransitions).map(record);
   const snapshotKeys = [
@@ -600,6 +783,47 @@ export function buildRegistrationSubjectHistory(detail = {}) {
 
     const entity = canonicalEventEntity(event);
     if (entity && referenced[entity.kind]) referenced[entity.kind].add(entity.id);
+
+    let eventSubjects = uniqueSubjects([subject]);
+    if (isFlatFactEventType(eventType)) {
+      const factAppointmentId = text(metadata.appointmentId);
+      const factAttemptId = text(metadata.attemptId);
+      const factConsultationId = text(metadata.consultationId);
+      if (eventType === "registration_fact:appointment_details" && factAppointmentId) {
+        referenced.appointment.add(factAppointmentId);
+        referenced.appointmentSchedule.add(factAppointmentId);
+        const trackSubjects = list(metadata.trackIds).map((id) => subjectByTrackId.get(text(id))).filter(Boolean);
+        const recordedSubjects = uniqueSubjects([...eventSubjects, ...trackSubjects]);
+        eventSubjects = recordedSubjects.length > 0 ? recordedSubjects : subjectsForAppointment(factAppointmentId);
+      } else if (eventType === "registration_fact:appointment_canceled" && factAppointmentId) {
+        referenced.appointment.add(factAppointmentId);
+        eventSubjects = uniqueSubjects([...eventSubjects, ...subjectsForAppointment(factAppointmentId)]);
+        for (const item of [...levelTests, ...consultations]) {
+          if (text(item.appointmentId) === factAppointmentId) {
+            referenced.canceledChild.add(`${factAppointmentId}:${text(item.trackId)}`);
+          }
+        }
+      } else if (eventType === "registration_fact:level_test_result" && factAttemptId) {
+        referenced.attempt.add(factAttemptId);
+      } else if (eventType === "registration_fact:phone_consultation" && factConsultationId) {
+        referenced.consultation.add(factConsultationId);
+        referenced.consultationSchedule.add(factConsultationId);
+      } else if (
+        (eventType === "registration_fact:consultation_details" || eventType === "registration_fact:consultation_result")
+        && factConsultationId
+      ) {
+        referenced.consultation.add(factConsultationId);
+      } else if (
+        eventType === "registration_fact:enrollment_rows"
+        || eventType === "registration_fact:enrollment_details_external_correction"
+      ) {
+        for (const rowId of list(metadata.rowIds).map(text).filter(Boolean)) referenced.enrollment.add(rowId);
+        for (const row of list(metadata.rows).map(record)) {
+          if (text(row.id)) referenced.enrollment.add(text(row.id));
+        }
+      }
+    }
+
     const appointmentIds = [
       text(metadata.appointmentId),
       text(metadata.oldAppointmentId),
@@ -631,12 +855,12 @@ export function buildRegistrationSubjectHistory(detail = {}) {
     if (activityId && ["visit_scheduled", "visit_consultation_scheduled", "appointment_replaced"].includes(eventType)) referenced.consultationSchedule.add(activityId);
     for (const rowId of list(metadata.rowIds).map(text).filter(Boolean)) referenced.enrollment.add(rowId);
 
-    const groupKey = entity
+    const groupKey = entity && !isFlatFactEventType(eventType)
       ? `${entity.kind}:${entity.id}:${entity.kind === "appointment" ? "operation" : eventType}:${canonicalOperationKey(event, entity)}`
       : `event:${text(event.id)}`;
     const current = eventGroups.get(groupKey);
     if (current) {
-      current.subjects = uniqueSubjects([...current.subjects, subject]);
+      current.subjects = uniqueSubjects([...current.subjects, ...eventSubjects]);
       current.eventTypes = [...new Set([...current.eventTypes, eventType])];
       current.transitions.push(eventTransition(event, subject));
       if (text(event.occurredAt) < text(current.event.occurredAt)) current.event = event;
@@ -648,9 +872,9 @@ export function buildRegistrationSubjectHistory(detail = {}) {
       stage,
       eventTypes: [eventType],
       transitions: [eventTransition(event, subject)],
-      subjects: uniqueSubjects([subject]),
+      subjects: eventSubjects,
       fineEvents: [],
-      outputId: entity ? `event:${groupKey}` : `event:${text(event.id)}`,
+      outputId: entity && !isFlatFactEventType(eventType) ? `event:${groupKey}` : `event:${text(event.id)}`,
     });
   }
 
@@ -770,7 +994,9 @@ export function buildRegistrationSubjectHistory(detail = {}) {
 
   const items = [
     ...[...eventGroups.values()].map((group) => {
-      const metadata = enrichCanonicalMetadata(group, { levelTestById, consultationById, batchById });
+      const metadata = isFlatFactEventType(group.event.eventType)
+        ? sanitizeFlatAuditMetadata(group.event, { consultationById })
+        : enrichCanonicalMetadata(group, { levelTestById, consultationById, batchById });
       if (group.fineEvents.length > 0) {
         metadata.appointmentChanges = group.fineEvents.map(appointmentChangeSnapshot);
       }

@@ -350,12 +350,63 @@ const REGISTRATION_APPLICATION_PROGRESS_LABELS: Record<
   admission: "입학",
 }
 
+const WORKFLOW_STATUS_PROGRESS_SECTION: Record<
+  OpsRegistrationObservationTrackSummary["workflowStatus"],
+  RegistrationApplicationProgressKey
+> = {
+  inquiry: "inquiry",
+  inquiry_only: "inquiry",
+  level_test_requested: "level_test",
+  consultation_requested: "consultation",
+  consultation_completed: "consultation",
+  waiting_current_class: "waiting",
+  waiting_new_class: "waiting",
+  waiting_next_opening: "waiting",
+  observation_requested: "observation",
+  observation_feedback_pending: "observation",
+  observation_completed: "observation",
+  enrollment_requested: "registration",
+  payment_in_progress: "admission",
+  registered: "admission",
+  not_registered: "registration",
+}
+
+const WORKFLOW_STATUS_APPLICATION_SECTION: Record<
+  OpsRegistrationObservationTrackSummary["workflowStatus"],
+  RegistrationApplicationBodySectionKey
+> = {
+  inquiry: "inquiry",
+  inquiry_only: "inquiry",
+  level_test_requested: "level_test",
+  consultation_requested: "consultation",
+  consultation_completed: "consultation",
+  waiting_current_class: "placement",
+  waiting_new_class: "placement",
+  waiting_next_opening: "placement",
+  observation_requested: "observation",
+  observation_feedback_pending: "observation",
+  observation_completed: "observation",
+  enrollment_requested: "placement",
+  payment_in_progress: "admission",
+  registered: "admission",
+  not_registered: "placement",
+}
+
+function isKnownWorkflowStatus(
+  value: OpsRegistrationObservationTrackSummary["workflowStatus"] | undefined,
+): value is OpsRegistrationObservationTrackSummary["workflowStatus"] {
+  return Boolean(value && value in WORKFLOW_STATUS_PROGRESS_SECTION)
+}
+
 export function getRegistrationApplicationProgress(
   status: OpsRegistrationObservationTrackSummary["status"],
   waitingKind: OpsRegistrationObservationTrackSummary["waitingKind"] = "",
   workflowStatus?: OpsRegistrationObservationTrackSummary["workflowStatus"],
 ): RegistrationApplicationProgressStep[] {
-  if (status === "registered") {
+  const hasWorkflowStatus = isKnownWorkflowStatus(workflowStatus)
+  const isRegistered = hasWorkflowStatus ? workflowStatus === "registered" : status === "registered"
+
+  if (isRegistered) {
     return REGISTRATION_APPLICATION_PROGRESS_ORDER.map((key) => ({
       key,
       label: REGISTRATION_APPLICATION_PROGRESS_LABELS[key],
@@ -365,25 +416,30 @@ export function getRegistrationApplicationProgress(
 
   const currentSection: RegistrationApplicationProgressKey = workflowStatus?.startsWith("observation_")
     ? "observation"
-    : status === "waiting"
-    ? "waiting"
-    : ["enrollment_decided", "not_registered"].includes(status)
-      ? "registration"
-      : status === "enrollment_processing"
-        ? "admission"
-        : CURRENT_SECTION_BY_STATUS[status] as Exclude<RegistrationApplicationProgressKey, "waiting" | "registration">
+    : hasWorkflowStatus
+      ? WORKFLOW_STATUS_PROGRESS_SECTION[workflowStatus]
+      : status === "waiting"
+        ? "waiting"
+        : ["enrollment_decided", "not_registered"].includes(status)
+          ? "registration"
+          : status === "enrollment_processing"
+            ? "admission"
+            : CURRENT_SECTION_BY_STATUS[status] as Exclude<RegistrationApplicationProgressKey, "waiting" | "registration">
   const currentIndex = REGISTRATION_APPLICATION_PROGRESS_ORDER.indexOf(currentSection)
-  const terminal = status === "not_registered" || status === "inquiry_closed"
+  const terminal = hasWorkflowStatus
+    ? workflowStatus === "not_registered" || workflowStatus === "inquiry_only"
+    : status === "not_registered" || status === "inquiry_closed"
+  const inObservation = hasWorkflowStatus && workflowStatus.startsWith("observation_")
 
   return REGISTRATION_APPLICATION_PROGRESS_ORDER.map((key, index) => ({
     key,
     label: REGISTRATION_APPLICATION_PROGRESS_LABELS[key],
     state: (key === "waiting" && index < currentIndex && !waitingKind)
-      || (key === "observation" && index < currentIndex && !workflowStatus?.startsWith("observation_"))
+      || (key === "observation" && index < currentIndex && !inObservation)
       ? "skipped"
       : index === currentIndex
-      ? terminal ? "terminal" : "current"
-      : index < currentIndex ? "reached" : "upcoming",
+        ? terminal ? "terminal" : "current"
+        : index < currentIndex ? "reached" : "upcoming",
   }))
 }
 
@@ -421,10 +477,11 @@ export function getRegistrationApplicationTrackState(input: {
     RegistrationApplicationTrackSectionState
   >
 } {
-  const workflowStatus = input.track.workflowStatus
-    || getRegistrationWorkflowStatusFromLegacyTrack(input.track)
-  const currentSection = workflowStatus.startsWith("observation_")
-    ? "observation"
+  const explicitWorkflowStatus = isKnownWorkflowStatus(input.track.workflowStatus)
+    ? input.track.workflowStatus
+    : null
+  const currentSection = explicitWorkflowStatus
+    ? WORKFLOW_STATUS_APPLICATION_SECTION[explicitWorkflowStatus]
     : CURRENT_SECTION_BY_STATUS[input.track.status]
   const actionsBySection: Record<
     RegistrationApplicationSectionKey,

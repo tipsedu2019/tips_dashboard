@@ -58,7 +58,7 @@ export function RegistrationInquiryCommonFields({
   const currentGradeIsLegacy = Boolean(values.schoolGrade && !gradeOptions.includes(values.schoolGrade))
 
   return (
-    <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+    <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3">
       <Label className="grid min-w-0 gap-1.5" data-registration-focus="studentName">
         <span className="text-xs font-medium text-muted-foreground">학생명</span>
         <Input
@@ -131,11 +131,12 @@ export function RegistrationInquiryCommonFields({
         />
       </Label>
 
-      <Label className="grid min-w-0 gap-1.5 sm:col-span-2 xl:col-span-3">
+      <Label className="grid min-w-0 gap-1.5 sm:col-span-2 lg:col-span-3 xl:col-span-3">
         <span className="text-xs font-medium text-muted-foreground">요청 사항</span>
         <Textarea
           value={values.requestNote}
           rows={3}
+          className="min-h-[4.5rem]"
           disabled={disabled || disabledFields.requestNote}
           onChange={(event) => onChange("requestNote", event.target.value)}
         />
