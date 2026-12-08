@@ -73,17 +73,40 @@ function startOfWeekDateKey(dateKey: string) {
   return shiftDateKey(dateKey, -mondayOffset)
 }
 
-function formatDateKey(dateKey: string, options: Intl.DateTimeFormatOptions) {
-  return new Intl.DateTimeFormat("ko-KR", { ...options, timeZone: "UTC" }).format(utcDateFromKey(dateKey))
+const SEOUL_TIME_FORMATTER = new Intl.DateTimeFormat("ko-KR", {
+  timeZone: SEOUL_TIME_ZONE,
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: true,
+})
+const UTC_YEAR_MONTH_FORMATTER = new Intl.DateTimeFormat("ko-KR", {
+  year: "numeric",
+  month: "long",
+  timeZone: "UTC",
+})
+const UTC_MONTH_SHORT_DAY_FORMATTER = new Intl.DateTimeFormat("ko-KR", {
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+})
+const UTC_MONTH_LONG_DAY_FORMATTER = new Intl.DateTimeFormat("ko-KR", {
+  month: "long",
+  day: "numeric",
+  timeZone: "UTC",
+})
+const UTC_MONTH_LONG_DAY_WEEKDAY_FORMATTER = new Intl.DateTimeFormat("ko-KR", {
+  month: "long",
+  day: "numeric",
+  weekday: "short",
+  timeZone: "UTC",
+})
+
+function formatDateKeyWith(dateKey: string, formatter: Intl.DateTimeFormat) {
+  return formatter.format(utcDateFromKey(dateKey))
 }
 
 function formatSeoulTime(timestamp: string) {
-  return new Intl.DateTimeFormat("ko-KR", {
-    timeZone: SEOUL_TIME_ZONE,
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: true,
-  }).format(new Date(timestamp))
+  return SEOUL_TIME_FORMATTER.format(new Date(timestamp))
 }
 
 function calendarDays(range: RegistrationAppointmentCalendarRange, view: CalendarView) {
@@ -100,6 +123,7 @@ function calendarDays(range: RegistrationAppointmentCalendarRange, view: Calenda
 
 function appointmentCard(
   item: RegistrationAppointmentCalendarItem,
+  dateKey: string,
   onOpenAppointment: (item: RegistrationAppointmentCalendarItem) => void,
   compact = false,
 ) {
@@ -115,7 +139,7 @@ function appointmentCard(
       data-registration-calendar-appointment-id={item.appointmentId}
       data-registration-calendar-task-id={item.taskId}
       onClick={() => onOpenAppointment(item)}
-      aria-label={`${formatDateKey(getSeoulRegistrationDateKey(item.scheduledAt), { month: "long", day: "numeric", weekday: "short" })} ${item.studentName} ${KIND_LABELS[item.kind]} ${timeLabel} ${STATUS_LABELS[item.status]} 상세`}
+      aria-label={`${formatDateKeyWith(dateKey, UTC_MONTH_LONG_DAY_WEEKDAY_FORMATTER)} ${item.studentName} ${KIND_LABELS[item.kind]} ${timeLabel} ${STATUS_LABELS[item.status]} 상세`}
       className="grid w-full min-w-0 gap-1 rounded-md border bg-background px-2 py-2 text-left shadow-sm transition-colors hover:border-primary/45 hover:bg-muted/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <span className="flex min-w-0 items-center justify-between gap-2">
@@ -239,8 +263,8 @@ export function RegistrationAppointmentCalendar({
   }
 
   const title = view === "month"
-    ? formatDateKey(range.startDateKey, { year: "numeric", month: "long" })
-    : `${formatDateKey(range.startDateKey, { month: "short", day: "numeric" })} – ${formatDateKey(shiftDateKey(range.endDateKey, -1), { month: "short", day: "numeric" })}`
+    ? formatDateKeyWith(range.startDateKey, UTC_YEAR_MONTH_FORMATTER)
+    : `${formatDateKeyWith(range.startDateKey, UTC_MONTH_SHORT_DAY_FORMATTER)} – ${formatDateKeyWith(shiftDateKey(range.endDateKey, -1), UTC_MONTH_SHORT_DAY_FORMATTER)}`
 
   return (
     <section className="grid min-w-0 gap-3" aria-label="등록 예약 달력">
@@ -311,7 +335,7 @@ export function RegistrationAppointmentCalendar({
                 <div
                   key={dateKey}
                   role="group"
-                  aria-label={`${formatDateKey(dateKey, { month: "long", day: "numeric", weekday: "short" })} ${dayItems.length}건`}
+                  aria-label={`${formatDateKeyWith(dateKey, UTC_MONTH_LONG_DAY_WEEKDAY_FORMATTER)} ${dayItems.length}건`}
                   className={`min-h-28 min-w-0 border-b p-1.5 ${index % 7 === 6 ? "" : "border-r"} ${inMonth ? "bg-background" : "bg-muted/20"}`}
                 >
                   <div className="mb-1 flex items-center justify-between">
@@ -320,7 +344,7 @@ export function RegistrationAppointmentCalendar({
                     </span>
                     {dayItems.length > 0 ? <span className="text-[10px] text-muted-foreground">{dayItems.length}건</span> : null}
                   </div>
-                  <div className="grid gap-1">{dayItems.map((item) => appointmentCard(item, onOpenAppointment, true))}</div>
+                  <div className="grid gap-1">{dayItems.map((item) => appointmentCard(item, dateKey, onOpenAppointment, true))}</div>
                 </div>
               )
             })}
@@ -331,14 +355,14 @@ export function RegistrationAppointmentCalendar({
               <div
                 key={dateKey}
                 role="group"
-                aria-label={`${formatDateKey(dateKey, { month: "long", day: "numeric", weekday: "short" })} ${(itemsByDate.get(dateKey) || []).length}건`}
+                aria-label={`${formatDateKeyWith(dateKey, UTC_MONTH_LONG_DAY_WEEKDAY_FORMATTER)} ${(itemsByDate.get(dateKey) || []).length}건`}
                 className={`min-h-80 min-w-0 p-2 ${index < 6 ? "border-r" : ""}`}
               >
                 <div className="mb-2 border-b pb-2 text-center text-xs font-medium">
                   <span className="text-muted-foreground">{WEEKDAY_LABELS[index]}</span>
                   <span className={`ml-1 inline-flex size-6 items-center justify-center rounded-full ${dateKey === todayDateKey ? "bg-primary text-primary-foreground" : ""}`}>{Number(dateKey.slice(-2))}</span>
                 </div>
-                <div className="grid gap-1.5">{(itemsByDate.get(dateKey) || []).map((item) => appointmentCard(item, onOpenAppointment))}</div>
+                <div className="grid gap-1.5">{(itemsByDate.get(dateKey) || []).map((item) => appointmentCard(item, dateKey, onOpenAppointment))}</div>
               </div>
             ))}
           </div>
@@ -350,9 +374,9 @@ export function RegistrationAppointmentCalendar({
           const dayItems = itemsByDate.get(dateKey) || []
           if (dayItems.length === 0) return null
           return (
-            <section key={dateKey} className="grid gap-2" aria-label={`${formatDateKey(dateKey, { month: "long", day: "numeric" })} 예약`}>
-              <h3 className="text-sm font-semibold">{formatDateKey(dateKey, { month: "long", day: "numeric" })} {WEEKDAY_LABELS[(startOfWeekDateKey(dateKey) === range.startDateKey && view === "week") ? index : (utcDateFromKey(dateKey).getUTCDay() + 6) % 7]}요일</h3>
-              <div className="grid gap-2">{dayItems.map((item) => appointmentCard(item, onOpenAppointment))}</div>
+            <section key={dateKey} className="grid gap-2" aria-label={`${formatDateKeyWith(dateKey, UTC_MONTH_LONG_DAY_FORMATTER)} 예약`}>
+              <h3 className="text-sm font-semibold">{formatDateKeyWith(dateKey, UTC_MONTH_LONG_DAY_FORMATTER)} {WEEKDAY_LABELS[(startOfWeekDateKey(dateKey) === range.startDateKey && view === "week") ? index : (utcDateFromKey(dateKey).getUTCDay() + 6) % 7]}요일</h3>
+              <div className="grid gap-2">{dayItems.map((item) => appointmentCard(item, dateKey, onOpenAppointment))}</div>
             </section>
           )
         })}

@@ -51,7 +51,11 @@ test("auth pages use the official logo instead of the cart mark", async () => {
   assert.doesNotMatch(errorScreenSource, /@\/components\/logo/);
   assert.doesNotMatch(errorScreenSource, /<\s*Logo\b/);
 
-  for (const source of pageSources) {
+  const [signInPage, forgotPasswordPage, ...otherAuthPages] = pageSources;
+  assert.match(signInPage, /<TipsLoginShell[^>]+logoSrc="\/logo_tips\.png"/);
+  assert.match(forgotPasswordPage, /<TipsLoginShell[^>]+logoSrc="\/logo_tips\.png"/);
+  assert.ok(await fileExists("public/logo_tips.png"));
+  for (const source of otherAuthPages) {
     assert.match(source, /<AuthBrandLink \/>/);
     assert.doesNotMatch(source, /@\/components\/logo/);
     assert.doesNotMatch(source, /<\s*Logo\b/);
@@ -108,9 +112,9 @@ test("sign-in form accepts a Google email or the Gmail id only", async () => {
   assert.match(source, /await login\(values\.loginId, values\.password\)/);
   assert.match(source, /getAuthErrorMessage/);
   assert.match(source, /setSubmitError\(getAuthErrorMessage\(error,/);
-  assert.match(source, /<CardTitle className="text-xl">TIPS 로그인<\/CardTitle>/);
+  assert.match(source, /aria-labelledby="login-heading"/);
   assert.match(source, /href="\/sign-up"/);
-  assert.match(source, /<Link href="\/sign-up">회원가입<\/Link>/);
+  assert.match(source, /<Link href="\/sign-up"[^>]*>회원가입<\/Link>/);
   assert.doesNotMatch(source, /<FormLabel>아이디<\/FormLabel>/);
   assert.doesNotMatch(source, /type="email"/);
   assert.doesNotMatch(source, /placeholder="01087547830"/);
@@ -400,7 +404,7 @@ test("forgot-password uses the receivable email reset flow", async () => {
   assert.match(source, /<Label htmlFor="email">Google 이메일<\/Label>/);
   assert.match(source, /placeholder="name@gmail\.com"/);
   assert.match(source, /href="\/sign-up"/);
-  assert.match(source, /<Link href="\/sign-up">회원가입<\/Link>/);
+  assert.match(source, /<Link href="\/sign-up"[^>]*>회원가입<\/Link>/);
   assert.doesNotMatch(source, /your-id@tipsedu\.co\.kr/);
   assert.doesNotMatch(source, /계정 만들기/);
 });
@@ -447,4 +451,19 @@ test("auth email sending rate limit errors are translated for operators", async 
   assert.match(source, /이메일 확인 후 로그인하세요/);
   assert.match(source, /메일 발송 한도를 초과했습니다/);
   assert.match(source, /이미 가입된 이메일입니다/);
+});
+
+test("the sign-in layout uses existing theme tokens and common interactive controls", async () => {
+  const [layout, form, style] = await Promise.all([
+    readSource("src/components/tips-login/login-shell.tsx"),
+    readSource("src/app/(auth)/sign-in/components/login-form-1.tsx"),
+    readSource("src/components/tips-login/login-design.module.css"),
+  ]);
+  assert.match(layout, /<Card role="region" aria-labelledby="login-heading"/);
+  assert.match(form, /<Button type="submit"/);
+  assert.match(form, /<Input[\s\S]*?data-testid="sign-in-password"/);
+  assert.match(form, /<Alert variant="destructive"/);
+  assert.match(style, /var\(--foreground\)/);
+  assert.match(style, /var\(--muted-foreground\)/);
+  assert.doesNotMatch(style, /color-scheme\s*:|#[\da-f]{3,8}\b|--tips-(?:ink|accent)/i);
 });

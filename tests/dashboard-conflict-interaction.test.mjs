@@ -79,7 +79,7 @@ async function mountConflict(t, { rows = [conflict], status = "ready", role = "a
   const forbiddenCall = (kind) => () => { calls.push(kind); throw new Error("Conflict monitoring must not access tasks") }
   const utils = await loadTypeScript(new URL("src/lib/utils.ts", root))
   const modules = new Map([["@/lib/utils", utils]])
-  for (const name of ["alert", "badge", "button", "card", "popover"]) {
+  for (const name of ["alert", "badge", "button", "card", "popover", "skeleton"]) {
     modules.set(`@/components/ui/${name}`, await loadTypeScript(new URL(`src/components/ui/${name}.tsx`, root), modules))
   }
   modules.set("@/features/tasks/ops-task-service", {

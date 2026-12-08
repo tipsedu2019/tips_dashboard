@@ -33,7 +33,15 @@ import { Badge } from "@/components/ui/badge"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { WorkspaceTabs, WorkspaceTabsList, WorkspaceTabsTrigger, WorkspaceTabsPanel } from "@/components/ui/workspace-tabs"
-import { DatePickerControl, TimePickerControl } from "@/components/ui/date-time-picker"
+import dynamic from "next/dynamic"
+const DatePickerControl = dynamic(
+  () => import("@/components/ui/date-time-picker").then((mod) => mod.DatePickerControl),
+  { ssr: false },
+)
+const TimePickerControl = dynamic(
+  () => import("@/components/ui/date-time-picker").then((mod) => mod.TimePickerControl),
+  { ssr: false },
+)
 import {
   Dialog,
   DialogContent,
@@ -46,7 +54,7 @@ import { ScrollableDialogContent } from "@/components/ui/form-dialog"
 import { useTeacherFormClass, TeacherFormClassPager } from "@/features/teacher-requests/teacher-form-context"
 import type { TeacherRequestFieldProps } from "@/features/teacher-requests/teacher-request-fields"
 import type { MakeupSlot } from "@/features/teacher-requests/teacher-request-service"
-import { isoToSeoulDateTimeInput, seoulDateTimeInputToIso } from "@/features/tasks/ops-task-service"
+import { isoToSeoulDateTimeInput, seoulDateTimeInputToIso } from "@/lib/seoul-datetime-input"
 import { TeacherRequestActions } from "@/features/teacher-requests/teacher-request-actions"
 import { Label } from "@/components/ui/label"
 import {
@@ -275,20 +283,10 @@ function RequiredFormLabel({ htmlFor, children }: { htmlFor: string; children: R
   )
 }
 
-function getSequencedSelectTriggerClassName({
-  active,
-  dependency,
-  className,
-}: {
-  active?: boolean
-  dependency?: boolean
-  className?: string
-}) {
+function getSequencedSelectTriggerClassName(active: boolean) {
   return cn(
     "w-full",
-    active && "border-primary/60 bg-primary/5 ring-2 ring-primary/15 hover:border-primary/70",
-    dependency && "border-amber-300 bg-amber-50 text-amber-950 opacity-100 hover:border-amber-400 dark:border-amber-800/70 dark:bg-amber-950/30 dark:text-amber-100",
-    className,
+    active && "enabled:border-primary/60 enabled:bg-primary/5 enabled:ring-2 enabled:ring-primary/15 enabled:hover:border-primary/70",
   )
 }
 
@@ -1758,7 +1756,7 @@ function MakeupRequestFormFields({ bindings, owner }: { bindings: MakeupRequestF
               <div className="grid gap-1.5">
 	                <RequiredFormLabel htmlFor="makeup-subject">과목</RequiredFormLabel>
 	                <Select value={selectedSubject} onValueChange={handleSubjectChange} disabled={owner?.editing}>
-	                  <SelectTrigger id="makeup-subject" className={getSequencedSelectTriggerClassName({ active: !selectedSubject })}>
+	                  <SelectTrigger id="makeup-subject" className={getSequencedSelectTriggerClassName(!selectedSubject)}>
 	                    <SelectValue placeholder="과목 선택" />
 	                  </SelectTrigger>
                   <SelectContent>
@@ -1771,7 +1769,7 @@ function MakeupRequestFormFields({ bindings, owner }: { bindings: MakeupRequestF
 	              <div className="grid gap-1.5">
 	                <RequiredFormLabel htmlFor="makeup-teacher">선생님</RequiredFormLabel>
 	                <Select value={selectedTeacherKey} onValueChange={handleTeacherChange} disabled={Boolean(owner?.editing) || !selectedSubject}>
-	                  <SelectTrigger id="makeup-teacher" className={getSequencedSelectTriggerClassName({ active: Boolean(selectedSubject) && !selectedTeacherKey, dependency: !selectedSubject })}>
+	                  <SelectTrigger id="makeup-teacher" className={getSequencedSelectTriggerClassName(Boolean(selectedSubject) && !selectedTeacherKey)}>
 	                    <SelectValue placeholder={selectedSubject ? "선생님 선택" : "과목 먼저"} />
 	                  </SelectTrigger>
                   <SelectContent>
@@ -1784,7 +1782,7 @@ function MakeupRequestFormFields({ bindings, owner }: { bindings: MakeupRequestF
 	              <div className="grid gap-1.5">
 	                <RequiredFormLabel htmlFor="makeup-class">수업</RequiredFormLabel>
 	                <Select value={input.classId} onValueChange={handleClassChange} disabled={Boolean(owner?.editing) || !selectedTeacherKey}>
-	                  <SelectTrigger id="makeup-class" className={getSequencedSelectTriggerClassName({ active: Boolean(selectedTeacherKey) && !input.classId, dependency: !selectedTeacherKey })}>
+	                  <SelectTrigger id="makeup-class" className={getSequencedSelectTriggerClassName(Boolean(selectedTeacherKey) && !input.classId)}>
 	                    <SelectValue placeholder={selectedTeacherKey ? "수업 선택" : "선생님 먼저"} />
 	                  </SelectTrigger>
                   <SelectContent>
@@ -1837,7 +1835,7 @@ function MakeupRequestFormFields({ bindings, owner }: { bindings: MakeupRequestF
 	                  linkedDates={selectedClassScheduleDateOptions}
 	                  linkedDatesLabel="수업일정"
 	                  restrictToLinkedDates={selectedClassScheduleDateOptions.length > 0}
-	                  className={cn(input.cancelDate ? "pr-14" : "", !selectedClass && "border-amber-300 bg-amber-50 text-amber-950 opacity-100 dark:border-amber-800/70 dark:bg-amber-950/30 dark:text-amber-100")}
+	                  className={input.cancelDate ? "pr-14" : ""}
 	                />
                 <FieldClearButton
                   aria-label="휴강일 초기화"
@@ -1884,7 +1882,7 @@ function MakeupRequestFormFields({ bindings, owner }: { bindings: MakeupRequestF
                               placeholder={canEditMakeupSlots ? "날짜 선택" : "수업을 먼저 선택"}
                               ariaLabel={`보강일시 ${index + 1} 날짜`}
                               disabled={!canEditMakeupSlots}
-                              className={cn(slot.date ? "pr-14" : "", !canEditMakeupSlots && "border-amber-300 bg-amber-50 text-amber-950 opacity-100 dark:border-amber-800/70 dark:bg-amber-950/30 dark:text-amber-100")}
+                              className={slot.date ? "pr-14" : ""}
                             />
                             <FieldClearButton
                               aria-label={`보강일시 ${index + 1} 날짜 초기화`}
@@ -1903,7 +1901,7 @@ function MakeupRequestFormFields({ bindings, owner }: { bindings: MakeupRequestF
                               placeholder={canEditMakeupSlots ? "시작" : "수업 먼저"}
                               ariaLabel={`보강일시 ${index + 1} 시작시각`}
                               disabled={!canEditMakeupSlots}
-                              className={cn(slot.startTime ? "pr-14" : "", !canEditMakeupSlots && "border-amber-300 bg-amber-50 text-amber-950 opacity-100 dark:border-amber-800/70 dark:bg-amber-950/30 dark:text-amber-100")}
+                              className={slot.startTime ? "pr-14" : ""}
                             />
                             <FieldClearButton
                               aria-label={`보강일시 ${index + 1} 시작시각 초기화`}
@@ -1922,7 +1920,7 @@ function MakeupRequestFormFields({ bindings, owner }: { bindings: MakeupRequestF
                               placeholder={canEditMakeupSlots ? "종료" : "수업 먼저"}
                               ariaLabel={`보강일시 ${index + 1} 종료시각`}
                               disabled={!canEditMakeupSlots}
-                              className={cn(slot.endTime ? "pr-14" : "", !canEditMakeupSlots && "border-amber-300 bg-amber-50 text-amber-950 opacity-100 dark:border-amber-800/70 dark:bg-amber-950/30 dark:text-amber-100")}
+                              className={slot.endTime ? "pr-14" : ""}
                             />
                             <FieldClearButton
                               aria-label={`보강일시 ${index + 1} 종료시각 초기화`}
@@ -1977,7 +1975,7 @@ function MakeupRequestFormFields({ bindings, owner }: { bindings: MakeupRequestF
             <div className="grid gap-2">
               <RequiredFormLabel htmlFor="makeup-approver">결재자</RequiredFormLabel>
               <Select value={input.approverTeacherCatalogId} onValueChange={(value) => patchInput({ approverTeacherCatalogId: value })} disabled={Boolean(owner) || !selectedClass}>
-                <SelectTrigger id="makeup-approver" className={getSequencedSelectTriggerClassName({ active: Boolean(selectedClass) && !input.approverTeacherCatalogId, dependency: !selectedClass })}>
+                <SelectTrigger id="makeup-approver" className={getSequencedSelectTriggerClassName(Boolean(selectedClass) && !input.approverTeacherCatalogId)}>
                   <SelectValue placeholder={selectedClass ? "결재자 선택" : "수업을 먼저 선택"} />
                 </SelectTrigger>
                 <SelectContent>

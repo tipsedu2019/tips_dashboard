@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { SearchCombobox, SearchComboboxItem, SearchComboboxOptionContent } from "@/components/ui/search-combobox"
 import { RequestOption } from "@/features/textbooks/teacher-textbook-request-create"
-import { isoToSeoulDateTimeInput, seoulDateTimeInputToIso } from "@/features/tasks/ops-task-service"
+import { isoToSeoulDateTimeInput, seoulDateTimeInputToIso } from "@/lib/seoul-datetime-input"
 import type { MakeupSlot, OwnRequestDetail, RequestDomain, RequestInput, RequestReferences } from "./teacher-request-service"
 
 export function blankRequestInput(domain: RequestDomain): RequestInput {

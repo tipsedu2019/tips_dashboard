@@ -125,15 +125,17 @@ async function withRegistrationRefreshTimeout(result: void | Promise<void>) {
   }
 }
 
+const SEOUL_DATE_KEY_FORMATTER = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Seoul",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+})
+
 function registrationDateKey(value: Date | string) {
   const date = value instanceof Date ? value : new Date(value)
   if (Number.isNaN(date.getTime())) return typeof value === "string" ? value.slice(0, 10) : ""
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Seoul",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date)
+  return SEOUL_DATE_KEY_FORMATTER.format(date)
 }
 
 function registrationCalendarDate(dateKey: string) {
@@ -233,7 +235,7 @@ function RegistrationRefreshAlert({
   children: ReactNode
 }) {
   return (
-    <Alert className="border-amber-300 bg-amber-50 text-amber-950">
+    <Alert className="border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
       <AlertTitle>저장은 완료됐지만 최신 내용을 불러오지 못했습니다</AlertTitle>
       <AlertDescription className="items-start">
         {children}

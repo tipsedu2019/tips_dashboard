@@ -1,0 +1,29 @@
+/* TIPS login layout. Color, control and surface states use Dashboard tokens and primitives. */
+.shell {
+  box-sizing: border-box;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: clamp(16px, 4vw, 48px);
+  color: var(--foreground);
+  background: radial-gradient(ellipse at 50% 0%, var(--accent), transparent 70%), var(--muted);
+}
+.card { width: min(100%, 424px); min-width: 0; padding: clamp(20px, 5vw, 36px); gap: 24px; }
+.header { text-align: center; }
+.brand { display: grid; gap: 8px; justify-items: center; margin-bottom: 14px; }
+.brand img { display: block; object-fit: contain; }
+.brand p { margin: 0; color: var(--primary); font-size: 14px; font-weight: 750; letter-spacing: -.015em; }
+.brand span { padding-inline-start: 3px; }
+.header h1 { margin: 0; font-size: clamp(27px, 5vw, 32px); line-height: 1.16; font-weight: 750; letter-spacing: -.046em; }
+.description { margin: 8px 0 0; color: var(--muted-foreground); font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.controls, .form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; }
+.actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; }
+.separator { display: flex; align-items: center; gap: 10px; color: var(--muted-foreground); font-size: 12px; font-weight: 600; text-align: center; }
+.separator::before, .separator::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
+.field { gap: 5px; min-width: 0; }
+.password { position: relative; min-width: 0; }
+.toggle { position: absolute; inset-block: 2px; inset-inline-end: 2px; height: auto; min-width: 48px; min-height: 44px; padding-inline: 8px; }
+.footer { padding-top: 13px; border-top: 1px solid var(--border); color: var(--muted-foreground); font-size: 12px; line-height: 1.5; text-align: center; }
+.footer p { margin: 0; }
+@media (max-width: 360px) { .card { gap: 18px; } }

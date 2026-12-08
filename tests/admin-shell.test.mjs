@@ -136,6 +136,17 @@ test("admin navigation nests notification settings inside environment settings",
   assert.doesNotMatch(headerSource, /aria-label="알림"/);
 });
 
+test("environment settings no longer advertises duplicate textbook settings but preserves the legacy route", async () => {
+  const path = "/admin/settings/textbook-suppliers";
+  for (const role of ["admin", "staff", "teacher", "assistant", "viewer"]) {
+    const groups = buildAdminNavGroups({ ...getRoleCapabilities(role), isAdmin: role === "admin" });
+    assert.ok(groups.flatMap(({ items }) => items).every(({ url, items }) =>
+      url !== path && !items?.some((item) => item.url === path)), role);
+  }
+  assert.equal(await pathExists("src/app/admin/settings/textbook-suppliers/page.tsx"), true);
+  assert.equal(resolveAdminWorkspaceMeta(path).title, "교재 설정");
+});
+
 test("retired class group and period settings are absent from navigation and routes", async () => {
   const { existsSync } = await import("node:fs");
   const groups = buildAdminNavGroups(getRoleCapabilities("admin"));
@@ -146,7 +157,7 @@ test("retired class group and period settings are absent from navigation and rou
   }
 });
 
-test("role-based navigation exposes textbook requests to teachers without manager-only links", () => {
+test("dashboard navigation retires textbook operations while retaining other role boundaries", () => {
   const navUrlsForRole = (role) => {
     const capabilities = getRoleCapabilities(role);
     return buildAdminNavGroups(capabilities)
@@ -154,17 +165,12 @@ test("role-based navigation exposes textbook requests to teachers without manage
       .map((item) => item.url);
   };
 
-  for (const role of ["admin", "staff"]) {
-    assert.ok(
-      navUrlsForRole(role).includes("/admin/textbooks"),
-      `${role} should discover textbook management`,
-    );
+  for (const role of ["admin", "staff", "teacher", "assistant", "viewer"]) {
+    assert.ok(navUrlsForRole(role).every((url) => !["/admin/textbooks", "/admin/textbook-requests"].includes(url)), role);
   }
 
   const teacherUrls = navUrlsForRole("teacher");
   assert.ok(teacherUrls.includes("/admin/curriculum"));
-  assert.ok(teacherUrls.includes("/admin/textbook-requests"));
-  assert.equal(teacherUrls.includes("/admin/textbooks"), false);
   assert.equal(teacherUrls.includes("/admin/students"), false);
   assert.equal(teacherUrls.includes("/admin/classes"), false);
   assert.equal(teacherUrls.some((url) => url.startsWith("/admin/settings/")), false);
@@ -698,14 +704,14 @@ test("assistant navigation only exposes allowed operation surfaces", async () =>
   assert.match(commandSearchSource, /buildAdminNavGroups\(\{ canManageAll, canReadOperations, canUseAssistantOperations, isAdmin, canUseAiAgentRequests \}\)/);
 });
 
-test("homepage content and recruiting navigation are discoverable only to the actual admin role", () => {
+test("homepage content stays admin-only and retired recruiting is not in discovery", () => {
   for (const role of ["admin", "staff", "teacher", "assistant", "viewer"]) {
     const groups = buildAdminNavGroups({ ...getRoleCapabilities(role), isAdmin: role === "admin" });
     const entries = groups.flatMap(group => group.items).flatMap(item => [item, ...(item.items ?? [])]);
-    for (const path of ["/admin/public-content", "/admin/recruiting"]) {
-      assert.equal(entries.some(item => item.url === path), role === "admin", `${role}: ${path}`);
-    }
+    assert.equal(entries.some(item => item.url === "/admin/public-content"), role === "admin", role);
+    assert.ok(!entries.some(item => item.url === "/admin/recruiting"), role);
   }
+  assert.equal(resolveAdminWorkspaceMeta("/admin/recruiting")?.title, "채용 지원서");
 });
 
 test("global shell exposes stable browser-use targets", async () => {

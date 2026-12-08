@@ -22,3 +22,20 @@ test('published preparation shadows pass the same canonical snapshot reader',asy
  const service=createTimetablePlanService({actorScope:'admin',client:{rpc:()=>Promise.resolve({data:snapshot,error:null})}});
  assert.equal((await service.readPlan('plan')).shadowClasses[0].status,'개강 준비');
 });
+
+test('watchTimetablePlan delegates visible focus and visibilitychange to onResume when provided',async()=>{
+ const {watchTimetablePlan}=await import('../src/features/academic/timetable-plan-service.ts');
+ const docEvents=new Map(),winEvents=new Map();
+ const channel={on(){return this},subscribe(){}};
+ const client={channel(){return channel},removeChannel(){}};
+ const doc={visibilityState:'visible',addEventListener:(name,fn)=>docEvents.set(name,fn),removeEventListener:(name)=>docEvents.delete(name)};
+ const win={addEventListener:(name,fn)=>winEvents.set(name,fn),removeEventListener:(name)=>winEvents.delete(name),setInterval:()=>1,clearInterval:()=>{}};
+ let invalidations=0,polls=0,resumes=0;
+ const stop=watchTimetablePlan({client,actorScope:'actor',planId:'plan',onInvalidate:()=>invalidations++,onPoll:()=>polls++,onResume:()=>resumes++,environment:{document:doc,window:win}});
+ docEvents.get('visibilitychange')();
+ winEvents.get('focus')();
+ assert.equal(resumes,2);
+ assert.equal(invalidations,0);
+ assert.equal(polls,0);
+ stop();
+});

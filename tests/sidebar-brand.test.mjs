@@ -32,7 +32,7 @@ test("sidebar brand keeps the logo size and only repositions it in icon collapse
   assert.match(source, /size-\[var\(--shell-logo-size\)\]/);
 });
 
-test("the sidebar keeps role homes and puts TIPS To Do first in the menu", () => {
+test("the sidebar keeps role homes and puts all independent apps first under the favorites disclosure", () => {
   const { getRoleCapabilities } = loadNotificationComponent("src/lib/auth-utils.ts");
   let capabilities;
   const childrenOnly = ({ children }) => children;
@@ -42,8 +42,8 @@ test("the sidebar keeps role homes and puts TIPS To Do first in the menu", () =>
     ["@/components/nav-main", { NavMain: ({ items }) => items.map(({ title, url }) => createElement("a", { key: url, href: url }, title)) }],
     ["@/components/nav-user", { NavUser: () => null }],
     ["@/components/ui/sidebar", {
-      Sidebar: childrenOnly, SidebarContent: section, SidebarFooter: childrenOnly, SidebarGroup: childrenOnly,
-      SidebarHeader: childrenOnly, SidebarMenu: childrenOnly, SidebarMenuButton: childrenOnly,
+      Sidebar: childrenOnly, SidebarContent: section, SidebarFooter: childrenOnly, SidebarGroup: (props) => createElement("div", props),
+      SidebarHeader: childrenOnly, SidebarMenu: childrenOnly, SidebarMenuButton: ({ asChild, tooltip, ...props }) => asChild ? props.children : createElement("button", { ...props, title: tooltip }),
       SidebarMenuItem: childrenOnly, SidebarRail: () => null, useSidebar: () => ({ isMobile: false }),
     }],
   ]));
@@ -57,10 +57,36 @@ test("the sidebar keeps role homes and puts TIPS To Do first in the menu", () =>
     assert.equal(logo?.getAttribute("href"), home, role);
     assert.equal(logo?.getAttribute("title"), "첫 화면");
     const menuLinks = [...sidebar.querySelectorAll("nav a")];
-    const shortcuts = menuLinks.filter((link) => link.textContent.trim() === "TIPS To Do");
-    assert.equal(shortcuts.length, 1, role);
-    assert.equal(menuLinks[0], shortcuts[0], role);
-    assert.equal(shortcuts[0].getAttribute("href"), "https://tipsedu.co.kr/todo", role);
-    assert.ok(menuLinks.slice(1).some((link) => link.getAttribute("href") === home), role);
+    const favorites = sidebar.querySelector('[role="group"][aria-label="즐겨찾기"]');
+    const trigger = favorites.querySelector('button[aria-label="즐겨찾기"]');
+    assert.equal(trigger.getAttribute("aria-expanded"), "true", role);
+    assert.ok(favorites.querySelector("[id]")?.id === trigger.getAttribute("aria-controls"), role);
+    const expected = [
+      ["TIPS To Do", "https://tipsedu.co.kr/todo"],
+      ["TIPS 교재", "https://tipsedu.co.kr/textbooks"],
+      ["TIPS 북커버메이커", "https://tipsedu.co.kr/bookcovermaker"],
+      ["TIPS 학사일정", "https://tipsedu.co.kr/academic-calendar"],
+      ...(role === "assistant" ? [] : [["TIPS English Studio", "https://tipsedu.co.kr/test-gen"]]),
+    ];
+    const links = [...favorites.querySelectorAll("a")];
+    assert.deepEqual(links, menuLinks.slice(0, expected.length), role);
+    assert.deepEqual(links.map((link) => [link.textContent.trim(), link.getAttribute("href")]), expected, role);
+    for (const link of links) {
+      assert.equal(link.getAttribute("target"), "_blank", role);
+      assert.match(link.getAttribute("rel"), /\bnoopener\b/, role);
+      assert.match(link.getAttribute("aria-label"), /새 탭/, role);
+    }
+    const regularLinks = menuLinks.slice(expected.length);
+    // Keep existing role homes and internal bookmarks; only the duplicated sidebar group is retired.
+    if (role !== "teacher" && role !== "viewer") {
+      assert.ok(regularLinks.some((link) => link.getAttribute("href") === home), role);
+    }
+    assert.ok(!regularLinks.some((link) => /^\/admin\/academic-calendar(?:\/|$)/.test(link.getAttribute("href"))), role);
+    if (role !== "assistant") {
+      assert.ok(regularLinks.some((link) => link.getAttribute("href") === "/admin/timetable"), role);
+      assert.ok(regularLinks.some((link) => link.getAttribute("href") === "/admin/makeup-requests"), role);
+    }
+    assert.ok(!regularLinks.some((link) => link.getAttribute("href") === "https://tipsedu.co.kr/test-gen"), role);
+    assert.ok(!menuLinks.some((link) => /^\/admin\/textbook(s|-requests)$/.test(link.getAttribute("href"))), role);
   }
 });

@@ -137,13 +137,13 @@ TIPS는 학원 구성원이 학생, 수업, 일정, 교재, 등록, 알림 업�
 
 | 개선 대상 | 먼저 사용할 구현 | 유지할 기준 |
 | --- | --- | --- |
-| 앱 바탕·메뉴·화면 제목 | `src/app/globals.css`, `src/components/app-sidebar.tsx`, `src/components/site-header.tsx` | 중립적인 바탕, 작은 섹션명과 명확한 제목, 동일한 탐색 구조 |
-| 검색·필터·목록·페이지 이동 | `src/components/data-table/data-table-surface.tsx`, `data-table-filter-panel.tsx`, `data-table-pagination.tsx` | 검색/행동 → 조건 → 데이터 → 페이지 이동; 하나의 외곽면과 내부 구분선 |
+| 앱 바탕·메뉴·화면 제목 | `src/app/globals.css`, `src/components/app-sidebar.tsx`, `src/components/site-header.tsx`, `src/components/command-search.tsx` | 중립적인 바탕, 작은 섹션명과 명확한 제목, 스크롤 시 상단 헤더 표면 분리(`data-scrolled="true"`), 빠른 이동의 semantic token 통일 |
+| 검색·필터·목록·페이지 이동 | `src/components/data-table/data-table-surface.tsx`, `data-table-filter-panel.tsx`, `data-table-pagination.tsx` | 검색/행동 → 조건 → 데이터 → 페이지 이동; 하나의 외곽면과 내부 구분선, 표·건수·페이지 번호 `tabular-nums`, 가로 스크롤 체이닝 방지(`overscroll-x-contain`) |
 | 선택·일괄 작업·행 메뉴 | `src/components/data-table/data-table-selection.tsx`, `data-table-row-actions.tsx` | 선택해도 표 위치 유지, 고정된 작업 영역, 기존 선택/권한 계약 |
-| 일반 입력과 행동 | `src/components/ui/button.tsx`, `input.tsx`, `select.tsx`, `native-select.tsx`, `textarea.tsx` | 공통 variant·size·focus 상태; 기능마다 다른 테두리·그림자를 덧씌우지 않음 |
-| 편집·확인·문서 창 | `src/components/ui/form-dialog.tsx`, `dialog.tsx`, `sheet.tsx` | 공통 반경·배경·그림자, 고정 머리/바닥, 본문 스크롤, 초안과 초점 복귀 |
+| 일반 입력과 행동 | `src/components/ui/button.tsx`, `input.tsx`, `select.tsx`, `native-select.tsx`, `textarea.tsx` | 공통 variant·size·focus 상태, `touch-action: manipulation`·`select-none`; 기능마다 다른 테두리·그림자를 덧씌우지 않음 |
+| 편집·확인·문서 창 | `src/components/ui/form-dialog.tsx`, `dialog.tsx`, `sheet.tsx`, `popover.tsx`, `dropdown-menu.tsx` | 공통 반경·배경·그림자, 고정 머리/바닥, 본문 스크롤, 초안과 초점 복귀, `overscroll-behavior: contain`과 절제된 scrim blur(`backdrop-blur-[2px]`) |
 | 업무 탭 | `src/components/ui/workspace-tabs.tsx` | 지연 조회는 수동 활성화, 선택과 포커스 구분, 기존 패널 상태 유지 |
-| 로딩·처리 결과 | `src/components/ui/skeleton.tsx`, `action-feedback.tsx` | 중립적인 로딩, 레이아웃 유지, 기존 alert/status와 재시도 의미 |
+| 로딩·처리 결과 | `src/components/ui/skeleton.tsx`, `alert.tsx`, `action-feedback.tsx` | 중립적인 로딩(`prefers-reduced-motion: no-preference`에서만 GPU 합성 shimmer), 레이아웃 유지, `Alert`는 `minmax(0,1fr)`·`min-w-0`·`[overflow-wrap:anywhere]`로 390px 가로 넘침 방지, 기존 alert/status와 재시도 의미 |
 | API | `src/features/agent-api/agent-access-workspace.tsx` | 학교 설정의 공용 레이아웃과 WorkspaceTabs로 지원 기능·연결 키·사용 안내를 구분. 관리자 접근 경계 유지, 이전 AI 요청은 메뉴 없이 읽기 전용 이력 링크 보존. 설정 목록과 공용 발급·확인 대화상자, 전체 수업(신규 포함)/선택 범위와 학사일정 권한을 명시, 읽기 권한·1일 만료 기본값, 원문 키는 발급 직후 한 번만 표시 |
 | 설정 목록 | `src/features/management/settings-master-layout.tsx` | 공통 표 토큰, 상단바 아래의 도구막대, 동일한 저장/오류 동작 |
 
@@ -168,6 +168,8 @@ TIPS는 학원 구성원이 학생, 수업, 일정, 교재, 등록, 알림 업�
 - 페이지 바탕·툴바·표에 중복 카드와 그림자를 쌓지 않는다. 기존 구획에 정보를 배치하고, 상단 제목이나 숫자를 반복하는 설명·요약 카드를 추가하지 않는다. 주요 행동, 실제 선택, 위험/실패 상태에만 필요한 강조를 사용한다.
 - 공통 기능이 부족하면 현재 호출부를 조사하고 가장 작은 공통 variant 또는 합성 컴포넌트로 보완한다. 별도의 `AppleButton`, 메뉴 전용 필터 프레임 같은 사본을 만들지 않는다. 한 메뉴에만 필요한 데이터와 업무 상태는 공유 UI로 옮기지 않는다.
 - 전역 색·반경·제어 크기·overlay·선택 표시를 바꿔야 하면 공통 구현과 이 문서를 함께 갱신한다. 메뉴 하나의 보기 좋은 결과만으로 전체에 적용하지 말고, 영향받는 목록·편집창·모바일·다크 모드의 기존 소비자를 확인한다.
+- 전역 상호작용·타이포그래피 기준: 부드러운 스크롤(`scroll-behavior: smooth`)과 장식 모션은 `@media (prefers-reduced-motion: no-preference)`에만 적용하고, 고정 상단바 높이를 반영한 `scroll-padding-top`으로 포커스·앵커 가림을 방지한다. 표·집계·페이지 이동은 `tabular-nums`, 제목(`h1`/`h2`)은 `text-wrap: balance`·`word-break: keep-all`, 모든 overlay(`dialog`/`sheet`/`popover`/`select`/`dropdown-menu`)는 `overscroll-behavior: contain`을 유지한다.
+- 시각·상호작용 검증은 주관적 인상 대신 이진 **PASS/FAIL** 게이트(1440px/390px 가로 넘침 0, 콘솔 오류 0, WCAG AA 4.5:1 대비, 초점 복귀, `prefers-reduced-motion` 준수, 스크롤 체이닝 없음)와 기존 `Verify shared dashboard design contracts` 테스트를 함께 확인한다.
 - 한 메뉴의 개선 요청만으로 DB/RPC, 권한, 저장·취소 의미, 페이지 계약, 사용자가 저장한 열/필터 설정, 메뉴 순서를 바꾸지 않는다. 기능 변경이 작업 범위에 있으면 디자인 변경과 구분해 설명하고 해당 기능을 검증한다.
 
 ### 업무 목록과 학사 캘린더

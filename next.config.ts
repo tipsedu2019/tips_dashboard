@@ -11,7 +11,7 @@ const nextConfig: NextConfig = {
   env: publicEnv,
   experimental: {
     externalDir: true,
-    optimizePackageImports: ["lucide-react", "@radix-ui/react-icons"],
+    optimizePackageImports: ["lucide-react", "@radix-ui/react-icons", "date-fns", "recharts"],
   },
   turbopack: {
     root: turbopackRoot,
@@ -50,6 +50,14 @@ const nextConfig: NextConfig = {
             key: 'Referrer-Policy',
             value: 'origin-when-cross-origin',
           },
+        ],
+      },
+      {
+        source: '/auth/google/callback',
+        headers: [
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'Cache-Control', value: 'no-store' },
+          { key: 'X-Robots-Tag', value: 'noindex' },
         ],
       },
     ];

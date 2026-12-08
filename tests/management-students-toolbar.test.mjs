@@ -184,7 +184,7 @@ test("management search preserves Korean IME composition before syncing URL filt
   assert.match(tableSource, /onValueChange=\{handleGlobalFilterChange\}/);
   assert.match(tableSource, /onCompositionStart=\{handleGlobalFilterCompositionStart\}/);
   assert.match(tableSource, /onCompositionEnd=\{handleGlobalFilterCompositionEnd\}/);
-  assert.match(tableSource, /reconciliation\.pendingSearch === null && !searchComposing && globalFilter !== requestedSearch/);
+  assert.match(tableSource, /shouldApplyRequestedManagementSearch\(\{\s*kind,\s*pendingSearch: reconciliation\.pendingSearch,\s*composing: searchComposing,\s*currentInput: globalFilter,\s*requestedSearch,\s*\}\)/);
   assert.match(panelSource, /onSearchChange: \(value: string, options\?: \{ syncUrl\?: boolean \}\) => void/);
   assert.match(tableSource, /syncUrl: !\(searchComposing \|\| detail\.isComposing\)/);
   assert.match(panelSource, /detail \? \{ syncUrl: !detail\.isComposing \} : undefined/);

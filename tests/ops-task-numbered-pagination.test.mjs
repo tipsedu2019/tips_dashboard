@@ -3073,3 +3073,24 @@ test('numbered withdrawal numeric DTOs retain measured values through the real m
     assert.deepEqual(dto, before);
   });
 });
+
+for (const [kind, viewerRole] of [['transfer', 'staff'], ['withdrawal', 'staff'], ['transfer', 'teacher'], ['withdrawal', 'teacher'], ['word_retest', 'staff']]) {
+  test(`${kind}/${viewerRole} count RPC is not repeated by status sorting`, async t => {
+    const page = await workspace(t, { workspace: kind, viewerRole });
+    const initial = generalPageReads(page)[0];
+    const stats = generalStatsReads(page)[0];
+    assert.ok(initial && stats);
+    await act(async () => page.finish(page.requests.indexOf(initial), 1, [operationPatch(kind)]));
+    const header = document.querySelector('button[aria-label="상태 정렬"]');
+    assert.ok(header, 'real status-sort control');
+    await act(async () => header.click());
+    const after = generalPageReads(page).at(-1);
+    assert.notEqual(after, initial, 'row order has a fresh page request');
+    assert.equal(after.args.p_filters[kind === 'word_retest' ? 'tableSortColumn' : 'sortColumn'], 'status');
+    assert.equal(after.args.p_page, 1);
+    assert.equal(generalStatsReads(page).length, 1, 'only the real row-order request should run');
+    assert.equal(stats.signal.aborted, false, 'an equivalent pending aggregate remains useful');
+    await acceptOperationStats(stats, 7);
+    if (kind !== 'word_retest') assert.equal(operationApplicantTab().getAttribute('aria-label'), '신청 7건');
+  });
+}

@@ -107,6 +107,35 @@ async function mixedStatusCatalogs(h) {
  }
  await subjectMetadata(h);
 }
+// The dependency is normal, not a validation error. Check the actual shared request form,
+// including the visible placeholder, not only the parent button's classes.
+for (const domain of ['withdrawal', 'transfer', 'makeup']) test(`${domain}: unmet prerequisites stay disabled and neutral until the subject is chosen`, async t => {
+  const h = await mount(t, domain);
+  await click(h, '추가');
+  await catalogs(h);
+  const isMakeup = domain === 'makeup';
+  const teacher = isMakeup ? document.getElementById('makeup-teacher') : labelled(domain === 'transfer' ? '전 선생님' : '선생님');
+  const gated = isMakeup
+    ? [teacher, ...['makeup-class', 'makeup-approver', 'cancel-date'].map(id => document.getElementById(id)),
+      ...['날짜', '시작시각', '종료시각'].map(part => button(`보강일시 1 ${part}`))]
+    : [teacher, ...(domain === 'transfer' ? ['전 수업', '후 선생님', '후 수업', '학생'] : ['수업', '학생']).map(labelled)];
+  const notes = [...document.querySelectorAll('form [role="note"]')].filter(node => node.textContent.includes('수업을 먼저 선택'));
+  assert.equal(notes.length, isMakeup ? 0 : domain === 'transfer' ? 2 : 1);
+  for (const field of gated) {
+    assert.ok(field?.matches(':disabled'), 'field is really disabled, not just tinted');
+    assert.match(field.textContent, /먼저/, 'the prerequisite remains visible');
+    assert.notEqual(field.getAttribute('aria-invalid'), 'true');
+  }
+  for (const field of [...gated, ...notes]) {
+    for (const node of [field, ...field.querySelectorAll('[class]')]) {
+      assert.doesNotMatch(node.getAttribute('class') || '', /(?:bg|text|border|ring)-(?:amber|orange)-/, `unexpected warning color: ${field.textContent}`);
+    }
+  }
+  await pick(h, isMakeup ? 'subject' : '과목', '영어');
+  assert.equal(teacher.disabled, false, 'selecting the prerequisite unlocks the same control');
+  if (domain !== 'withdrawal') assert.match(teacher.className, /border-primary/, 'the next available step stays highlighted');
+  assert.equal(calls(h, rpc.write).length, 0);
+});
 for(const domain of ['withdrawal','transfer','makeup'])test(`${domain}: subject narrowing and ended-class exclusion coexist in new teacher request choices`,async t=>{
  const h=await mount(t,domain);await click(h,'추가');await mixedStatusCatalogs(h);
  await pick(h,domain==='makeup'?'subject':'과목','영어');await mixedStatusCatalogs(h);
@@ -136,6 +165,8 @@ for(const domain of ['withdrawal','transfer','makeup'])test(`${domain}: an exist
 function labelled(label){return [...document.querySelectorAll('button[aria-labelledby]')].find(el=>document.getElementById(el.getAttribute('aria-labelledby'))?.textContent.replace(/필수 입력|필수입력|\*/g,'').trim()===label);}
 async function pick(h,label,option){const node=document.getElementById(`makeup-${label}`)||labelled(label);assert.ok(node,label);await h.act(()=>node.id.startsWith('makeup-')?node.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Enter',bubbles:true})):node.click());const opt=[...document.querySelectorAll('[role="option"]')].find(el=>el.textContent.trim()===option);assert.ok(opt,option);await h.act(()=>opt.click());}
 for(const domain of ['withdrawal','transfer','makeup'])test(`${domain}: existing subject/teacher/class sequence creates with the owner API only`,async t=>{
+ // New transfer calendars open on the current month; the two fixture sessions live in November 2026.
+ if (domain === 'transfer') t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-03T03:00:00Z') });
  const h=await mount(t,domain);await click(h,'추가');await catalogs(h);
  await pick(h,domain==='makeup'?'subject':'과목','영어');await catalogs(h);
  await pick(h,domain==='makeup'?'teacher':domain==='transfer'?'전 선생님':'선생님','가상 교사');await catalogs(h);
@@ -349,4 +380,55 @@ test('teacher subject changes discard stale facets and failure retries without a
  const names=[...document.querySelectorAll('[role="option"]')].map(node=>node.textContent.trim());assert.ok(names.includes('가상 교사'));assert.equal(names.includes('가상 수학 교사'),false);
  const scopeReads=calls(h,'get_academic_curriculum_numbered_page_v2');assert.ok(scopeReads.every(r=>r.args.p_page===1&&r.args.p_page_size===15&&r.args.p_filters.search===''&&r.args.p_filters.teacher===null&&r.args.p_include_scope_metadata===true));
  assert.equal(h.requests.some(r=>r.table),false);
+});
+
+test('useTeacherFormClass reuses class detail across month switches and invalidates on retry, class switch, or error', async t => {
+  const h = await setup(t, { auth: teacherAuth });
+  const { useTeacherFormClass } = h.load('src/features/teacher-requests/teacher-form-context.tsx');
+  let latestContext = null;
+  let setProbeProps = null;
+  const baseProps = {
+    id: id(20),
+    month: '2026-11',
+    subject: '영어',
+    teacher: '가상 교사',
+    onPermissionDenied() {},
+    enabled: true,
+  };
+  function Probe() {
+    const [props, setProps] = useState(baseProps);
+    setProbeProps = setProps;
+    latestContext = useTeacherFormClass(props);
+    return null;
+  }
+  await h.mountTestComponent(Probe, {});
+  assert.equal(calls(h, rpc.detail).length, 1);
+  await h.resolve(latest(h, rpc.detail), { classItem: classRow(20, 'normalized') });
+  assert.equal(calls(h, rpc.schedule).length, 1);
+  await h.resolve(latest(h, rpc.schedule), { sessions: [{ id: id(31), session_key: 'a', session_date: '2026-11-02', schedule_state: 'active', start_time: '19:30:00', end_time: '21:30:00' }] });
+  assert.equal(latestContext.selected?.id, id(20));
+
+  // Switching month on the same loaded class reuses class detail and only fetches the new month schedule
+  await h.act(() => setProbeProps({ ...baseProps, month: '2026-12' }));
+  assert.equal(calls(h, rpc.detail).length, 1, 'month switch should reuse cached class detail');
+  assert.equal(calls(h, rpc.schedule).length, 2, 'month switch must still load new month schedule');
+  await h.resolve(latest(h, rpc.schedule), { sessions: [{ id: id(32), session_key: 'b', session_date: '2026-12-03', schedule_state: 'active', start_time: '19:30:00', end_time: '21:30:00' }] });
+  assert.equal(latestContext.selected?.schedulePlan?.sessions?.[0]?.date, '2026-12-03');
+
+  // Switching class A -> B -> A invalidates cache and fetches fresh detail
+  await h.act(() => setProbeProps({ ...baseProps, id: id(21), month: '2026-12' }));
+  assert.equal(calls(h, rpc.detail).length, 2);
+  await h.resolve(latest(h, rpc.detail), { classItem: classRow(21, 'normalized') });
+  await h.resolve(latest(h, rpc.schedule), { sessions: [] });
+  await h.act(() => setProbeProps({ ...baseProps, id: id(20), month: '2026-12' }));
+  assert.equal(calls(h, rpc.detail).length, 3, 'returning to A after B must fetch fresh detail');
+  await h.resolve(latest(h, rpc.detail), { classItem: classRow(20, 'normalized') });
+  await h.resolve(latest(h, rpc.schedule), { sessions: [] });
+
+  // Schedule read failure clears cached class detail so retry fetches detail fresh
+  await h.act(() => setProbeProps({ ...baseProps, id: id(20), month: '2027-01' }));
+  assert.equal(calls(h, rpc.detail).length, 3);
+  await h.reject(latest(h, rpc.schedule), { code: '57014', message: 'synthetic timeout' });
+  await h.act(() => latestContext.retry());
+  assert.equal(calls(h, rpc.detail).length, 4, 'retry after error must refetch class detail');
 });

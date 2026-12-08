@@ -55,16 +55,48 @@ export async function requestPublicClassesCacheInvalidation({
 /**
  * @param {any} client
  * @param {"class" | "textbook" | "progress" | "schedule"} reason
+ * @param {{ fetcher?: typeof fetch; timeoutMs?: number }} [options]
  */
-export async function invalidatePublicClassesCacheAfterMutation(client, reason) {
-  let accessToken = "";
-  try {
-    const session = await client?.auth?.getSession?.();
-    accessToken = String(session?.data?.session?.access_token || "");
-  } catch {
-    // The mutation is already committed; failed session lookup is a pending refresh.
-  }
+export async function invalidatePublicClassesCacheAfterMutation(
+  client,
+  reason,
+  { fetcher = fetch, timeoutMs = CACHE_INVALIDATION_TIMEOUT_MS } = {},
+) {
   const requestId = globalThis.crypto?.randomUUID?.();
   if (!requestId) return { status: "pending", reason, requestId: "" };
-  return requestPublicClassesCacheInvalidation({ reason, requestId, accessToken });
+  const boundedTimeoutMs = Number.isFinite(timeoutMs) && timeoutMs > 0
+    ? timeoutMs
+    : CACHE_INVALIDATION_TIMEOUT_MS;
+  const startedAt = Date.now();
+  let accessToken = "";
+  const getSession = client?.auth?.getSession;
+  if (typeof getSession === "function") {
+    let sessionTimer;
+    const sessionTimedOut = Symbol("public_classes_cache_session_timeout");
+    // Keep late session rejections handled if the auth lookup settles after deadline.
+    const sessionLookup = Promise.resolve()
+      .then(() => getSession.call(client.auth))
+      .catch(() => null);
+    const sessionDeadline = new Promise((resolve) => {
+      sessionTimer = setTimeout(() => resolve(sessionTimedOut), boundedTimeoutMs);
+    });
+    try {
+      const session = await Promise.race([sessionLookup, sessionDeadline]);
+      if (session === sessionTimedOut) {
+        return { status: "pending", reason, requestId };
+      }
+      accessToken = String(session?.data?.session?.access_token || "");
+    } finally {
+      clearTimeout(sessionTimer);
+    }
+  }
+  const remainingMs = boundedTimeoutMs - (Date.now() - startedAt);
+  if (remainingMs <= 0) return { status: "pending", reason, requestId };
+  return requestPublicClassesCacheInvalidation({
+    reason,
+    requestId,
+    accessToken,
+    fetcher,
+    timeoutMs: remainingMs,
+  });
 }

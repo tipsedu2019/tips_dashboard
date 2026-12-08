@@ -1646,7 +1646,14 @@ function analyzeChain({ surface, file, symbol, scope, query }) {
   if (query.directMethod === "rpc") {
     const entryArguments = query.entryArguments ?? query.entry.arguments
     const rpcName = entryArguments[0] && argumentValue(entryArguments[0], constants)
-    const exactNonpageableRpc = typeof rpcName === "string"
+    // Exact server-only scalar contract. Final SQL and pgTAP prove 2,000 rows, 1 MB and role ACL.
+    // This does not exempt a list call, any other source file, or a transport safety check.
+    const exactBoundedPublicSummary = surface === "public"
+      && file === "src/server/public-classes-payload.js"
+      && symbol === "loadBoundedSummaryRows"
+      && rpcName === "read_public_classes_summary_v1"
+      && entryArguments.length === 1
+    const exactNonpageableRpc = exactBoundedPublicSummary || typeof rpcName === "string"
       && (EXACT_SCALAR_RPC_NAMES.has(rpcName) || EXACT_CONTINUOUS_SCHEDULE_OPERATION_RPC_NAMES.has(rpcName) || EXACT_TIMETABLE_CONTEXT_RPC_NAMES.has(rpcName))
     const argument = entryArguments[1] ? unwrap(entryArguments[1]) : null
     const numberedContract = entryArguments[0] && EXACT_NUMBERED_RPC_CONTRACTS.get(lexicalLiteralValue(entryArguments[0]))

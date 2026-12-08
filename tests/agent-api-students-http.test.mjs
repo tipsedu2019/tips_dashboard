@@ -45,3 +45,40 @@ test('unexpected sensitive or out-of-class response fails closed', async () => {
   assert.doesNotMatch(await res.text(),/do-not-return|Out of scope/);
  }
 });
+
+test('OpenAPI describes optional textbook active scope without a client scope switch', async () => {
+ const h = harness();
+ const res = await h.run(req(), ['openapi']);
+ assert.equal(res.status, 200);
+ const api = await res.json();
+ const connection = api.components.schemas.Connection.properties.classAccess;
+ assert.ok(connection.properties.mode.enum.includes('textbook_active'));
+ assert.match(connection.description, /v1 compact list and roster read only/);
+ assert.match(api.paths['/classes'].get.description, /compact discovers all 수강 and 개강 준비/);
+ assert.match(api.paths['/classes'].get.description, /default timetable list does not expand beyond the original explicit class IDs/);
+ assert.match(api.paths['/classes/{classId}/students'].get.description, /server-bound textbook_active/);
+ assert.equal((await h.run(req('?textbook_active=true'), path)).status, 400);
+ assert.equal(h.calls.length, 0);
+});
+
+test('classified compact directory opts in and never passes extra fields or absent metadata', async () => {
+ const compactPath=['classes'];
+ const reqClass=(q)=>new Request('https://tips.invalid/api/v1/classes'+q,{headers:{Authorization:'Bearer '+token}});
+ const compact={items:[{id,name:'Synthetic class',subject:'수학',grade:null}],page:1,pageSize:20,nextCursor:null,pageLimitReached:false};
+ const input='?view=compact&include=classification';
+ const h=harness({data:{data:compact},error:null});
+ const response=await h.run(reqClass(input),compactPath);
+ assert.equal(response.status,200);
+ assert.deepEqual((await response.json()).data,compact);
+ assert.deepEqual(h.calls[0][1].p_input,{view:'compact',include:'classification',page:1});
+ const legacy=harness({data:{data:{...compact,items:[{id,name:'Synthetic class'}]}},error:null});
+ assert.equal((await legacy.run(reqClass(input),compactPath)).status,503);
+ assert.equal((await legacy.run(reqClass('?view=compact'),compactPath)).status,200);
+ const tooMuch=harness({data:{data:{...compact,items:[{...compact.items[0],teacher:'not part of the directory'}]}},error:null});
+ const blocked=await tooMuch.run(reqClass(input),compactPath);
+ assert.equal(blocked.status,503);
+ assert.doesNotMatch(await blocked.text(),/not part of the directory/);
+ for(const q of ['?include=classification','?view=compact&include=teacher','?view=compact&include=classification&offset=20']){
+  const reject=harness();assert.equal((await reject.run(reqClass(q),compactPath)).status,400);assert.equal(reject.calls.length,0);
+ }
+});

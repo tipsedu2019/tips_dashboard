@@ -48,6 +48,7 @@ import {
   type ContentKind,
 } from "./content-contract";
 const BASE = "/api/admin/public-content";
+const ACTIVE_WORKSPACE_KINDS = ["review", "result"] as const;
 const messages: Record<string, string> = {
   content_not_enabled:
     "홈페이지 관리가 아직 운영 연결 전입니다. 배포와 운영 설정이 완료되면 사용할 수 있습니다.",
@@ -227,7 +228,7 @@ function TeacherThumbnail({
       )
     : portrait;
   return (
-    <span className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border bg-white text-lg text-muted-foreground">
+    <span className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border bg-card text-lg text-muted-foreground">
       {src && !failed ? (
         <img
           src={src}
@@ -245,11 +246,17 @@ function TeacherThumbnail({
 export function PublicContentWorkspace({
   accessToken,
   assetOrigin = "https://tipsedu.co.kr",
+  includeArchivedTeacherWorkspace = false,
 }: {
   accessToken: string;
   assetOrigin?: string;
+  /** Explicit only for isolated regression coverage of the archived workflow. */
+  includeArchivedTeacherWorkspace?: boolean;
 }) {
-  const [kind, setKind] = useState<ContentKind>("teacher"),
+  const visibleKinds: readonly ContentKind[] = includeArchivedTeacherWorkspace
+    ? CONTENT_KINDS
+    : ACTIVE_WORKSPACE_KINDS;
+  const [kind, setKind] = useState<ContentKind>(visibleKinds[0]),
     [page, setPage] = useState(1),
     [query, setQuery] = useState(""),
     [q, setQ] = useState(""),
@@ -395,6 +402,7 @@ export function PublicContentWorkspace({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accessToken, kind, page, pageSize, q, subject, status, revision, ready]);
   function switchKind(next: ContentKind) {
+    if (!visibleKinds.includes(next)) return;
     cancelReviewRead();
     setKind(next);
     setPage(1);
@@ -405,6 +413,7 @@ export function PublicContentWorkspace({
     setStatus("all");
   }
   function edit(entry?: ContentEntry) {
+    if (entry && (entry.kind !== kind || !visibleKinds.includes(entry.kind))) return;
     cancelReviewRead();
     rememberOpener();
     setFieldErrors({});
@@ -521,6 +530,8 @@ export function PublicContentWorkspace({
     }
   }
   async function bootstrap() {
+    // The legacy bulk seed includes archived introduction content.
+    if (!includeArchivedTeacherWorkspace) return;
     const controller = startReviewRead();
     rememberOpener();
     setError("");
@@ -552,7 +563,7 @@ export function PublicContentWorkspace({
     }
   }
   async function upload(key: string, file?: File) {
-    if (!file || !editing) return;
+    if (!includeArchivedTeacherWorkspace || !file || editing?.draft.kind !== "teacher") return;
     setUploading(key);
     setDialogError("");
     try {
@@ -613,6 +624,7 @@ export function PublicContentWorkspace({
     }
   }
   async function reorder(entry: ContentEntry, direction: number) {
+    if (!includeArchivedTeacherWorkspace || entry.kind !== "teacher") return;
     const controller = startReviewRead();
     rememberOpener();
     setError("");
@@ -643,7 +655,7 @@ export function PublicContentWorkspace({
       if (reviewRead.current === controller) reviewRead.current = null;
     }
   }
-  const rows = list?.entries || [];
+  const rows = list?.entries.filter((entry) => entry.kind === kind) ?? [];
   const modalOpen = Boolean(editing || review);
   const closeModal = () => {
     if (saving || uploading) return;
@@ -659,7 +671,7 @@ export function PublicContentWorkspace({
       {draftConfirmation}
       <div className="flex flex-wrap items-center justify-between gap-3">
           <WorkspaceTabsList aria-label="홈페이지 콘텐츠 종류">
-            {CONTENT_KINDS.map((value) => (
+            {visibleKinds.map((value) => (
               <WorkspaceTabsTrigger key={value} value={value}>
                 {KIND_LABELS[value]}
               </WorkspaceTabsTrigger>
@@ -761,7 +773,7 @@ export function PublicContentWorkspace({
                 ? "조건에 맞는 자료가 없습니다."
                 : "아직 등록된 자료가 없습니다."}
             </p>
-            {!q && !subject && status === "all" && (
+            {includeArchivedTeacherWorkspace && !q && !subject && status === "all" && (
               <Button variant="outline" onClick={() => void bootstrap()}>
                 기존 홈페이지 자료 가져오기
               </Button>

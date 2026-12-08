@@ -17,6 +17,16 @@ export type RegistrationInquiryFieldValues = {
 
 export type RegistrationInquiryFieldName = keyof RegistrationInquiryFieldValues
 
+const SEOUL_INQUIRY_DATETIME_FORMATTER = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Seoul",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+})
+
 export function toRegistrationInquiryDateTimeLocal(value: string | null | undefined) {
   const raw = String(value || "").trim()
   if (!raw) return ""
@@ -24,15 +34,7 @@ export function toRegistrationInquiryDateTimeLocal(value: string | null | undefi
   if (local && !/(Z|[+-]\d{2}:?\d{2})$/i.test(raw)) return local[1]
   const date = new Date(raw)
   if (Number.isNaN(date.getTime())) return local?.[1] || ""
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Seoul",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(date)
+  const parts = SEOUL_INQUIRY_DATETIME_FORMATTER.formatToParts(date)
   const part = (type: Intl.DateTimeFormatPartTypes) => (
     parts.find((item) => item.type === type)?.value || ""
   )

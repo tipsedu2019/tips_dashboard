@@ -376,6 +376,45 @@ select set_config('request.jwt.claim.sub','94000000-0000-4000-8000-000000000003'
 set local role authenticated;
 select is(public.get_ops_task_list_stats_v1('registration',pg_temp.task_filters('registration','{"search":"번호 학생"}'))->>'total','2','unlinked teacher common stats match whole list');
 select is(public.list_ops_task_numbered_page_v1('registration',pg_temp.task_filters('registration','{"search":"번호 학생"}'),1,10)->>'totalCount','2','unlinked teacher reads same common list');
+-- The frontend may reuse one count response only when the exact, authorized
+-- sort changes presentation. Compare whole stats objects, including facets.
+select is(
+  public.get_ops_task_list_stats_v1(kind, pg_temp.task_filters(kind, jsonb_build_object('search','', 'sortColumn', col, 'sortDirection', dir))),
+  public.get_ops_task_list_stats_v1(kind, pg_temp.task_filters(kind, '{"search":""}')),
+  'teacher stats ignore allowed ordering: ' || kind || '/' || col || '/' || dir
+)
+from (values
+  ('withdrawal',array['status','subject','teacher','className','student','withdrawalDate','withdrawalSession']),
+  ('transfer',array['status','subject','fromTeacher','fromClassName','student','fromClassEndDate','fromClassEndSession','toTeacher','toClassName','toClassStartDate','toClassStartSession'])
+) kinds(kind, cols)
+cross join lateral unnest(cols) col
+cross join (values ('asc'),('desc')) directions(dir);
+
+select throws_ok($$select public.get_ops_task_list_stats_v1('transfer',pg_temp.task_filters('transfer','{"sortColumn":"operationsChecklist","sortDirection":"asc"}'))$$,
+  '42501',null,'restricted teacher ordering still fails the stats endpoint');
+
+reset role;
+select set_config('request.jwt.claims','{"sub":"94000000-0000-4000-8000-000000000001","role":"authenticated"}',true);
+select set_config('request.jwt.claim.sub','94000000-0000-4000-8000-000000000001',true);
+set local role authenticated;
+select is(
+  public.get_ops_task_list_stats_v1(kind, pg_temp.task_filters(kind, jsonb_build_object('search','', 'sortColumn', col, 'sortDirection', dir))),
+  public.get_ops_task_list_stats_v1(kind, pg_temp.task_filters(kind, '{"search":""}')),
+  'staff stats ignore shared ordering: ' || kind || '/' || col || '/' || dir
+)
+from (values
+  ('withdrawal',array['status','subject','teacher','className','student','withdrawalDate','withdrawalSession']),
+  ('transfer',array['status','subject','fromTeacher','fromClassName','student','fromClassEndDate','fromClassEndSession','toTeacher','toClassName','toClassStartDate','toClassStartSession'])
+) kinds(kind, cols)
+cross join lateral unnest(cols) col
+cross join (values ('asc'),('desc')) directions(dir);
+select is(
+  public.get_ops_task_list_stats_v1('word_retest', pg_temp.task_filters('word_retest', jsonb_build_object('search','', 'tableSortColumn', col, 'tableSortDirection', dir))),
+  public.get_ops_task_list_stats_v1('word_retest', pg_temp.task_filters('word_retest', '{"search":""}')),
+  'word retest stats ignore allowed ordering: ' || col || '/' || dir
+)
+from unnest(array['status','testAt','expectedRetestAt','teacher','class','student','textbook','unit','note','total','cutoff','score','result']) col
+cross join (values ('asc'),('desc')) directions(dir);
 reset role;
 set local role anon;
 select throws_ok($$select public.get_ops_task_list_stats_v1('registration',pg_temp.task_filters('registration'))$$,'42501',null,'anon cannot execute final stats RPC');
@@ -388,5 +427,70 @@ where (n.nspname='dashboard_private' and p.proname in ('ops_registration_task_st
 select is((select count(*) from dashboard_private.notification_deliveries),(select deliveries from no_send_before),'reads create zero notification deliveries');
 select is((select count(*) from dashboard_private.notification_deliveries),(select deliveries from no_send_initial),'disabled fixture setup also creates zero deliveries');
 select is((select count(*) from public.ops_registration_messages),(select messages from no_send_before),'reads create zero registration messages');
+-- Audit the public RPC's *actual* role-specific source calls, not a textual
+-- EXPLAIN of its outer PL/pgSQL wrapper. Both probes and counters roll back.
+create temporary sequence stats_staff_source_calls;
+create temporary sequence stats_teacher_source_calls;
+grant usage,select,update on sequence stats_staff_source_calls,stats_teacher_source_calls to authenticated;
+do $trace$
+declare
+  sig regprocedure; counter_name text; def text;
+  marker constant text := E'#variable_conflict use_column\nbegin\n  return query';
+begin
+  for sig,counter_name in values
+     ('dashboard_private.ops_task_page_source_v1(text,jsonb)'::regprocedure,'pg_temp.stats_staff_source_calls'),
+     ('dashboard_private.ops_task_numbered_keys_v1(text,jsonb)'::regprocedure,'pg_temp.stats_teacher_source_calls')
+  loop
+    def:=pg_get_functiondef(sig);
+    if cardinality(string_to_array(def,marker))<>2 then raise exception 'isolated stats source probe anchor changed: %',sig; end if;
+    execute replace(def,marker,format(E'#variable_conflict use_column\nbegin\n  perform pg_catalog.nextval(%L::regclass);\n  return query',counter_name));
+  end loop;
+end
+$trace$;
+
+create function pg_temp.assert_stats_sources(kind text, role_label text, shape text, patch jsonb, expected_calls bigint)
+returns setof text language plpgsql security invoker as $check$
+declare
+  f jsonb:=pg_temp.task_filters(kind,'{"search":"학생","filterColumn":"student"}'::jsonb||patch);
+  result jsonb; staff_calls bigint; teacher_calls bigint; label text:=role_label||'/'||kind||'/'||shape;
+begin
+  perform setval('pg_temp.stats_staff_source_calls',1,false),setval('pg_temp.stats_teacher_source_calls',1,false);
+  result:=public.get_ops_task_list_stats_v1(kind,f);
+  select case when is_called then last_value else 0 end into staff_calls from pg_temp.stats_staff_source_calls;
+  select case when is_called then last_value else 0 end into teacher_calls from pg_temp.stats_teacher_source_calls;
+  return next is(staff_calls,case when role_label='staff' then expected_calls else 0 end,label||' staff source calls');
+  return next is(teacher_calls,case when role_label='staff' then 0 else expected_calls end,label||' teacher source calls');
+  -- The older stats RPC accepts a JSON-null view (closed). The numbered RPC rejects null.
+  return next is(result->>'total',public.list_ops_task_numbered_page_v1(kind,case when shape='null-view' then f||'{"view":"closed"}'::jsonb else f end,1,10)->>'totalCount',label||' matches selected numbered page');
+  if shape in ('no-subject','no-teacher','both') then
+    return next is(result->>'total','0',label||' unmatched selection has no rows');
+    return next ok(jsonb_array_length(result#>case when shape='no-subject' then '{facets,subject}'::text[] else '{facets,teacher}'::text[] end)>0,label||' own dimension still has alternatives');
+    return next is(jsonb_array_length(result#>case when shape='no-subject' then '{facets,teacher}'::text[] else '{facets,subject}'::text[] end),0,label||' other facet still honors the missing filter');
+  end if;
+end
+$check$;
+create function pg_temp.check_stats_shapes(role_label text)
+returns setof text language sql security invoker as $check$
+  select proof.* from (values ('transfer'),('withdrawal')) kinds(kind)
+  cross join (values
+    ('default','{}'::jsonb,3),('empty','{"subject":"","teacher":""}',3),
+    ('no-subject','{"subject":"없는-합성-과목"}',4),('no-teacher','{"teacher":"없는-합성-교사"}',4),
+    ('both','{"subject":"영어","teacher":"없는-합성-교사"}',6),('null-view','{"view":null}',4)
+  ) shapes(shape,patch,n)
+  cross join lateral pg_temp.assert_stats_sources(kind,role_label,shape,patch,n::bigint) proof
+$check$;
+
+set local role authenticated;
+select set_config('request.jwt.claims','{"sub":"94000000-0000-4000-8000-000000000001","role":"authenticated"}',true);
+select set_config('request.jwt.claim.sub','94000000-0000-4000-8000-000000000001',true);
+select * from pg_temp.check_stats_shapes('staff');
+select set_config('request.jwt.claims','{"sub":"94000000-0000-4000-8000-000000000002","role":"authenticated"}',true);
+select set_config('request.jwt.claim.sub','94000000-0000-4000-8000-000000000002',true);
+select * from pg_temp.check_stats_shapes('teacher');
+select set_config('request.jwt.claims','{"sub":"94000000-0000-4000-8000-000000000003","role":"authenticated"}',true);
+select set_config('request.jwt.claim.sub','94000000-0000-4000-8000-000000000003',true);
+select * from pg_temp.check_stats_shapes('unlinked teacher');
+reset role;
+
 select * from finish();
 rollback;

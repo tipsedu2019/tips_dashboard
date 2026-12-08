@@ -58,3 +58,8 @@ test("shared dialog can expose explicit top close copy for unsaved forms", async
   assert.match(source, /aria-label=\{closeButtonLabel\}/);
   assert.match(source, /onClick=\{onCloseButtonClick\}/);
 });
+
+// Include the shared request-form regressions without modifying the pinned CI workflow.
+import "./teacher-shared-request-forms.test.mjs";
+// Include the shared global UX/UI craft contracts without modifying the pinned CI workflow.
+import "./global-ux-craft.test.mjs";

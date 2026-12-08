@@ -1,4 +1,4 @@
-import { AiRequestServiceError } from './ai-agent-request-service';
+import { AiRequestServiceError } from './ai-agent-request-error';
 
 /** Preserve the exact submitted payload and key when a receipt is uncertain. */
 export function createAiAgentRequestAttempt<T>() {

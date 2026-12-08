@@ -683,11 +683,11 @@ async function downloadHandoffPdf(element: HTMLElement, filename: string, signal
 }
 
 function processStatusPillClass(status: string) {
-  if (status === "requested" || status === "charged") return "border-sky-200 bg-sky-50 text-sky-700";
-  if (status === "ordered") return "border-violet-200 bg-violet-50 text-violet-700";
-  if (status === "partially_received" || status === "partial") return "border-amber-200 bg-amber-50 text-amber-700";
-  if (status === "received") return "border-emerald-200 bg-emerald-50 text-emerald-700";
-  if (status === "issued") return "border-zinc-300 bg-zinc-100 text-zinc-700";
+  if (status === "requested" || status === "charged") return "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-800/70 dark:bg-sky-950/40 dark:text-sky-200";
+  if (status === "ordered") return "border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-800/70 dark:bg-violet-950/40 dark:text-violet-200";
+  if (status === "partially_received" || status === "partial") return "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200";
+  if (status === "received") return "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-200";
+  if (status === "issued") return "border-zinc-300 bg-zinc-100 text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800/70 dark:text-zinc-200";
   return "border-border bg-muted text-muted-foreground";
 }
 
@@ -4296,10 +4296,10 @@ function TextbookOperationsWorkspaceContent({ requestsOnly }: { requestsOnly: bo
                     />
                   )}
                   {hasManualPurchaseCatalogMatch ? (
-                    <div className="grid gap-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-sm text-amber-900" role="alert">
+                    <div className="grid gap-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-sm text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200" role="alert">
                       <div className="flex min-w-0 items-center justify-between gap-2">
                         <span className="font-medium">등록 교재가 있습니다</span>
-                        <Badge variant="outline" className="rounded-md border-amber-300 bg-white text-amber-700">등록 교재 연결</Badge>
+                        <Badge variant="outline" className="rounded-md border-amber-300 bg-background text-amber-700 dark:border-amber-800/70 dark:text-amber-200">등록 교재 연결</Badge>
                       </div>
                       <div className="grid gap-1">
                         {manualPurchaseCatalogMatches.map((row) => {
@@ -4309,12 +4309,12 @@ function TextbookOperationsWorkspaceContent({ requestsOnly }: { requestsOnly: bo
                             <button
                               key={rowId}
                               type="button"
-                              className="flex min-w-0 items-center justify-between gap-2 rounded-md bg-white px-2 py-1.5 text-left text-amber-950 shadow-sm transition hover:bg-amber-100"
+                              className="flex min-w-0 items-center justify-between gap-2 rounded-md bg-background px-2 py-1.5 text-left text-amber-950 shadow-sm transition hover:bg-amber-100 dark:text-amber-100 dark:hover:bg-amber-900/40"
                               onClick={() => selectCatalogTextbookForPurchaseRequest(row)}
                               aria-label={`${getTextbookTitle(row)} 등록 교재로 선택`}
                             >
                               <span className="min-w-0 truncate">{getTextbookTitle(row)}</span>
-                              <span className="shrink-0 text-xs text-amber-700">{matchLabel || "등록 교재"}</span>
+                              <span className="shrink-0 text-xs text-amber-700 dark:text-amber-300">{matchLabel || "등록 교재"}</span>
                             </button>
                           );
                         })}
@@ -4757,7 +4757,7 @@ function TextbookOperationsWorkspaceContent({ requestsOnly }: { requestsOnly: bo
             </Field>
 
             {!isTeacherSale && saleDuplicateLines.length > 0 ? (
-              <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800" role="alert">
+              <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200" role="alert">
                 이미 {normalizedSaleChargeMonth}에 같은 수업·교재 출고 {formatQuantity(saleDuplicateStudentCount)}명분이 있습니다.
               </div>
             ) : null}
@@ -5287,9 +5287,9 @@ function Metric({ label, value, tone = "default" }: { label: string; value: stri
     <div
       className={cn(
         "rounded-md border px-3 py-2",
-        tone === "danger" && "border-red-300 bg-red-50 text-red-700",
-        tone === "warning" && "border-amber-300 bg-amber-50 text-amber-700",
-        tone === "good" && "border-emerald-300 bg-emerald-50 text-emerald-700",
+        tone === "danger" && "border-red-300 bg-red-50 text-red-700 dark:border-red-800/70 dark:bg-red-950/40 dark:text-red-200",
+        tone === "warning" && "border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200",
+        tone === "good" && "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-200",
       )}
     >
       <div className="text-xs text-muted-foreground">{label}</div>

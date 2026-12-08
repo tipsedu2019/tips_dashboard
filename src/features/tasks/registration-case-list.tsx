@@ -1,6 +1,6 @@
 "use client"
 
-import { createContext, useContext, type KeyboardEvent, type ReactNode } from "react"
+import { createContext, memo, useContext, useMemo, type KeyboardEvent, type ReactNode } from "react"
 
 import { DATA_TABLE_LAYOUT_CLASS_NAME } from "@/components/data-table/data-table-surface"
 
@@ -43,6 +43,7 @@ export type RegistrationCaseListProps = {
   ) => void
   canDelete: (item: RegistrationCaseListViewItem) => boolean
   onDelete: (item: RegistrationCaseListViewItem) => void
+  onPreload?: () => void
 }
 
 const REGISTRATION_CASE_VIEW_COLUMNS = {
@@ -249,24 +250,26 @@ function RegistrationCaseCell({ label, children, cellRole }: { label: string; ch
   )
 }
 
-function RegistrationCaseProcessCells({
+const RegistrationCaseProcessCells = memo(function RegistrationCaseProcessCells({
   item,
   viewerId,
   viewerRole,
   disabled = false,
   classes = [],
   textbooks = [],
+  classLabelById: providedClassLabelById,
+  textbookLabelById: providedTextbookLabelById,
   onStatusChange,
   cellRole,
-}: Pick<RegistrationCaseRowProps, "item" | "viewerId" | "viewerRole" | "disabled" | "classes" | "textbooks" | "onStatusChange" | "cellRole">) {
+}: Pick<RegistrationCaseRowProps, "item" | "viewerId" | "viewerRole" | "disabled" | "classes" | "textbooks" | "classLabelById" | "textbookLabelById" | "onStatusChange" | "cellRole">) {
   const registration = item.task.registration
   const student = <RegistrationCaseStudentIdentity
     studentName={item.studentName}
     schoolGrade={registration?.schoolGrade}
     schoolName={registration?.schoolName}
   />
-  const classLabelById = new Map(classes.map((classItem) => [classItem.id, classItem.label]))
-  const textbookLabelById = new Map(textbooks.map((textbook) => [textbook.id, textbook.label]))
+  const classLabelById = providedClassLabelById ?? new Map(classes.map((classItem) => [classItem.id, classItem.label]))
+  const textbookLabelById = providedTextbookLabelById ?? new Map(textbooks.map((textbook) => [textbook.id, textbook.label]))
   const aligned = cellRole === "cell" && TRACK_ALIGNED_VIEWS.has(item.viewKey)
   const trackLines = (render: (track: RegistrationCaseListViewItem["matchingTracks"][number]) => ReactNode) => (
     <div className={aligned ? "contents" : "grid gap-1"}>{item.matchingTracks.map((track) => <div key={track.trackId} data-registration-track-line={track.trackId} className="flex min-h-8 min-w-0 items-center">{render(track)}</div>)}</div>
@@ -311,8 +314,8 @@ function RegistrationCaseProcessCells({
   if (item.viewKey === "inquiry") return <>
     <RegistrationCaseCell label="학생" cellRole={cellRole}>{student}</RegistrationCaseCell>
     {status}
-    <RegistrationCaseCell label="연락처" cellRole={cellRole}><div>학부모 {registration?.parentPhone || "미정"}</div>{registration?.studentPhone ? <div className="text-muted-foreground">학생 {registration.studentPhone}</div> : null}</RegistrationCaseCell>
-    <RegistrationCaseCell label="문의 일시" cellRole={cellRole}>{formatRegistrationCaseTime(registration?.inquiryAt || item.representativeTrack?.stageEnteredAt || "")}</RegistrationCaseCell>
+    <RegistrationCaseCell label="연락처" cellRole={cellRole}><div className="tabular-nums">학부모 {registration?.parentPhone || "미정"}</div>{registration?.studentPhone ? <div className="tabular-nums text-muted-foreground">학생 {registration.studentPhone}</div> : null}</RegistrationCaseCell>
+    <RegistrationCaseCell label="문의 일시" cellRole={cellRole}><span className="tabular-nums">{formatRegistrationCaseTime(registration?.inquiryAt || item.representativeTrack?.stageEnteredAt || "")}</span></RegistrationCaseCell>
     <RegistrationCaseCell label="요청 사항" cellRole={cellRole}>{registration?.requestNote || "없음"}</RegistrationCaseCell>
   </>
 
@@ -322,7 +325,7 @@ function RegistrationCaseProcessCells({
     return <>
       <RegistrationCaseCell label="학생" cellRole={cellRole}>{student}</RegistrationCaseCell>
       {status}
-      <RegistrationCaseCell label="예약 일시" cellRole={cellRole}>{levelTestAppointments.length > 0 ? <div className="grid gap-1">{levelTestAppointments.map((appointment) => <div key={`${appointment.scheduledAt}:${appointment.place}`} className="flex min-w-0 flex-wrap items-center gap-1.5">{showSubjects ? <RegistrationCasePill tone="primary">{appointment.subjects.join(" · ")}</RegistrationCasePill> : null}<span>{formatRegistrationCaseTime(appointment.scheduledAt)}</span></div>)}</div> : "미정"}</RegistrationCaseCell>
+      <RegistrationCaseCell label="예약 일시" cellRole={cellRole}>{levelTestAppointments.length > 0 ? <div className="grid gap-1 tabular-nums">{levelTestAppointments.map((appointment) => <div key={`${appointment.scheduledAt}:${appointment.place}`} className="flex min-w-0 flex-wrap items-center gap-1.5">{showSubjects ? <RegistrationCasePill tone="primary">{appointment.subjects.join(" · ")}</RegistrationCasePill> : null}<span>{formatRegistrationCaseTime(appointment.scheduledAt)}</span></div>)}</div> : "미정"}</RegistrationCaseCell>
       <RegistrationCaseCell label="장소" cellRole={cellRole}>{levelTestAppointments.length > 0 ? <div className="grid gap-1">{levelTestAppointments.map((appointment) => <div key={`${appointment.scheduledAt}:${appointment.place}`} className="flex min-w-0 flex-wrap items-center gap-1.5">{showSubjects ? <RegistrationCasePill tone="primary">{appointment.subjects.join(" · ")}</RegistrationCasePill> : null}<RegistrationCasePill>{appointment.place || "미정"}</RegistrationCasePill></div>)}</div> : <RegistrationCasePill>미정</RegistrationCasePill>}</RegistrationCaseCell>
       <RegistrationCaseCell label="레벨테스트 결과" cellRole={cellRole}>{registration?.levelTestMaterialLink ? <a href={registration.levelTestMaterialLink} target="_blank" rel="noreferrer" className="font-medium text-primary underline-offset-4 hover:underline" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>결과 링크 열기</a> : <RegistrationCasePill tone={registration?.levelTestResult ? "primary" : "neutral"}>{registration?.levelTestResult || "미등록"}</RegistrationCasePill>}</RegistrationCaseCell>
     </>
@@ -399,12 +402,14 @@ function RegistrationCaseProcessCells({
     <RegistrationCaseCell label="등록 수업" cellRole={cellRole}>{trackLines((track) => <RegistrationCaseTrackValue track={track}><RegistrationCasePill tone="primary">{enrollmentClassLabel(track)}</RegistrationCasePill></RegistrationCaseTrackValue>)}</RegistrationCaseCell>
     <RegistrationCaseCell label="완료 일시" cellRole={cellRole}>{trackLines((track) => <RegistrationCaseTrackValue track={track}>{formatRegistrationCaseTime(track.workflowStatusEnteredAt)}</RegistrationCaseTrackValue>)}</RegistrationCaseCell>
   </>
-}
+})
 
-type RegistrationCaseRowProps = Omit<RegistrationCaseListProps, "items" | "loading" | "emptyLabel"> & {
+type RegistrationCaseRowProps = Omit<RegistrationCaseListProps, "items" | "loading" | "emptyLabel" | "onPreload"> & {
   item: RegistrationCaseListViewItem
   cellRole?: "cell"
   showActionColumn?: boolean
+  classLabelById?: ReadonlyMap<string, string>
+  textbookLabelById?: ReadonlyMap<string, string>
 }
 
 function RegistrationCaseActions({
@@ -436,14 +441,22 @@ export function RegistrationCaseListRow({
   disabled,
   classes,
   textbooks,
+  classLabelById,
+  textbookLabelById,
   onStatusChange,
   canDelete,
   onDelete,
   cellRole,
   showActionColumn = false,
 }: RegistrationCaseRowProps) {
+  const trackCount = Math.max(1, item.matchingTracks.length)
+  const trackAligned = TRACK_ALIGNED_VIEWS.has(item.viewKey)
+  const trackLayoutValue = useMemo(
+    () => ({ count: trackCount, aligned: trackAligned }),
+    [trackCount, trackAligned],
+  )
   return (
-    <RegistrationCaseTrackLayout.Provider value={{ count: Math.max(1, item.matchingTracks.length), aligned: TRACK_ALIGNED_VIEWS.has(item.viewKey) }}>
+    <RegistrationCaseTrackLayout.Provider value={trackLayoutValue}>
       <RegistrationCaseProcessCells
         item={item}
         viewerId={viewerId}
@@ -451,6 +464,8 @@ export function RegistrationCaseListRow({
         disabled={disabled}
         classes={classes}
         textbooks={textbooks}
+        classLabelById={classLabelById}
+        textbookLabelById={textbookLabelById}
         onStatusChange={onStatusChange}
         cellRole={cellRole}
       />
@@ -476,7 +491,16 @@ export function RegistrationCaseList({
   onStatusChange,
   canDelete: canDeleteTrackedCase,
   onDelete,
+  onPreload,
 }: RegistrationCaseListProps) {
+  const classLabelById = useMemo(
+    () => new Map(classes.map((classItem) => [classItem.id, classItem.label])),
+    [classes],
+  )
+  const textbookLabelById = useMemo(
+    () => new Map(textbooks.map((textbook) => [textbook.id, textbook.label])),
+    [textbooks],
+  )
   const isEmpty = !loading && items.length === 0
   const columns = items[0] ? REGISTRATION_CASE_VIEW_COLUMNS[items[0].viewKey] : REGISTRATION_CASE_VIEW_COLUMNS.inquiry
   const canDelete = (item: RegistrationCaseListViewItem) => item.matchingTracks.length > 0 && canDeleteTrackedCase(item)
@@ -534,8 +558,10 @@ export function RegistrationCaseList({
                 aria-label={`${item.studentName} 등록 신청${entryAvailable ? " 열기" : ""}`}
                 onClick={entryAvailable ? () => openRegistrationCase(item) : undefined}
                 onKeyDown={entryAvailable ? (event) => handleRegistrationCaseKeyDown(event, item) : undefined}
+                onPointerEnter={entryAvailable && onPreload ? onPreload : undefined}
+                onFocus={entryAvailable && onPreload ? onPreload : undefined}
               >
-                <RegistrationCaseListRow item={item} viewerId={viewerId} viewerRole={viewerRole} disabled={disabled} classes={classes} textbooks={textbooks} onOpen={onOpen} onEdit={onEdit} onStatusChange={onStatusChange} canDelete={canDelete} onDelete={onDelete} showActionColumn={showActionColumn} />
+                <RegistrationCaseListRow item={item} viewerId={viewerId} viewerRole={viewerRole} disabled={disabled} classes={classes} textbooks={textbooks} classLabelById={classLabelById} textbookLabelById={textbookLabelById} onOpen={onOpen} onEdit={onEdit} onStatusChange={onStatusChange} canDelete={canDelete} onDelete={onDelete} showActionColumn={showActionColumn} />
               </article>
             })}
           </div>
@@ -557,8 +583,10 @@ export function RegistrationCaseList({
                 aria-label={`${item.studentName} 등록 신청${entryAvailable ? " 열기" : ""}`}
                 onClick={entryAvailable ? () => openRegistrationCase(item) : undefined}
                 onKeyDown={entryAvailable ? (event) => handleRegistrationCaseKeyDown(event, item) : undefined}
+                onPointerEnter={entryAvailable && onPreload ? onPreload : undefined}
+                onFocus={entryAvailable && onPreload ? onPreload : undefined}
               >
-                <RegistrationCaseListRow item={item} viewerId={viewerId} viewerRole={viewerRole} disabled={disabled} classes={classes} textbooks={textbooks} onOpen={onOpen} onEdit={onEdit} onStatusChange={onStatusChange} canDelete={canDelete} onDelete={onDelete} cellRole="cell" showActionColumn={showActionColumn} />
+                <RegistrationCaseListRow item={item} viewerId={viewerId} viewerRole={viewerRole} disabled={disabled} classes={classes} textbooks={textbooks} classLabelById={classLabelById} textbookLabelById={textbookLabelById} onOpen={onOpen} onEdit={onEdit} onStatusChange={onStatusChange} canDelete={canDelete} onDelete={onDelete} cellRole="cell" showActionColumn={showActionColumn} />
               </div>
             })}
           </div>

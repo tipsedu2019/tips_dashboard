@@ -105,8 +105,8 @@ function RegistrationRefreshRecovery({
 }) {
   if (!pending) return null
   return (
-    <Alert className="border-amber-300 bg-amber-50 text-amber-950">
-      <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-amber-950">
+    <Alert className="border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
+      <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-amber-950 dark:text-amber-200">
         <span>{COMMITTED_REFRESH_ERROR}</span>
         <Button type="button" size="sm" variant="outline" aria-label={`${ownerLabel ? `${ownerLabel} ` : ""}최신 내용 다시 불러오기`} onClick={onRetry} disabled={retrying}>최신 내용 다시 불러오기</Button>
       </AlertDescription>
@@ -343,9 +343,9 @@ export const RegistrationTrackDirectorSection = forwardRef<RegistrationTrackDire
     >
       <RegistrationRefreshRecovery pending={refreshPending} retrying={refreshRetrying} onRetry={() => void retryDirectorRefresh()} ownerLabel={track.subject} />
       {manualDirectorConflictAttempt ? (
-        <Alert className="w-full border-amber-300 bg-amber-50 text-amber-950">
+        <Alert className="w-full border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
           <AlertTitle>상담 책임자 변경 충돌</AlertTitle>
-          <AlertDescription className="grid justify-items-stretch gap-3 text-amber-950">
+          <AlertDescription className="grid justify-items-stretch gap-3 text-amber-950 dark:text-amber-200">
             <div className="grid gap-2 sm:grid-cols-2">
               <div><div className="text-xs font-medium">내가 선택한 담당자</div><div>{manualDirectorConflictAttempt.attempted.label}</div></div>
               <div><div className="text-xs font-medium">최신 저장 담당자</div><div>{manualDirectorConflictAttempt.latestReady ? track.directorName || "미지정" : "최신 정보 다시 불러오기 필요"}</div></div>
@@ -1175,8 +1175,8 @@ export function RegistrationConsultationOutcomeEditor({
       <h4 className="text-sm font-semibold">{consultation.mode === "phone" ? "전화상담" : "방문상담"} 결과</h4>
 
       {refreshPending ? (
-        <Alert className="border-amber-300 bg-amber-50 text-amber-950">
-          <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-amber-950">
+        <Alert className="border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-amber-950 dark:text-amber-200">
             <span>{COMMITTED_REFRESH_ERROR}</span>
             <Button type="button" size="sm" variant="outline" aria-label={`${subject} 최신 내용 다시 불러오기`} onClick={() => void retryRefresh()} disabled={saving}>최신 내용 다시 불러오기</Button>
           </AlertDescription>
@@ -1279,9 +1279,9 @@ export function RegistrationMigrationConflictNotice({
     : null
   const subjectLabel = directorTrack?.subject || detail.tracks.map((item) => item.subject).join("·") || "과목"
   return (
-    <Alert className="border-amber-300 bg-amber-50 text-amber-950">
+    <Alert className="border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
       <AlertTitle>다른 사용자가 등록 정보를 먼저 저장했습니다.</AlertTitle>
-      <AlertDescription className="grid justify-items-stretch gap-3 text-amber-950">
+      <AlertDescription className="grid justify-items-stretch gap-3 text-amber-950 dark:text-amber-200">
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <div className="text-xs font-medium">{conflict.kind === "director" ? "내가 선택한 담당자" : "내가 선택한 분리안"}</div>
@@ -1674,9 +1674,9 @@ export function RegistrationMigrationReviewEditor({
   }
 
   return (
-    <Alert role="region" className="border-amber-300 bg-amber-50/50 text-amber-950" aria-label="과목 분리 확인 필요">
-      <AlertTitle className="text-amber-950">과목 분리 확인 필요</AlertTitle>
-      <AlertDescription className="grid min-w-0 justify-items-stretch gap-4 text-amber-950">
+    <Alert role="region" className="border-amber-300 bg-amber-50/50 text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200" aria-label="과목 분리 확인 필요">
+      <AlertTitle className="text-amber-950 dark:text-amber-200">과목 분리 확인 필요</AlertTitle>
+      <AlertDescription className="grid min-w-0 justify-items-stretch gap-4 text-amber-950 dark:text-amber-200">
         <p className="text-xs text-amber-900/75">기존 공통 기록의 귀속만 확인합니다. 등록 정보와 진행상태는 계속 입력할 수 있습니다.</p>
       <RegistrationRefreshRecovery pending={directorRefreshPending} retrying={Boolean(savingDirectorId)} onRetry={() => void retryDirectorRefresh()} ownerLabel={reviewSubjectLabel} />
       <RegistrationRefreshRecovery pending={reviewRefreshPending} retrying={saving} onRetry={() => void retryResolutionRefresh()} ownerLabel={reviewSubjectLabel} />

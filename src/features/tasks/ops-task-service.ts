@@ -2,6 +2,7 @@ import { readWordRetestReferenceData, validateWordRetestReferences } from "./wor
 import { supabase } from "@/lib/supabase"
 import { invalidatePublicClassesCacheAfterMutation } from "@/lib/public-classes-cache-invalidation.js"
 import { ACTIVE_STUDENT_STATUS } from "@/lib/student-status.js"
+import { seoulDateTimeInputToIso } from "@/lib/seoul-datetime-input"
 
 import {
   REGISTRATION_PIPELINE_STATUSES,
@@ -42,7 +43,7 @@ import {
 } from "./registration-runtime-probe"
 import { loadRegistrationSubjectTrackFixtureClassDetails } from "./registration-track-fixture-runtime"
 import { startOpsTaskPageSupplementLoad } from "./ops-task-page-supplement"
-import { createOpsTaskPageStatsCache, getOpsTaskPageStatsScope } from "./ops-task-page-stats-cache"
+import { createOpsTaskPageStatsCache, getOpsTaskPageStatsScope, WORD_RETEST_SORT_COLUMNS } from "./ops-task-page-stats-cache"
 
 export type OpsTaskType =
   | "registration"
@@ -804,13 +805,12 @@ export function assertOpsTaskPageFilters(filters: OpsTaskPageFilters) {
     }
   }
   if (filters.taskType === "word_retest") {
-    const wordRetestColumns = new Set<unknown>(["status", "testAt", "expectedRetestAt", "teacher", "class", "student", "textbook", "unit", "note", "total", "cutoff", "score", "result"])
     if (![filters.branch, filters.classId, filters.dateFrom, filters.dateTo, filters.teacherId, filters.tableSortColumn, filters.tableSortDirection].every(nullableString)
       || typeof filters.includeClosed !== "boolean"
       || !["assistant", "teacher"].includes(filters.queue)
       || !validPeriod(filters.period)
       || (filters.period === "custom") !== Boolean(filters.dateFrom && filters.dateTo)
-      || (filters.tableSortColumn !== null && !wordRetestColumns.has(filters.tableSortColumn))) {
+      || (filters.tableSortColumn !== null && !WORD_RETEST_SORT_COLUMNS.has(filters.tableSortColumn))) {
       throw new Error("ops_task_filters_invalid")
     }
   }
@@ -921,35 +921,7 @@ function nullableDate(value: unknown) {
   return trimmed
 }
 
-export function seoulDateTimeInputToIso(value: string) {
-  const normalized = text(value)
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(normalized)) return ""
-  const parsed = new Date(`${normalized}:00+09:00`)
-  return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString()
-}
-
-export function isoToSeoulDateTimeInput(value: string) {
-  const normalized = text(value)
-  if (!normalized) return ""
-  const parsed = new Date(normalized)
-  if (Number.isNaN(parsed.getTime())) return ""
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Seoul",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(parsed)
-  const values = Object.fromEntries(
-    parts
-      .filter((part) => part.type !== "literal")
-      .map((part) => [part.type, part.value]),
-  )
-  if (!values.year || !values.month || !values.day || !values.hour || !values.minute) return ""
-  return `${values.year}-${values.month}-${values.day}T${values.hour}:${values.minute}`
-}
+export { isoToSeoulDateTimeInput, seoulDateTimeInputToIso } from "@/lib/seoul-datetime-input"
 
 function nullableNumber(value: unknown) {
   const trimmed = text(value)

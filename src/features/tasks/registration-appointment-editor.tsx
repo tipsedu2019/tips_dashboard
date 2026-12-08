@@ -800,12 +800,12 @@ export function RegistrationAppointmentEditor({
       <h3 className="text-sm font-semibold">{kind === "level_test" ? "레벨테스트 예약" : "방문상담 예약"}</h3>
 
       {conflict ? (
-        <Alert className="border-amber-300 bg-amber-50 text-amber-950">
+        <Alert className="border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
           <AlertTitle>다른 사용자가 예약을 먼저 변경했습니다</AlertTitle>
-          <AlertDescription className="gap-3 text-amber-950">
+          <AlertDescription className="gap-3 text-amber-950 dark:text-amber-200">
             <p>내 입력은 그대로 보존되어 있습니다.</p>
             {showConflictComparison && conflictComparison ? (
-              <dl className="grid gap-2 rounded-md border border-amber-200 bg-white/70 p-2 text-xs sm:grid-cols-3">
+              <dl className="grid gap-2 rounded-md border border-amber-200 bg-white/70 p-2 text-xs dark:border-amber-800/70 dark:bg-background/60 sm:grid-cols-3">
                 <div>
                   <dt className="font-semibold">예약 일시</dt>
                   <dd>최신 · {toLocalDateTime(conflictComparison.fields.scheduledAt.server) || "없음"}</dd>
@@ -834,7 +834,7 @@ export function RegistrationAppointmentEditor({
       {validationError ? <p role="alert" className="text-xs text-destructive">{validationError}</p> : null}
 
       {refreshPending ? (
-        <Alert className="border-amber-300 bg-amber-50 text-amber-950">
+        <Alert className="border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
           <AlertTitle>저장은 완료됐지만 최신 내용을 불러오지 못했습니다</AlertTitle>
           <AlertDescription className="items-end">
             <Button type="button" size="sm" variant="outline" aria-label={`${eligibleTracks.map((track) => track.subject).join("·") || "과목"} 최신 내용 다시 불러오기`} onClick={() => void retryRefresh()} disabled={saving}>최신 내용 다시 불러오기</Button>
@@ -977,7 +977,7 @@ export function RegistrationAppointmentEditor({
             role="alertdialog"
             aria-labelledby="registration-appointment-confirmation-title"
             tabIndex={-1}
-            className="grid gap-3 rounded-lg border border-blue-200 bg-blue-50 p-4 text-blue-950 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            className="grid gap-3 rounded-lg border border-blue-200 bg-blue-50 p-4 text-blue-950 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-100"
           >
             <h4 id="registration-appointment-confirmation-title" className="font-semibold">예약을 저장할까요?</h4>
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -992,7 +992,7 @@ export function RegistrationAppointmentEditor({
             role="alertdialog"
             aria-labelledby="registration-appointment-cancellation-title"
             tabIndex={-1}
-            className="grid gap-3 rounded-lg border border-red-200 bg-red-50 p-4 text-red-950 outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+            className="grid gap-3 rounded-lg border border-red-200 bg-red-50 p-4 text-red-950 outline-none focus-visible:ring-2 focus-visible:ring-red-500 dark:border-red-800/70 dark:bg-red-950/40 dark:text-red-100"
           >
             <h4 id="registration-appointment-cancellation-title" className="font-semibold">
               {kind === "level_test" ? "레벨테스트 예약을 취소할까요?" : "방문상담 예약을 취소할까요?"}
@@ -1023,7 +1023,7 @@ export function RegistrationAppointmentEditor({
               >
                 <h3 className="text-sm font-semibold">레벨테스트 결과</h3>
                 {trackRefreshPending ? (
-                  <Alert className="border-amber-300 bg-amber-50 text-amber-950 sm:col-span-2">
+                  <Alert className="border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200 sm:col-span-2">
                     <AlertTitle>저장은 완료됐지만 최신 내용을 불러오지 못했습니다</AlertTitle>
                     <AlertDescription className="items-end">
                       <Button type="button" size="sm" variant="outline" aria-label={`${track?.subject || "과목"} 최신 내용 다시 불러오기`} onClick={() => void retryTrackRefresh(activity.trackId)} disabled={Boolean(trackRefreshRetryingId)}>최신 내용 다시 불러오기</Button>

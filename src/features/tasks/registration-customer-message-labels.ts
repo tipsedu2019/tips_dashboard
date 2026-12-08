@@ -14,11 +14,13 @@ export function registrationCustomerMessageStatusLabel(status: RegistrationCusto
   return "발송 처리 중"
 }
 
+const REGISTRATION_MESSAGE_TIMESTAMP_FORMATTER = new Intl.DateTimeFormat("ko-KR", {
+  year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+  hourCycle: "h23", timeZone: "Asia/Seoul",
+})
+
 export function formatRegistrationMessageTimestamp(value: string) {
   const timestamp = Date.parse(value)
   if (!Number.isFinite(timestamp)) return "시간 확인 필요"
-  return new Intl.DateTimeFormat("ko-KR", {
-    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
-    hourCycle: "h23", timeZone: "Asia/Seoul",
-  }).format(new Date(timestamp))
+  return REGISTRATION_MESSAGE_TIMESTAMP_FORMATTER.format(new Date(timestamp))
 }
