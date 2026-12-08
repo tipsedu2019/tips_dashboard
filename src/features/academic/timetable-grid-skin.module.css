@@ -120,6 +120,19 @@
   white-space: nowrap;
 }
 
+.scope :global(.timetable-empty-gap) {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  padding-inline: 10px;
+  border-right: 1px solid var(--tt-grid-border);
+  border-bottom: 1px dashed var(--tt-grid-border-strong);
+  background: var(--tt-grid-surface-muted);
+  color: var(--tt-grid-time-text);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
 .scope :global(.timetable-cell) {
   position: relative;
   overflow: visible;
