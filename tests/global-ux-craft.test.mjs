@@ -112,7 +112,8 @@ test("dark-mode PNG export, skeleton hygiene, mutation lock, and bundle boundari
   ]);
 
   assert.match(exportSource, /classList\.contains\("dark"\)/);
-  assert.match(exportSource, /root\.classList\.remove\("dark"\)/);
+  assert.match(exportSource, /prepareElementForImageExport[\s\S]*root\?\.classList\.remove\("dark"\)/);
+  assert.match(exportSource, /prepareElementForImageExport[\s\S]*root\?\.classList\.add\("dark"\)/);
   assert.doesNotMatch(loadingSource, /animate-pulse/);
   assert.doesNotMatch(sectionCards, /animate-pulse/);
   assert.match(aiAttempt, /from '\.\/ai-agent-request-error'/);

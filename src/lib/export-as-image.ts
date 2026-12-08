@@ -476,14 +476,6 @@ function sanitizeHtml2CanvasDocumentBackground(backgroundColor: string) {
   }
 
   const root = document.documentElement;
-  const normalizedBg = backgroundColor.trim().toLowerCase();
-  const forceLightPaper =
-    (normalizedBg === "#fff" || normalizedBg === "#ffffff" || normalizedBg === "white") &&
-    root.classList.contains("dark");
-  if (forceLightPaper) {
-    root.classList.remove("dark");
-  }
-
   const targets = [root, document.body].filter(Boolean) as HTMLElement[];
   const snapshots = targets.map((node) => ({
     node,
@@ -496,9 +488,6 @@ function sanitizeHtml2CanvasDocumentBackground(backgroundColor: string) {
   });
 
   return () => {
-    if (forceLightPaper) {
-      root.classList.add("dark");
-    }
     snapshots.forEach(({ node, cssText }) => {
       node.style.cssText = cssText;
     });
@@ -509,6 +498,22 @@ function prepareElementForImageExport(element: HTMLElement, options: ResolvedExp
   const originalStyle = element.style.cssText;
   const { width, height, padding, backgroundColor } = getCaptureOptions(options);
   const originalExportingState = element.getAttribute("data-image-exporting");
+  const normalizedBg = backgroundColor.trim().toLowerCase();
+  const isLightPaper =
+    normalizedBg === "#fff" || normalizedBg === "#ffffff" || normalizedBg === "white";
+  const root = typeof document !== "undefined" ? document.documentElement : null;
+  const hadDarkClass = Boolean(isLightPaper && root?.classList.contains("dark"));
+  const originalDataTheme =
+    isLightPaper && root?.getAttribute("data-theme") === "dark"
+      ? root.getAttribute("data-theme")
+      : null;
+
+  if (hadDarkClass) {
+    root?.classList.remove("dark");
+  }
+  if (originalDataTheme) {
+    root?.removeAttribute("data-theme");
+  }
 
   element.setAttribute("data-image-exporting", "true");
   element.style.width = `${width}px`;
@@ -520,6 +525,12 @@ function prepareElementForImageExport(element: HTMLElement, options: ResolvedExp
   element.style.backgroundColor = backgroundColor;
 
   return () => {
+    if (hadDarkClass) {
+      root?.classList.add("dark");
+    }
+    if (originalDataTheme) {
+      root?.setAttribute("data-theme", originalDataTheme);
+    }
     if (originalExportingState == null) {
       element.removeAttribute("data-image-exporting");
     } else {
