@@ -8,7 +8,15 @@ import type { RegistrationSubjectCapability } from "./registration-subject-capab
 import type { RegistrationCustomerMessageClient } from "./registration-customer-message-contract"
 import type { RegistrationObservationClient } from "./registration-observation-service"
 
-export const REGISTRATION_SUBJECT_TRACK_FIXTURE_QUERY_VALUE = "registration-subject-tracks"
+import {
+  REGISTRATION_SUBJECT_TRACK_FIXTURE_QUERY_VALUE,
+  shouldEnableRegistrationSubjectTrackFixture,
+} from "./registration-track-fixture-flag.ts"
+
+export {
+  REGISTRATION_SUBJECT_TRACK_FIXTURE_QUERY_VALUE,
+  shouldEnableRegistrationSubjectTrackFixture,
+}
 export const REGISTRATION_SUBJECT_TRACK_FIXTURE_DEBUG_GLOBAL = "__TIPS_REGISTRATION_SUBJECT_TRACK_FIXTURE_DEBUG__"
 
 export type RegistrationSubjectTrackFixtureObservationClient = RegistrationObservationClient
@@ -189,14 +197,6 @@ function uninstallFixtureDebugBridge() {
   }
   previousDebugGlobalDescriptor = undefined
   debugBridgeInstalled = false
-}
-
-export function shouldEnableRegistrationSubjectTrackFixture(
-  nodeEnv: string | undefined,
-  fixtureValue: string | null | undefined,
-) {
-  return (nodeEnv === "development" || nodeEnv === "test")
-    && fixtureValue === REGISTRATION_SUBJECT_TRACK_FIXTURE_QUERY_VALUE
 }
 
 export function installRegistrationSubjectTrackFixtureRuntime(

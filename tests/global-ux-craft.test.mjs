@@ -167,3 +167,19 @@ test("local pre-push verify:pr script stays wired to free-tier-guardrails.yml wi
   assert.match(verifier, /\.github\/workflows\/free-tier-guardrails\.yml/);
   assert.match(verifier, /verify-free-tier-query-contracts\.mjs/);
 });
+
+test("Wave C: auth-guard uses zero-dep fixture flag, ops-task-workspace lazy-loads heavy subtrees, and public-content supports ETag 304", async () => {
+  const [authGuard, opsWorkspace, contentRoutes] = await Promise.all([
+    readSource("src/components/auth/auth-guard.tsx"),
+    readSource("src/features/tasks/ops-task-workspace.tsx"),
+    readSource("src/features/public-content/server/content-routes.ts"),
+  ]);
+
+  assert.match(authGuard, /from "@\/features\/tasks\/registration-track-fixture-flag"/);
+  assert.doesNotMatch(authGuard, /from "@\/features\/tasks\/registration-track-fixture-runtime"/);
+  assert.match(opsWorkspace, /const TeacherRequestActions = dynamic\(/);
+  assert.match(opsWorkspace, /const ClassScheduleCalendarSurface = dynamic\(/);
+  assert.match(opsWorkspace, /if \(process\.env\.NODE_ENV !== "production"\)/);
+  assert.match(contentRoutes, /clearPublicContentResponseCache/);
+  assert.match(contentRoutes, /status: 304/);
+});
