@@ -302,7 +302,8 @@
   [data-slot="dropdown-menu-sub-content"],
   [data-slot="select-content"],
   [data-slot="popover-content"],
-  [data-slot="tooltip-content"] {
+  [data-slot="tooltip-content"],
+  [data-slot="accordion-content"] {
     animation-duration: 0ms !important;
     animation-delay: 0ms !important;
   }

@@ -1506,7 +1506,7 @@ export function RegistrationApplication({
             ) : null}
           </div>
           {!scheduledAppointmentWindowComplete || !currentEnrollmentWindowComplete ? (
-            <p role="alert" className="text-sm text-amber-700">
+            <p role="alert" className="text-sm text-amber-700 dark:text-amber-300">
               일부 예약 또는 등록 실행 이력이 조회 범위를 넘었습니다. 해당 실행 영역만 잠기며 기본정보와 진행상태는 계속 수정할 수 있습니다.
             </p>
           ) : null}
@@ -1653,7 +1653,7 @@ export function RegistrationApplication({
               )}
 
               {consultationSwitchPending ? (
-                <div role="alertdialog" aria-labelledby="registration-consultation-switch-title" className="grid gap-3 rounded-lg border border-blue-200 bg-blue-50 p-4 text-blue-950">
+                <div role="alertdialog" aria-labelledby="registration-consultation-switch-title" className="grid gap-3 rounded-lg border border-blue-200 bg-blue-50 p-4 text-blue-950 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-100">
                   <h4 id="registration-consultation-switch-title" className="font-semibold">전화상담으로 변경할까요?</h4>
                   <p className="text-sm">기존 방문상담 예약 사실을 취소하고 전화상담 정보를 저장합니다. 알림은 자동으로 전송되지 않습니다.</p>
                   <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -1664,7 +1664,7 @@ export function RegistrationApplication({
               ) : null}
 
               {consultationCancelPending ? (
-                <div role="alertdialog" aria-labelledby="registration-phone-consultation-cancel-title" className="grid gap-3 rounded-lg border border-red-200 bg-red-50 p-4 text-red-950">
+                <div role="alertdialog" aria-labelledby="registration-phone-consultation-cancel-title" className="grid gap-3 rounded-lg border border-red-200 bg-red-50 p-4 text-red-950 dark:border-red-800/70 dark:bg-red-950/40 dark:text-red-100">
                   <h4 id="registration-phone-consultation-cancel-title" className="font-semibold">전화상담을 취소할까요?</h4>
                   <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                     <Button type="button" variant="outline" disabled={!canManageCase || consultationSharedSaving} onClick={() => setConsultationCancelTarget(null)}>돌아가기</Button>

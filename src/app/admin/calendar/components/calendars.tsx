@@ -72,7 +72,7 @@ export function Calendars({ calendars = [], onCalendarToggle }: CalendarsProps) 
                   >
                     <span
                       className={cn(
-                        "flex size-4 shrink-0 items-center justify-center rounded-sm border transition-all",
+                        "flex size-4 shrink-0 items-center justify-center rounded-sm border transition-colors motion-reduce:transition-none",
                         item.visible
                           ? cn("border-transparent text-white", item.color)
                           : "border-border bg-transparent",

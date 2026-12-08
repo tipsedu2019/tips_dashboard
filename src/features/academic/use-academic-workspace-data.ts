@@ -236,6 +236,9 @@ export function useAcademicWorkspaceData(request: AcademicWorkspaceRequest) {
     if (serviceRef.current !== service) throw new Error("stale_actor");
     return detail;
   }, [service]);
+  const refreshVerified = useCallback(async () => {
+    if (!await loadRange()) throw Error("academic_refresh_failed");
+  }, [loadRange]);
   return {
     data, actorScope, displayRequest, successfulRequest: data ? displayRequest : null,
     dataFingerprint: data ? snapshot?.scope || fingerprint : null, dataMatchesCurrentScope,
@@ -246,6 +249,6 @@ export function useAcademicWorkspaceData(request: AcademicWorkspaceRequest) {
     totalCount: snapshot?.totalCount ?? null,
     setPageSizePreference, goToPage, refresh,
     loadCurriculumDetail,
-    refreshVerified: async () => { if (!await loadRange()) throw Error("academic_refresh_failed"); },
+    refreshVerified,
   };
 }

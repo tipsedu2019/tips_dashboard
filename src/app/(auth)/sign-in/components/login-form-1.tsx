@@ -35,7 +35,10 @@ const googleErrors: Record<string, string> = {
 
 const loginFormSchema = z.object({
   loginId: z.string().trim().min(1, "Google 이메일 또는 아이디를 입력해 주세요."),
-  password: z.string().min(6, "비밀번호는 6자 이상 입력해 주세요."),
+  password: z
+    .string()
+    .min(1, "비밀번호를 입력해 주세요.")
+    .min(6, "비밀번호는 6자 이상 입력해 주세요."),
 });
 
 type LoginFormValues = z.infer<typeof loginFormSchema>;
@@ -47,7 +50,9 @@ export function LoginForm1({
   const router = useRouter();
   const searchParams = useSearchParams();
   const { login, authError, user, loading } = useAuth();
-  const redirectTarget = getAuthReturnPath(searchParams.get("next"));
+  const rawNext = searchParams.get("next");
+  const redirectTarget = getAuthReturnPath(rawNext);
+  const nextQuery = rawNext ? `?next=${encodeURIComponent(rawNext)}` : "";
   const didRegister = searchParams.get("registered") === "1";
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -197,8 +202,8 @@ export function LoginForm1({
         </form>
       </Form>
       <div className={styles.actions}>
-        <Button asChild variant="link"><Link href="/forgot-password">비밀번호 찾기</Link></Button>
-        <Button asChild variant="link"><Link href="/sign-up">회원가입</Link></Button>
+        <Button asChild variant="link" className="min-h-11 sm:min-h-9"><Link href={`/forgot-password${nextQuery}`}>비밀번호 찾기</Link></Button>
+        <Button asChild variant="link" className="min-h-11 sm:min-h-9"><Link href={`/sign-up${nextQuery}`}>회원가입</Link></Button>
       </div>
     </div>
   );

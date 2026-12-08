@@ -79,3 +79,46 @@ test("shared alert and login form grid wrap long unbroken tokens cleanly on 390p
   assert.match(alertSource, /data-slot="alert-description"[\s\S]*?min-w-0[\s\S]*?\[overflow-wrap:anywhere\]/);
   assert.match(loginCss, /\.controls,\s*\.form\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/);
 });
+
+test("form controls avoid dangling aria-describedby and auth pages use TipsLoginShell with 44px mobile targets", async () => {
+  const [formSource, forgotPage, forgotForm, signInForm, authBrand] = await Promise.all([
+    readSource("src/components/ui/form.tsx"),
+    readSource("src/app/(auth)/forgot-password/page.tsx"),
+    readSource("src/app/(auth)/forgot-password/components/forgot-password-form-1.tsx"),
+    readSource("src/app/(auth)/sign-in/components/login-form-1.tsx"),
+    readSource("src/components/auth/auth-brand-link.tsx"),
+  ]);
+
+  assert.match(formSource, /hasDescription \? formDescriptionId : null/);
+  assert.match(formSource, /aria-describedby=\{describedBy \|\| undefined\}/);
+  assert.match(forgotPage, /title:\s*"비밀번호 재설정 \| TIPS Dashboard"/);
+  assert.match(forgotPage, /<TipsLoginShell/);
+  assert.match(forgotForm, /noValidate/);
+  assert.match(forgotForm, /min-h-12/);
+  assert.match(signInForm, /비밀번호를 입력해 주세요\./);
+  assert.match(signInForm, /min-h-11 sm:min-h-9/);
+  assert.match(authBrand, /dark:invert/);
+});
+
+test("dark-mode PNG export, skeleton hygiene, mutation lock, and bundle boundaries remain intact", async () => {
+  const [exportSource, loadingSource, sectionCards, aiAttempt, makeupWorkspace, timetableWorkspace, opsWorkspace] = await Promise.all([
+    readSource("src/lib/export-as-image.ts"),
+    readSource("src/app/loading.tsx"),
+    readSource("src/app/admin/dashboard/components/section-cards.tsx"),
+    readSource("src/features/ai-agent/ai-agent-request-attempt.ts"),
+    readSource("src/features/makeup-requests/makeup-request-workspace.tsx"),
+    readSource("src/features/academic/timetable-workspace.tsx"),
+    readSource("src/features/tasks/ops-task-workspace.tsx"),
+  ]);
+
+  assert.match(exportSource, /classList\.contains\("dark"\)/);
+  assert.match(exportSource, /root\.classList\.remove\("dark"\)/);
+  assert.doesNotMatch(loadingSource, /animate-pulse/);
+  assert.doesNotMatch(sectionCards, /animate-pulse/);
+  assert.match(aiAttempt, /from '\.\/ai-agent-request-error'/);
+  assert.doesNotMatch(aiAttempt, /from '\.\/ai-agent-request-service'/);
+  assert.doesNotMatch(makeupWorkspace, /from "@\/features\/tasks\/ops-task-service"/);
+  assert.doesNotMatch(timetableWorkspace, /^import\s+\{[^}]*clearRegistrationTrackServiceCaches[^}]*\}\s+from\s+['"]@\/features\/tasks\/registration-track-service['"]/m);
+  assert.match(opsWorkspace, /const mutationLockRef = useRef<Set<string>>\(new Set\(\)\)/);
+  assert.match(opsWorkspace, /runWithMutationLock\("form"/);
+});

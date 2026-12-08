@@ -1473,13 +1473,25 @@ function buildLessonDesignSnapshot(
   };
 }
 
+function getSafeScrollBehavior(preferred: ScrollBehavior = "smooth"): ScrollBehavior {
+  if (
+    preferred === "smooth" &&
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  ) {
+    return "auto";
+  }
+  return preferred;
+}
+
 function scrollLessonDesignSection(sectionId: string) {
   if (typeof document === "undefined" || !sectionId) {
     return;
   }
 
   document.getElementById(sectionId)?.scrollIntoView({
-    behavior: "smooth",
+    behavior: getSafeScrollBehavior("smooth"),
     block: "start",
     inline: "nearest",
   });
@@ -1505,7 +1517,7 @@ function scrollLessonDesignSelectedSessionEditor() {
     document.getElementById(LESSON_DESIGN_SELECTED_SESSION_EDITOR_ID) ||
     document.getElementById(LESSON_DESIGN_SECTION_IDS.periods);
   target?.scrollIntoView({
-    behavior: "smooth",
+    behavior: getSafeScrollBehavior("smooth"),
     block: "start",
     inline: "nearest",
   });
@@ -1581,7 +1593,7 @@ function scrollElementInsideContainerToCenter(
 
 function scrollLessonDesignPeriodSession(
   sessionId: string,
-  { behavior = "smooth" }: { behavior?: ScrollBehavior } = {},
+  { behavior = getSafeScrollBehavior("smooth") }: { behavior?: ScrollBehavior } = {},
 ) {
   if (typeof document === "undefined") {
     return;
@@ -1752,7 +1764,7 @@ function scrollLessonDesignSessionPair(sessionId: string) {
   scrollLessonDesignPeriodSession(sessionId);
   if (calendarTarget) {
     calendarTarget.scrollIntoView({
-      behavior: "smooth",
+      behavior: getSafeScrollBehavior("smooth"),
       block: "center",
       inline: "nearest",
     });

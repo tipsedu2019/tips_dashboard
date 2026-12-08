@@ -7,7 +7,7 @@ import { ScrollableDialogContent } from "@/components/ui/form-dialog"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { DataTablePagination } from "@/components/data-table/data-table-pagination"
-import { isoToSeoulDateTimeInput } from "@/features/tasks/ops-task-service"
+import { isoToSeoulDateTimeInput } from "@/lib/seoul-datetime-input"
 import { TeacherRequestFields, blankRequestInput, type TeacherRequestFieldProps } from "./teacher-request-fields"
 import { useRequestNavigation } from "./use-request-navigation"
 import { actionLabels, domainLabels, failureCode, isDefinitiveRequestFailure, mutateOwnRequest, readOwnRequest, readOwnRequests, readRequestReferences, requestFailureMessage, requestStatusLabel,

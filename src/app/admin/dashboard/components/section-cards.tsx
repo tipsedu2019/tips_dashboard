@@ -22,6 +22,7 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Skeleton } from "@/components/ui/skeleton"
 import {
   type DashboardConflictRow,
   type DashboardConflictType,
@@ -477,7 +478,7 @@ function DashboardHeader({
 }) {
   const isDisconnected = !metrics.isLoading && (metrics.error || !metrics.isConnected)
   const statusBadge = isDisconnected ? (
-    <Badge variant="outline" className="border-amber-200 bg-amber-50 text-amber-700">
+    <Badge variant="outline" className="border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
       <AlertTriangle className="size-3.5" />
       연결 확인
     </Badge>
@@ -594,31 +595,31 @@ function DashboardLoadingState() {
             )}
           >
             <div className="flex items-center justify-between gap-3">
-              <div className="h-4 w-14 animate-pulse rounded bg-muted" />
-              <div className="h-4 w-20 animate-pulse rounded bg-muted" />
+              <Skeleton className="h-4 w-14" />
+              <Skeleton className="h-4 w-20" />
             </div>
-            <div className="mt-4 h-8 w-20 animate-pulse rounded bg-muted" />
+            <Skeleton className="mt-4 h-8 w-20" />
           </div>
         ))}
       </section>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.45fr)_minmax(20rem,0.85fr)]">
         <div className="min-h-[24rem] rounded-xl border bg-card p-5 shadow-xs">
-          <div className="h-5 w-36 animate-pulse rounded bg-muted" />
+          <Skeleton className="h-5 w-36" />
           <div className="mt-8 grid gap-5">
             {Array.from({ length: 5 }).map((_, index) => (
               <div key={index} className="grid grid-cols-[5rem_minmax(0,1fr)_3rem] items-center gap-3">
-                <div className="h-4 animate-pulse rounded bg-muted" />
-                <div className="h-2 animate-pulse rounded-full bg-muted" />
-                <div className="h-4 animate-pulse rounded bg-muted" />
+                <Skeleton className="h-4" />
+                <Skeleton className="h-2 rounded-full" />
+                <Skeleton className="h-4" />
               </div>
             ))}
           </div>
         </div>
         <div className="min-h-[24rem] rounded-xl border bg-card p-5 shadow-xs">
-          <div className="h-5 w-24 animate-pulse rounded bg-muted" />
+          <Skeleton className="h-5 w-24" />
           <div className="mt-8 grid gap-4">
             {Array.from({ length: 6 }).map((_, index) => (
-              <div key={index} className="h-10 animate-pulse rounded-lg bg-muted" />
+              <Skeleton key={index} className="h-10 rounded-lg" />
             ))}
           </div>
         </div>

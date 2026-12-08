@@ -29,6 +29,14 @@ type ResolvedExportOptions = ReturnType<typeof getCaptureOptions>;
 const HTML2CANVAS_SAFE_FONT_FAMILY =
   '"Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", Pretendard, "Pretendard Variable", system-ui, sans-serif';
 
+function isDocumentDarkTheme() {
+  if (typeof document === "undefined") return false;
+  return (
+    document.documentElement.classList.contains("dark") ||
+    document.documentElement.getAttribute("data-theme") === "dark"
+  );
+}
+
 function getCaptureOptions(options: ExportOptions = {}) {
   const preset = options.preset ? EXPORT_PRESETS[options.preset] : undefined;
 
@@ -40,9 +48,7 @@ function getCaptureOptions(options: ExportOptions = {}) {
     backgroundColor:
       options.backgroundColor ??
       preset?.backgroundColor ??
-      (document.documentElement.getAttribute("data-theme") === "dark"
-        ? "#111712"
-        : "#f6f7f3"),
+      (isDocumentDarkTheme() ? "#111712" : "#f6f7f3"),
   };
 }
 
@@ -469,7 +475,16 @@ function sanitizeHtml2CanvasDocumentBackground(backgroundColor: string) {
     return () => {};
   }
 
-  const targets = [document.documentElement, document.body].filter(Boolean) as HTMLElement[];
+  const root = document.documentElement;
+  const normalizedBg = backgroundColor.trim().toLowerCase();
+  const forceLightPaper =
+    (normalizedBg === "#fff" || normalizedBg === "#ffffff" || normalizedBg === "white") &&
+    root.classList.contains("dark");
+  if (forceLightPaper) {
+    root.classList.remove("dark");
+  }
+
+  const targets = [root, document.body].filter(Boolean) as HTMLElement[];
   const snapshots = targets.map((node) => ({
     node,
     cssText: node.style.cssText,
@@ -481,6 +496,9 @@ function sanitizeHtml2CanvasDocumentBackground(backgroundColor: string) {
   });
 
   return () => {
+    if (forceLightPaper) {
+      root.classList.add("dark");
+    }
     snapshots.forEach(({ node, cssText }) => {
       node.style.cssText = cssText;
     });
