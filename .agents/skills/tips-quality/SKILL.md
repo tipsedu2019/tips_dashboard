@@ -22,12 +22,15 @@ Use the smallest relevant route below. User instructions and `AGENTS.md` remain 
 - For accessibility or UX review, use the official Vercel Web Interface Guidelines source pinned in [quality-sources.md](../../../docs/agents/quality-sources.md).
 - The separate official Vercel `design.md` applies to Vercel-authored reports and proposals. Reuse its evaluation and feedback-routing method only; do not apply its logo, Geist, stylesheet, or brand system to TIPS.
 - Verify the affected route at representative desktop and 390px mobile widths. Check the relevant keyboard, focus, loading, empty, error, dense-data, and long-content states.
+- Apply interaction and visual craft discipline: use GPU-compositor-only motion (`transform`, `translate`, `opacity` — never animate `margin`, `top`, or `width`), gate smooth scrolling and decorative motion with `@media (prefers-reduced-motion: no-preference)`, preserve sticky-header `scroll-padding-top`, contain scroll chaining on overlays and table scrollports (`overscroll-behavior: contain`), enforce `tabular-nums` for tables/counts/pagination and `text-wrap: balance` + Korean `word-break: keep-all` for headings, and reject AI-slop decorative gradients or redundant KPI banners.
+- Use a binary **PASS/FAIL** visual and interaction gate on representative 1440px desktop and 390px mobile viewports (0 console errors, 0 horizontal overflow, WCAG AA ≥ 4.5:1 contrast, focus restoration, reduced-motion honored, no scroll chaining) instead of vague subjective ratings.
 - Run the applicable tests from the `Verify shared dashboard design contracts` CI step. For visual changes, also compare screenshots under matching conditions; these tests protect selected contracts, not every visual decision.
 
 ## React performance work
 
 - Establish a reproducible symptom and measurement first. Do not refactor only because a generic rule sounds faster.
 - When available, use `vercel:react-best-practices`; otherwise read the revisioned canonical source in [quality-sources.md](../../../docs/agents/quality-sources.md).
+- Apply the **Simplicity Criterion**: deleting complexity for equal or better measured metrics is always a win; reject marginal gains that add brittle complexity or visual regressions, and lock every resolved UX/performance defect with an automated regression contract test.
 - Re-measure under the same conditions and report the observed tradeoff. Preserve auth, role, data, and interaction behavior.
 
 ## Supabase and Postgres work
