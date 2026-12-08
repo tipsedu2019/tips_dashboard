@@ -39,7 +39,11 @@ export function RegistrationSaveButton({
     <Button
       {...buttonProps}
       size={size}
-      className={cn("min-w-28 shrink-0", className)}
+      className={cn(
+        "min-w-24 shrink-0",
+        presentation.emphasis !== "primary" && "border-border/60 bg-muted/35 text-muted-foreground shadow-none",
+        className,
+      )}
       aria-busy={saving || undefined}
       variant={presentation.emphasis === "primary" ? "default" : "outline"}
       disabled={presentation.disabled}

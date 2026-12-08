@@ -830,6 +830,7 @@ export function RegistrationWaitingDetailsEditor({
             />
             {waitingKind === "current_class" ? <SubjectClassSelect subject={track.subject} value={classId} onChange={setClassId} classOptions={classOptions} disabled={saving} /> : null}
           </div>
+          <div className="border-t border-border/60 pt-3">
           <div className="flex flex-wrap justify-end gap-2">
             <RegistrationSaveButton
               type="button"
@@ -857,12 +858,13 @@ export function RegistrationWaitingDetailsEditor({
               size="form"
               variant="outline"
               disabled={customerMessageBlocked}
+              title={customerMessageBlocked ? "대기 정보를 저장한 뒤 알림톡을 보낼 수 있습니다." : undefined}
               onClick={() => onOpenCustomerMessage?.({ messageKind: "waiting_notice", sourceId: track.id })}
             >
               대기 안내 알림톡
             </Button>
           </div>
-          {customerMessageBlocked ? <p className="text-right text-xs text-muted-foreground">대기 정보를 저장한 뒤 알림톡을 보낼 수 있습니다.</p> : null}
+          </div>
         </>
       ) : !refreshPending ? <p className="text-sm text-muted-foreground">관리 권한이 있는 사용자만 대기 정보를 저장할 수 있습니다.</p> : null}
       {validationError ? <p role="alert" className="text-xs text-destructive">{validationError}</p> : null}
@@ -1182,21 +1184,34 @@ export function RegistrationConsultationOutcomeEditor({
         </Alert>
       ) : (
         <>
-          <fieldset className="grid gap-2">
-            <legend className="text-sm font-medium">상담 결과</legend>
+          <fieldset className="grid gap-1.5">
+            <legend className="mb-1.5 text-xs font-medium text-muted-foreground">상담 결과</legend>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
               {CONSULTATION_OUTCOME_OPTIONS.map((option) => (
-                <Button key={option.value} type="button" aria-label={`${subject} 상담 결과 ${option.label}`} variant={outcome === option.value ? "default" : "outline"} aria-pressed={outcome === option.value} disabled={saving || !saveState.editable} onClick={() => setOutcome(option.value)}>{option.label}</Button>
+                <Button
+                  key={option.value}
+                  type="button"
+                  aria-label={`${subject} 상담 결과 ${option.label}`}
+                  variant={outcome === option.value ? "default" : "outline"}
+                  className={outcome === option.value
+                    ? "h-9 border border-primary/40 bg-primary/10 font-semibold text-primary shadow-none hover:bg-primary/15 dark:border-primary/50 dark:bg-primary/15 dark:text-primary"
+                    : "h-9 border-border/80 bg-background text-muted-foreground hover:bg-muted/50 hover:text-foreground"}
+                  aria-pressed={outcome === option.value}
+                  disabled={saving || !saveState.editable}
+                  onClick={() => setOutcome(option.value)}
+                >
+                  {option.label}
+                </Button>
               ))}
             </div>
           </fieldset>
-          <div className="grid gap-2">
+          <div className="grid gap-1.5">
             <Label htmlFor={`${subject}-consultation-note`}>상담 내용</Label>
             <Textarea
               id={`${subject}-consultation-note`}
               value={note}
               onChange={(event) => setNote(event.target.value)}
-              placeholder="상담에서 확인한 내용과 다음 조치를 기록하세요."
+              placeholder="상담 내용"
               rows={6}
               disabled={saving || !saveState.editable}
             />

@@ -48,7 +48,11 @@ export function RegistrationApplicationSubjectTabs({
   }
 
   return (
-    <div role="tablist" aria-label="과목별 등록 진행" className={`grid ${mobileGridClass} border-b border-border/70 sm:flex sm:min-w-0 sm:gap-5`}>
+    <div
+      role="tablist"
+      aria-label="과목별 등록 진행"
+      className={`grid ${mobileGridClass} gap-1 rounded-lg border border-border/75 bg-muted/55 p-1 sm:inline-flex sm:max-w-full sm:items-center`}
+    >
       {tracks.map((track) => {
         const selected = track.id === value
         return (
@@ -63,15 +67,17 @@ export function RegistrationApplicationSubjectTabs({
             aria-controls={panelIdsByTrackId[track.id]?.join(" ")}
             data-registration-view-key={track.viewKey}
             tabIndex={selected ? 0 : -1}
-            className={`h-auto min-w-0 justify-center gap-2 rounded-none border-b-2 px-2 py-2.5 shadow-none sm:min-w-fit sm:flex-none sm:justify-start sm:px-1 ${selected
-              ? "border-primary text-foreground hover:bg-transparent"
-              : "border-transparent text-muted-foreground hover:border-border hover:bg-transparent hover:text-foreground"
+            className={`h-auto min-h-[var(--touch-target-height)] min-w-0 justify-center gap-1.5 rounded-md border px-3 py-1.5 shadow-none transition-colors sm:min-h-[30px] sm:min-w-fit sm:flex-none sm:justify-start ${selected
+              ? "border-primary/35 bg-background text-foreground shadow-2xs hover:bg-background"
+              : "border-transparent text-muted-foreground hover:bg-background/60 hover:text-foreground"
             }`}
             onKeyDown={(event) => handleSubjectTabKeyDown(event, track.id)}
             onClick={() => onValueChange(track.id)}
           >
-            <span className="font-semibold">{track.subject}</span>
-            <span className="hidden sm:inline max-w-40 truncate text-xs font-normal text-muted-foreground">{track.statusLabel}</span>
+            <span className="text-sm font-semibold">{track.subject}</span>
+            <span className={`hidden sm:inline max-w-36 truncate text-xs ${selected ? "font-medium text-primary" : "font-normal text-muted-foreground"}`}>
+              {track.statusLabel}
+            </span>
           </Button>
         )
       })}

@@ -899,10 +899,11 @@ export function RegistrationApplication({
                 : "",
     }]),
   ) as typeof sectionStates
-  const splitPlacementState = (collectionComplete = true) => {
+  const activeWorkflowStatus = activeTrack?.workflowStatus
+  const splitPlacementState = (current: boolean, collectionComplete = true) => {
     const editable = canManageCase && collectionComplete
     return {
-      current: true,
+      current,
       editable,
       upcoming: false,
       lockReason: !canManageCase
@@ -912,8 +913,17 @@ export function RegistrationApplication({
           : "현재 등록 실행 이력이 조회 범위를 넘어 이 영역만 잠겼습니다",
     }
   }
-  const waitingState = splitPlacementState()
-  const registrationState = splitPlacementState(currentEnrollmentWindowComplete)
+  const waitingState = splitPlacementState(
+    Boolean(activeWorkflowStatus?.startsWith("waiting_") || (!activeWorkflowStatus && activeTrack?.status === "waiting")),
+  )
+  const registrationState = splitPlacementState(
+    Boolean(
+      activeWorkflowStatus === "enrollment_requested"
+      || activeWorkflowStatus === "not_registered"
+      || (!activeWorkflowStatus && (activeTrack?.status === "enrollment_decided" || activeTrack?.status === "not_registered")),
+    ),
+    currentEnrollmentWindowComplete,
+  )
   const focusedContext = trackContexts.find((context) => context.track.id === activeTrackId) || null
   const workflowStatusOptions = activeTrack
     ? getRegistrationWorkflowStatusOptions({
@@ -1474,8 +1484,8 @@ export function RegistrationApplication({
         <RegistrationApplicationHistoryAction detail={genericDetail} profiles={profiles} />
       </>}
       subjectNavigation={(
-        <div className="grid gap-3">
-          <div className="grid min-w-0 gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
+        <div className="grid gap-2.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
             <RegistrationApplicationSubjectTabs
               tracks={orderedTracks.map((track) => ({
                 id: track.id,
@@ -1488,21 +1498,24 @@ export function RegistrationApplication({
               onValueChange={handleSubjectTabChange}
             />
             {activeTrack ? (
-              <div data-registration-workflow-status="" className="flex min-w-0 items-center gap-2">
-                <span className="shrink-0 text-xs font-medium text-muted-foreground">진행상태</span>
-                <RegistrationSelect
-                  aria-label={`${activeTrack.subject} 진행상태`}
-                  value={activeTrack.workflowStatus}
-                  disabled={!canManageCase || workflowStatusSaving || workflowStatusOptions.length === 0}
-                  onValueChange={(value) => void changeWorkflowStatus(value)}
-                  placeholder="진행상태 선택"
-                  className="w-full data-[size=default]:h-11 sm:w-48 sm:data-[size=default]:h-9"
-                  options={[
-                    { value: activeTrack.workflowStatus, label: REGISTRATION_WORKFLOW_STATUS_LABELS[activeTrack.workflowStatus] },
-                    ...workflowStatusOptions.filter((option) => option.value !== activeTrack.workflowStatus),
-                  ]}
-                />
-              </div>
+              <>
+                <span aria-hidden="true" className="hidden h-5 w-px bg-border/80 sm:block" />
+                <div data-registration-workflow-status="" className="flex min-w-0 flex-1 items-center gap-2 sm:flex-none">
+                  <span className="shrink-0 text-xs font-medium text-muted-foreground">진행상태</span>
+                  <RegistrationSelect
+                    aria-label={`${activeTrack.subject} 진행상태`}
+                    value={activeTrack.workflowStatus}
+                    disabled={!canManageCase || workflowStatusSaving || workflowStatusOptions.length === 0}
+                    onValueChange={(value) => void changeWorkflowStatus(value)}
+                    placeholder="진행상태 선택"
+                    className="w-full data-[size=default]:h-11 sm:w-44 sm:data-[size=default]:h-9"
+                    options={[
+                      { value: activeTrack.workflowStatus, label: REGISTRATION_WORKFLOW_STATUS_LABELS[activeTrack.workflowStatus] },
+                      ...workflowStatusOptions.filter((option) => option.value !== activeTrack.workflowStatus),
+                    ]}
+                  />
+                </div>
+              </>
             ) : null}
           </div>
           {!scheduledAppointmentWindowComplete || !currentEnrollmentWindowComplete ? (
@@ -1514,6 +1527,7 @@ export function RegistrationApplication({
       )}
       progress={activeGenericTrack ? (
         <RegistrationApplicationProgressStepper
+          subjectLabel={activeTrack?.subject}
           steps={getRegistrationApplicationProgress(activeGenericTrack.status, activeGenericTrack.waitingKind, activeGenericTrack.workflowStatus)}
         />
       ) : null}
@@ -1574,13 +1588,15 @@ export function RegistrationApplication({
           {activeGenericTrack && activeConsultationMode ? (
             <div className="grid gap-4">
               <fieldset className="m-0 grid min-w-0 gap-1.5 border-0 p-0">
-                <legend className="text-sm font-medium">상담 방식</legend>
+                <legend className="mb-1.5 text-xs font-medium text-muted-foreground">상담 방식</legend>
                 <div role="group" aria-label={`${activeGenericTrack.subject} 상담 방식`} className="grid grid-cols-2 gap-2">
                   <Button
                     type="button"
                     aria-pressed={activeConsultationMode.mode === "phone"}
                     variant={activeConsultationMode.mode === "phone" ? "default" : "outline"}
-                    className="h-10"
+                    className={activeConsultationMode.mode === "phone"
+                      ? "h-9 border border-primary/40 bg-primary/10 font-semibold text-primary shadow-none hover:bg-primary/15 dark:border-primary/50 dark:bg-primary/15 dark:text-primary"
+                      : "h-9 border-border/80 bg-background text-muted-foreground hover:bg-muted/50 hover:text-foreground"}
                     onClick={() => selectConsultationMode("phone")}
                     disabled={!canManageAppointments || consultationSharedSaving}
                   >전화상담</Button>
@@ -1588,7 +1604,9 @@ export function RegistrationApplication({
                     type="button"
                     aria-pressed={activeConsultationMode.mode === "visit"}
                     variant={activeConsultationMode.mode === "visit" ? "default" : "outline"}
-                    className="h-10"
+                    className={activeConsultationMode.mode === "visit"
+                      ? "h-9 border border-primary/40 bg-primary/10 font-semibold text-primary shadow-none hover:bg-primary/15 dark:border-primary/50 dark:bg-primary/15 dark:text-primary"
+                      : "h-9 border-border/80 bg-background text-muted-foreground hover:bg-muted/50 hover:text-foreground"}
                     onClick={() => selectConsultationMode("visit")}
                     disabled={!canManageAppointments || consultationSharedSaving}
                   >방문상담</Button>

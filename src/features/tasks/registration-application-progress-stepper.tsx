@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react"
 
-import { ArrowRight, Check, Circle, CircleDot, Minus, X } from "lucide-react"
+import { Check, ChevronRight, Circle, CircleDot, Minus, X } from "lucide-react"
 
 import type {
   RegistrationApplicationProgressState,
@@ -12,45 +12,53 @@ import type {
 const PROGRESS_STATE_PRESENTATION = {
   reached: {
     label: "지남",
-    Icon: ArrowRight,
-    className: "border-transparent bg-muted/55 text-muted-foreground hover:bg-muted",
+    Icon: Check,
+    iconClassName: "text-primary",
+    className: "border-border/75 bg-secondary/65 text-foreground hover:bg-secondary",
   },
   current: {
     label: "현재",
     Icon: CircleDot,
-    className: "border-primary/45 bg-primary/10 text-primary shadow-2xs",
+    iconClassName: "text-primary",
+    className: "border-primary/50 bg-primary/10 text-primary font-semibold ring-1 ring-primary/20 shadow-2xs",
   },
   upcoming: {
     label: "예정",
     Icon: Circle,
-    className: "border-transparent bg-muted/45 text-muted-foreground hover:bg-muted",
+    iconClassName: "text-muted-foreground/60",
+    className: "border-transparent bg-transparent text-muted-foreground hover:border-border/70 hover:bg-muted/45 hover:text-foreground",
   },
   complete: {
     label: "완료",
     Icon: Check,
-    className: "border-primary/25 bg-primary/5 text-primary hover:bg-primary/10",
+    iconClassName: "text-primary",
+    className: "border-primary/35 bg-primary/10 text-primary font-semibold hover:bg-primary/15",
   },
   terminal: {
     label: "종료",
     Icon: X,
-    className: "border-destructive/35 bg-destructive/10 text-destructive",
+    iconClassName: "text-destructive",
+    className: "border-destructive/35 bg-destructive/10 text-destructive font-semibold",
   },
   skipped: {
     label: "건너뜀",
     Icon: Minus,
-    className: "border-transparent bg-muted/35 text-muted-foreground",
+    iconClassName: "text-muted-foreground/45",
+    className: "border-transparent bg-transparent text-muted-foreground/50 hover:bg-muted/35",
   },
 } as const satisfies Record<
   RegistrationApplicationProgressState,
-  { label: string; Icon: typeof Circle; className: string }
+  { label: string; Icon: typeof Circle; iconClassName: string; className: string }
 >
 
 export function RegistrationApplicationProgressStepper({
   steps,
   enabledKeys,
+  subjectLabel,
 }: {
   steps: readonly RegistrationApplicationProgressStep[]
   enabledKeys?: readonly RegistrationApplicationProgressStep["key"][]
+  subjectLabel?: string
 }) {
   const listRef = useRef<HTMLOListElement>(null)
   const currentKey = steps.find((step) => step.state === "current" || step.state === "terminal")?.key
@@ -73,34 +81,44 @@ export function RegistrationApplicationProgressStepper({
   }
 
   return (
-    <ol ref={listRef} aria-label="과목별 등록 진행 상황" className="tips-scroll-strip flex min-w-0 gap-1.5 overflow-x-auto pb-0.5">
-      {steps.map((step) => {
-        const presentation = PROGRESS_STATE_PRESENTATION[step.state]
-        const Icon = presentation.Icon
-        const isActive = step.state === "current" || step.state === "terminal"
-        const enabled = !enabledKeys || enabledKeys.includes(step.key)
+    <div className="flex min-w-0 items-center gap-2">
+      {subjectLabel ? (
+        <span className="shrink-0 rounded-md bg-muted/75 px-2 py-1 text-[11px] font-semibold tracking-tight text-muted-foreground">
+          {subjectLabel}
+        </span>
+      ) : null}
+      <ol ref={listRef} aria-label="과목별 등록 진행 상황" className="tips-scroll-strip flex min-w-0 flex-1 items-center gap-1 overflow-x-auto pb-0.5">
+        {steps.map((step, index) => {
+          const presentation = PROGRESS_STATE_PRESENTATION[step.state]
+          const Icon = presentation.Icon
+          const isActive = step.state === "current" || step.state === "terminal"
+          const enabled = !enabledKeys || enabledKeys.includes(step.key)
 
-        return (
-          <li
-            key={step.key}
-            data-registration-progress-state={step.state}
-            aria-current={isActive ? "step" : undefined}
-            className={`min-w-fit shrink-0 rounded-md border ${presentation.className}`}
-          >
-            <button
-              type="button"
-              aria-label={enabled ? `${step.label} 섹션으로 이동` : `${step.label}: 저장 후 사용 가능`}
-              aria-controls={`registration-application-${step.key}`}
-              className="flex min-h-[var(--touch-target-height)] w-full items-center gap-1.5 rounded-md px-2.5 py-2 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-[var(--control-height)]"
-              disabled={!enabled}
-              onClick={enabled ? () => moveToSection(step.key) : undefined}
+          return (
+            <li
+              key={step.key}
+              data-registration-progress-state={step.state}
+              aria-current={isActive ? "step" : undefined}
+              className="flex min-w-fit shrink-0 items-center gap-1"
             >
-              <Icon aria-hidden="true" className="size-4 shrink-0" />
-              <span className="block min-w-0 truncate text-sm font-medium">{step.label}</span>
-            </button>
-          </li>
-        )
-      })}
-    </ol>
+              {index > 0 ? (
+                <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-border" />
+              ) : null}
+              <button
+                type="button"
+                aria-label={enabled ? `${step.label} 섹션으로 이동` : `${step.label}: 저장 후 사용 가능`}
+                aria-controls={`registration-application-${step.key}`}
+                className={`flex min-h-[var(--touch-target-height)] items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-left transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-[32px] ${presentation.className}`}
+                disabled={!enabled}
+                onClick={enabled ? () => moveToSection(step.key) : undefined}
+              >
+                <Icon aria-hidden="true" className={`size-3.5 shrink-0 ${presentation.iconClassName}`} />
+                <span className="block min-w-0 truncate text-xs font-medium">{step.label}</span>
+              </button>
+            </li>
+          )
+        })}
+      </ol>
+    </div>
   )
 }

@@ -766,7 +766,7 @@ export function RegistrationObservationEditor({
               classes={classOptions}
               disabled={saving || mutationCommitted}
               invalid={validationAttempted && !classId}
-              describedBy={!classId ? `registration-observation-class-error-${trackId}` : undefined}
+              describedBy={validationAttempted && !classId ? `registration-observation-class-error-${trackId}` : undefined}
               onValueChange={(value) => {
                 setClassId(value)
                 setSessionId("")
@@ -774,7 +774,7 @@ export function RegistrationObservationEditor({
                 setMutationError("")
               }}
             />
-            {!classId ? <p id={`registration-observation-class-error-${trackId}`} className="text-xs text-destructive">청강할 반을 선택하세요.</p> : null}
+            {validationAttempted && !classId ? <p id={`registration-observation-class-error-${trackId}`} className="text-xs text-destructive">청강할 반을 선택하세요.</p> : null}
           </div>
 
           {classId ? (
@@ -813,7 +813,7 @@ export function RegistrationObservationEditor({
             </dl>
           ) : null}
 
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap justify-end gap-2 border-t border-border/60 pt-3">
             <Button size="form" ref={saveDialogTriggerRef} type="button" onClick={openSaveConfirmation} disabled={saving || mutationCommitted || !bookingDirty || sessionsLoading}>{bookingDirty ? "청강 예약 저장" : "저장됨"}</Button>
             {onOpenCustomerMessage ? (
               <Button
@@ -821,6 +821,7 @@ export function RegistrationObservationEditor({
                 size="form"
                 variant="outline"
                 disabled={saving || !customerMessageTarget}
+                title={!customerMessageTarget ? "청강 예약을 저장한 뒤 알림톡을 보낼 수 있습니다." : undefined}
                 onClick={() => {
                   if (customerMessageTarget) onOpenCustomerMessage(customerMessageTarget)
                 }}
@@ -830,7 +831,6 @@ export function RegistrationObservationEditor({
             ) : null}
             {current?.appointmentStatus === "scheduled" ? <Button type="button" size="form" variant="outline" onClick={() => void cancelBooking()} disabled={saving || mutationCommitted}>예약 취소</Button> : null}
           </div>
-          {onOpenCustomerMessage && !customerMessageTarget ? <p className="text-xs text-muted-foreground">청강 예약을 저장한 뒤 알림톡을 보낼 수 있습니다.</p> : null}
         </div>
       ) : null}
 

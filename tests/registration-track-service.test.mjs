@@ -5754,3 +5754,102 @@ test("registration catalogs fail an unsettled first read at 15s and long continu
     assert.equal(fresh.classes.length, 1);
   }
 });
+
+test("loadCaseDetail decodes registration_fact_saved and flat common/subject audit events without leaking PII", async () => {
+  const { createRegistrationTrackService } = await loadFactory();
+  const harness = createClient({
+    queryHandler(query) {
+      const base = detailRows(query.table);
+      if (query.table !== "ops_task_events") return base;
+      return {
+        data: [
+          {
+            id: "ev-fact-appt",
+            task_id: "task-1",
+            actor_id: "staff-1",
+            event_type: "registration_fact_saved",
+            field_name: "registration_fact",
+            before_value: null,
+            after_value: JSON.stringify({
+              version: 1,
+              factType: "appointment_details",
+              trackId: null,
+              payload: {
+                appointmentId: "appt-1",
+                kind: "level_test",
+                scheduledAt: "2026-12-07T10:30:00Z",
+                place: "본관",
+                trackIds: ["track-eng", "track-math"],
+                revision: 1,
+                changed: true,
+              },
+            }),
+            created_at: "2026-12-03T04:35:00Z",
+          },
+          {
+            id: "ev-common",
+            task_id: "task-1",
+            actor_id: "staff-2",
+            event_type: "registration_common_info_updated",
+            field_name: "registration_common",
+            before_value: JSON.stringify({
+              schoolGrade: "초5",
+              parentPhone: "010-1111-2222",
+              studentName: "홍길동",
+            }),
+            after_value: JSON.stringify({
+              version: 1,
+              schoolGrade: "초6",
+              parentPhone: "010-9999-8888",
+              studentName: "홍길동",
+            }),
+            created_at: "2026-12-03T05:00:00Z",
+          },
+          {
+            id: "ev-subjects",
+            task_id: "task-1",
+            actor_id: "staff-2",
+            event_type: "registration_subjects_synced",
+            field_name: "registration_subjects",
+            before_value: JSON.stringify(["영어"]),
+            after_value: JSON.stringify({
+              version: 1,
+              actorId: "staff-2",
+              subjects: ["영어", "수학"],
+              occurredAt: "2026-12-03T05:05:00Z",
+            }),
+            created_at: "2026-12-03T05:05:01Z",
+          },
+        ],
+        error: null,
+      };
+    },
+  });
+  const service = createRegistrationTrackService(harness.client, readyOptions());
+  const detail = await service.loadCaseDetail("task-1", "viewer-1");
+
+  const factAppt = detail.events.find((item) => item.id === "ev-fact-appt");
+  assert.ok(factAppt);
+  assert.equal(factAppt.eventType, "registration_fact:appointment_details");
+  assert.equal(factAppt.payloadVersion, 2);
+  assert.equal(factAppt.actorId, "staff-1");
+  assert.equal(factAppt.actorKind, "user");
+  assert.equal(factAppt.occurredAt, "2026-12-03T04:35:00Z");
+  assert.equal(factAppt.legacyText, null);
+  assert.equal(factAppt.metadata.place, "본관");
+
+  const common = detail.events.find((item) => item.id === "ev-common");
+  assert.ok(common);
+  assert.equal(common.eventType, "registration_common_info_updated");
+  assert.equal(common.payloadVersion, 2);
+  assert.equal(common.actorId, "staff-2");
+  assert.equal(common.actorKind, "user");
+  assert.deepEqual(JSON.parse(JSON.stringify(common.metadata.changedFields)), ["학년", "학부모 전화"]);
+  assert.doesNotMatch(JSON.stringify(common), /010-1111-2222|010-9999-8888/);
+
+  const synced = detail.events.find((item) => item.id === "ev-subjects");
+  assert.ok(synced);
+  assert.equal(synced.eventType, "registration_subjects_synced");
+  assert.equal(synced.payloadVersion, 2);
+  assert.deepEqual(JSON.parse(JSON.stringify(synced.metadata.subjects)), ["영어", "수학"]);
+});

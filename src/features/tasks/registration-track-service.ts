@@ -1631,13 +1631,172 @@ function recordedCaseCreationTime(input: unknown) {
   return Number.isFinite(Date.parse(input)) ? input : ""
 }
 
+const REGISTRATION_COMMON_FIELD_LABELS: ReadonlyArray<readonly [string, string]> = [
+  ["studentName", "학생명"],
+  ["schoolGrade", "학년"],
+  ["schoolName", "학교"],
+  ["parentPhone", "학부모 전화"],
+  ["studentPhone", "학생 전화"],
+  ["campus", "캠퍼스"],
+  ["inquiryAt", "문의일시"],
+  ["requestNote", "요청 사항"],
+  ["priority", "우선순위"],
+]
+
+function parseJsonStringArray(value: unknown): string[] {
+  if (Array.isArray(value)) return value.map((item) => text(item)).filter(Boolean)
+  if (typeof value !== "string" || !value.trim()) return []
+  try {
+    const parsed = JSON.parse(value)
+    return Array.isArray(parsed) ? parsed.map((item) => text(item)).filter(Boolean) : []
+  } catch {
+    return []
+  }
+}
+
+function extractChangedRegistrationCommonFields(
+  beforeRaw: unknown,
+  afterRaw: Record<string, unknown> | null,
+): string[] {
+  if (!afterRaw) return []
+  const before = parseJsonRecord(beforeRaw) || {}
+  const changed: string[] = []
+  for (const [key, label] of REGISTRATION_COMMON_FIELD_LABELS) {
+    if (text(before[key]) !== text(afterRaw[key])) changed.push(label)
+  }
+  return changed
+}
+
 function mapTrackEvent(row: Row): OpsRegistrationTrackEvent {
   const outerEventType = exactRegistrationTrackEventType(
     value(row, "event_type", "eventType"),
   )
-  const rawPayload = outerEventType === "registration_track_event" || outerEventType === "registration_case_created"
+  const rowActorId = nullableText(value(row, "actor_id", "actorId"))
+  const rowCreatedAt = text(value(row, "created_at", "createdAt"))
+  const isFlatAuditOuter = outerEventType === "registration_fact_saved"
+    || outerEventType === "registration_common_info_updated"
+    || outerEventType === "registration_subjects_synced"
+    || outerEventType === "registration_subject_removed"
+    || outerEventType === "registration_subject_archived"
+    || outerEventType === "registration_subject_restored"
+  const rawPayload = outerEventType === "registration_track_event"
+    || outerEventType === "registration_case_created"
+    || isFlatAuditOuter
     ? parseJsonRecord(value(row, "after_value", "afterValue"))
     : null
+
+  if (
+    outerEventType === "registration_fact_saved"
+    && registrationTrackEventPayloadVersion(rawPayload) === 1
+    && typeof rawPayload?.factType === "string"
+    && rawPayload.factType.trim()
+  ) {
+    const factType = rawPayload.factType.trim()
+    return {
+      id: text(value(row, "id")),
+      taskId: text(value(row, "task_id", "taskId")),
+      trackId: nullableText(rawPayload.trackId),
+      eventType: `registration_fact:${factType}`,
+      subject: null,
+      source: null,
+      destination: null,
+      reason: null,
+      metadata: parseJsonRecord(rawPayload.payload) || {},
+      actorId: rowActorId,
+      actorKind: rowActorId ? "user" : null,
+      systemSource: null,
+      reasonCode: null,
+      payloadVersion: 2,
+      occurredAt: rowCreatedAt,
+      legacyText: null,
+    }
+  }
+
+  if (
+    outerEventType === "registration_common_info_updated"
+    && registrationTrackEventPayloadVersion(rawPayload) === 1
+  ) {
+    const changedFields = extractChangedRegistrationCommonFields(
+      value(row, "before_value", "beforeValue"),
+      rawPayload,
+    )
+    return {
+      id: text(value(row, "id")),
+      taskId: text(value(row, "task_id", "taskId")),
+      trackId: null,
+      eventType: outerEventType,
+      subject: null,
+      source: null,
+      destination: null,
+      reason: null,
+      metadata: { changedFields },
+      actorId: rowActorId,
+      actorKind: rowActorId ? "user" : null,
+      systemSource: null,
+      reasonCode: null,
+      payloadVersion: 2,
+      occurredAt: rowCreatedAt,
+      legacyText: null,
+    }
+  }
+
+  if (
+    outerEventType === "registration_subjects_synced"
+    && registrationTrackEventPayloadVersion(rawPayload) === 1
+  ) {
+    const actorId = nullableText(rawPayload?.actorId) || rowActorId
+    const occurredAt = recordedCaseCreationTime(rawPayload?.occurredAt) || rowCreatedAt
+    return {
+      id: text(value(row, "id")),
+      taskId: text(value(row, "task_id", "taskId")),
+      trackId: null,
+      eventType: outerEventType,
+      subject: null,
+      source: null,
+      destination: null,
+      reason: null,
+      metadata: {
+        beforeSubjects: parseJsonStringArray(value(row, "before_value", "beforeValue")),
+        subjects: parseJsonStringArray(rawPayload?.subjects),
+      },
+      actorId,
+      actorKind: actorId ? "user" : null,
+      systemSource: null,
+      reasonCode: null,
+      payloadVersion: 2,
+      occurredAt,
+      legacyText: null,
+    }
+  }
+
+  if (
+    (outerEventType === "registration_subject_removed"
+      || outerEventType === "registration_subject_archived"
+      || outerEventType === "registration_subject_restored")
+    && registrationTrackEventPayloadVersion(rawPayload) === 1
+  ) {
+    const actorId = nullableText(rawPayload?.actorId) || rowActorId
+    const occurredAt = recordedCaseCreationTime(rawPayload?.occurredAt) || rowCreatedAt
+    return {
+      id: text(value(row, "id")),
+      taskId: text(value(row, "task_id", "taskId")),
+      trackId: nullableText(rawPayload?.trackId),
+      eventType: outerEventType,
+      subject: parseAcademicSubject(nullableText(rawPayload?.subject)),
+      source: null,
+      destination: null,
+      reason: null,
+      metadata: {},
+      actorId,
+      actorKind: actorId ? "user" : null,
+      systemSource: null,
+      reasonCode: null,
+      payloadVersion: 2,
+      occurredAt,
+      legacyText: null,
+    }
+  }
+
   // Case creation has its own v1 producer, without an inner eventType/metadata.
   // Read only its documented audit fields; never expose its student snapshot or
   // infer a missing creator/time from the current owner or insertion timestamp.
