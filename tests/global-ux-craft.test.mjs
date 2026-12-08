@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
+import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 const root = new URL("../", import.meta.url);
 const readSource = (pathname) => readFile(new URL(pathname, root), "utf8");
@@ -122,4 +124,46 @@ test("dark-mode PNG export, skeleton hygiene, mutation lock, and bundle boundari
   assert.doesNotMatch(timetableWorkspace, /^import\s+\{[^}]*clearRegistrationTrackServiceCaches[^}]*\}\s+from\s+['"]@\/features\/tasks\/registration-track-service['"]/m);
   assert.match(opsWorkspace, /const mutationLockRef = useRef<Set<string>>\(new Set\(\)\)/);
   assert.match(opsWorkspace, /runWithMutationLock\("form"/);
+  assert.match(exportSource, /!root\?\.classList\.contains\("light"\)/);
+});
+
+async function walkTsx(dir) {
+  const entries = await readdir(dir, { withFileTypes: true });
+  const files = [];
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) files.push(...(await walkTsx(full)));
+    else if (entry.name.endsWith(".tsx")) files.push(full);
+  }
+  return files;
+}
+
+test("repo-wide invariant: dark-mode tinted alerts never leave nested text-*-950 without a dark foreground", async () => {
+  const srcRoot = path.join(fileURLToPath(root), "src");
+  const files = await walkTsx(srcRoot);
+  const violations = [];
+
+  for (const file of files) {
+    const text = await readFile(file, "utf8");
+    if (!/dark:bg-(amber|red|emerald)-950/.test(text)) continue;
+    const lines = text.split(/\r?\n/);
+    lines.forEach((line, idx) => {
+      if (/\btext-(amber|red|emerald)-950\b/.test(line) && !/\bdark:text-/.test(line)) {
+        violations.push(`${path.relative(srcRoot, file)}:${idx + 1}: ${line.trim()}`);
+      }
+    });
+  }
+
+  assert.deepEqual(violations, [], `Missing dark:text-* on dark-mode alert foregrounds:\n${violations.join("\n")}`);
+});
+
+test("local pre-push verify:pr script stays wired to free-tier-guardrails.yml without duplicating test lists", async () => {
+  const [pkg, verifier] = await Promise.all([
+    readSource("package.json"),
+    readSource("scripts/verify-pr-fast.mjs"),
+  ]);
+
+  assert.match(pkg, /"verify:pr":\s*"node scripts\/verify-pr-fast\.mjs"/);
+  assert.match(verifier, /\.github\/workflows\/free-tier-guardrails\.yml/);
+  assert.match(verifier, /verify-free-tier-query-contracts\.mjs/);
 });
