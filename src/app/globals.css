@@ -225,10 +225,71 @@
     letter-spacing: var(--tracking-normal);
   }
 
+  button,
+  a,
+  [role="button"],
+  select,
+  summary {
+    touch-action: manipulation;
+  }
+
+  h1,
+  h2 {
+    text-wrap: balance;
+    word-break: keep-all;
+  }
+
+  table {
+    font-variant-numeric: tabular-nums;
+  }
+
+  :is(
+    [data-slot="dialog-content"],
+    [data-slot="sheet-content"],
+    [data-slot="popover-content"],
+    [data-slot="select-content"],
+    [data-slot="dropdown-menu-content"]
+  ) {
+    overscroll-behavior: contain;
+  }
+
+  ::selection {
+    background: color-mix(in oklch, var(--primary) 18%, transparent);
+    color: var(--foreground);
+  }
+
   [data-slot="dialog-content"][data-state="closed"],
   [data-slot="dialog-overlay"][data-state="closed"] {
     visibility: hidden;
     pointer-events: none !important;
+  }
+}
+
+.tips-skeleton {
+  position: relative;
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tips-skeleton::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      color-mix(in oklch, var(--foreground) 6%, transparent) 50%,
+      transparent 100%
+    );
+    animation: tips-skeleton-shimmer 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    pointer-events: none;
+  }
+
+  @keyframes tips-skeleton-shimmer {
+    100% {
+      transform: translateX(100%);
+    }
   }
 }
 
@@ -331,9 +392,21 @@
   }
 }
 
-/* Smooth scrolling for the entire page */
+/* Sticky-header scroll padding and motion-safe smooth scrolling */
 html {
-  scroll-behavior: smooth;
+  scroll-padding-top: calc(var(--shell-header-height-mobile) + 1rem);
+}
+
+@media (min-width: 768px) {
+  html {
+    scroll-padding-top: calc(var(--shell-header-height) + 1rem);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
 }
 
 .annual-board-workspace {

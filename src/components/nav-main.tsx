@@ -242,7 +242,7 @@ export function NavMain({
                         title={`${item.title} 하위 메뉴`}
                         data-testid={`admin-nav-disclosure-${itemTargetId}`}
                       >
-                        <ChevronRight className="transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90" />
+                        <ChevronRight aria-hidden="true" className="transition-transform duration-200 motion-reduce:transition-none group-data-[state=open]/collapsible:rotate-90" />
                       </SidebarMenuAction>
                     </CollapsibleTrigger>
                     <CollapsibleContent>
