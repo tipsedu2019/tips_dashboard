@@ -154,8 +154,9 @@ function workspaceHarness(kind, { type = "withdrawal", status = "done" } = {}) {
     prioritizeCompletionBlockers: (values) => values, data: {}, EMPTY_STUDENT_OPTIONS: [], EMPTY_CLASS_OPTIONS: [], EMPTY_TEXTBOOK_OPTIONS: [], EMPTY_TEACHER_OPTIONS: [], optionIndexes: {},
     buildLocalTaskFromInput: (_id, input) => input,
     registrationCreateAttemptRef: { current: null }, getTaskTypeLabel: () => "퇴원",
+    mutationLockRef: { current: new Set() },
   }
-  const fn = load(workspace, [kind], mocks)[kind]
+  const fn = load(workspace, ["runWithMutationLock", kind], mocks)[kind]
   const run = () => kind === "changeStatus" ? fn(task, status) : fn({ preventDefault() {} })
   return { run, calls, saving, messages, commit, detail, dispatch, page, task, ownership }
 }

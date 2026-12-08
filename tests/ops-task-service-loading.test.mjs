@@ -13,6 +13,10 @@ const serviceSource = await readFile(
   new URL("../src/features/tasks/ops-task-service.ts", import.meta.url),
   "utf8",
 );
+const seoulDateTimeSource = await readFile(
+  new URL("../src/lib/seoul-datetime-input.ts", import.meta.url),
+  "utf8",
+);
 const taskPageMigrationSource = await readFile(
   new URL("../supabase/migrations/20260813234824_ops_task_page_reads.sql", import.meta.url),
   "utf8",
@@ -40,7 +44,8 @@ test("word-retest expected time uses explicit Seoul conversion and the narrow ca
 
   assert.match(mapper, /expectedRetestAt: text\(row\.expected_retest_at\)/);
   assert.match(serializer, /expected_retest_at: seoulDateTimeInputToIso\(detail\.expectedRetestAt \|\| ""\) \|\| null/);
-  assert.match(serviceSource, /timeZone: "Asia\/Seoul"/);
+  assert.match(serviceSource, /from "@\/lib\/seoul-datetime-input"/);
+  assert.match(seoulDateTimeSource, /timeZone: "Asia\/Seoul"/);
   assert.match(updater, /runIdempotentOpsTaskProducerRpc\("update_word_retest_expected_at_v1"/);
   assert.match(updater, /p_expected_retest_at: expectedRetestAt/);
   assert.match(updater, /p_expected_updated_at: expectedUpdatedAt/);
