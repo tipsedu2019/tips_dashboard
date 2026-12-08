@@ -314,8 +314,8 @@ const RegistrationCaseProcessCells = memo(function RegistrationCaseProcessCells(
   if (item.viewKey === "inquiry") return <>
     <RegistrationCaseCell label="학생" cellRole={cellRole}>{student}</RegistrationCaseCell>
     {status}
-    <RegistrationCaseCell label="연락처" cellRole={cellRole}><div>학부모 {registration?.parentPhone || "미정"}</div>{registration?.studentPhone ? <div className="text-muted-foreground">학생 {registration.studentPhone}</div> : null}</RegistrationCaseCell>
-    <RegistrationCaseCell label="문의 일시" cellRole={cellRole}>{formatRegistrationCaseTime(registration?.inquiryAt || item.representativeTrack?.stageEnteredAt || "")}</RegistrationCaseCell>
+    <RegistrationCaseCell label="연락처" cellRole={cellRole}><div className="tabular-nums">학부모 {registration?.parentPhone || "미정"}</div>{registration?.studentPhone ? <div className="tabular-nums text-muted-foreground">학생 {registration.studentPhone}</div> : null}</RegistrationCaseCell>
+    <RegistrationCaseCell label="문의 일시" cellRole={cellRole}><span className="tabular-nums">{formatRegistrationCaseTime(registration?.inquiryAt || item.representativeTrack?.stageEnteredAt || "")}</span></RegistrationCaseCell>
     <RegistrationCaseCell label="요청 사항" cellRole={cellRole}>{registration?.requestNote || "없음"}</RegistrationCaseCell>
   </>
 
@@ -325,7 +325,7 @@ const RegistrationCaseProcessCells = memo(function RegistrationCaseProcessCells(
     return <>
       <RegistrationCaseCell label="학생" cellRole={cellRole}>{student}</RegistrationCaseCell>
       {status}
-      <RegistrationCaseCell label="예약 일시" cellRole={cellRole}>{levelTestAppointments.length > 0 ? <div className="grid gap-1">{levelTestAppointments.map((appointment) => <div key={`${appointment.scheduledAt}:${appointment.place}`} className="flex min-w-0 flex-wrap items-center gap-1.5">{showSubjects ? <RegistrationCasePill tone="primary">{appointment.subjects.join(" · ")}</RegistrationCasePill> : null}<span>{formatRegistrationCaseTime(appointment.scheduledAt)}</span></div>)}</div> : "미정"}</RegistrationCaseCell>
+      <RegistrationCaseCell label="예약 일시" cellRole={cellRole}>{levelTestAppointments.length > 0 ? <div className="grid gap-1 tabular-nums">{levelTestAppointments.map((appointment) => <div key={`${appointment.scheduledAt}:${appointment.place}`} className="flex min-w-0 flex-wrap items-center gap-1.5">{showSubjects ? <RegistrationCasePill tone="primary">{appointment.subjects.join(" · ")}</RegistrationCasePill> : null}<span>{formatRegistrationCaseTime(appointment.scheduledAt)}</span></div>)}</div> : "미정"}</RegistrationCaseCell>
       <RegistrationCaseCell label="장소" cellRole={cellRole}>{levelTestAppointments.length > 0 ? <div className="grid gap-1">{levelTestAppointments.map((appointment) => <div key={`${appointment.scheduledAt}:${appointment.place}`} className="flex min-w-0 flex-wrap items-center gap-1.5">{showSubjects ? <RegistrationCasePill tone="primary">{appointment.subjects.join(" · ")}</RegistrationCasePill> : null}<RegistrationCasePill>{appointment.place || "미정"}</RegistrationCasePill></div>)}</div> : <RegistrationCasePill>미정</RegistrationCasePill>}</RegistrationCaseCell>
       <RegistrationCaseCell label="레벨테스트 결과" cellRole={cellRole}>{registration?.levelTestMaterialLink ? <a href={registration.levelTestMaterialLink} target="_blank" rel="noreferrer" className="font-medium text-primary underline-offset-4 hover:underline" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>결과 링크 열기</a> : <RegistrationCasePill tone={registration?.levelTestResult ? "primary" : "neutral"}>{registration?.levelTestResult || "미등록"}</RegistrationCasePill>}</RegistrationCaseCell>
     </>
@@ -449,8 +449,14 @@ export function RegistrationCaseListRow({
   cellRole,
   showActionColumn = false,
 }: RegistrationCaseRowProps) {
+  const trackCount = Math.max(1, item.matchingTracks.length)
+  const trackAligned = TRACK_ALIGNED_VIEWS.has(item.viewKey)
+  const trackLayoutValue = useMemo(
+    () => ({ count: trackCount, aligned: trackAligned }),
+    [trackCount, trackAligned],
+  )
   return (
-    <RegistrationCaseTrackLayout.Provider value={{ count: Math.max(1, item.matchingTracks.length), aligned: TRACK_ALIGNED_VIEWS.has(item.viewKey) }}>
+    <RegistrationCaseTrackLayout.Provider value={trackLayoutValue}>
       <RegistrationCaseProcessCells
         item={item}
         viewerId={viewerId}

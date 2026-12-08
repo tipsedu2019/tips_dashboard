@@ -20,8 +20,8 @@ import {
   type LucideIcon,
   RotateCcw,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { invalidatePublicClassesCacheAfterMutation } from '@/lib/public-classes-cache-invalidation.js';
-import { clearRegistrationTrackServiceCaches } from '@/features/tasks/registration-track-service';
 import { supabase } from '@/lib/supabase';
 import { toast } from "sonner";
 
@@ -58,7 +58,10 @@ import { useAuth } from '@/providers/auth-provider';
 import { useTimetablePlan } from './use-timetable-plan';
 import { clearTimetablePlanRecovery } from './timetable-plan-recovery';
 import { TimetablePlanPicker } from './timetable-plan-picker';
-import { TimetablePlanWorkspace } from './timetable-plan-workspace';
+const TimetablePlanWorkspace = dynamic(
+  () => import('./timetable-plan-workspace').then((mod) => mod.TimetablePlanWorkspace),
+  { ssr: false },
+);
 import styles from "./timetable-grid-skin.module.css";
 import TimetableGrid from "./components/legacy-timetable-grid.jsx";
 
@@ -222,7 +225,7 @@ export function AcademicTimetableWorkspace() {
   const handleTransferred = useCallback(async (_result: import('./timetable-plan-contract').TransferResult, request: import('./timetable-plan-contract').TransferRequest) => {
     setReloadNonce(value => value + 1);
     if (request.target.kind === 'operational') {
-      clearRegistrationTrackServiceCaches();
+      void import('@/features/tasks/registration-track-service').then((mod) => mod.clearRegistrationTrackServiceCaches());
       const publicCache = await invalidatePublicClassesCacheAfterMutation(supabase, 'class');
       await operationalRefresh.current?.();
       if (publicCache.status === 'pending') throw Error('public_classes_cache_refresh_pending');

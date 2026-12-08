@@ -29,6 +29,14 @@ type ResolvedExportOptions = ReturnType<typeof getCaptureOptions>;
 const HTML2CANVAS_SAFE_FONT_FAMILY =
   '"Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", Pretendard, "Pretendard Variable", system-ui, sans-serif';
 
+function isDocumentDarkTheme() {
+  if (typeof document === "undefined") return false;
+  return (
+    document.documentElement.classList.contains("dark") ||
+    document.documentElement.getAttribute("data-theme") === "dark"
+  );
+}
+
 function getCaptureOptions(options: ExportOptions = {}) {
   const preset = options.preset ? EXPORT_PRESETS[options.preset] : undefined;
 
@@ -40,9 +48,7 @@ function getCaptureOptions(options: ExportOptions = {}) {
     backgroundColor:
       options.backgroundColor ??
       preset?.backgroundColor ??
-      (document.documentElement.getAttribute("data-theme") === "dark"
-        ? "#111712"
-        : "#f6f7f3"),
+      (isDocumentDarkTheme() ? "#111712" : "#f6f7f3"),
   };
 }
 
@@ -469,7 +475,8 @@ function sanitizeHtml2CanvasDocumentBackground(backgroundColor: string) {
     return () => {};
   }
 
-  const targets = [document.documentElement, document.body].filter(Boolean) as HTMLElement[];
+  const root = document.documentElement;
+  const targets = [root, document.body].filter(Boolean) as HTMLElement[];
   const snapshots = targets.map((node) => ({
     node,
     cssText: node.style.cssText,
@@ -491,6 +498,22 @@ function prepareElementForImageExport(element: HTMLElement, options: ResolvedExp
   const originalStyle = element.style.cssText;
   const { width, height, padding, backgroundColor } = getCaptureOptions(options);
   const originalExportingState = element.getAttribute("data-image-exporting");
+  const normalizedBg = backgroundColor.trim().toLowerCase();
+  const isLightPaper =
+    normalizedBg === "#fff" || normalizedBg === "#ffffff" || normalizedBg === "white";
+  const root = typeof document !== "undefined" ? document.documentElement : null;
+  const hadDarkClass = Boolean(isLightPaper && root?.classList.contains("dark"));
+  const originalDataTheme =
+    isLightPaper && root?.getAttribute("data-theme") === "dark"
+      ? root.getAttribute("data-theme")
+      : null;
+
+  if (hadDarkClass) {
+    root?.classList.remove("dark");
+  }
+  if (originalDataTheme) {
+    root?.removeAttribute("data-theme");
+  }
 
   element.setAttribute("data-image-exporting", "true");
   element.style.width = `${width}px`;
@@ -502,6 +525,12 @@ function prepareElementForImageExport(element: HTMLElement, options: ResolvedExp
   element.style.backgroundColor = backgroundColor;
 
   return () => {
+    if (hadDarkClass && !root?.classList.contains("light")) {
+      root?.classList.add("dark");
+    }
+    if (originalDataTheme && !root?.getAttribute("data-theme")) {
+      root?.setAttribute("data-theme", originalDataTheme);
+    }
     if (originalExportingState == null) {
       element.removeAttribute("data-image-exporting");
     } else {

@@ -235,7 +235,7 @@ function RegistrationRefreshAlert({
   children: ReactNode
 }) {
   return (
-    <Alert className="border-amber-300 bg-amber-50 text-amber-950">
+    <Alert className="border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
       <AlertTitle>저장은 완료됐지만 최신 내용을 불러오지 못했습니다</AlertTitle>
       <AlertDescription className="items-start">
         {children}

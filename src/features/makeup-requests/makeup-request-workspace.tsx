@@ -33,7 +33,15 @@ import { Badge } from "@/components/ui/badge"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { WorkspaceTabs, WorkspaceTabsList, WorkspaceTabsTrigger, WorkspaceTabsPanel } from "@/components/ui/workspace-tabs"
-import { DatePickerControl, TimePickerControl } from "@/components/ui/date-time-picker"
+import dynamic from "next/dynamic"
+const DatePickerControl = dynamic(
+  () => import("@/components/ui/date-time-picker").then((mod) => mod.DatePickerControl),
+  { ssr: false },
+)
+const TimePickerControl = dynamic(
+  () => import("@/components/ui/date-time-picker").then((mod) => mod.TimePickerControl),
+  { ssr: false },
+)
 import {
   Dialog,
   DialogContent,
@@ -46,7 +54,7 @@ import { ScrollableDialogContent } from "@/components/ui/form-dialog"
 import { useTeacherFormClass, TeacherFormClassPager } from "@/features/teacher-requests/teacher-form-context"
 import type { TeacherRequestFieldProps } from "@/features/teacher-requests/teacher-request-fields"
 import type { MakeupSlot } from "@/features/teacher-requests/teacher-request-service"
-import { isoToSeoulDateTimeInput, seoulDateTimeInputToIso } from "@/features/tasks/ops-task-service"
+import { isoToSeoulDateTimeInput, seoulDateTimeInputToIso } from "@/lib/seoul-datetime-input"
 import { TeacherRequestActions } from "@/features/teacher-requests/teacher-request-actions"
 import { Label } from "@/components/ui/label"
 import {

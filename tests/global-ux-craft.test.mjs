@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
+import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 const root = new URL("../", import.meta.url);
 const readSource = (pathname) => readFile(new URL(pathname, root), "utf8");
@@ -78,4 +80,90 @@ test("shared alert and login form grid wrap long unbroken tokens cleanly on 390p
   assert.match(alertSource, /grid-cols-\[0_minmax\(0,1fr\)\]/);
   assert.match(alertSource, /data-slot="alert-description"[\s\S]*?min-w-0[\s\S]*?\[overflow-wrap:anywhere\]/);
   assert.match(loginCss, /\.controls,\s*\.form\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/);
+});
+
+test("form controls avoid dangling aria-describedby and auth pages use TipsLoginShell with 44px mobile targets", async () => {
+  const [formSource, forgotPage, forgotForm, signInForm, authBrand] = await Promise.all([
+    readSource("src/components/ui/form.tsx"),
+    readSource("src/app/(auth)/forgot-password/page.tsx"),
+    readSource("src/app/(auth)/forgot-password/components/forgot-password-form-1.tsx"),
+    readSource("src/app/(auth)/sign-in/components/login-form-1.tsx"),
+    readSource("src/components/auth/auth-brand-link.tsx"),
+  ]);
+
+  assert.match(formSource, /hasDescription \? formDescriptionId : null/);
+  assert.match(formSource, /aria-describedby=\{describedBy \|\| undefined\}/);
+  assert.match(forgotPage, /title:\s*"비밀번호 재설정 \| TIPS Dashboard"/);
+  assert.match(forgotPage, /<TipsLoginShell/);
+  assert.match(forgotForm, /noValidate/);
+  assert.match(forgotForm, /min-h-12/);
+  assert.match(signInForm, /비밀번호를 입력해 주세요\./);
+  assert.match(signInForm, /min-h-11 sm:min-h-9/);
+  assert.match(authBrand, /dark:invert/);
+});
+
+test("dark-mode PNG export, skeleton hygiene, mutation lock, and bundle boundaries remain intact", async () => {
+  const [exportSource, loadingSource, sectionCards, aiAttempt, makeupWorkspace, timetableWorkspace, opsWorkspace] = await Promise.all([
+    readSource("src/lib/export-as-image.ts"),
+    readSource("src/app/loading.tsx"),
+    readSource("src/app/admin/dashboard/components/section-cards.tsx"),
+    readSource("src/features/ai-agent/ai-agent-request-attempt.ts"),
+    readSource("src/features/makeup-requests/makeup-request-workspace.tsx"),
+    readSource("src/features/academic/timetable-workspace.tsx"),
+    readSource("src/features/tasks/ops-task-workspace.tsx"),
+  ]);
+
+  assert.match(exportSource, /classList\.contains\("dark"\)/);
+  assert.match(exportSource, /prepareElementForImageExport[\s\S]*root\?\.classList\.remove\("dark"\)/);
+  assert.match(exportSource, /prepareElementForImageExport[\s\S]*root\?\.classList\.add\("dark"\)/);
+  assert.doesNotMatch(loadingSource, /animate-pulse/);
+  assert.doesNotMatch(sectionCards, /animate-pulse/);
+  assert.match(aiAttempt, /from '\.\/ai-agent-request-error'/);
+  assert.doesNotMatch(aiAttempt, /from '\.\/ai-agent-request-service'/);
+  assert.doesNotMatch(makeupWorkspace, /from "@\/features\/tasks\/ops-task-service"/);
+  assert.doesNotMatch(timetableWorkspace, /^import\s+\{[^}]*clearRegistrationTrackServiceCaches[^}]*\}\s+from\s+['"]@\/features\/tasks\/registration-track-service['"]/m);
+  assert.match(opsWorkspace, /const mutationLockRef = useRef<Set<string>>\(new Set\(\)\)/);
+  assert.match(opsWorkspace, /runWithMutationLock\("form"/);
+  assert.match(exportSource, /!root\?\.classList\.contains\("light"\)/);
+});
+
+async function walkTsx(dir) {
+  const entries = await readdir(dir, { withFileTypes: true });
+  const files = [];
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) files.push(...(await walkTsx(full)));
+    else if (entry.name.endsWith(".tsx")) files.push(full);
+  }
+  return files;
+}
+
+test("repo-wide invariant: dark-mode tinted alerts never leave nested text-*-950 without a dark foreground", async () => {
+  const srcRoot = path.join(fileURLToPath(root), "src");
+  const files = await walkTsx(srcRoot);
+  const violations = [];
+
+  for (const file of files) {
+    const text = await readFile(file, "utf8");
+    if (!/dark:bg-(amber|red|emerald)-950/.test(text)) continue;
+    const lines = text.split(/\r?\n/);
+    lines.forEach((line, idx) => {
+      if (/\btext-(amber|red|emerald)-950\b/.test(line) && !/\bdark:text-/.test(line)) {
+        violations.push(`${path.relative(srcRoot, file)}:${idx + 1}: ${line.trim()}`);
+      }
+    });
+  }
+
+  assert.deepEqual(violations, [], `Missing dark:text-* on dark-mode alert foregrounds:\n${violations.join("\n")}`);
+});
+
+test("local pre-push verify:pr script stays wired to free-tier-guardrails.yml without duplicating test lists", async () => {
+  const [pkg, verifier] = await Promise.all([
+    readSource("package.json"),
+    readSource("scripts/verify-pr-fast.mjs"),
+  ]);
+
+  assert.match(pkg, /"verify:pr":\s*"node scripts\/verify-pr-fast\.mjs"/);
+  assert.match(verifier, /\.github\/workflows\/free-tier-guardrails\.yml/);
+  assert.match(verifier, /verify-free-tier-query-contracts\.mjs/);
 });

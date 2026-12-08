@@ -2,12 +2,13 @@
 
 import { useState } from "react"
 import Link from "next/link"
+import { useSearchParams } from "next/navigation"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import styles from "@/components/tips-login/login-design.module.css"
 import { getAuthErrorMessage } from "@/lib/auth-error-messages"
 import { getAuthRedirectUrl } from "@/lib/auth-redirect-url"
 import { supabase, supabaseConfigError } from "@/lib/supabase"
@@ -27,6 +28,9 @@ export function ForgotPasswordForm1({
   className,
   ...props
 }: React.ComponentProps<"div">) {
+  const searchParams = useSearchParams()
+  const rawNext = searchParams.get("next")
+  const nextQuery = rawNext ? `?next=${encodeURIComponent(rawNext)}` : ""
   const [email, setEmail] = useState("")
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -72,44 +76,42 @@ export function ForgotPasswordForm1({
   }
 
   return (
-    <div className={cn("flex flex-col gap-6", className)} {...props}>
-      <Card>
-        <CardHeader className="text-center">
-          <CardTitle className="text-xl">비밀번호 재설정</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSubmit}>
-            <div className="grid gap-6">
-              {(message || error) && (
-                <Alert variant={error ? "destructive" : "default"}>
-                  <AlertDescription>{error || message}</AlertDescription>
-                </Alert>
-              )}
-              <div className="grid gap-3">
-                <Label htmlFor="email">Google 이메일</Label>
-                <Input
-                  id="email"
-                  type="email"
-                  autoComplete="email"
-                  placeholder="name@gmail.com"
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  required
-                />
-              </div>
-              <Button type="submit" className="w-full cursor-pointer" disabled={isSubmitting}>
-                {isSubmitting ? "전송 중..." : "재설정 링크 보내기"}
-              </Button>
-              <Button asChild variant="ghost" className="w-full cursor-pointer">
-                <Link href="/sign-in">로그인으로 돌아가기</Link>
-              </Button>
-              <Button asChild variant="outline" className="w-full cursor-pointer">
-                <Link href="/sign-up">회원가입</Link>
-              </Button>
-            </div>
-          </form>
-        </CardContent>
-      </Card>
+    <div className={cn(styles.controls, className)} {...props}>
+      {(message || error) && (
+        <Alert variant={error ? "destructive" : "default"}>
+          <AlertDescription>{error || message}</AlertDescription>
+        </Alert>
+      )}
+      <form className={styles.form} onSubmit={handleSubmit} noValidate>
+        <div className={cn("grid", styles.field)}>
+          <Label htmlFor="email">Google 이메일</Label>
+          <Input
+            id="email"
+            type="email"
+            autoComplete="email"
+            placeholder="name@gmail.com"
+            className="min-h-12 md:text-base"
+            aria-invalid={Boolean(error)}
+            value={email}
+            onChange={(event) => {
+              setEmail(event.target.value)
+              setError(null)
+            }}
+            required
+          />
+        </div>
+        <Button type="submit" size="form" className="min-h-12 w-full cursor-pointer" disabled={isSubmitting}>
+          {isSubmitting ? "전송 중..." : "재설정 링크 보내기"}
+        </Button>
+      </form>
+      <div className={styles.actions}>
+        <Button asChild variant="link" className="min-h-11 sm:min-h-9">
+          <Link href={`/sign-in${nextQuery}`}>로그인으로 돌아가기</Link>
+        </Button>
+        <Button asChild variant="link" className="min-h-11 sm:min-h-9">
+          <Link href="/sign-up">회원가입</Link>
+        </Button>
+      </div>
     </div>
   )
 }

@@ -228,7 +228,7 @@ function TeacherThumbnail({
       )
     : portrait;
   return (
-    <span className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border bg-white text-lg text-muted-foreground">
+    <span className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border bg-card text-lg text-muted-foreground">
       {src && !failed ? (
         <img
           src={src}

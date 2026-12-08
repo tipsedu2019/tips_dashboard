@@ -16,7 +16,7 @@ function ViewerPermissionNotice() {
       <div
         data-testid="profile-resolution-notice"
         aria-live="polite"
-        className="border-b border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-950 md:px-6"
+        className="border-b border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200 md:px-6"
       >
         권한 정보를 불러오지 못했습니다. 잠시 후 새로고침해 주세요.
       </div>
@@ -27,7 +27,7 @@ function ViewerPermissionNotice() {
     return (
       <div
         data-testid="viewer-permission-notice"
-        className="border-b border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-950 md:px-6"
+        className="border-b border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200 md:px-6"
       >
         관리팀에게 권한 조정을 요청하세요.
       </div>

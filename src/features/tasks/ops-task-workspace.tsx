@@ -2062,7 +2062,7 @@ function WithdrawalOperationsChecklistChips({
           "inline-flex h-6 max-w-full items-center gap-1 rounded-md border px-2 text-xs font-medium",
           item.checked
             ? "border-primary/20 bg-primary/10 text-primary"
-            : "border-amber-300 bg-amber-50 text-amber-800",
+            : "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200",
           canEditItem ? "transition hover:border-primary/40 hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-70" : "",
         ].join(" ")
 
@@ -2115,7 +2115,7 @@ function TransferOperationsChecklistChips({
           "inline-flex h-6 max-w-full items-center gap-1 rounded-md border px-2 text-xs font-medium",
           item.checked
             ? "border-primary/20 bg-primary/10 text-primary"
-            : "border-amber-300 bg-amber-50 text-amber-800",
+            : "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200",
           editable ? "transition hover:border-primary/40 hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-70" : "",
         ].join(" ")
 
@@ -4203,7 +4203,7 @@ function WordRetestAttemptScoreField({
             const toneClass = item.tone === "pass"
               ? "border-primary/25 bg-primary/10 text-primary"
               : item.tone === "retry"
-                ? "border-amber-200 bg-amber-50 text-amber-700"
+                ? "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200"
                 : "border-muted-foreground/20 bg-muted/40 text-muted-foreground"
 
             return (
@@ -5627,7 +5627,7 @@ function ChecklistStatusPill({ item, mode }: { item: ChecklistStatusItem; mode: 
           ? "border-primary/30 bg-primary/5 text-primary"
           : mode === "auto"
             ? "border-muted bg-muted/40 text-muted-foreground"
-            : "border-amber-300 bg-amber-50 text-amber-800",
+            : "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200",
       ].join(" ")}
     >
       <span className="grid size-4 shrink-0 place-items-center rounded-full border bg-background">
@@ -7208,11 +7208,11 @@ function TodoPriorityBadge({ priority, showNormal = false }: { priority: OpsTask
 
   const className =
     priority === "urgent"
-      ? "border-red-200 bg-red-50 text-red-700"
+      ? "border-red-200 bg-red-50 text-red-700 dark:border-red-800/70 dark:bg-red-950/40 dark:text-red-200"
       : priority === "high"
-        ? "border-orange-200 bg-orange-50 text-orange-700"
+        ? "border-orange-200 bg-orange-50 text-orange-700 dark:border-orange-800/70 dark:bg-orange-950/40 dark:text-orange-200"
         : priority === "low"
-          ? "border-slate-200 bg-slate-50 text-slate-600"
+          ? "border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-300"
           : "border-primary/25 bg-primary/5 text-primary"
 
   return (
@@ -8062,6 +8062,16 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   const formOpenerRef = useRef<{ element: HTMLElement; pathname: string } | null>(null)
   const taskSearchInputRef = useRef<HTMLInputElement>(null)
   const [saving, setSaving] = useState(false)
+  const mutationLockRef = useRef<Set<string>>(new Set())
+  const runWithMutationLock = async <T,>(key: string, action: () => Promise<T>): Promise<T | undefined> => {
+    if (mutationLockRef.current.has(key)) return undefined
+    mutationLockRef.current.add(key)
+    try {
+      return await action()
+    } finally {
+      mutationLockRef.current.delete(key)
+    }
+  }
   const [message, setMessage] = useState("")
   const [formCompletionBlockers, setFormCompletionBlockers] = useState<string[]>([])
   const [formCompletionIntent, setFormCompletionIntent] = useState<FormCompletionIntent | null>(null)
@@ -11435,6 +11445,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
 
   const submitQuickAdd = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    await runWithMutationLock("quick-add", async () => {
     const parsed = parseTodoistQuickAdd(quickAddText, profiles, {
       currentUserId,
       currentUserLabel,
@@ -11535,11 +11546,13 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     } finally {
       setSaving(false)
     }
+    })
   }
 
   const submitForm = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (isTeacherReadOnlyTask(resolvedViewerRole, editingTask?.type || form.type)) return
+    await runWithMutationLock("form", async () => {
     const submissionViewerId = currentUserId
     const submissionViewerGeneration = workspaceViewerGenerationRef.current
     const registrationSubmissionStillOwnsWorkspace = () => isRegistrationSubmissionOwnershipCurrent({
@@ -11921,6 +11934,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       await withdrawalCompletionDispatch
       if (registrationSubmissionStillOwnsWorkspace()) setSaving(false)
     }
+    })
   }
 
   function focusRegistrationFormSection(blocker: string) {
@@ -11933,7 +11947,10 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     window.requestAnimationFrame(() => {
       const section = document.getElementById(`registration-application-${sectionKey}`)
       if (!section) return
-      section.scrollIntoView({ block: "start", behavior: "smooth" })
+      const reduceMotion =
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      section.scrollIntoView({ block: "start", behavior: reduceMotion ? "auto" : "smooth" })
       const focusTarget = focusKey
         ? section.querySelector<HTMLElement>(`[data-registration-focus="${focusKey}"]`)
         : null
@@ -11947,6 +11964,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   const changeStatus = async (task: OpsTask, status: OpsTaskStatus) => {
     if (isTeacherReadOnlyTask(resolvedViewerRole, task.type)) return
     if (task.type === "registration") return
+    await runWithMutationLock(`status:${task.id}`, async () => {
     setSaving(true)
     setMessage("")
     setNotice("")
@@ -11995,6 +12013,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       await withdrawalCompletionDispatch
       setSaving(false)
     }
+    })
   }
 
 
@@ -12002,6 +12021,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     const isCompletedSettlementCheck = task.status === "done" && field !== "makeeduWithdrawalDone"
     if (!canManageWithdrawalWorkflow || (!canEditTaskDetails(task) && !isCompletedSettlementCheck)) return
 
+    await runWithMutationLock(`withdrawal-check:${task.id}:${field}`, async () => {
     setSaving(true)
     setMessage("")
     setNotice("")
@@ -12033,11 +12053,13 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     } finally {
       setSaving(false)
     }
+    })
   }
 
   const updateTransferChecklist = async (task: OpsTask, field: TransferChecklistField, checked: boolean) => {
     if (!canManageTransferWorkflow || !canEditTaskDetails(task)) return
 
+    await runWithMutationLock(`transfer-check:${task.id}:${field}`, async () => {
     setSaving(true)
     setMessage("")
     setNotice("")
@@ -12061,9 +12083,11 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     } finally {
       setSaving(false)
     }
+    })
   }
 
   const updateWordRetestFlow = async (task: OpsTask, input: OpsTaskInput, successMessage: string) => {
+    const result = await runWithMutationLock(`word-retest:${task.id}`, async () => {
     setSaving(true)
     setMessage("")
     setNotice("")
@@ -12087,6 +12111,8 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     } finally {
       setSaving(false)
     }
+    })
+    return result ?? false
   }
 
   useEffect(() => {
@@ -12258,6 +12284,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
 
   const changeRegistrationPipeline = async (task: OpsTask, pipelineStatus: string) => {
     if (!canManageRegistrationWorkflow) return
+    await runWithMutationLock(`pipeline:${task.id}`, async () => {
     const currentPipelinePrefix = getRegistrationPipelinePrefix(task.registration?.pipelineStatus)
     const nextPipelinePrefix = getRegistrationPipelinePrefix(pipelineStatus)
     if (currentPipelinePrefix.startsWith("4-") && nextPipelinePrefix === "1.") {
@@ -12326,6 +12353,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     } finally {
       setSaving(false)
     }
+    })
   }
 
   const undoStatusChange = async () => {
@@ -12367,6 +12395,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
 
   const submitComment = async () => {
     if (!selectedTask || isTeacherReadOnlyTask(resolvedViewerRole, selectedTask.type) || !commentBody.trim()) return
+    await runWithMutationLock(`comment:${selectedTask.id}`, async () => {
     setSaving(true)
     setMessage("")
     setNotice("")
@@ -12387,10 +12416,12 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     } finally {
       setSaving(false)
     }
+    })
   }
 
   const submitAttachment = async () => {
     if (!selectedTask || isTeacherReadOnlyTask(resolvedViewerRole, selectedTask.type) || !attachmentName.trim() || !attachmentLink.trim()) return
+    await runWithMutationLock(`attachment:${selectedTask.id}`, async () => {
     setSaving(true)
     setMessage("")
     setNotice("")
@@ -12410,6 +12441,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     } finally {
       setSaving(false)
     }
+    })
   }
 
   const requestRemoveTask = (task: OpsTask) => {
@@ -13056,7 +13088,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
         )}
 
         {data && !data.schemaReady && (
-          <div role="alert" className="flex flex-col gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between">
+          <div role="alert" className="flex flex-col gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200 sm:flex-row sm:items-center sm:justify-between">
             <span>{data?.error || "할 일 DB 마이그레이션을 적용하세요."}</span>
             <Button type="button" variant="outline" size="sm" onClick={() => void reload(true)} disabled={loading}>
               <RefreshCw className={loading ? "size-4 animate-spin" : "size-4"} aria-hidden="true" />
@@ -15893,7 +15925,7 @@ function WordRetestStatusBadge({ value, taskStatus, wordRetest }: { value?: stri
       : statusValue === "absent"
       ? "border-destructive/25 bg-destructive/10 text-destructive"
       : statusValue === "in_progress"
-        ? "border-amber-200 bg-amber-50 text-amber-700"
+        ? "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200"
         : "border-muted-foreground/20 bg-muted/50 text-muted-foreground"
 
   return (
@@ -15926,7 +15958,7 @@ function WordRetestScoreResultCell({ wordRetest }: { wordRetest?: OpsTaskInput["
   const resultToneClass = scoreResult === "passed"
     ? "border-primary/25 bg-primary/10 text-primary"
     : scoreResult === "failed"
-      ? "border-amber-200 bg-amber-50 text-amber-700"
+      ? "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200"
       : "border-muted-foreground/20 bg-muted/40 text-muted-foreground"
 
   return (
