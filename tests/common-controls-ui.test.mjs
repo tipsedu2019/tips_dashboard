@@ -61,3 +61,5 @@ test("shared dialog can expose explicit top close copy for unsaved forms", async
 
 // Include the shared request-form regressions without modifying the pinned CI workflow.
 import "./teacher-shared-request-forms.test.mjs";
+// Include the shared global UX/UI craft contracts without modifying the pinned CI workflow.
+import "./global-ux-craft.test.mjs";

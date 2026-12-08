@@ -39,7 +39,7 @@ function DialogOverlay({
     <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
       className={cn(
-        "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:pointer-events-none fixed inset-0 z-50 bg-[var(--overlay-scrim)] duration-[var(--motion-duration-dialog)] ease-[var(--motion-easing-spatial)] motion-reduce:animate-none",
+        "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:pointer-events-none fixed inset-0 z-50 bg-[var(--overlay-scrim)] backdrop-blur-[2px] duration-[var(--motion-duration-dialog)] ease-[var(--motion-easing-spatial)] motion-reduce:animate-none",
         className
       )}
       {...props}
@@ -94,7 +94,7 @@ function DialogContent({
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
-          "bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-98 data-[state=open]:zoom-in-98 data-[state=closed]:pointer-events-none fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-[var(--radius-overlay)] border border-border/70 p-6 shadow-[var(--shadow-overlay)] duration-[var(--motion-duration-dialog)] ease-[var(--motion-easing-spatial)] motion-reduce:animate-none sm:max-w-lg",
+          "bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-98 data-[state=open]:zoom-in-98 data-[state=closed]:pointer-events-none fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 overscroll-contain rounded-[var(--radius-overlay)] border border-border/70 p-6 shadow-[var(--shadow-overlay)] duration-[var(--motion-duration-dialog)] ease-[var(--motion-easing-spatial)] motion-reduce:animate-none sm:max-w-lg",
           showCloseButton && !showCloseButtonText && "[&>[data-slot=dialog-header]]:pr-14",
           layer === "nested" && "z-[90]",
           className

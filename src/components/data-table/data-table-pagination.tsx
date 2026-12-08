@@ -59,7 +59,7 @@ export function DataTablePagination({
 
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <p className="text-sm text-muted-foreground" aria-live="polite">
+      <p className="text-sm tabular-nums text-muted-foreground" aria-live="polite">
         {pagination.totalPages === null
           ? "건수 확인 중"
           : `${totalCount ?? 0}건 · ${pagination.rangeStart}–${pagination.rangeEnd}번째`}
@@ -98,7 +98,7 @@ export function DataTablePagination({
             <PaginationItem>
               <div data-slot="pagination-number-group" className={cn("flex flex-wrap justify-center gap-1", stableDesktopLayout && "xl:w-[356px] xl:flex-nowrap")}>
                 {pagination.pages.map((number) => (
-                  <Button key={number} className={stableDesktopLayout ? "xl:w-8 xl:px-0" : undefined} type="button" variant={number === pagination.page ? "default" : "outline"} size="sm" aria-label={`${number} 페이지`} aria-current={number === pagination.page ? "page" : undefined} onClick={() => changePage(number)} disabled={navigationDisabled}>
+                  <Button key={number} className={cn("tabular-nums", stableDesktopLayout && "xl:w-8 xl:px-0")} type="button" variant={number === pagination.page ? "default" : "outline"} size="sm" aria-label={`${number} 페이지`} aria-current={number === pagination.page ? "page" : undefined} onClick={() => changePage(number)} disabled={navigationDisabled}>
                     {number}
                   </Button>
                 ))}

@@ -1,6 +1,6 @@
 # 품질 지침 출처와 채택 기록
 
-조회일: 2026-09-05 (Asia/Seoul)
+조회일: 2026-12-08 (Asia/Seoul)
 
 이 문서는 외부 지침의 출처, 설치본 차이, TIPS에서의 적용 경계를 기록한다. 외부 원문을 저장소에 복제하지 않으며, 지침을 갱신할 때 revision과 license를 다시 확인한다. 공식 문서도 사용자 지시, `AGENTS.md`, 실제 업무 계약과 설치된 코드보다 우선하지 않는다. 아래 설치 경로는 모두 `/Users/hyunjun/.codex/plugins/cache/openai-curated-remote/` 아래의 상대 경로다.
 
@@ -13,6 +13,9 @@
 | shadcn/ui skill | 공식 shadcn/ui의 [`SKILL.md` @ `6cd3f4c`](https://github.com/shadcn-ui/ui/blob/6cd3f4c65c361ab6554e06a77e6a0af9cf8b6e37/skills/shadcn/SKILL.md). [`LICENSE.md`](https://github.com/shadcn-ui/ui/blob/6cd3f4c65c361ab6554e06a77e6a0af9cf8b6e37/LICENSE.md)는 MIT, Copyright 2023 shadcn. | `vercel/0.21.4/skills/shadcn`과 `build-web-apps/0.1.2/skills/shadcn-best-practices`가 있으며 공식 revision과 byte-identical하지 않다. 실제 프로젝트는 `components.json`의 `new-york`, `rsc: false`, CSS variables, neutral base, Lucide와 현재 `src/components/ui/`를 사용한다. | 기존 컴포넌트 구성, semantic token, 접근성 구조를 우선한다. 공식 스킬의 최신 CLI·Field·Base UI 예는 현재 소스와 일치하는지 확인한 뒤 적용하며 자동 init, overwrite, preset, Radix/Base migration은 하지 않는다. |
 | Supabase agent skills | 일반 Supabase [`SKILL.md` @ `3a4f0ce`](https://github.com/supabase/agent-skills/blob/3a4f0ce0782e0cbdcf187c362e8d15d9e324462b/skills/supabase/SKILL.md), Postgres [`SKILL.md` @ `3291216`](https://github.com/supabase/agent-skills/blob/32912161e2732c3e5001c6811a76c1f8308ed0da/skills/supabase-postgres-best-practices/SKILL.md). 두 revision에서 저장소 [`LICENSE`](https://github.com/supabase/agent-skills/blob/3a4f0ce0782e0cbdcf187c362e8d15d9e324462b/LICENSE)는 MIT, Copyright 2026 Supabase. | `supabase/1.0.0/skills/supabase` metadata `0.1.2`, `supabase-postgres-best-practices` metadata `1.1.1`이 있고 둘 다 해당 upstream revision과 byte-identical하지 않다. `build-web-apps/0.1.2`에도 Postgres `1.1.0` 판본이 중복된다. | 세션에 제공된 `supabase:` 스킬을 우선 쓴다. upstream의 직접 SQL 반복·migration 생성 절차보다 이 저장소의 ordered migration, 최종 함수 정의, pgTAP, RLS/ACL, 정확한 SQLSTATE, no-send 규칙이 우선한다. 운영 DB 적용은 별도 증거와 권한이다. |
 | Anthropic frontend-design | [`SKILL.md` @ `41bbe19`](https://github.com/anthropics/skills/blob/41bbe19d1a1a7eaab5e7bb9050a417e5c6cffc8f/skills/frontend-design/SKILL.md), 같은 revision의 [`LICENSE.txt`](https://github.com/anthropics/skills/blob/41bbe19d1a1a7eaab5e7bb9050a417e5c6cffc8f/skills/frontend-design/LICENSE.txt)는 Apache License 2.0. | 지정된 설치 캐시에 frontend-design skill은 없다. | 새 시각 방향이 필요한 화면에서 실제 주제에 맞는 계획, 구현 뒤 스크린샷 자기비평, 불필요한 장식 제거 방식을 참고한다. Pretendard, 기존 semantic token, 업무 밀도를 버리거나 모든 운영 화면을 마케팅 페이지처럼 만드는 근거로 쓰지 않는다. |
+| Google `gemini-frontend-design` | [`SKILL.md` @ `dbb8bb4`](https://github.com/google-gemini/demolab/blob/dbb8bb45b23a2bd19c61223559b1e2ba84c18089/skills/gemini-frontend-design/SKILL.md), 저장소 license는 Apache-2.0. | 저장소에 복제하지 않고 핵심 원칙만 선별 채택한다. | 기존 프레임워크와 semantic token 존중, 스크롤 시 상단 헤더의 표면 분리, 본문 글꼴의 `tabular-nums`(별도 3번째 글꼴 추가 금지), 업무 도구의 즉각적인 조작 노출, `prefers-reduced-motion` 준수와 `opacity: 0` 고착 방지 기준을 채택한다. |
+| Karpathy `autoresearch` | [`program.md` @ `068d93d`](https://github.com/karpathy/autoresearch/blob/068d93da75aa45f72ba482046f108241aaaf1b8e/program.md). 저장소에 GitHub 감지 license 파일이 없어 코드 복제 없이 방법론만 참고한다. | 방법론만 참고하며 외부 코드를 복제하지 않는다. | 고정된 검증 하네스 기준의 전후 비교 기록과 **Simplicity Criterion**(동일·더 나은 결과에서 복잡도를 덜어내는 변경을 우선하고, 취약한 복잡도를 늘리는 미세 이득은 거절)을 성능·UX 개선 판단에 적용한다. |
+| GoogleChrome `modern-web-guidance` | 설치된 `modern-web-guidance` 플러그인 / web.dev Baseline 지침. | 전역 플러그인으로 제공된다. | `@media (prefers-reduced-motion: no-preference)` 기반 조건부 부드러운 스크롤·모션, `overscroll-behavior: contain`, `text-wrap: balance`, GPU 합성 전용(`transform`/`translate`/`opacity`) 애니메이션 기준을 채택한다. |
 
 ## Vercel 공식 design.md와 평가 방법
 
@@ -28,6 +31,7 @@ Vercel은 2026-08-31 게시한 [공식 블로그](https://vercel.com/blog/how-ou
 - React와 shadcn 중복본 가운데 TIPS router는 더 구체적으로 제공된 `vercel:` 스킬을 가리킨다. Supabase는 공급자 전용 `supabase:` 스킬을 가리킨다. `superpowers` workflow 스킬은 구현 절차가 실제로 필요한 경우에만 별도로 적용한다.
 - 외부 지침의 일괄 규칙이 현재 shadcn 소스, 폼 구성, migration 방식과 충돌하면 현재 구현을 먼저 확인한다. 바꿀 이유와 검증 범위가 있는 작업에서만 이동한다.
 - 외부 수치 가운데 24px/44px hit target, 16px mobile input, 로딩 지연, 500ms mutation 같은 값은 점검용 권고다. TIPS의 `10/15/20`행, 기본 10행, 10페이지 묶음만 현재 코드·테스트가 고정한 프로젝트 수치다.
+- **선별 제외 기준**: `google/skills` 카탈로그(GCP·Vertex·Firebase·Google Ads·Android 중심)는 TIPS의 Next.js·Supabase·Vercel 스택과 무관하므로 컨텍스트 비대화를 막기 위해 설치하지 않는다. 유료·외부 디자인 평가 모델이나 제3자 스킬 원문 일괄 복제도 도입하지 않고 검증 가능한 구체 규칙만 추출한다.
 
 ## 갱신 절차
 

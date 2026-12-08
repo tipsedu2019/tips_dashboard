@@ -11,6 +11,7 @@ import { resolveAdminWorkspaceMeta } from "@/lib/navigation"
 export function SiteHeader() {
   const pathname = usePathname()
   const [searchOpen, setSearchOpen] = React.useState(false)
+  const [scrolled, setScrolled] = React.useState(false)
   const searchOpenerRef = React.useRef<HTMLElement | null>(null)
   const workspaceMeta = React.useMemo(() => resolveAdminWorkspaceMeta(pathname), [pathname])
   const openSearch = React.useCallback((opener: HTMLElement | null) => {
@@ -22,9 +23,24 @@ export function SiteHeader() {
     setSearchOpen(false)
   }, [pathname])
 
+  React.useEffect(() => {
+    if (typeof window === "undefined") return
+    const syncScrolled = () => {
+      const next = window.scrollY > 4
+      setScrolled((prev) => (prev === next ? prev : next))
+    }
+    syncScrolled()
+    window.addEventListener("scroll", syncScrolled, { passive: true })
+    return () => window.removeEventListener("scroll", syncScrolled)
+  }, [])
+
   return (
     <>
-      <header data-slot="site-header" className="sticky top-0 z-30 flex min-h-[var(--shell-header-height-mobile)] shrink-0 items-center border-b border-border/60 bg-[var(--workspace-background)] md:min-h-[var(--shell-header-height)] md:border-transparent">
+      <header
+        data-slot="site-header"
+        data-scrolled={scrolled ? "true" : "false"}
+        className="sticky top-0 z-30 flex min-h-[var(--shell-header-height-mobile)] shrink-0 items-center border-b border-border/60 bg-[var(--workspace-background)] transition-[background-color,border-color,box-shadow] duration-[var(--motion-duration-control)] ease-[var(--motion-easing-control)] motion-reduce:transition-none data-[scrolled=true]:border-border/75 data-[scrolled=true]:bg-[var(--workspace-background)]/92 data-[scrolled=true]:backdrop-blur-md data-[scrolled=true]:shadow-[0_1px_2px_oklch(0.2000_0.0100_260/0.05)] dark:data-[scrolled=true]:shadow-[0_1px_2px_oklch(0_0_0/0.28)] md:min-h-[var(--shell-header-height)] md:border-transparent"
+      >
         <div className="flex w-full items-center gap-2 px-4 py-1 md:gap-4 md:px-5 md:py-3 xl:px-6">
           <SidebarTrigger className="-ml-1 size-[var(--touch-target-height)] shrink-0 md:size-[var(--control-height)]" data-testid="admin-sidebar-toggle" />
 

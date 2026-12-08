@@ -14,7 +14,7 @@ export const DATA_TABLE_TOOLBAR_CLASS_NAME =
   "flex flex-col gap-3 rounded-none border-x-0 border-t-0 border-b border-border/70 bg-background px-3 py-3 shadow-none sm:p-4";
 export const DATA_TABLE_FILTER_FIELD_CLASS_NAME = "grid min-w-0 gap-1.5 md:w-36";
 export const DATA_TABLE_VIEWPORT_CLASS_NAME =
-  "overflow-auto [scrollbar-gutter:stable] rounded-none border-0 bg-background shadow-none focus-visible:outline-[3px] focus-visible:outline-offset-[-3px] focus-visible:outline-ring";
+  "overflow-auto overscroll-x-contain [scrollbar-gutter:stable] rounded-none border-0 bg-background shadow-none focus-visible:outline-[3px] focus-visible:outline-offset-[-3px] focus-visible:outline-ring";
 export const DATA_TABLE_TABLE_CLASS_NAME = "min-w-[980px] table-fixed";
 export const DATA_TABLE_MOBILE_LIST_CLASS_NAME = "grid gap-2.5 bg-muted/50 p-3 md:hidden";
 export const DATA_TABLE_MOBILE_ITEM_CLASS_NAME =

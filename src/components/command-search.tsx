@@ -19,7 +19,7 @@ const Command = React.forwardRef<
   <CommandPrimitive
     ref={ref}
     className={cn(
-      "flex h-full w-full flex-col overflow-hidden rounded-xl bg-white text-zinc-950 dark:bg-zinc-950 dark:text-zinc-50",
+      "flex h-full w-full flex-col overflow-hidden rounded-xl bg-popover text-popover-foreground",
       className,
     )}
     {...props}
@@ -34,7 +34,7 @@ const CommandInput = React.forwardRef<
   <CommandPrimitive.Input
     ref={ref}
     className={cn(
-      "mb-3 flex h-12 w-full border-none border-b border-zinc-200 bg-transparent px-4 py-3 text-[17px] outline-none placeholder:text-zinc-500 dark:border-zinc-800 dark:placeholder:text-zinc-400",
+      "mb-3 flex h-12 w-full border-none border-b border-border/70 bg-transparent px-4 py-3 text-[17px] outline-none placeholder:text-muted-foreground",
       className,
     )}
     {...props}
@@ -48,7 +48,7 @@ const CommandList = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <CommandPrimitive.List
     ref={ref}
-    className={cn("max-h-[70vh] overflow-y-auto overflow-x-hidden pb-2 sm:max-h-[440px]", className)}
+    className={cn("max-h-[70vh] overflow-y-auto overflow-x-hidden overscroll-contain pb-2 sm:max-h-[440px]", className)}
     {...props}
   />
 ))
@@ -60,7 +60,7 @@ const CommandEmpty = React.forwardRef<
 >((props, ref) => (
   <CommandPrimitive.Empty
     ref={ref}
-    className="flex min-h-20 items-center justify-center px-6 text-center text-sm text-zinc-500 dark:text-zinc-400"
+    className="flex min-h-20 items-center justify-center px-6 text-center text-sm text-muted-foreground"
     {...props}
   />
 ))
@@ -73,7 +73,7 @@ const CommandGroup = React.forwardRef<
   <CommandPrimitive.Group
     ref={ref}
     className={cn(
-      "overflow-hidden px-2 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-2 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:text-zinc-500 dark:[&_[cmdk-group-heading]]:text-zinc-400 [&:not(:first-child)]:mt-2",
+      "overflow-hidden px-2 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-2 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:text-muted-foreground [&:not(:first-child)]:mt-2",
       className,
     )}
     {...props}
@@ -88,7 +88,7 @@ const CommandItem = React.forwardRef<
   <CommandPrimitive.Item
     ref={ref}
     className={cn(
-      "group relative flex min-h-12 cursor-pointer select-none items-center gap-3 rounded-lg px-3 py-2 text-sm text-zinc-700 outline-none transition-[background-color,color,transform] data-[disabled=true]:pointer-events-none data-[selected=true]:translate-x-0.5 data-[selected=true]:bg-zinc-100 data-[selected=true]:text-zinc-900 data-[disabled=true]:opacity-50 dark:text-zinc-300 dark:data-[selected=true]:bg-zinc-800 dark:data-[selected=true]:text-zinc-100 [&+[cmdk-item]]:mt-1",
+      "group relative flex min-h-12 cursor-pointer select-none items-center gap-3 rounded-lg px-3 py-2 text-sm text-foreground/85 outline-none transition-[background-color,color,transform] motion-reduce:transition-none data-[disabled=true]:pointer-events-none data-[selected=true]:translate-x-0.5 motion-reduce:data-[selected=true]:translate-x-0 data-[selected=true]:bg-secondary data-[selected=true]:text-foreground data-[disabled=true]:opacity-50 [&+[cmdk-item]]:mt-1",
       className,
     )}
     {...props}
@@ -310,7 +310,7 @@ export function CommandSearch({ open, onOpenChange, returnFocusRef }: CommandSea
                       className={isCurrent ? "bg-primary/5 text-primary data-[selected=true]:bg-primary/10 data-[selected=true]:text-primary" : undefined}
                     >
                       {Icon ? (
-                        <Icon className={cn("size-4 shrink-0 text-zinc-500 dark:text-zinc-400", isCurrent && "text-primary")} />
+                        <Icon className={cn("size-4 shrink-0 text-muted-foreground", isCurrent && "text-primary")} />
                       ) : null}
                       <span className="min-w-0 flex-1 truncate font-medium">{item.title}</span>
                       {isCurrent ? (
@@ -318,7 +318,7 @@ export function CommandSearch({ open, onOpenChange, returnFocusRef }: CommandSea
                           현재
                         </span>
                       ) : (
-                        <ArrowRight className="size-4 shrink-0 text-zinc-400 opacity-0 transition-opacity group-data-[selected=true]:opacity-100" />
+                        <ArrowRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground opacity-0 transition-opacity motion-reduce:transition-none group-data-[selected=true]:opacity-100" />
                       )}
                     </CommandItem>
                   )
