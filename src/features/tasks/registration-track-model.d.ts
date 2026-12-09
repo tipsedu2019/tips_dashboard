@@ -533,3 +533,16 @@ export function deriveRegistrationParentState(input?: {
 }
 
 export function getRegistrationEnrollmentTextbookIds(row?: { textbookId?: string | null; textbookIds?: readonly string[] | null }): string[]
+
+
+export function getRegistrationConsultationProgressSaveState(input?: Parameters<typeof getRegistrationConsultationOutcomeSaveState>[0] & {
+  draftWaitingKind?: string
+  savedWaitingKind?: string
+  outcomeChoiceTouched?: boolean
+  workflowStatus?: string
+  allowProgressSelection?: boolean
+}): ReturnType<typeof getRegistrationConsultationOutcomeSaveState> & {
+  applyProgress: boolean
+  needsWaitingKind: boolean
+  plan: ReturnType<typeof import("./registration-workflow-status.js").getRegistrationConsultationProgressPlan>
+}

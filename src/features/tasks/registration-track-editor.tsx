@@ -229,7 +229,7 @@ function getRegistrationTrackFocusPanelId(context: TrackContext) {
   const { currentSection } = context.state
   if (currentSection === "admission" || currentSection === "level_test") return null
   const panelSection = currentSection === "placement"
-    ? track.status === "waiting" ? "waiting" : "registration"
+    ? (track.workflowStatus?.startsWith("waiting_") || (!track.workflowStatus && track.status === "waiting")) ? "waiting" : "registration"
     : currentSection
   return `registration-${panelSection}-${track.id}`
 }
@@ -252,9 +252,11 @@ function RegistrationTrackSectionFrame({
   displaySubject?: string
 }) {
   const sectionState = context.state.sections[section]
-  const placementCurrent = section !== "placement" || placementMode === "waiting"
-    ? context.track.status === "waiting"
-    : ["enrollment_decided", "enrollment_processing", "registered", "not_registered"].includes(context.track.status)
+  const workflowStatus = context.track.workflowStatus
+  const placementCurrent = placementMode === "waiting"
+    ? workflowStatus ? workflowStatus.startsWith("waiting_") : context.track.status === "waiting"
+    : workflowStatus ? ["enrollment_requested", "not_registered"].includes(workflowStatus)
+      : ["enrollment_decided", "enrollment_processing", "registered", "not_registered"].includes(context.track.status)
   const displayCurrent = section === "placement" ? placementCurrent : sectionState.current
   const panelSection = section === "placement" ? placementMode || "registration" : section
   const visibleChildren = Children.toArray(children)
@@ -420,6 +422,8 @@ export function RegistrationApplication({
   const deepLinkedObservationHistoryEligible = activeDeepLinkedAttemptTerminal
     && canManageActiveObservation
   const activeObservationTrackIdRef = useRef(activeTrack?.id || null)
+  const outcomeNavigationOwner = useRef({taskId: detail.task.id, trackId: activeTrackId})
+  outcomeNavigationOwner.current = {taskId: detail.task.id, trackId: activeTrackId}
   const activeObservationTaskIdRef = useRef<string | null>(detail.task.id)
   activeObservationTrackIdRef.current = activeTrack?.id || null
   activeObservationTaskIdRef.current = detail.task.id
@@ -932,6 +936,7 @@ export function RegistrationApplication({
       viewerId,
       viewerRole,
       directorProfileId: activeTrack.directorProfileId,
+      currentStatus: activeTrack.workflowStatus,
     })
     : []
   const notificationReadiness = getRegistrationManagementNotificationReadiness({
@@ -1004,6 +1009,7 @@ export function RegistrationApplication({
         && activeTrack
         && (
           isRegistrationObservationWorkflowStatus(activeTrack.workflowStatus)
+          || activeTrack.workflowStatus === "observation_booking_pending"
           || deepLinkedObservationHistoryEligible
         )
       ),
@@ -1097,6 +1103,7 @@ export function RegistrationApplication({
     if (section === "placement" && placementMode === "waiting") {
       return (
         <RegistrationWaitingDetailsEditor
+          key={`${track.id}:${track.workflowStatus}`}
           track={track}
           permissions={permissions}
           classOptions={classOptions}
@@ -1226,6 +1233,19 @@ export function RegistrationApplication({
               editable={Boolean(context.permissions.canManage || context.permissions.canCompleteConsultation || context.permissions.canEditConsultationResult)}
               onReload={onReload}
               onWarning={onWarning}
+              onProgressSaved={({trackId, section}) => {
+                const taskId = detail.task.id
+                window.requestAnimationFrame(() => {
+                  const current = outcomeNavigationOwner.current
+                  if (current.taskId !== taskId || current.trackId !== trackId) return
+                  const target = document.getElementById(`registration-application-${section}`)
+                  target?.scrollIntoView({
+                    block: "start",
+                    behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+                  })
+                  target?.querySelector<HTMLElement>("[data-registration-section-heading]")?.focus({preventScroll:true})
+                })
+              }}
               onDirtyChange={(dirty) => setDirty(`consultation:track-${context.track.id}`, dirty, `outcome:${context.latestConsultation?.id || context.track.id}`)}
             />
           ) : null}
@@ -1698,6 +1718,14 @@ export function RegistrationApplication({
       )}
       waitingState={waitingState}
       registrationState={registrationState}
+      sectionNotices={{
+        observation: activeWorkflowStatus === "observation_booking_pending"
+          ? <p className="text-sm text-muted-foreground">청강할 반과 회차를 골라 예약을 저장해 주세요. 아직 예약되지 않았어요.</p>
+          : undefined,
+        registration: activeWorkflowStatus === "enrollment_requested"
+          ? <p className="text-sm text-muted-foreground">등록할 반과 수업 시작일을 확인해 저장해 주세요. 등록 완료는 별도입니다.</p>
+          : undefined,
+      }}
       waiting={(
         <RegistrationApplicationPlacementSection
           editable={waitingState.editable}

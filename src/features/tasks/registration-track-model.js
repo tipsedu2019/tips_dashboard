@@ -1,3 +1,5 @@
+import { getRegistrationConsultationProgressPlan } from "./registration-workflow-status.js"
+
 const STATUS_TO_VIEW = Object.freeze({
   inquiry: "inquiry",
   migration_review: "inquiry",
@@ -839,6 +841,23 @@ export function getRegistrationConsultationOutcomeSaveState(input = {}) {
     canSave: editable && dirty && Boolean(draftOutcome),
     label: dirty ? "상담 결과 저장" : savedOutcome ? "저장됨" : "상담 결과를 선택하세요",
   }
+}
+
+// Fact-only note edits must not change a newer independent workflow stage.
+export function getRegistrationConsultationProgressSaveState(input = {}) {
+  const base = getRegistrationConsultationOutcomeSaveState(input)
+  const changedOutcome = (input.savedOutcome || "") !== (input.draftOutcome || "")
+  const plan = getRegistrationConsultationProgressPlan({outcome: input.draftOutcome, waitingKind: input.draftWaitingKind})
+  const waitingChanged = input.draftOutcome === "waiting" && Boolean(input.draftWaitingKind)
+    && input.draftWaitingKind !== input.savedWaitingKind
+  const selectedDifferentStage = input.outcomeChoiceTouched && plan && plan.status !== input.workflowStatus
+  const applyProgress = input.allowProgressSelection !== false && input.draftOutcome !== "not_registered"
+    && Boolean(changedOutcome || waitingChanged || selectedDifferentStage)
+  const needsWaitingKind = applyProgress && input.draftOutcome === "waiting" && !plan
+  const dirty = base.dirty || applyProgress
+  return {...base, dirty, canSave:base.editable && dirty && Boolean(input.draftOutcome) && !needsWaitingKind,
+    label:dirty ? "상담 결과 저장" : base.label,
+    applyProgress, needsWaitingKind, plan:applyProgress ? plan : null}
 }
 
 export function shouldRenderRegistrationConsultationOutcome(input = {}) {

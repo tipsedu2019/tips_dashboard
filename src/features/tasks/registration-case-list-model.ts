@@ -161,6 +161,9 @@ export function getRegistrationObservationListSummary(
     | "observationNearestPlace"
   >,
 ): { label: string; scheduledAt: string | null; place: string | null } {
+  if (track.workflowStatus === "observation_booking_pending") {
+    return { label: "청강 · 예약 필요", scheduledAt: null, place: null }
+  }
   const label = track.workflowStatus === "observation_completed"
     || track.observationCurrentStatus === "completed"
     ? "청강 완료"

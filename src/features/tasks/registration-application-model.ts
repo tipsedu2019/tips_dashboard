@@ -2,7 +2,7 @@ import {
   getAllowedRegistrationTrackActions,
   type RegistrationTrackAction,
 } from "./registration-track-model.js"
-import { getRegistrationWorkflowStatusFromLegacyTrack } from "./registration-workflow-status.js"
+import { getRegistrationWorkflowStatusFromLegacyTrack, REGISTRATION_STAGE_LABELS } from "./registration-workflow-status.js"
 import type { RegistrationInitialWorkflowDraft } from "./registration-intake-workflow"
 import type {
   OpsRegistrationAdmissionBatch,
@@ -22,6 +22,7 @@ const REGISTRATION_WORKSPACE_WORKFLOW_STATUS_SET = new Set<string>([
   "waiting_current_class",
   "waiting_new_class",
   "waiting_next_opening",
+  "observation_booking_pending",
   "observation_requested",
   "enrollment_requested",
   "payment_in_progress",
@@ -337,18 +338,7 @@ export type RegistrationApplicationProgressStep = {
   state: RegistrationApplicationProgressState
 }
 
-const REGISTRATION_APPLICATION_PROGRESS_LABELS: Record<
-  RegistrationApplicationProgressStep["key"],
-  string
-> = {
-  inquiry: "문의",
-  level_test: "레벨테스트",
-  consultation: "상담",
-  waiting: "대기",
-  observation: "청강 신청",
-  registration: "등록 신청",
-  admission: "입학",
-}
+const REGISTRATION_APPLICATION_PROGRESS_LABELS = REGISTRATION_STAGE_LABELS
 
 const WORKFLOW_STATUS_PROGRESS_SECTION: Record<
   OpsRegistrationObservationTrackSummary["workflowStatus"],
@@ -362,6 +352,7 @@ const WORKFLOW_STATUS_PROGRESS_SECTION: Record<
   waiting_current_class: "waiting",
   waiting_new_class: "waiting",
   waiting_next_opening: "waiting",
+  observation_booking_pending: "observation",
   observation_requested: "observation",
   observation_feedback_pending: "observation",
   observation_completed: "observation",
@@ -383,6 +374,7 @@ const WORKFLOW_STATUS_APPLICATION_SECTION: Record<
   waiting_current_class: "placement",
   waiting_new_class: "placement",
   waiting_next_opening: "placement",
+  observation_booking_pending: "observation",
   observation_requested: "observation",
   observation_feedback_pending: "observation",
   observation_completed: "observation",

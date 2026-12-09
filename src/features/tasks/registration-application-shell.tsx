@@ -1,5 +1,7 @@
 "use client"
 
+import { REGISTRATION_STAGE_LABELS } from "./registration-workflow-status.js"
+
 import { useEffect, useRef, type ReactNode } from "react"
 
 import {
@@ -20,7 +22,7 @@ export type RegistrationApplicationShellProps = {
     RegistrationApplicationSectionState
   >
   sectionActions?: Partial<Record<RegistrationApplicationUiSectionKey, ReactNode>>
-  sectionNotices?: Partial<Record<RegistrationApplicationSectionKey, ReactNode>>
+  sectionNotices?: Partial<Record<RegistrationApplicationSectionKey | RegistrationApplicationUiSectionKey, ReactNode>>
   inquiry: ReactNode
   levelTest?: ReactNode
   consultation?: ReactNode
@@ -51,15 +53,7 @@ const APPLICATION_UI_SECTION_ORDER = SECTION_ORDER.map((section) => (
 const CREATE_UI_SECTION_ORDER = ["inquiry"] as const
 type RegistrationApplicationUiSectionKey = typeof APPLICATION_UI_SECTION_ORDER[number]
 
-const SECTION_TITLES: Record<RegistrationApplicationUiSectionKey, string> = {
-  inquiry: "문의",
-  level_test: "레벨테스트",
-  consultation: "상담",
-  waiting: "대기",
-  observation: "청강 신청",
-  registration: "등록",
-  admission: "입학",
-}
+const SECTION_TITLES = REGISTRATION_STAGE_LABELS
 
 function RegistrationApplicationSection({
   mode,
@@ -197,7 +191,7 @@ export function RegistrationApplicationShell(props: RegistrationApplicationShell
               section={section}
               state={sectionState}
               actions={props.sectionActions?.[section]}
-              notice={section === "waiting" || section === "registration" ? undefined : props.sectionNotices?.[section]}
+              notice={props.sectionNotices?.[section]}
             >
               {props[contentKey]}
             </RegistrationApplicationSection>
