@@ -476,7 +476,9 @@ export function RegistrationApplication({
     ? migrationConflictState
     : null
 
-  useEffect(() => {
+  // Match the committed visit's lifetime: Suspense hides and reconnects
+  // layout effects even when the track and revision did not change.
+  useLayoutEffect(() => {
     setObservationDetail(null)
     setObservationDetailError("")
     if (

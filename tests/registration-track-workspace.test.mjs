@@ -161,7 +161,7 @@ function createRegistrationEditorHookHarness() {
     const slot = slots[index]
     if (!slot || !sameDependencies(slot.dependencies, dependencies)) {
       queue.push({ effect, index })
-      slots[index] = { kind, cleanup: slot?.cleanup, dependencies }
+      slots[index] = { kind, effect, cleanup: slot?.cleanup, dependencies }
     }
   }
 
@@ -199,6 +199,14 @@ function createRegistrationEditorHookHarness() {
         if (slot?.kind === "layout") {
           slot.cleanup?.()
           slot.cleanup = undefined
+        }
+      }
+    },
+    revealLayoutEffects() {
+      for (const slot of slots) {
+        if (slot?.kind === "layout") {
+          assert.equal(slot.cleanup,undefined, "hide layout effects before revealing")
+          slot.cleanup = slot.effect()
         }
       }
     },
@@ -3163,6 +3171,43 @@ test("mounted observation child loads reject A-B-A and passive overwrites", asyn
         hookHarness.render(mounted.RegistrationApplication,applicationProps(trackB))
         await visibleA.props.onSaved({operation:"cancel",workflowStatus:"observation_completed",workflowRevision:12})
         assert.deepEqual(requests,[trackA,trackA])
+      } finally {
+        hookHarness.cleanup()
+      }
+    })
+
+    await t.test("revealing the same case revision restarts a hidden manager read", async () => {
+      const requests = []
+      const hookHarness = createRegistrationEditorHookHarness()
+      const mounted = await loadMountedRegistrationApplication({
+        hookHarness,
+        loadManagerDetail: (_client,{trackId}) => {
+          const deferred = createControlledPromise()
+          requests.push({trackId,deferred})
+          return deferred.promise
+        },
+        loadFeedback: async () => {throw new Error("unexpected feedback request")},
+      })
+      const render = () => {
+        const view = hookHarness.render(mounted.RegistrationApplication,applicationProps(trackA))
+        hookHarness.flushEffects()
+        return view
+      }
+      try {
+        render()
+        assert.equal(requests.length,1)
+        hookHarness.cleanupLayoutEffects()
+        // Suspense reconnects layout effects without dependency changes;
+        // passive effects are still mounted and must not be restarted here.
+        hookHarness.revealLayoutEffects()
+        assert.deepEqual(requests.map(request=>request.trackId),[trackA,trackA])
+        requests[0].deferred.resolve(managerDetail(trackA,"before it was hidden"))
+        await flushMountedRegistrationWork()
+        assert.throws(()=>findEditor(render(),mounted),/observation editor/)
+        requests[1].deferred.resolve(managerDetail(trackA,"after reveal"))
+        await flushMountedRegistrationWork()
+        assert.equal(findEditor(render(),mounted).props.detail.marker,"after reveal")
+        assert.equal(requests.length,2)
       } finally {
         hookHarness.cleanup()
       }
