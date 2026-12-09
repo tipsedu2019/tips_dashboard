@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bridgeConfig, issueBridge, parseBridgeMessage, redeemBridge } from '../src/features/independent-app-session/protocol.mjs'
+import { bridgeConfig, issueBridge, parseBridgeMessage, parseTopLevelBridgeFragment, redeemBridge } from '../src/features/independent-app-session/protocol.mjs'
 const root = 'https://dashboard.example.test'
 const vocab = 'https://vocab.example.test/auth/dashboard/callback'
 const app = 'vocab'
@@ -92,4 +92,15 @@ test('academy public router can reach the verified upstream without trusting for
  assert.equal((await issueBridge(config,{authenticate:failIfCalled,issue:failIfCalled})(forIssue(upstream,root))).status,403)
  assert.equal((await redeem(new Request(upstream+'/api/independent-app-session/redeem',{method:'POST'}))).status,401)
  assert.equal((await redeem(new Request(upstream+'/api/independent-app-session/redeem',{method:'POST',headers:{origin:canonical}}))).status,403)
+})
+
+test('same-tab handoff accepts a strictly scoped one-time state and challenge only for registered Retest', () => {
+ const state = 's'.repeat(43), challenge = 'h'.repeat(43)
+ const good = '#retest-v1=' + state + '.' + challenge
+ assert.deepEqual(parseTopLevelBridgeFragment(good, config.callbacks), { app: 'vocab', state, challenge })
+ for (const bad of ['', good + '&callback=https://wrong.invalid', good + '#' + state,
+   '#other-v1=' + state + '.' + challenge, '#retest-v1=' + state + '.abc', good.replace('.', '%2E')]) {
+  assert.equal(parseTopLevelBridgeFragment(bad, config.callbacks), null)
+ }
+ assert.equal(parseTopLevelBridgeFragment(good, {}), null)
 })
