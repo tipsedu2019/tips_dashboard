@@ -202,7 +202,7 @@ export const AI_SOURCE_CLOSURE=Object.freeze([
  'src/app/admin/calendar/utils/calendar-grid.js',
 ].sort());
 export const ACCEPTED_AI_MIGRATIONS=Object.freeze([
- {"fileName": "20261003084028_ai_agent_requests.sql", "sha256": "126f100960e54065c7e61a5fbe43277ef54e209969820d4fa49de547c2d2cb5f", "status": "final"},
+ {"fileName": "20261003084028_ai_agent_requests.sql", "sha256": "5f4657b2e9835617caec86d7ff17bdd2bf94f664d8001e564031385cf85ea249", "status": "final"},
  {"fileName": "20261003084048_ai_agent_scoped_credentials.sql", "sha256": "809b8ec2ef1e72184dd8a0fc9933b99ece2698585cab2a9509761feb6f1482d9", "status": "final"},
  {"fileName": "20261003091944_ai_agent_request_lifecycle.sql", "sha256": "84b57276ead7a30c7a4a51e7cdfa6952dbf7ebc27542f935b634ad7c1921aa87", "status": "final"},
  {"fileName": "20261003092019_ai_agent_chat_outbox.sql", "sha256": "85a96399907447cf73b2e955dfbe39157fa116be3a49700177c58848ee34f614", "status": "final"},
