@@ -65,6 +65,8 @@ try{
   });
   for(const [choice,stage,section] of [["대기","개강반 대기","waiting"],["청강","청강","observation"],["등록","등록","registration"]]){
    await p.goto(origin);
+   await p.getByRole("heading",{name:"상담 완료",exact:true}).waitFor();
+   assert.equal(await p.getByText("전화상담 결과",{exact:true}).count(),0);
    await p.getByRole("button",{name:"영어 상담 결과 "+choice,exact:true}).click();
    const save=p.getByRole("button",{name:"영어 상담 결과 저장",exact:true});
    if(choice==="대기"){

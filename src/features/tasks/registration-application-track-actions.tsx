@@ -1241,7 +1241,7 @@ export function RegistrationConsultationOutcomeEditor({
 
   return (
     <section data-registration-action-owner={`${subject}:consultation-outcome-save`} className="grid gap-4 border-t pt-4" aria-label={subject + " 상담 결과"}>
-      <h4 className="text-sm font-semibold">{consultation.mode === "phone" ? "전화상담" : "방문상담"} 결과</h4>
+      <h4 className="text-sm font-semibold">상담 완료</h4>
 
       {refreshPending ? (
         <Alert className="border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
