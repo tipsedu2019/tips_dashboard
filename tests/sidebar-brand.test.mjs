@@ -63,10 +63,11 @@ test("the sidebar keeps role homes and puts all independent apps first under the
     assert.ok(favorites.querySelector("[id]")?.id === trigger.getAttribute("aria-controls"), role);
     const expected = [
       ["TIPS To Do", "https://tipsedu.co.kr/todo"],
+      ["TIPS 학사일정", "https://tipsedu.co.kr/academic-calendar"],
       ["TIPS 교재", "https://tipsedu.co.kr/textbooks"],
       ["TIPS 북커버메이커", "https://tipsedu.co.kr/bookcovermaker"],
-      ["TIPS 학사일정", "https://tipsedu.co.kr/academic-calendar"],
-      ...(role === "assistant" ? [] : [["TIPS English Studio", "https://tipsedu.co.kr/test-gen"]]),
+      ["TIPS 영단어 재시험", "https://tipsedu.co.kr/word-retest"],
+      ...(role === "assistant" ? [] : [["영어지문 OX/변형문제메이커", "https://tipsedu.co.kr/test-gen"]]),
     ];
     const links = [...favorites.querySelectorAll("a")];
     assert.deepEqual(links, menuLinks.slice(0, expected.length), role);
@@ -77,10 +78,12 @@ test("the sidebar keeps role homes and puts all independent apps first under the
       assert.match(link.getAttribute("aria-label"), /새 탭/, role);
     }
     const regularLinks = menuLinks.slice(expected.length);
-    // Keep existing role homes and internal bookmarks; only the duplicated sidebar group is retired.
-    if (role !== "teacher" && role !== "viewer") {
+    // Keep role-home URLs (top logo), but retire the duplicate Retest sidebar link.
+    if (role === "admin" || role === "staff") {
       assert.ok(regularLinks.some((link) => link.getAttribute("href") === home), role);
     }
+    assert.ok(!regularLinks.some((link) => link.getAttribute("href") === "/admin/word-retests"), role);
+    if (role === "assistant") assert.equal(regularLinks.length, 0, role);
     assert.ok(!regularLinks.some((link) => /^\/admin\/academic-calendar(?:\/|$)/.test(link.getAttribute("href"))), role);
     if (role !== "assistant") {
       assert.ok(regularLinks.some((link) => link.getAttribute("href") === "/admin/timetable"), role);

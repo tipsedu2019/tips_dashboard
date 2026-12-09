@@ -35,7 +35,9 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const [userMenuContainer, setUserMenuContainer] = React.useState<HTMLDivElement | null>(null)
   const { user, defaultAdminPath, isAdmin, canManageAll, canReadOperations, canUseAssistantOperations, canUseAiAgentRequests } = useAuth()
   const navGroups = React.useMemo(
-    () => buildAdminNavGroups({ canManageAll, canReadOperations, canUseAssistantOperations, isAdmin, canUseAiAgentRequests }),
+    () => buildAdminNavGroups({ canManageAll, canReadOperations, canUseAssistantOperations, isAdmin, canUseAiAgentRequests })
+      .map((group) => ({ ...group, items: group.items.filter((item) => item.url !== "/admin/word-retests") }))
+      .filter((group) => group.items.length > 0),
     [canReadOperations, canManageAll, canUseAssistantOperations, isAdmin, canUseAiAgentRequests],
   )
 
