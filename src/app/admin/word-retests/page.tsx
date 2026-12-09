@@ -1,5 +1,11 @@
-import { OpsTaskWorkspace } from "@/features/tasks/ops-task-workspace"
+import { redirect } from "next/navigation"
+import { independentRetestDestination } from "./independent-ret-test.mjs"
 
-export default function AdminWordRetestsPage() {
-  return <OpsTaskWorkspace workspace="word_retest" />
+export default async function AdminWordRetestsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ taskId?: string | string[] }>
+}) {
+  const { taskId } = await searchParams
+  redirect(independentRetestDestination(taskId))
 }

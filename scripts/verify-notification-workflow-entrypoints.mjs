@@ -2,7 +2,7 @@ import { readFile, readdir } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
 
 export const NOTIFICATION_WORKFLOW_ENTRYPOINTS = Object.freeze([
-  { workflowKey: "word_retests", route: "/admin/word-retests", page: "src/app/admin/word-retests/page.tsx", workspace: "word_retest" },
+  { workflowKey: "word_retests", route: "/admin/word-retests", page: "src/app/admin/word-retests/page.tsx", workspace: null, retiredRetest: true },
   { workflowKey: "registration", route: "/admin/registration", page: "src/app/admin/registration/page.tsx", workspace: "registration" },
   { workflowKey: "transfer", route: "/admin/transfer", page: "src/app/admin/transfer/page.tsx", workspace: "transfer" },
   { workflowKey: "withdrawal", route: "/admin/withdrawal", page: "src/app/admin/withdrawal/page.tsx", workspace: "withdrawal" },
@@ -116,6 +116,9 @@ export async function scanNotificationWorkflowEntrypoints(rootUrl) {
     const page = await sourceAt(rootUrl, entry.page)
     if (entry.workspace && !page.includes(`workspace="${entry.workspace}"`)) {
       blockers.push(`page_workspace_mismatch:${entry.workflowKey}`)
+    }
+    if (entry.retiredRetest && (!page.includes('redirect(independentRetestDestination(taskId))') || /<OpsTaskWorkspace\b/u.test(page))) {
+      blockers.push(`page_redirect_mismatch:${entry.workflowKey}`)
     }
     const hasKey = new RegExp(`key:\\s*["']${entry.workflowKey}["']`).test(workflowOptions)
     if (!centralPanelReady || !hasKey) {

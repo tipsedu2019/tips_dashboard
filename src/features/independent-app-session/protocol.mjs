@@ -80,6 +80,16 @@ export function parseBridgeMessage(data, origin, callbacks) {
       new URL(callbacks[data.app]).origin !== origin || !b64.test(data.challenge) || !b64.test(data.state)) return null
   return { app: data.app, challenge: data.challenge, state: data.state }
 }
+// For a top-level mobile handoff only. Fragments are never sent to the
+// server; values still require the app's one-time PKCE verifier and cookie.
+export function parseTopLevelBridgeFragment(hash, callbacks) {
+  if (typeof hash !== "string" || hash.length > 160 || !hash.startsWith("#retest-v1=") ||
+      !own(callbacks ?? {}, "vocab")) return null
+  const match = /^#retest-v1=([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{43})$/.exec(hash)
+  if (!match) return null
+  return parseBridgeMessage({ type: "tips-independent-session-request-v1", app: "vocab",
+    state: match[1], challenge: match[2] }, new URL(callbacks.vocab).origin, callbacks)
+}
 export function redeemBridge(config, deps, inspect = false) {
   return async request => {
     if (!config) return fail(503)
