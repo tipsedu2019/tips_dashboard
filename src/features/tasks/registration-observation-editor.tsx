@@ -33,6 +33,15 @@ import type {
 } from "./registration-observation-service"
 
 // registration-observation-editor-model:start
+export function getRegistrationObservationManagerLoadKey(input: {
+  taskId: string
+  trackId: string
+  workflowStatus: string
+  workflowRevision: number
+}) {
+  return JSON.stringify([input.taskId, input.trackId, input.workflowStatus, input.workflowRevision])
+}
+
 export function getRegistrationObservationBookingRoute(input: {
   trackId: string
   workflowStatus: string

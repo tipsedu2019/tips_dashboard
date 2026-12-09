@@ -492,6 +492,7 @@ async function loadMountedRegistrationApplication({
       canUseRegistrationObservationDetail: ({ activeTrackId, detailTrackId }) => Boolean(
         activeTrackId && activeTrackId === detailTrackId
       ),
+      getRegistrationObservationManagerLoadKey: ({taskId,trackId,workflowStatus,workflowRevision}) => JSON.stringify([taskId,trackId,workflowStatus,workflowRevision]),
       getRegistrationObservationUiErrorMessage: (_error, fallback) => fallback,
     }],
     ["./registration-observation-feedback-panel", {
@@ -3067,6 +3068,62 @@ test("mounted observation child loads reject A-B-A and passive overwrites", asyn
         view = hookHarness.render(mounted.RegistrationApplication, applicationProps(trackA))
         hookHarness.flushEffects()
         assert.equal(findEditor(view, mounted).props.detail.marker, "A-newest")
+      } finally {
+        hookHarness.cleanup()
+      }
+    })
+
+    await t.test("same-track consultation promotion refreshes manager detail without reopening", async () => {
+      const requests = []
+      const reloads = []
+      const hookHarness = createRegistrationEditorHookHarness()
+      const mounted = await loadMountedRegistrationApplication({
+        hookHarness,
+        loadManagerDetail: (_client, {trackId}) => {
+          const deferred = createControlledPromise()
+          requests.push({trackId, deferred})
+          return deferred.promise
+        },
+        loadFeedback: async () => {throw new Error("unexpected feedback request")},
+      })
+      const props = (workflowStatus, workflowRevision) => {
+        const mount = applicationProps(trackA)
+        return {...mount, detail:{...mount.detail, tracks:[{...tracks[0],workflowStatus,workflowRevision}]},
+          onReload: async (id) => { reloads.push(id) }}
+      }
+      const detail = (workflowStatus, workflowRevision) => {
+        const data = managerDetail(trackA, workflowStatus)
+        return {...data, track:{...data.track, workflowStatus, workflowRevision}}
+      }
+      const render = (workflowStatus, workflowRevision) => {
+        const view = hookHarness.render(mounted.RegistrationApplication, props(workflowStatus, workflowRevision))
+        hookHarness.flushEffects()
+        return view
+      }
+      try {
+        render("consultation_completed",5)
+        assert.equal(requests.length,1)
+        requests[0].deferred.resolve(detail("consultation_completed",5))
+        await flushMountedRegistrationWork()
+        let view = render("consultation_completed",5)
+        assert.equal(findEditor(view,mounted).props.detail.track.workflowRevision,5)
+
+        view = render("observation_booking_pending",6)
+        assert.equal(requests.length,2)
+        const stale = findEditor(view,mounted).props
+        assert.equal(stale.workflowRevision,6)
+        assert.equal(stale.detail.track.workflowRevision,5)
+
+        requests[1].deferred.resolve(detail("observation_booking_pending",6))
+        await flushMountedRegistrationWork()
+        view = render("observation_booking_pending",6)
+        assert.equal(findEditor(view,mounted).props.detail.track.workflowRevision,6)
+        assert.equal(requests.length,2)
+        await findEditor(view,mounted).props.onSaved({operation:"book",workflowStatus:"observation_requested",workflowRevision:7})
+        assert.deepEqual(reloads,[trackA])
+        assert.equal(requests.length,2)
+        render("observation_requested",7)
+        assert.equal(requests.length,3)
       } finally {
         hookHarness.cleanup()
       }

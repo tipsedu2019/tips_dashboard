@@ -48,6 +48,7 @@ import {
   RegistrationObservationEditor,
   canLoadRegistrationObservationWorkspace,
   canUseRegistrationObservationDetail,
+  getRegistrationObservationManagerLoadKey,
   getRegistrationObservationUiErrorMessage,
   type RegistrationObservationActions,
 } from "./registration-observation-editor"
@@ -93,6 +94,7 @@ import {
   type RegistrationObservationAttempt,
   type RegistrationObservationFeedbackDetail,
   type RegistrationObservationManagerDetail,
+  type RegistrationObservationMutationResult,
   type RegistrationObservationRuntimeState,
 } from "./registration-observation-model"
 import {
@@ -440,7 +442,12 @@ export function RegistrationApplication({
     observationSummaryVisible: true,
   }))
   const activeObservationManagerKey = activeTrack && observationWorkspaceAvailable
-    ? `${detail.task.id}:${activeTrack.id}:manager`
+    ? getRegistrationObservationManagerLoadKey({
+        taskId: detail.task.id,
+        trackId: activeTrack.id,
+        workflowStatus: activeTrack.workflowStatus,
+        workflowRevision: activeTrack.workflowRevision,
+      })
     : ""
   activeObservationManagerKeyRef.current = activeObservationManagerKey
   const reviewTrack = genericTracks.find((track) => track.migrationReviewRequired) || null
@@ -519,7 +526,7 @@ export function RegistrationApplication({
     }
   }, [detail.task.id])
 
-  const handleObservationSaved = useCallback(async () => {
+  const handleObservationSaved = useCallback(async (result: RegistrationObservationMutationResult) => {
     onWarning("")
     if (
       !activeTrack
@@ -538,6 +545,14 @@ export function RegistrationApplication({
     })
     if (!refreshPlan.loadManagerDetail) {
       await onReload()
+      return
+    }
+    // A strict booking advances the workflow revision. The revision-owned
+    // effect loads manager detail for that new case snapshot, not the old one.
+    if (activeTrack.workflowStatus === "observation_booking_pending"
+      && result.operation === "book" && result.workflowStatus === "observation_requested"
+      && result.workflowRevision > activeTrack.workflowRevision) {
+      await onReload(refreshPlan.preferredTrackId)
       return
     }
     const managerRequestContext = {
