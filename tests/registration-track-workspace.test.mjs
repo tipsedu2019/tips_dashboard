@@ -3073,6 +3073,51 @@ test("mounted observation child loads reject A-B-A and passive overwrites", asyn
       }
     })
 
+    await t.test("late first-visit mutation cannot take the manager read after A-B-A with the same revision", async () => {
+      const requests = []
+      const hookHarness = createRegistrationEditorHookHarness()
+      const mounted = await loadMountedRegistrationApplication({
+        hookHarness,
+        loadManagerDetail: (_client, {trackId}) => {
+          const deferred = createControlledPromise()
+          requests.push({trackId,deferred})
+          return deferred.promise
+        },
+        loadFeedback: async () => {throw new Error("unexpected feedback request")},
+      })
+      const render = (trackId) => {
+        const view = hookHarness.render(mounted.RegistrationApplication, applicationProps(trackId))
+        hookHarness.flushEffects()
+        return view
+      }
+      try {
+        render(trackA)
+        requests[0].deferred.resolve(managerDetail(trackA,"first A"))
+        await flushMountedRegistrationWork()
+        const completeFirstA = findEditor(render(trackA),mounted).props.onSaved
+
+        render(trackB)
+        render(trackA)
+        assert.deepEqual(requests.map(request => request.trackId),[trackA,trackB,trackA])
+        const late = completeFirstA({operation:"cancel",workflowStatus:"observation_completed",workflowRevision:12})
+        assert.equal(requests.length,3,"first A must not displace the second A's manager read")
+        await late
+
+        requests[2].deferred.resolve(managerDetail(trackA,"second A"))
+        requests[1].deferred.resolve(managerDetail(trackB,"late B"))
+        await flushMountedRegistrationWork()
+        const currentEditor = findEditor(render(trackA),mounted)
+        assert.equal(currentEditor.props.detail.marker,"second A")
+        assert.equal(currentEditor.props.detail.track.workflowRevision,12)
+
+        hookHarness.cleanup()
+        await currentEditor.props.onSaved({operation:"cancel",workflowStatus:"observation_completed",workflowRevision:12})
+        assert.equal(requests.length,3,"unmount retires the editor's mutation completion scope")
+      } finally {
+        hookHarness.cleanup()
+      }
+    })
+
     await t.test("same-track consultation promotion refreshes manager detail without reopening", async () => {
       const requests = []
       const reloads = []

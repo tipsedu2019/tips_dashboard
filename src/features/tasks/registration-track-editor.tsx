@@ -450,6 +450,21 @@ export function RegistrationApplication({
       })
     : ""
   activeObservationManagerKeyRef.current = activeObservationManagerKey
+  // A visit has its own identity, even when a later visit has identical
+  // task, subject, revision and viewer values (A → B → A).
+  const observationManagerVisit = useMemo(() => ({}), [
+    activeObservationManagerKey, viewerId, observationRuntime.runtimeVersion,
+  ])
+  const currentObservationManagerVisit = useRef<object | null>(null)
+  currentObservationManagerVisit.current = observationManagerVisit
+  useEffect(() => {
+    currentObservationManagerVisit.current = observationManagerVisit
+    return () => {
+      if (currentObservationManagerVisit.current !== observationManagerVisit) return
+      currentObservationManagerVisit.current = null
+      observationManagerLoadOwnershipRef.current.invalidate()
+    }
+  }, [observationManagerVisit])
   const reviewTrack = genericTracks.find((track) => track.migrationReviewRequired) || null
   const activeMigrationConflictState = migrationConflictState?.taskId === detail.task.id
     ? migrationConflictState
@@ -485,7 +500,8 @@ export function RegistrationApplication({
         viewerId: activeObservationViewerIdRef.current,
         runtimeVersion: activeObservationRuntimeVersionRef.current,
       } as const
-      if (!observationManagerLoadOwnershipRef.current.owns(
+      if (currentObservationManagerVisit.current !== observationManagerVisit
+        || !observationManagerLoadOwnershipRef.current.owns(
         managerRequestToken,
         currentManagerRequestContext,
       )) return
@@ -497,7 +513,8 @@ export function RegistrationApplication({
         viewerId: activeObservationViewerIdRef.current,
         runtimeVersion: activeObservationRuntimeVersionRef.current,
       } as const
-      if (!observationManagerLoadOwnershipRef.current.owns(
+      if (currentObservationManagerVisit.current !== observationManagerVisit
+        || !observationManagerLoadOwnershipRef.current.owns(
         managerRequestToken,
         currentManagerRequestContext,
       )) return
@@ -513,6 +530,7 @@ export function RegistrationApplication({
     activeObservationTrackId,
     observationRuntime.runtimeVersion,
     observationWorkspaceAvailable,
+    observationManagerVisit,
     viewerId,
   ])
 
@@ -528,7 +546,8 @@ export function RegistrationApplication({
 
   const handleObservationSaved = useCallback(async (result: RegistrationObservationMutationResult) => {
     if (
-      !activeTrack
+      currentObservationManagerVisit.current !== observationManagerVisit
+      || !activeTrack
       || !activeObservationManagerKey
       || !observationWorkspaceAvailable
       || !viewerId
@@ -578,7 +597,8 @@ export function RegistrationApplication({
         viewerId: activeObservationViewerIdRef.current,
         runtimeVersion: activeObservationRuntimeVersionRef.current,
       } as const
-      if (!observationManagerLoadOwnershipRef.current.owns(
+      if (currentObservationManagerVisit.current !== observationManagerVisit
+        || !observationManagerLoadOwnershipRef.current.owns(
         managerRequestToken,
         currentManagerRequestContext,
       )) return
@@ -596,7 +616,8 @@ export function RegistrationApplication({
         viewerId: activeObservationViewerIdRef.current,
         runtimeVersion: activeObservationRuntimeVersionRef.current,
       } as const
-      if (observationManagerLoadOwnershipRef.current.owns(
+      if (currentObservationManagerVisit.current === observationManagerVisit
+        && observationManagerLoadOwnershipRef.current.owns(
         managerRequestToken,
         currentManagerRequestContext,
       )) {
@@ -612,6 +633,7 @@ export function RegistrationApplication({
     detail.task.id,
     observationRuntime.runtimeVersion,
     observationWorkspaceAvailable,
+    observationManagerVisit,
     onReload,
     onWarning,
     viewerId,
