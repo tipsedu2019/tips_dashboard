@@ -1093,7 +1093,7 @@
     {
       "fileName": "20261209163000_registration_consultation_progress.sql",
       "status": "final",
-      "sha256": "3843cbd5e955ce226027167b59019516190e28b079d2feeae58d6b2414feea50"
+      "sha256": "126f100960e54065c7e61a5fbe43277ef54e209969820d4fa49de547c2d2cb5f"
     },
     {
       "fileName": "20261209163001_validate_registration_consultation_progress.sql",

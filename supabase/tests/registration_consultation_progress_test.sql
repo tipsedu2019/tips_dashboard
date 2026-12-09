@@ -10,13 +10,15 @@ select id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticat
   email, now(), '{"provider":"email","providers":["email"]}'::jsonb, '{}'::jsonb, now(), now()
 from (values
   ('99420000-0000-4000-8000-000000000001'::uuid, 'consultation-progress-admin@example.invalid'),
-  ('99420000-0000-4000-8000-000000000002'::uuid, 'consultation-progress-teacher@example.invalid')
+  ('99420000-0000-4000-8000-000000000002'::uuid, 'consultation-progress-teacher@example.invalid'),
+  ('99420000-0000-4000-8000-000000000003'::uuid, 'consultation-progress-staff@example.invalid')
 ) as fixture(id, email);
 
 insert into public.profiles(id, role, name, email)
 values
   ('99420000-0000-4000-8000-000000000001', 'admin', '합성 상담 관리자', 'consultation-progress-admin@example.invalid'),
-  ('99420000-0000-4000-8000-000000000002', 'teacher', '합성 상담 선생님', 'consultation-progress-teacher@example.invalid')
+  ('99420000-0000-4000-8000-000000000002', 'teacher', '합성 상담 선생님', 'consultation-progress-teacher@example.invalid'),
+  ('99420000-0000-4000-8000-000000000003', 'staff', '합성 상담 관리선생님', 'consultation-progress-staff@example.invalid')
 on conflict (id) do update set role = excluded.role, name = excluded.name, email = excluded.email;
 
 insert into public.ops_tasks(id, title, type, status, priority, requested_by, student_name)
@@ -53,21 +55,35 @@ select (select count(*) from dashboard_private.notification_events) notification
        (select count(*) from public.ops_registration_enrollments) enrollments;
 
 select has_function('public', 'save_registration_consultation_progress_v3',
-  array['uuid','text','text','text','integer','text','boolean'],
+  array['uuid','text','text','text','integer','text','boolean','timestamp with time zone'],
   'one authenticated RPC saves consultation and the selected workflow together');
 select ok(
-  not has_function_privilege('anon', 'public.save_registration_consultation_progress_v3(uuid,text,text,text,integer,text,boolean)', 'EXECUTE')
-    and not has_function_privilege('service_role', 'public.save_registration_consultation_progress_v3(uuid,text,text,text,integer,text,boolean)', 'EXECUTE')
-    and has_function_privilege('authenticated', 'public.save_registration_consultation_progress_v3(uuid,text,text,text,integer,text,boolean)', 'EXECUTE'),
+  not has_function_privilege('anon', 'public.save_registration_consultation_progress_v3(uuid,text,text,text,integer,text,boolean,timestamptz)', 'EXECUTE')
+    and not has_function_privilege('service_role', 'public.save_registration_consultation_progress_v3(uuid,text,text,text,integer,text,boolean,timestamptz)', 'EXECUTE')
+    and has_function_privilege('authenticated', 'public.save_registration_consultation_progress_v3(uuid,text,text,text,integer,text,boolean,timestamptz)', 'EXECUTE'),
   'new wrapper follows the authenticated-only registration grants'
 );
 
+create temp table saved_progress_tokens(idempotency_key text primary key, version timestamptz not null);
+grant select, insert on saved_progress_tokens to authenticated;
 create function pg_temp.consultation_progress_save(p_outcome text, p_note text, p_wait text,
-  p_revision integer, p_key text, p_apply boolean default true)
-returns jsonb language sql as $$
-  select public.save_registration_consultation_progress_v3(
-    '99420000-0000-4000-8000-000000000030', p_outcome, p_note, p_wait, p_revision, p_key, p_apply
+  p_revision integer, p_key text, p_apply boolean default true,
+  p_id uuid default '99420000-0000-4000-8000-000000000030',
+  p_version timestamptz default null)
+returns jsonb language plpgsql as $$
+declare
+  v_expected timestamptz;
+  v_response jsonb;
+begin
+  v_expected := coalesce(p_version,
+    (select version from saved_progress_tokens where idempotency_key = p_key),
+    (select consultation.updated_at from public.ops_registration_consultations consultation where id = p_id));
+  v_response := public.save_registration_consultation_progress_v3(
+    p_id, p_outcome, p_note, p_wait, p_revision, p_key, p_apply, v_expected
   );
+  insert into saved_progress_tokens values (p_key, v_expected) on conflict do nothing;
+  return v_response;
+end;
 $$;
 
 select ok(
@@ -80,12 +96,24 @@ select ok(
 select pg_temp.consultation_progress_actor('99420000-0000-4000-8000-000000000002');
 set local role authenticated;
 select throws_ok(
-  $$select pg_temp.consultation_progress_save('undecided', 'denied', null, 1, 'progress-teacher')$$,
+  $$select pg_temp.consultation_progress_save('undecided', 'denied', null, 1, 'progress-teacher', true, '99420000-0000-4000-8000-000000000030', now())$$,
   '42501', 'registration_access_denied', 'teacher cannot mutate consultation progress');
 reset role;
 select pg_temp.consultation_progress_actor('99420000-0000-4000-8000-000000000001');
 set local role authenticated;
 
+select is(pg_temp.consultation_progress_save(null, 'first note', null, 1, 'progress-first-note', false)
+  ->> 'status', 'waiting', 'note without a prior outcome does not complete consultation or change progress');
+select is((select outcome from public.ops_registration_consultations where id = '99420000-0000-4000-8000-000000000030'),
+  null::text, 'a note on the unanswered visit or call leaves outcome null');
+select throws_ok(
+  $$select pg_temp.consultation_progress_save(null, 'stale note', null, 1, 'progress-stale-note', false,
+    '99420000-0000-4000-8000-000000000030',
+    (select version from saved_progress_tokens where idempotency_key = 'progress-first-note'))$$,
+  '23514', 'registration_consultation_fact_refresh_required', 'two notes at the same workflow revision cannot overwrite each other');
+select throws_ok(
+  $$select pg_temp.consultation_progress_save('enrollment', 'unsafe note', null, 1, 'progress-wrong-result-note', false)$$,
+  '23514', 'registration_consultation_fact_refresh_required', 'note-only RPC cannot select a different outcome or progress');
 select is(pg_temp.consultation_progress_save('undecided', 'initial', null, 1, 'progress-undecided')
   ->> 'workflow_status', 'consultation_completed', 'undecided completes consultation progress');
 select is(pg_temp.consultation_progress_save(' UNDECIDED ', ' initial ', null, 1, 'progress-undecided')
@@ -114,7 +142,7 @@ select is(pg_temp.consultation_progress_save('waiting', 'opening', ' NEXT_TERM_O
 select throws_ok(
   $$select pg_temp.consultation_progress_save('waiting', 'opening', 'current_class', 3, 'progress-opening')$$,
   '22023', 'idempotency_key_reused', 'idempotence includes the waiting subchoice');
-select is(pg_temp.consultation_progress_save('not_registered', 'fact only', null, 4, 'progress-declined')
+select is(pg_temp.consultation_progress_save('not_registered', 'fact only', null, 4, 'progress-declined', false)
   ->> 'workflow_status', 'waiting_new_class', 'existing non-registration result remains fact-only');
 select is(pg_temp.consultation_progress_save('enrollment', 'choose', null, 4, 'progress-enroll')
   ->> 'workflow_status', 'enrollment_requested', 'enrollment advances to entry, not payment or registration');
@@ -179,7 +207,7 @@ $$;
 insert into public.class_lesson_sessions(id, class_id, session_key, session_date, schedule_state, start_time, end_time,
   teacher_catalog_id, teacher_name_snapshot, classroom_catalog_id, classroom_name_snapshot, origin, revision)
 values ('99420000-0000-4000-8000-000000000104', '99420000-0000-4000-8000-000000000103',
-  'consultation-progress-session', current_date + 7, 'active', '18:00', '20:00',
+  to_char(current_date + 7, 'YYYY-MM-DD') || ':1', current_date + 7, 'active', '18:00', '20:00',
   '99420000-0000-4000-8000-000000000101', '합성 상담 선생님',
   '99420000-0000-4000-8000-000000000102', '합성 상담 강의실', 'manual', 1);
 
@@ -194,10 +222,10 @@ set constraints all immediate;
 
 create function pg_temp.consultation_progress_book(p_revision integer, p_key text)
 returns jsonb language sql as $$
-  select public.save_registration_observation_booking_v1(
-    '99420000-0000-4000-8000-000000000020', null,
+  select public.save_registration_pending_observation_booking_v1(
+    '99420000-0000-4000-8000-000000000020',
     '99420000-0000-4000-8000-000000000103', 'normalized',
-    '99420000-0000-4000-8000-000000000104', null, p_revision, null, null, p_key
+    '99420000-0000-4000-8000-000000000104', null, p_revision, p_key
   );
 $$;
 
@@ -255,9 +283,137 @@ select throws_ok(
   '55000', 'registration_consultation_progress_locked', 'a changed result cannot silently regress existing payment');
 select is(pg_temp.consultation_progress_save('waiting', 'correct note', null, 8, 'progress-payment-note', false)
   ->> 'workflow_status', 'payment_in_progress', 'editing an existing note does not regress existing payment');
+insert into saved_progress_tokens
+select 'token-before-legacy-v2', updated_at from public.ops_registration_consultations
+where id = '99420000-0000-4000-8000-000000000030';
 select is(public.save_registration_consultation_result_v2(
   '99420000-0000-4000-8000-000000000030', 'undecided', 'legacy', null, null, 8, 'progress-v2-fact')
   ->> 'workflow_status', 'payment_in_progress', 'v2 remains facts-only for older callers');
+select throws_ok($$select pg_temp.consultation_progress_save('undecided', 'stale note after legacy write', null, 8,
+  'progress-older-legacy-note', false, '99420000-0000-4000-8000-000000000030',
+  (select version from saved_progress_tokens where idempotency_key = 'token-before-legacy-v2'))$$,
+  '23514','registration_consultation_fact_refresh_required','legacy writer also advances the fact fence in the same transaction');
+insert into saved_progress_tokens
+select 'receipt-new-note',
+  (pg_temp.consultation_progress_save('undecided','fresh note after legacy write',null,8,'progress-fresh-legacy-note',false)
+    ->> 'consultation_updated_at')::timestamptz;
+select is(
+  (select version from saved_progress_tokens where idempotency_key = 'receipt-new-note'),
+  (select consultation.updated_at from public.ops_registration_consultations consultation
+    where consultation.id = '99420000-0000-4000-8000-000000000030'),
+  'receipt returns the exact timestamp token for the newly saved note');
 reset role;
+-- Shared visit contains two scheduled subjects and one previously canceled
+-- subject. Staff can finish each active consultation, in either save sequence.
+set constraints all deferred;
+insert into public.ops_tasks(id, title, type, status, priority, requested_by, student_name)
+values ('99420000-0000-4000-8000-000000000011', '합성 두 과목 방문', 'registration',
+  'requested','normal','99420000-0000-4000-8000-000000000001','합성 두 과목 방문학생');
+insert into public.ops_registration_details(task_id)
+values ('99420000-0000-4000-8000-000000000011');
+insert into public.ops_registration_subject_tracks(
+  id, task_id, subject, pipeline_status, workflow_status, workflow_revision, workflow_status_entered_at
+)
+select id, '99420000-0000-4000-8000-000000000011', subject,
+  'consultation_waiting', 'consultation_requested', 1, now()
+from (values
+  ('99420000-0000-4000-8000-000000000021'::uuid,'영어'),
+  ('99420000-0000-4000-8000-000000000022'::uuid,'수학'),
+  ('99420000-0000-4000-8000-000000000023'::uuid,'과학')
+) fixture(id, subject);
+insert into public.ops_registration_appointments(id, task_id, kind, status, scheduled_at, place)
+values ('99420000-0000-4000-8000-000000000050', '99420000-0000-4000-8000-000000000011',
+  'visit_consultation','scheduled',now() + interval '1 day','본관');
+insert into public.ops_registration_consultations(id, track_id, appointment_id, mode, status, created_at, updated_at)
+select id, track_id, '99420000-0000-4000-8000-000000000050', 'visit', status,
+  now() - interval '1 day', now() - interval '1 day'
+from (values
+ ('99420000-0000-4000-8000-000000000031'::uuid,'99420000-0000-4000-8000-000000000021'::uuid,'scheduled'),
+ ('99420000-0000-4000-8000-000000000032'::uuid,'99420000-0000-4000-8000-000000000022'::uuid,'scheduled'),
+ ('99420000-0000-4000-8000-000000000033'::uuid,'99420000-0000-4000-8000-000000000023'::uuid,'canceled')
+) fixture(id, track_id, status);
+set constraints all immediate;
+select pg_temp.consultation_progress_actor('99420000-0000-4000-8000-000000000003');
+set local role authenticated;
+select is(pg_temp.consultation_progress_save(null,'방문 전 메모',null,1,'progress-first-visit-note',false,
+  '99420000-0000-4000-8000-000000000031')->>'status','scheduled',
+  'staff note on visit keeps its child and appointment scheduled');
+select is(pg_temp.consultation_progress_save('observation','첫 과목 청강',null,1,'progress-visit-first',true,
+  '99420000-0000-4000-8000-000000000031')->>'workflow_status','observation_booking_pending',
+  'first visit result advances only its own subject');
+select is((select status from public.ops_registration_appointments where id = '99420000-0000-4000-8000-000000000050'),
+  'scheduled','shared appointment remains scheduled while another active subject remains');
+select throws_ok($$select pg_temp.consultation_progress_save('undecided','must not reopen',null,1,'progress-visit-canceled',true,
+  '99420000-0000-4000-8000-000000000033')$$,
+  '23514','registration_consultation_fact_refresh_required','canceled visit subject cannot be completed by outcome save');
+-- Set deferred again to validate the same parent/child transaction boundary as COMMIT.
+set constraints all deferred;
+select is(pg_temp.consultation_progress_save('undecided','두번째 과목 완료',null,1,'progress-visit-last',true,
+  '99420000-0000-4000-8000-000000000032')->>'workflow_status','consultation_completed',
+  'last visit subject completes in the same transaction');
+set constraints all immediate;
+select is((select status from public.ops_registration_appointments where id = '99420000-0000-4000-8000-000000000050'),
+  'completed','parent is completed with no scheduled children, including when a canceled sibling exists');
+select is(pg_temp.consultation_progress_save('undecided','두번째 과목 완료',null,1,'progress-visit-last',true,
+  '99420000-0000-4000-8000-000000000032')->>'status','completed','replaying last result does not reopen the parent');
+select is((select notification_revision from public.ops_registration_appointments where id = '99420000-0000-4000-8000-000000000050'),
+  2,'existing completion advances parent revision once');
+reset role;
+
+-- Appointment facts and workflow revisions can change independently. A newly
+-- created call invalidates the older outcome even if the workflow did not move.
+insert into public.ops_registration_consultations(id, track_id, mode, status, ready_at, ready_source)
+values ('99420000-0000-4000-8000-000000000034', '99420000-0000-4000-8000-000000000022',
+  'phone','waiting',now(),'inquiry');
+set local role authenticated;
+select throws_ok($$select pg_temp.consultation_progress_save('enrollment','old visit',null,2,'progress-superseded-visit',true,
+  '99420000-0000-4000-8000-000000000032')$$,
+  '23514','registration_consultation_fact_refresh_required','newer phone fact fences an older unchanged visit result');
+
+-- A complete enrollment form may intentionally move an unbooked observation
+-- into enrollment. The same draft without a start session does not do so.
+create function pg_temp.consultation_progress_rows(p_complete boolean)
+returns jsonb language sql as $$
+  select jsonb_build_array(jsonb_build_object(
+    'classId','99420000-0000-4000-8000-000000000103',
+    'textbookIds','[]'::jsonb,'sortOrder',0,
+    'classStartDate',case when p_complete then current_date + 7 end,
+    'classStartSessionKey',case when p_complete then to_char(current_date + 7, 'YYYY-MM-DD') || ':1' end,
+    'classStartSession',case when p_complete then '18:00' end,
+    'classStartLessonSessionId',case when p_complete then '99420000-0000-4000-8000-000000000104' end
+  ));
+$$;
+create temp table progress_enrollment_result(response jsonb);
+grant all on progress_enrollment_result to authenticated;
+insert into progress_enrollment_result
+select public.save_registration_enrollment_details_guarded_v2(
+  '99420000-0000-4000-8000-000000000021', pg_temp.consultation_progress_rows(false), '[]', 2, 'progress-enrollment-draft'
+);
+select is((select response->>'workflowStatus' from progress_enrollment_result),
+  'observation_booking_pending','incomplete enrollment draft does not advance an unbooked observation');
+insert into progress_enrollment_result
+select public.save_registration_enrollment_details_guarded_v2(
+  '99420000-0000-4000-8000-000000000021', pg_temp.consultation_progress_rows(true),
+  (select response->'rows' from progress_enrollment_result), 2, 'progress-enrollment-complete'
+);
+select is((select response->>'workflowRevision' from progress_enrollment_result
+  where response->>'workflowStatus' = 'enrollment_requested'), '3',
+  'complete enrollment advances a pending observation once to enrollment entry');
+select throws_ok($$select public.save_registration_pending_observation_booking_v1(
+  '99420000-0000-4000-8000-000000000021','99420000-0000-4000-8000-000000000103','normalized',
+  '99420000-0000-4000-8000-000000000104',null,2,'progress-book-left-pending')$$,
+  '23514','registration_observation_stale_revision','a booking opened while pending is rejected after leaving that stage');
+reset role;
+select is((select count(*) from public.ops_registration_observations where task_id = '99420000-0000-4000-8000-000000000011'),
+  0::bigint,'stale pending submission did not create an observation');
+select is((select count(*) from public.ops_registration_appointments where task_id = '99420000-0000-4000-8000-000000000011'
+  and kind = 'observation_class'), 0::bigint,'stale pending submission did not create an appointment');
+select is((select count(*) from dashboard_private.registration_observation_mutation_requests
+  where request_key = 'progress-book-left-pending'), 0::bigint,'stale pending submission leaves no booking receipt');
+select is((select count(*) from dashboard_private.registration_observation_domain_events event
+  join public.ops_registration_appointments appointment on appointment.id = event.appointment_id
+  where appointment.task_id = '99420000-0000-4000-8000-000000000011'), 0::bigint,
+  'stale pending submission leaves no scheduled booking event');
+
 select * from finish();
 rollback;
