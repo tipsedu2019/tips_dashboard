@@ -67,6 +67,7 @@ import type { RegistrationCustomerMessageTarget } from "./registration-customer-
 
 import {
   getRegistrationWaitingKindOptions,
+  REGISTRATION_WAITING_LABELS,
   REGISTRATION_WORKFLOW_STATUS_LABELS,
 } from "./registration-workflow-status.js"
 
@@ -748,9 +749,10 @@ export function RegistrationWaitingDetailsEditor({
   const savedClassId = savedWaitingDetails.classId
   const savedRetakeDecision = savedWaitingDetails.retakeDecision
   const savedWaitingPersisted = savedWaitingDetails.persisted
-  const initialWaitingKind: RegistrationWaitingKind = track.workflowStatus === "waiting_current_class" ? "current_class"
+  const progressWaitingKind: RegistrationWaitingKind = track.workflowStatus === "waiting_current_class" ? "current_class"
     : track.workflowStatus === "waiting_new_class" ? "current_term_opening"
-    : track.workflowStatus === "waiting_next_opening" ? "next_term_opening" : savedWaitingKind
+    : track.workflowStatus === "waiting_next_opening" ? "next_term_opening" : ""
+  const initialWaitingKind = progressWaitingKind || savedWaitingKind
   const initialClassId = initialWaitingKind === "current_class" && savedWaitingKind === "current_class" ? savedClassId : ""
   const [waitingKind, setWaitingKind] = useState<RegistrationWaitingKind>(initialWaitingKind)
   const [classId, setClassId] = useState(initialClassId)
@@ -807,7 +809,7 @@ export function RegistrationWaitingDetailsEditor({
   }
 
   async function clearWaitingDetails() {
-    setWaitingKind("")
+    setWaitingKind(progressWaitingKind)
     setClassId("")
     setValidationError("")
     await saveWaitingDetails({ waitingKind: "", classId: "", retakeDecision: "" })
@@ -832,15 +834,25 @@ export function RegistrationWaitingDetailsEditor({
       {permissions.canManage && !refreshPending ? (
         <>
           <div className="grid gap-2 sm:grid-cols-2">
-            <RegistrationSelect
-              aria-label={`${track.subject} 대기 종류`}
-              className="h-9"
-              value={waitingKind}
-              placeholder="대기 종류 선택"
-              options={getRegistrationWaitingKindOptions(waitingKind)}
-              onValueChange={(value) => setWaitingKind(value as RegistrationWaitingKind)}
-              disabled={saving}
-            />
+            {progressWaitingKind ? (
+              <div className="grid gap-1 text-sm">
+                <span className="text-xs text-muted-foreground">대기 구분</span>
+                <span className="font-medium">{REGISTRATION_WAITING_LABELS[progressWaitingKind]}</span>
+                {progressWaitingKind === "current_class" && !classId ? (
+                  <span className="text-xs text-muted-foreground">대기할 현재 수업을 선택해 주세요.</span>
+                ) : null}
+              </div>
+            ) : (
+              <RegistrationSelect
+                aria-label={`${track.subject} 대기 종류`}
+                className="h-9"
+                value={waitingKind}
+                placeholder="대기 종류 선택"
+                options={getRegistrationWaitingKindOptions(waitingKind)}
+                onValueChange={(value) => setWaitingKind(value as RegistrationWaitingKind)}
+                disabled={saving}
+              />
+            )}
             {waitingKind === "current_class" ? <SubjectClassSelect subject={track.subject} value={classId} onChange={setClassId} classOptions={classOptions} disabled={saving} /> : null}
           </div>
           <div className="border-t border-border/60 pt-3">
@@ -1176,7 +1188,8 @@ export function RegistrationConsultationOutcomeEditor({
         requestKey,
       })
       const plan = saveState.plan
-      if (plan?.section && receipt.trackId === track.id && receipt.workflowStatus === plan.status) {
+      if (plan?.section && receipt.trackId === track.id && (receipt.workflowStatus === plan.status
+        || (plan.section === "observation" && receipt.workflowStatus === "observation_requested"))) {
         progressFocusRef.current = {trackId: receipt.trackId, section: plan.section}
       }
     } catch (error) {
