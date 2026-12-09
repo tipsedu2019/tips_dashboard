@@ -1,6 +1,6 @@
 "use client"
 
-import { Children, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { Children, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -339,8 +339,6 @@ export function RegistrationApplication({
   const activeObservationManagerKeyRef = useRef("")
   const activeObservationViewerIdRef = useRef(viewerId || "")
   const activeObservationRuntimeVersionRef = useRef(observationRuntime.runtimeVersion)
-  activeObservationViewerIdRef.current = viewerId || ""
-  activeObservationRuntimeVersionRef.current = observationRuntime.runtimeVersion
   const [consultationModeDrafts, setConsultationModeDrafts] = useState<Record<string, RegistrationConsultationMode>>({})
   const [consultationDirectorDirtyByTrackId, setConsultationDirectorDirtyByTrackId] = useState<Record<string, boolean>>({})
   const [consultationSharedSaving, setConsultationSharedSaving] = useState(false)
@@ -428,8 +426,6 @@ export function RegistrationApplication({
   const outcomeNavigationOwner = useRef({taskId: detail.task.id, trackId: activeTrackId})
   outcomeNavigationOwner.current = {taskId: detail.task.id, trackId: activeTrackId}
   const activeObservationTaskIdRef = useRef<string | null>(detail.task.id)
-  activeObservationTrackIdRef.current = activeTrack?.id || null
-  activeObservationTaskIdRef.current = detail.task.id
   const activeObservationDetail = canUseRegistrationObservationDetail({
     activeTrackId: activeTrack?.id || null,
     detailTrackId: observationDetail?.track.trackId || null,
@@ -449,22 +445,32 @@ export function RegistrationApplication({
         workflowRevision: activeTrack.workflowRevision,
       })
     : ""
-  activeObservationManagerKeyRef.current = activeObservationManagerKey
   // A visit has its own identity, even when a later visit has identical
   // task, subject, revision and viewer values (A → B → A).
   const observationManagerVisit = useMemo(() => ({}), [
-    activeObservationManagerKey, viewerId, observationRuntime.runtimeVersion,
+    activeObservationManagerKey, activeObservationTrackId, detail.task.id, viewerId, observationRuntime.runtimeVersion,
   ])
   const currentObservationManagerVisit = useRef<object | null>(null)
-  currentObservationManagerVisit.current = observationManagerVisit
-  useEffect(() => {
+  useLayoutEffect(() => {
+    // Publish the committed snapshot only. A suspended render must not
+    // displace the visible visit, and unmount retires it before microtasks.
     currentObservationManagerVisit.current = observationManagerVisit
+    activeObservationManagerKeyRef.current = activeObservationManagerKey
+    activeObservationViewerIdRef.current = viewerId || ""
+    activeObservationRuntimeVersionRef.current = observationRuntime.runtimeVersion
+    activeObservationTrackIdRef.current = activeObservationTrackId
+    activeObservationTaskIdRef.current = detail.task.id
     return () => {
       if (currentObservationManagerVisit.current !== observationManagerVisit) return
       currentObservationManagerVisit.current = null
+      activeObservationManagerKeyRef.current = ""
+      activeObservationViewerIdRef.current = ""
+      activeObservationTrackIdRef.current = null
+      activeObservationTaskIdRef.current = null
       observationManagerLoadOwnershipRef.current.invalidate()
     }
-  }, [observationManagerVisit])
+  }, [observationManagerVisit, activeObservationManagerKey, activeObservationTrackId,
+    detail.task.id, viewerId, observationRuntime.runtimeVersion])
   const reviewTrack = genericTracks.find((track) => track.migrationReviewRequired) || null
   const activeMigrationConflictState = migrationConflictState?.taskId === detail.task.id
     ? migrationConflictState
@@ -533,16 +539,6 @@ export function RegistrationApplication({
     observationManagerVisit,
     viewerId,
   ])
-
-  useEffect(() => {
-    const taskId = detail.task.id
-    return () => {
-      if (activeObservationTaskIdRef.current === taskId) {
-        activeObservationTaskIdRef.current = null
-        activeObservationTrackIdRef.current = null
-      }
-    }
-  }, [detail.task.id])
 
   const handleObservationSaved = useCallback(async (result: RegistrationObservationMutationResult) => {
     if (

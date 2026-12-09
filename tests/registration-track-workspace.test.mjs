@@ -113,6 +113,7 @@ function createRegistrationEditorHookHarness() {
   const slots = []
   let cursor = 0
   let pendingEffects = []
+  let pendingLayoutEffects = []
 
   function sameDependencies(left, right) {
     return Boolean(
@@ -155,45 +156,63 @@ function createRegistrationEditorHookHarness() {
     return slots[index].value
   }
 
-  function useEffect(effect, dependencies) {
+  function queueEffect(kind, queue, effect, dependencies) {
     const index = cursor++
     const slot = slots[index]
     if (!slot || !sameDependencies(slot.dependencies, dependencies)) {
-      pendingEffects.push({ effect, index })
-      slots[index] = { kind: "effect", cleanup: slot?.cleanup, dependencies }
+      queue.push({ effect, index })
+      slots[index] = { kind, cleanup: slot?.cleanup, dependencies }
+    }
+  }
+
+  function flushEffectQueue(queue) {
+    for (const {effect,index} of queue) {
+      slots[index].cleanup?.()
+      slots[index].cleanup = effect()
     }
   }
 
   return {
     react: {
       useCallback: (callback, dependencies) => memoHook(() => callback, dependencies),
-      useEffect,
+      useEffect: (effect, dependencies) => queueEffect("effect",pendingEffects,effect,dependencies),
+      useLayoutEffect: (effect, dependencies) => queueEffect("layout",pendingLayoutEffects,effect,dependencies),
       useMemo: memoHook,
       useRef,
       useState,
     },
     render(component, props) {
-      assert.equal(pendingEffects.length, 0, "flush editor effects before rendering again")
+      assert.equal(pendingEffects.length + pendingLayoutEffects.length, 0, "flush editor effects before rendering again")
       cursor = 0
       return component(props)
     },
     flushEffects() {
       const effects = pendingEffects
+      const layouts = pendingLayoutEffects
       pendingEffects = []
-      for (const { effect, index } of effects) {
-        slots[index].cleanup?.()
-        slots[index].cleanup = effect()
+      pendingLayoutEffects = []
+      flushEffectQueue(layouts)
+      flushEffectQueue(effects)
+    },
+    cleanupLayoutEffects() {
+      for (const slot of slots) {
+        if (slot?.kind === "layout") {
+          slot.cleanup?.()
+          slot.cleanup = undefined
+        }
       }
     },
     cleanup() {
       for (const slot of slots) slot?.cleanup?.()
       pendingEffects = []
+      pendingLayoutEffects = []
     },
     remount() {
       for (const slot of slots) slot?.cleanup?.()
       slots.length = 0
       cursor = 0
       pendingEffects = []
+      pendingLayoutEffects = []
     },
   }
 }
@@ -3110,9 +3129,40 @@ test("mounted observation child loads reject A-B-A and passive overwrites", asyn
         assert.equal(currentEditor.props.detail.marker,"second A")
         assert.equal(currentEditor.props.detail.track.workflowRevision,12)
 
-        hookHarness.cleanup()
-        await currentEditor.props.onSaved({operation:"cancel",workflowStatus:"observation_completed",workflowRevision:12})
+        hookHarness.cleanupLayoutEffects()
+        let afterUnmount
+        await Promise.resolve().then(() => {
+          afterUnmount = currentEditor.props.onSaved({operation:"cancel",workflowStatus:"observation_completed",workflowRevision:12})
+        })
         assert.equal(requests.length,3,"unmount retires the editor's mutation completion scope")
+        await afterUnmount
+      } finally {
+        hookHarness.cleanup()
+      }
+    })
+
+    await t.test("uncommitted track render does not retire the visible editor", async () => {
+      const requests = []
+      const hookHarness = createRegistrationEditorHookHarness()
+      const mounted = await loadMountedRegistrationApplication({
+        hookHarness,
+        loadManagerDetail: async (_client,{trackId}) => {
+          requests.push(trackId)
+          return managerDetail(trackId,"committed")
+        },
+        loadFeedback: async () => {throw new Error("unexpected feedback request")},
+      })
+      try {
+        hookHarness.render(mounted.RegistrationApplication,applicationProps(trackA))
+        hookHarness.flushEffects()
+        await flushMountedRegistrationWork()
+        const visibleA = findEditor(hookHarness.render(mounted.RegistrationApplication,applicationProps(trackA)),mounted)
+        hookHarness.flushEffects()
+
+        // Like a suspended render, B renders but never runs its commit effects.
+        hookHarness.render(mounted.RegistrationApplication,applicationProps(trackB))
+        await visibleA.props.onSaved({operation:"cancel",workflowStatus:"observation_completed",workflowRevision:12})
+        assert.deepEqual(requests,[trackA,trackA])
       } finally {
         hookHarness.cleanup()
       }
