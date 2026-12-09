@@ -5,6 +5,7 @@ import test from "node:test";
 import vm from "node:vm";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import * as workflowStatus from "../src/features/tasks/registration-workflow-status.js";
 
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
@@ -251,6 +252,7 @@ test("new registration shell hides the process stepper while detail mode can sti
   const { RegistrationApplicationShell } = await loadTsxRuntime(
     "../src/features/tasks/registration-application-shell.tsx",
     {
+      "./registration-workflow-status.js": workflowStatus,
       "./registration-application-model": {
         isRegistrationApplicationSectionContentDisabled: () => false,
       },

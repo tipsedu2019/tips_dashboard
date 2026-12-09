@@ -16,7 +16,7 @@ import {
 import { createRegistrationObservationAsyncOwnership } from "../src/features/tasks/registration-workspace-route.ts";
 import * as registrationTrackModel from "../src/features/tasks/registration-track-model.js";
 import { getSelectableRegistrationScheduleSessions } from "../src/features/tasks/registration-workflow.js";
-import { getRegistrationWorkflowViewKey } from "../src/features/tasks/registration-workflow-status.js";
+import { getRegistrationWorkflowViewKey, REGISTRATION_STAGE_LABELS } from "../src/features/tasks/registration-workflow-status.js";
 
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
@@ -714,14 +714,11 @@ test("registration application shell separates waiting and registration in fixed
   const shell = await readFile(new URL("../src/features/tasks/registration-application-shell.tsx", import.meta.url), "utf8")
   const inquiry = await readFile(new URL("../src/features/tasks/registration-application-inquiry-section.tsx", import.meta.url), "utf8")
 
-  const titles = ["문의", "레벨테스트", "상담", "대기", "등록", "입학"]
-  let previous = -1
-  for (const title of titles) {
-    const index = shell.indexOf(title)
-    assert.ok(index > previous, `${title} is rendered after the preceding section`)
-    assert.equal(shell.indexOf(title, index + 1), -1, `${title} is rendered exactly once`)
-    previous = index
-  }
+  const sectionOrder = shell.match(/const SECTION_ORDER = \[([\s\S]*?)\] as const/)
+  assert.ok(sectionOrder)
+  const keys = Array.from(sectionOrder[1].matchAll(/"([a-zA-Z_]+)"/g), ([, key]) => key === "levelTest" ? "level_test" : key)
+  assert.deepEqual(keys.map((key) => REGISTRATION_STAGE_LABELS[key]), ["문의", "레벨테스트", "상담", "대기", "청강", "등록", "입학"])
+  assert.match(shell, /const SECTION_TITLES = REGISTRATION_STAGE_LABELS/)
   assert.match(shell, /aria-disabled/)
   assert.match(shell, /editable/)
   assert.match(shell, /isRegistrationApplicationSectionContentDisabled/)
@@ -743,10 +740,11 @@ test("registration progress supports consultation to waiting to registration and
   const model = await readFile(new URL("../src/features/tasks/registration-application-model.ts", import.meta.url), "utf8")
   assert.match(model, /"consultation",\s*"waiting",\s*"observation",\s*"registration",\s*"admission"/)
   assert.match(model, /waitingKind[\s\S]*?"skipped"/)
-  assert.match(model, /waiting: "대기"/)
-  assert.match(model, /observation: "청강 신청"/)
+  assert.match(model, /const REGISTRATION_APPLICATION_PROGRESS_LABELS = REGISTRATION_STAGE_LABELS/)
+  assert.equal(REGISTRATION_STAGE_LABELS.waiting, "대기")
+  assert.equal(REGISTRATION_STAGE_LABELS.observation, "청강")
   assert.match(model, /workflowStatus\?\.startsWith\("observation_"\)[\s\S]*?"observation"/)
-  assert.match(model, /registration: "등록 신청"/)
+  assert.equal(REGISTRATION_STAGE_LABELS.registration, "등록")
 })
 
 test("registration start schedule calendar keeps past lessons available for delayed enrollment notice", async () => {
@@ -3649,7 +3647,7 @@ test("waiting details save separately from the status selector", async () => {
   assert.match(waiting, /async function clearWaitingDetails\(\)/)
   assert.match(waiting, /waitingKind: "", classId: "", retakeDecision: ""/)
   assert.match(waiting, />\s*입력 지우기\s*</)
-  assert.match(waiting, /className="flex flex-wrap justify-end gap-2"[\s\S]*?<RegistrationSaveButton[\s\S]*?dirty=\{waitingDirty\}[\s\S]*?aria-label=\{`\$\{track\.subject\} 대기 정보 저장`\}/)
+  assert.match(waiting, /className="flex flex-wrap justify-end gap-2"[\s\S]*?<RegistrationSaveButton[\s\S]*?dirty=\{waitingDirty \|\| needsValidWaitingDetails\}[\s\S]*?aria-label=\{`\$\{track\.subject\} 대기 정보 저장`\}/)
   assert.match(source, /saveRegistrationWaitingDetails/)
   assert.doesNotMatch(source, /대기 상태 변경/)
   assert.doesNotMatch(source, /대기 종료 · 미등록/)
@@ -3898,7 +3896,7 @@ test("phone and visit consultation completion share one inline subject outcome e
   assert.match(actions, /value: "not_registered", label: "미등록"/)
   assert.match(outcomeSource, /className="grid grid-cols-2 gap-2 sm:grid-cols-5"/)
   assert.doesNotMatch(outcomeSource, /상담 완료일시/)
-  assert.match(outcomeSource, /getRegistrationConsultationOutcomeSaveState/)
+  assert.match(outcomeSource, /getRegistrationConsultationProgressSaveState/)
   assert.match(outcomeSource, /const \[note, setNote\] = useState\(consultation\.note \|\| ""\)/)
   assert.match(outcomeSource, /savedNote: consultation\.note/)
   assert.match(outcomeSource, /draftNote: note/)
@@ -3907,12 +3905,15 @@ test("phone and visit consultation completion share one inline subject outcome e
   assert.match(outcomeSource, /<Textarea[\s\S]*?id=\{`\$\{subject\}-consultation-note`\}/)
   assert.match(outcomeSource, /value=\{note\}[\s\S]*?onChange=\{\(event\) => setNote\(event\.target\.value\)\}/)
   assert.match(outcomeSource, /rows=\{6\}/)
-  assert.match(outcomeSource, /JSON\.stringify\(\{ consultationId: consultation\.id, outcome, note, revision: track\.workflowRevision \}\)/)
-  assert.match(outcomeSource, /saveRegistrationConsultationResult\(\{[\s\S]*?consultationId: consultation\.id,[\s\S]*?outcome,[\s\S]*?note,[\s\S]*?waitingKind: "",[\s\S]*?classId: "",[\s\S]*?expectedWorkflowRevision: track\.workflowRevision,[\s\S]*?requestKey,/)
+  assert.match(outcomeSource, /JSON\.stringify\(\{ consultationId: consultation\.id, outcome, note, waitingKind, applyProgress: saveState\.applyProgress, revision: track\.workflowRevision \}\)/)
+  assert.match(outcomeSource, /saveRegistrationConsultationResult\(\{[\s\S]*?consultationId: consultation\.id,[\s\S]*?outcome,[\s\S]*?note,[\s\S]*?waitingKind,[\s\S]*?applyProgress: saveState\.applyProgress,[\s\S]*?classId: "",[\s\S]*?expectedWorkflowRevision: track\.workflowRevision,[\s\S]*?requestKey,/)
   assert.match(outcomeSource, /disabled=\{saving \|\| !saveState\.editable\}/)
   assert.match(outcomeSource, /aria-pressed=\{outcome === option\.value\}/)
   assert.doesNotMatch(outcomeSource, /outcome === "waiting"[\s\S]*?SubjectClassSelect/)
-  assert.doesNotMatch(outcomeSource, /setWaitingKind|setClassId/)
+  assert.match(outcomeSource, /getRegistrationWaitingKindOptions\(waitingKind\)[\s\S]*?setWaitingKind/)
+  assert.doesNotMatch(outcomeSource, /setClassId/)
+  assert.match(outcomeSource, /onProgressSaved\?\.\(focus\)/)
+  assert.match(outcomeSource, /await onReload\(\)[\s\S]*?finishRefresh\(\)/)
   assert.match(outcomeSource, /<RegistrationSaveButton[\s\S]*?dirty=\{saveState\.canSave\}[\s\S]*?cleanLabel=\{saveState\.label\}/)
   assert.match(outcomeSource, /!saveState\.editable && consultation\.status !== "completed"[\s\S]*?상담 책임자만 결과와 내용을 수정할 수 있습니다\./)
   assert.match(application, /editable=\{Boolean\(context\.permissions\.canManage \|\| context\.permissions\.canCompleteConsultation \|\| context\.permissions\.canEditConsultationResult\)\}/)
@@ -5131,7 +5132,7 @@ test("saved detail keeps every operational frame available without repeating she
   assert.match(focusPanel, /currentSection === "admission"[\s\S]*?return null/)
   assert.match(focusPanel, /currentSection === "level_test"[\s\S]*?return null/)
   assert.doesNotMatch(focusPanel, /migrationReviewRequired|reviewTrackId/)
-  assert.match(focusPanel, /track\.status === "waiting" \? "waiting" : "registration"/)
+  assert.match(focusPanel, /workflowStatus\?\.startsWith\("waiting_"\) \|\| \(!track\.workflowStatus && track\.status === "waiting"\)\) \? "waiting" : "registration"/)
   assert.match(detailRender, /getRegistrationTrackFocusPanelId\(focusedContext\)/)
   assert.match(detailRender, /if \(!focusPanelId\) return/)
   assert.match(frameRender, /filter\(\(context\) => hasRegistrationTrackFrameContent/)
