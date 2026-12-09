@@ -11,10 +11,11 @@ import {getRegistrationConsultationProgressPlan,REGISTRATION_WORKFLOW_STATUS_LAB
 globalThis.__fixture={writes:[],focus:[],reloads:0};
 function App(){
  const phase=location.search.slice(1);
- const status=phase==="protected"?"payment_in_progress":phase==="undecided"?"consultation_requested":"consultation_completed";
- const [track,setTrack]=useState({id:"synthetic-track",subject:"영어",workflowRevision:4,workflowStatus:status});
- const [consultation,setConsultation]=useState({id:"synthetic-consultation",mode:"phone",status:"completed",outcome:phase==="undecided"?"":"undecided",note:"",updatedAt:"initial"});
+ const status=phase==="protected"?"payment_in_progress":phase==="undecided"?"consultation_requested":phase==="waiting-refresh"?"waiting_new_class":"consultation_completed";
+ const [track,setTrack]=useState({id:"synthetic-track",subject:"영어",workflowRevision:4,workflowStatus:status,observationCurrentStatus:phase==="legacy-booked"?"scheduled":null});
+ const [consultation,setConsultation]=useState({id:"synthetic-consultation",mode:"phone",status:"completed",outcome:phase==="undecided"||phase==="protected"?null:phase==="waiting-refresh"?"waiting":"undecided",note:"",updatedAt:"initial"});
  const [warning,setWarning]=useState("");
+ globalThis.__fixture.advance=()=>setTrack(t=>({...t,workflowStatus:"enrollment_requested",workflowRevision:5}));
  globalThis.__fixture.save = (input) => {
   globalThis.__fixture.writes.push(input);
   const progress=input.applyProgress?getRegistrationConsultationProgressPlan(input):null;
@@ -90,6 +91,21 @@ try{
   await p.getByLabel("상담 내용",{exact:true}).fill("합성 보완");
   await p.getByRole("button",{name:"영어 상담 결과 저장",exact:true}).click();
   assert.equal(await p.evaluate(()=>__fixture.input.applyProgress),false);
+  assert.equal(await p.evaluate(()=>__fixture.input.outcome),null);
+  await p.goto(origin+"/?legacy-booked");
+  for(const name of ["대기","등록","미정","미등록"]){
+   assert.equal(await p.getByRole("button",{name:"영어 상담 결과 "+name,exact:true}).isEnabled(),false);
+  }
+  assert.equal(await p.getByRole("button",{name:"영어 상담 결과 청강",exact:true}).isEnabled(),true);
+  await p.goto(origin+"/?waiting-refresh");
+  await p.getByRole("button",{name:"영어 개강반 대기",exact:true}).click();
+  assert.equal(await p.getByRole("button",{name:"영어 상담 결과 저장",exact:true}).isEnabled(),false);
+  await p.evaluate(()=>__fixture.advance());
+  await p.waitForFunction(()=>document.querySelector('[data-testid="fixture-stage"]').textContent==="등록");
+  assert.equal(await p.getByRole("button",{name:"영어 상담 결과 저장",exact:true}).isEnabled(),false);
+  await p.getByLabel("상담 내용",{exact:true}).fill("합성 새 메모");
+  await p.getByRole("button",{name:"영어 상담 결과 저장",exact:true}).click();
+  assert.deepEqual(await p.evaluate(()=>[__fixture.input.applyProgress,__fixture.input.expectedWorkflowRevision]),[false,5]);
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
   await p.close();
   console.log(`PASS ${width}px: one write per choice, two waits, next section, protected note only, no external calls`);

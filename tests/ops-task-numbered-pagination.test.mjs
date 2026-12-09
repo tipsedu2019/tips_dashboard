@@ -2241,7 +2241,7 @@ test('registration late previous stats and rejected page cannot create a count c
   const page = await workspace(t, { workspace: 'registration', search: '?flow=completed' });
   const oldPage = registrationReads(page)[0];
   const oldStats = registrationReads(page, 'get_ops_task_list_stats_v1')[0];
-  await act(async () => clickTab([...document.querySelectorAll('[role="tab"]')].find(tab => tab.textContent === '등록 신청')));
+  await act(async () => clickTab([...document.querySelectorAll('[role="tab"]')].find(tab => tab.textContent === '등록')));
   const nextPage = registrationReads(page).at(-1);
   await act(async () => page.finish(page.requests.indexOf(nextPage), 0));
   await act(async () => finishRegistrationStats(page, 0, 'enrollment'));
@@ -2250,7 +2250,7 @@ test('registration late previous stats and rejected page cannot create a count c
     oldPage.reject(new Error('obsolete private failure'));
   });
   assert.equal(document.querySelector('[role="alert"]'), null);
-  assert.match(document.body.textContent, /등록 신청 단계에 등록 업무가 없습니다/);
+  assert.match(document.body.textContent, /등록 단계에 등록 업무가 없습니다/);
   assert.equal(document.body.textContent.includes('obsolete private failure'), false);
 });
 

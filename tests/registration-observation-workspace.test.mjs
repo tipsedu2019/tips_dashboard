@@ -28,6 +28,7 @@ async function loadEditorModel() {
   assert.ok(end > start)
   const compiled = ts.transpileModule(
     `${source.slice(start + startMarker.length, end)}\nmodule.exports = {
+      getRegistrationObservationBookingRoute,
       buildRegistrationObservationBookingInput,
       buildRegistrationObservationCancelInput,
       canLoadRegistrationObservationWorkspace,
@@ -285,6 +286,7 @@ test("mounted historical observation uses its exact attempt status and exposes n
     )
     const markup = renderToStaticMarkup(createElement(RegistrationObservationEditor, {
       trackId: deepLinkedAttempt.trackId,
+      workflowStatus: "observation_requested",
       workflowRevision: 12,
       observationRevision: deepLinkedAttempt.revision,
       appointmentNotificationRevision: deepLinkedAttempt.appointmentNotificationRevision,
@@ -348,6 +350,7 @@ test("mounted saved observation exposes one booking AlimTalk action with the can
   const targets = []
   const markup = renderToStaticMarkup(createElement(RegistrationObservationEditor, {
     trackId: scheduled.trackId,
+    workflowStatus: "observation_requested",
     workflowRevision: 12,
     observationRevision: scheduled.revision,
     appointmentNotificationRevision: scheduled.appointmentNotificationRevision,
@@ -958,7 +961,7 @@ test("track editor mounts observation once before registration and only behind r
   assert.ok(shell.indexOf("observation=") < shell.indexOf("registration={registrationSection}"))
   assert.match(source, /const observationWorkspaceAvailable = Boolean\(activeTrack && canLoadRegistrationObservationWorkspace\(\{/)
   assert.match(shell, /observation=\{observationWorkspaceAvailable \? \(/)
-  assert.match(shell, /<RegistrationObservationEditor\s+key=\{activeObservationDetail\.track\.workflowStatus === "observation_booking_pending"[\s\S]*?activeObservationDetail\.track\.workflowRevision[\s\S]*?: activeTrack\.id\}/)
+  assert.match(shell, /<RegistrationObservationEditor\s+key=\{\x60\$\{activeTrack.id\}:\$\{activeTrack.workflowStatus\}:\$\{activeTrack.workflowRevision\}\x60\}[\s\S]*?workflowStatus=\{activeTrack.workflowStatus\}/)
   assert.match(source, /const canManageActiveObservation = activeTrack[\s\S]*?canManageRegistrationObservationTrack/)
   assert.match(source, /section === "observation" \? canManageActiveObservation/)
   assert.match(source, /const activeObservationDetail = canUseRegistrationObservationDetail/)
@@ -999,4 +1002,19 @@ test("track editor loads one bounded feedback DTO only for an owned visible pane
     "terminal decisions must mount the history panel without reopening the booking editor",
   )
   assert.doesNotMatch(loadEffect, /parentPhone|studentPhone|schoolName|inquiry|registrationTracks/)
+})
+
+test("booking route fails closed on mixed status, revision, or subject snapshots", async () => {
+  const { getRegistrationObservationBookingRoute: route } = await loadEditorModel()
+  const pending = {
+    trackId: "active", workflowStatus: "observation_booking_pending", workflowRevision: 6,
+    detailTrackId: "active", detailWorkflowStatus: "observation_booking_pending", detailWorkflowRevision: 6,
+    hasCurrentBooking: false,
+  }
+  assert.equal(route(pending), "strict")
+  assert.equal(route({...pending, detailWorkflowStatus: "consultation_completed", detailWorkflowRevision: 5}), "stale")
+  assert.equal(route({...pending, detailWorkflowRevision: 5}), "stale")
+  assert.equal(route({...pending, workflowStatus: "enrollment_requested"}), "stale")
+  assert.equal(route({...pending, detailTrackId: "other"}), "stale")
+  assert.equal(route({...pending, workflowStatus: "consultation_completed", detailWorkflowStatus: "consultation_completed"}), "legacy")
 })

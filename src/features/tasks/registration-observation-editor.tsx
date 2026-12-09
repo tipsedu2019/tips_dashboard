@@ -33,6 +33,23 @@ import type {
 } from "./registration-observation-service"
 
 // registration-observation-editor-model:start
+export function getRegistrationObservationBookingRoute(input: {
+  trackId: string
+  workflowStatus: string
+  workflowRevision: number
+  detailTrackId: string
+  detailWorkflowStatus: string
+  detailWorkflowRevision: number
+  hasCurrentBooking: boolean
+}): "strict" | "legacy" | "stale" {
+  if (input.trackId !== input.detailTrackId
+    || input.workflowStatus !== input.detailWorkflowStatus
+    || input.workflowRevision !== input.detailWorkflowRevision) return "stale"
+  if (input.hasCurrentBooking) return "legacy"
+  if (input.workflowStatus !== "observation_booking_pending") return "legacy"
+  return Number.isInteger(input.workflowRevision) && input.workflowRevision > 0 ? "strict" : "stale"
+}
+
 export function canLoadRegistrationObservationWorkspace(input: {
   runtimeAvailable: boolean
   observationSummaryVisible: boolean
@@ -389,6 +406,7 @@ export type RegistrationObservationActions = Readonly<{
 
 export type RegistrationObservationEditorProps = {
   trackId: string
+  workflowStatus: string
   workflowRevision: number
   observationRevision: number | null
   appointmentNotificationRevision: number | null
@@ -433,6 +451,7 @@ function sessionLabel(session: RegistrationObservationSessionOption) {
 
 export function RegistrationObservationEditor({
   trackId,
+  workflowStatus,
   workflowRevision,
   observationRevision,
   appointmentNotificationRevision,
@@ -445,9 +464,6 @@ export function RegistrationObservationEditor({
   feedbackPanel,
   onDirtyChange,
 }: RegistrationObservationEditorProps) {
-  const pendingBookingRevision = detail.track.workflowStatus === "observation_booking_pending"
-    ? detail.track.workflowRevision
-    : null
   const selectedObservationId = deepLinkedAttempt?.observationId
     || detail.currentObservation?.observationId
     || null
@@ -462,7 +478,14 @@ export function RegistrationObservationEditor({
     ? attemptPlan?.selectedAttempt || null
     : detail.currentObservation
   const deepLinkedAttemptInvalid = Boolean(deepLinkedAttempt && !attemptPlan)
-  const canBook = !deepLinkedAttempt && (
+  const bookingRoute = getRegistrationObservationBookingRoute({
+    trackId, workflowStatus, workflowRevision,
+    detailTrackId: detail.track.trackId,
+    detailWorkflowStatus: detail.track.workflowStatus,
+    detailWorkflowRevision: detail.track.workflowRevision,
+    hasCurrentBooking: current !== null,
+  })
+  const canBook = bookingRoute !== "stale" && !deepLinkedAttempt && (
     current === null
     || current.status === "scheduled"
   )
@@ -676,9 +699,9 @@ export function RegistrationObservationEditor({
   }
 
   async function saveBooking() {
-    if (!bookingDirty || !validateBooking() || !selectedSession) return
-    const pendingConsultationBooking = !current && pendingBookingRevision !== null
-    const expectedBookingWorkflowRevision = pendingConsultationBooking ? pendingBookingRevision : workflowRevision
+    if (!canBook || !bookingDirty || !validateBooking() || !selectedSession) return
+    const pendingConsultationBooking = bookingRoute === "strict"
+    const expectedBookingWorkflowRevision = workflowRevision
     const fingerprint = JSON.stringify({
       trackId,
       pendingConsultationBooking,
@@ -766,6 +789,7 @@ export function RegistrationObservationEditor({
     <div className="grid gap-4">
       <p role="status" className="text-sm font-medium">{statusLabel}</p>
 
+      {bookingRoute === "stale" && !deepLinkedAttempt ? <p role="status" className="text-sm text-muted-foreground">최신 청강 정보를 확인한 뒤 예약할 수 있어요.</p> : null}
       {canBook ? (
         <div className="grid gap-3">
           <div className="grid gap-1.5">
@@ -868,7 +892,7 @@ export function RegistrationObservationEditor({
           {mutationError ? <p role="alert" className="text-sm text-destructive">{mutationError}</p> : null}
           <DialogFooter>
             <DialogClose asChild><Button type="button" variant="outline" disabled={saving || mutationCommitted}>돌아가기</Button></DialogClose>
-            <Button type="button" onClick={() => void saveBooking()} disabled={saving || mutationCommitted || !bookingDirty}>{saving ? "저장 중" : "청강 예약 저장"}</Button>
+            <Button type="button" onClick={() => void saveBooking()} disabled={!canBook || saving || mutationCommitted || !bookingDirty}>{saving ? "저장 중" : "청강 예약 저장"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

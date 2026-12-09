@@ -855,7 +855,7 @@ export function getRegistrationConsultationProgressSaveState(input = {}) {
     && Boolean(changedOutcome || waitingChanged || selectedDifferentStage)
   const needsWaitingKind = applyProgress && input.draftOutcome === "waiting" && !plan
   const dirty = base.dirty || applyProgress
-  return {...base, dirty, canSave:base.editable && dirty && Boolean(input.draftOutcome) && !needsWaitingKind,
+  return {...base, dirty, canSave:base.editable && dirty && !needsWaitingKind && (Boolean(input.draftOutcome) || (!input.savedOutcome && !applyProgress)),
     label:dirty ? "상담 결과 저장" : base.label,
     applyProgress, needsWaitingKind, plan:applyProgress ? plan : null}
 }

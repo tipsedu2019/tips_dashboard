@@ -1745,9 +1745,9 @@ export function RegistrationApplication({
         activeTrack && activeObservationDetail ? (
           activeFeedbackHistoryOnly ? activeObservationFeedbackPanel : (
             <RegistrationObservationEditor
-              key={activeObservationDetail.track.workflowStatus === "observation_booking_pending"
-                ? `${activeTrack.id}:pending:${activeObservationDetail.track.workflowRevision}` : activeTrack.id}
+              key={`${activeTrack.id}:${activeTrack.workflowStatus}:${activeTrack.workflowRevision}`}
               trackId={activeTrack.id}
+              workflowStatus={activeTrack.workflowStatus}
               workflowRevision={activeTrack.workflowRevision}
               observationRevision={activeDeepLinkedAttempt?.revision
                 ?? activeObservationDetail.currentObservation?.revision

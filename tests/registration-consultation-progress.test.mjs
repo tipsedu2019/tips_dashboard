@@ -54,3 +54,12 @@ test('same retained waiting draft after another staff member moved to enrollment
   assert.equal(plan.applyProgress,false)
   assert.equal(plan.plan,null)
 })
+
+test('protected consultation without an outcome can save only its first note',()=>{
+  const base={canEdit:true,savedOutcome:null,draftOutcome:"",workflowStatus:"registered",allowProgressSelection:false}
+  assert.equal(getRegistrationConsultationOutcomeSaveState(base).canSave,false)
+  const note=getRegistrationConsultationOutcomeSaveState({...base,draftNote:"내용"})
+  assert.equal(note.canSave,true)
+  assert.equal(note.applyProgress,false)
+  assert.equal(note.plan,null)
+})

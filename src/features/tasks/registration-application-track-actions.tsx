@@ -1139,37 +1139,53 @@ export function RegistrationConsultationOutcomeEditor({
   onDirtyChange,
   onProgressSaved,
 }: RegistrationConsultationOutcomeEditorProps): JSX.Element {
-  const [outcome, setOutcome] = useState<"" | "undecided" | "waiting" | "observation" | "enrollment" | "not_registered">(consultation.outcome || "")
+  type Outcome = OpsRegistrationConsultation["outcome"] | ""
+  type Draft = { outcome: Outcome; waitingKind: RegistrationWaitingKind; note: string; outcomeChoiceTouched: boolean; revision: number | null }
   const savedWaitingKind: RegistrationWaitingKind =
     track.workflowStatus === "waiting_current_class" ? "current_class"
     : track.workflowStatus === "waiting_new_class" ? "current_term_opening"
     : track.workflowStatus === "waiting_next_opening" ? "next_term_opening" : ""
-  const [waitingKind, setWaitingKind] = useState<RegistrationWaitingKind>(savedWaitingKind)
-  const [outcomeChoiceTouched, setOutcomeChoiceTouched] = useState(false)
   const protectedStage = PROTECTED_CONSULTATION_WORKFLOW_STAGES.has(track.workflowStatus)
-    || (track.workflowStatus === "observation_requested"
-      && (track.observationSummaryVisible === false
-        || Boolean(track.observationCurrentStatus && track.observationCurrentStatus !== "canceled")))
-  const draftWorkflowRevision = useRef<number | null>(null)
-  function startDraft() {
-    draftWorkflowRevision.current ??= track.workflowRevision
+  const observationFactHidden = track.observationSummaryVisible === false
+  const bookingBlocksOtherOutcomes = Boolean(track.observationCurrentStatus && track.observationCurrentStatus !== "canceled")
+  function canChooseOutcome(outcome: Outcome) {
+    return !protectedStage && !observationFactHidden && (!bookingBlocksOtherOutcomes
+      || (outcome === "observation" && (track.observationCurrentStatus === "scheduled" || track.workflowStatus === "observation_requested")))
   }
-  const [note, setNote] = useState(consultation.note || "")
+  const [storedDraft, setDraft] = useState<Draft | null>(null)
+  const draft = storedDraft?.revision != null ? storedDraft : {
+    outcome: consultation.outcome || "",
+    waitingKind: savedWaitingKind,
+    note: storedDraft?.note ?? consultation.note ?? "",
+    outcomeChoiceTouched: false,
+    revision: null,
+  } satisfies Draft
+  const { outcome, waitingKind, note } = draft
   const [saving, setSaving] = useState(false)
   const [refreshPending, setRefreshPending] = useState(false)
   const submissionKeys = useSubmissionKeys()
-  const saveState = getRegistrationConsultationProgressSaveState({
-    savedOutcome: consultation.outcome,
-    draftOutcome: outcome,
-    savedNote: consultation.note,
-    draftNote: note,
-    canEdit: editable,
-    savedWaitingKind,
-    draftWaitingKind: waitingKind,
-    outcomeChoiceTouched,
-    workflowStatus: track.workflowStatus,
-    allowProgressSelection: !protectedStage,
-  })
+  function evaluateDraft(candidate: Draft) {
+    return getRegistrationConsultationProgressSaveState({
+      savedOutcome: consultation.outcome,
+      draftOutcome: candidate.outcome,
+      savedNote: consultation.note,
+      draftNote: candidate.note,
+      canEdit: editable,
+      savedWaitingKind,
+      draftWaitingKind: candidate.waitingKind,
+      outcomeChoiceTouched: candidate.outcomeChoiceTouched,
+      workflowStatus: track.workflowStatus,
+      allowProgressSelection: canChooseOutcome(candidate.outcome),
+    })
+  }
+  const saveState = evaluateDraft(draft)
+  const staleDraft = draft.revision !== null && draft.revision !== track.workflowRevision
+  const blockedOutcome = outcome !== (consultation.outcome || "") && !canChooseOutcome(outcome)
+  function updateDraft(patch: Partial<Draft>) {
+    const candidate = { ...draft, ...patch }
+    const revision = evaluateDraft(candidate).dirty ? draft.revision ?? track.workflowRevision : null
+    setDraft({ ...candidate, revision, outcomeChoiceTouched: revision !== null && candidate.outcomeChoiceTouched })
+  }
   useOwnedDirtyState(!refreshPending && saveState.editable && saveState.dirty, onDirtyChange)
 
   const progressFocusRef = useRef<ConsultationResultSaved | null>(null)
@@ -1181,8 +1197,8 @@ export function RegistrationConsultationOutcomeEditor({
   }
 
   async function submit() {
-    if (!outcome || !saveState.canSave || saving || refreshPending) return
-    const expectedWorkflowRevision = draftWorkflowRevision.current ?? track.workflowRevision
+    if (!saveState.canSave || staleDraft || blockedOutcome || saving || refreshPending) return
+    const expectedWorkflowRevision = draft.revision ?? track.workflowRevision
     const normalizedDraft = JSON.stringify({ consultationId: consultation.id, outcome, note, waitingKind, applyProgress: saveState.applyProgress, revision: expectedWorkflowRevision, consultationUpdatedAt: consultation.updatedAt })
     const kind = "consultation-progress-v3"
     const requestKey = submissionKeys.getOrCreate(kind, normalizedDraft)
@@ -1190,7 +1206,7 @@ export function RegistrationConsultationOutcomeEditor({
     try {
       const receipt = await saveRegistrationConsultationResult({
         consultationId: consultation.id,
-        outcome,
+        outcome: outcome || null,
         note,
         waitingKind,
         applyProgress: saveState.applyProgress,
@@ -1273,19 +1289,15 @@ export function RegistrationConsultationOutcomeEditor({
                   variant={outcome === option.value ? "default" : "outline"}
                   className={cn("min-h-11", selectionToggleClassName(outcome === option.value))}
                   aria-pressed={outcome === option.value}
-                  disabled={saving || !saveState.editable || protectedStage}
-                  onClick={() => {
-                    startDraft()
-                    setOutcome(option.value)
-                    setOutcomeChoiceTouched(true)
-                  }}
+                  disabled={saving || !saveState.editable || !canChooseOutcome(option.value)}
+                  onClick={() => updateDraft({outcome: option.value, outcomeChoiceTouched: true})}
                 >
                   {option.label}
                 </Button>
               ))}
             </div>
           </fieldset>
-          {outcome === "waiting" && !protectedStage ? (
+          {outcome === "waiting" && canChooseOutcome("waiting") ? (
             <fieldset className="grid gap-2">
               <legend className="mb-1 text-xs font-medium text-muted-foreground">대기 구분</legend>
               <div className="grid grid-cols-2 gap-2">
@@ -1296,9 +1308,7 @@ export function RegistrationConsultationOutcomeEditor({
                     variant={waitingKind === option.value ? "default" : "outline"}
                     className={cn("min-h-11", selectionToggleClassName(waitingKind === option.value))}
                     onClick={() => {
-                      startDraft()
-                      setWaitingKind(option.value)
-                      setOutcomeChoiceTouched(true)
+                      if (waitingKind !== option.value) updateDraft({waitingKind: option.value, outcomeChoiceTouched: true})
                     }}>
                     {option.label}
                   </Button>
@@ -1306,15 +1316,15 @@ export function RegistrationConsultationOutcomeEditor({
               </div>
             </fieldset>
           ) : null}
-          {saveState.needsWaitingKind || saveState.plan || protectedStage ? (
+          {saveState.needsWaitingKind || saveState.plan || protectedStage || bookingBlocksOtherOutcomes || observationFactHidden ? (
             <p role="status" className="text-xs leading-relaxed text-muted-foreground">
-              {protectedStage
+              {protectedStage || observationFactHidden
                 ? "이미 다음 단계가 시작되어 상담 내용만 수정할 수 있어요."
                 : saveState.needsWaitingKind
                   ? "현재반 대기 또는 개강반 대기를 선택해 주세요."
                   : saveState.plan
                     ? `저장하면 진행상태가 ‘${REGISTRATION_WORKFLOW_STATUS_LABELS[saveState.plan.status]}’로 바뀝니다.${saveState.plan.section === "observation" ? " 청강 예약은 다음 화면에서 저장해 주세요." : saveState.plan.section === "registration" ? " 다음 화면에서 등록 정보를 입력해 주세요. 등록이 확정되는 것은 아니에요." : ""}`
-                    : null}
+                    : "진행 중인 청강이 있어요. 다른 상담 결과를 선택하려면 청강부터 마감해 주세요."}
             </p>
           ) : null}
           <div className="grid gap-1.5">
@@ -1322,7 +1332,7 @@ export function RegistrationConsultationOutcomeEditor({
             <Textarea
               id={`${subject}-consultation-note`}
               value={note}
-              onChange={(event) => { startDraft(); setNote(event.target.value) }}
+              onChange={(event) => updateDraft({note: event.target.value})}
               placeholder="상담 내용"
               rows={6}
               disabled={saving || !saveState.editable}
@@ -1331,13 +1341,19 @@ export function RegistrationConsultationOutcomeEditor({
           {!saveState.editable && consultation.status !== "completed" ? (
             <p className="text-xs text-muted-foreground">상담 책임자만 결과와 내용을 수정할 수 있습니다.</p>
           ) : null}
+          {staleDraft || blockedOutcome ? (
+            <div role="status" className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+              진행상태가 바뀌었어요. 최신 상태에서 다시 입력해 주세요.
+              <Button type="button" size="sm" variant="outline" onClick={() => setDraft(null)}>새 상태로 다시 입력</Button>
+            </div>
+          ) : null}
           <div className="flex justify-end">
             <RegistrationSaveButton
               type="button"
               data-registration-primary-action={`${subject}:consultation-outcome-save`}
               dirty={saveState.canSave}
               saving={saving}
-              blocked={refreshPending}
+              blocked={refreshPending || staleDraft || blockedOutcome}
               actionLabel="상담 결과 저장"
               cleanLabel={saveState.label}
               aria-label={`${subject} 상담 결과 저장`}

@@ -4027,7 +4027,7 @@ export function createRegistrationTrackService(
 
   async function saveRegistrationConsultationResult(input: {
     consultationId: string
-    outcome: "undecided" | "waiting" | "observation" | "enrollment" | "not_registered"
+    outcome: "undecided" | "waiting" | "observation" | "enrollment" | "not_registered" | null
     note: string
     waitingKind: RegistrationWaitingKind
     classId: string
@@ -4047,8 +4047,9 @@ export function createRegistrationTrackService(
       p_expected_workflow_revision: input.expectedWorkflowRevision,
       p_request_key: requireRequestKey(input.requestKey),
     })
-    const outcome = text(value(result, "outcome"))
-    if (!(["undecided", "waiting", "observation", "enrollment", "not_registered"] as const).includes(outcome as never)) {
+    const outcome = nullableText(value(result, "outcome"))
+    if (!((["undecided", "waiting", "observation", "enrollment", "not_registered"] as const).includes(outcome as never)
+      || (value(result, "outcome") === null && input.outcome === null && input.applyProgress === false))) {
       throw new Error("registration_consultation_result_response_invalid")
     }
     return {

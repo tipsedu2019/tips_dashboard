@@ -802,9 +802,9 @@ const REGISTRATION_VIEW_TABS: Array<{ key: RegistrationWorkspaceViewKey; label: 
   { key: "level_test", label: "레벨테스트 신청" },
   { key: "consultation_requested", label: "상담 신청" },
   { key: "consultation_completed", label: "상담 완료" },
-  { key: "waiting", label: "대기 신청" },
-  { key: "observation", label: "청강 신청" },
-  { key: "enrollment", label: "등록 신청" },
+  { key: "waiting", label: "대기" },
+  { key: "observation", label: "청강" },
+  { key: "enrollment", label: "등록" },
   { key: "payment", label: "입학 진행" },
   { key: "completed", label: "완료" },
 ]
