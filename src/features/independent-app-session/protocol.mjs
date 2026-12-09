@@ -95,7 +95,7 @@ export function parseTopLevelBridgeFragment(hash, callbacks, mountedCallback) {
   if (hash.startsWith("#retest-mounted-v1=")) {
     const mounted = /^#retest-mounted-v1=([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{43})$/.exec(hash)
     return mounted && mountedCallback === mountedRetestCallback
-      ? { app: "vocab", state: mounted[1], challenge: mounted[2], callbackMode: "mounted" } : null
+      ? { app: "vocab", state: mounted[1], challenge: mounted[2], callbackMode: /** @type {"mounted"} */ ("mounted") } : null
   }
   const match = /^#retest-v1=([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{43})$/.exec(hash)
   if (!match) return null
