@@ -205,6 +205,7 @@ const WORKFLOW_STATUSES: readonly RegistrationObservationTrackWorkflowStatus[] =
   "waiting_current_class",
   "waiting_new_class",
   "waiting_next_opening",
+  "observation_booking_pending",
   "observation_requested",
   "observation_feedback_pending",
   "observation_completed",
