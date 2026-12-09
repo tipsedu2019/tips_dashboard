@@ -36,23 +36,24 @@ test("registration workflow exposes observation statuses and the nine-view order
   ])
   assert.deepEqual(REGISTRATION_OBSERVATION_TRACK_WORKFLOW_STATUSES, [
     ...REGISTRATION_WORKFLOW_STATUSES.slice(0, 8),
+    "observation_booking_pending",
     "observation_feedback_pending",
     "observation_completed",
     ...REGISTRATION_WORKFLOW_STATUSES.slice(8),
   ])
   assert.equal(REGISTRATION_WORKFLOW_STATUS_LABELS.inquiry, "등록 문의")
-  assert.equal(REGISTRATION_WORKFLOW_STATUS_LABELS.observation_requested, "청강 신청")
+  assert.equal(REGISTRATION_WORKFLOW_STATUS_LABELS.observation_requested, "청강")
   assert.equal(new Set(REGISTRATION_OBSERVATION_TRACK_WORKFLOW_STATUSES).size, REGISTRATION_OBSERVATION_TRACK_WORKFLOW_STATUSES.length)
   assert.equal(REGISTRATION_WORKFLOW_STATUS_LABELS.payment_in_progress, "입학 진행 중")
-  assert.equal(REGISTRATION_WORKFLOW_STATUS_LABELS.waiting_next_opening, "다음 개강 알림 요청")
+  assert.equal(REGISTRATION_WORKFLOW_STATUS_LABELS.waiting_next_opening, "개강반 대기")
   assert.deepEqual(REGISTRATION_WORKFLOW_VIEWS, [
     ["inquiry", "문의"],
     ["level_test", "레벨테스트 신청"],
     ["consultation_requested", "상담 신청"],
     ["consultation_completed", "상담 완료"],
-    ["waiting", "대기 신청"],
-    ["observation", "청강 신청"],
-    ["enrollment", "등록 신청"],
+    ["waiting", "대기"],
+    ["observation", "청강"],
+    ["enrollment", "등록"],
     ["payment", "입학 진행"],
     ["completed", "완료"],
   ])
@@ -87,7 +88,6 @@ test("workflow status is one property with the same choices for every authorized
     "consultation_completed",
     "waiting_current_class",
     "waiting_new_class",
-    "waiting_next_opening",
     "observation_requested",
     "enrollment_requested",
     "payment_in_progress",
@@ -167,8 +167,7 @@ test("inline status choices retain the current value and expose the full propert
       "consultation_completed",
       "waiting_current_class",
       "waiting_new_class",
-      "waiting_next_opening",
-      "observation_requested",
+        "observation_requested",
       "payment_in_progress",
       "registered",
       "not_registered",

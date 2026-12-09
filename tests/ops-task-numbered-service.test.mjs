@@ -155,6 +155,16 @@ async function readTyped(type, row) {
   const transport = wire({ data: { rows: [row], page: 1, pageSize: 10, totalCount: 1 }, error: null });
   return createService(transport).readPage(request({ page: 1, filters: shared.createDefaultOpsTaskPageFilters(type, 'viewer-a') }));
 }
+test('registration list accepts a consultation-selected observation before a real booking exists', async () => {
+  const row = structuredClone(typedRow('registration'));
+  row.registrationTracks[0].workflowStatus = 'observation_booking_pending';
+  row.registrationTracks[0].workflowRevision = 2;
+  const result = await readTyped('registration', row);
+  const [pending] = result.rows[0].registrationTracks;
+  assert.equal(pending.workflowStatus, 'observation_booking_pending');
+  assert.equal(pending.observationCurrentAppointmentId, null);
+});
+
 const correctionEnrollment = {
   id: null, classId: id(910), textbookId: null, classStartDate: null, classStartSessionKey: null,
   classStartLessonSessionId: null, classStartSession: null, classStartSourceObservationId: null, sortOrder: -1,

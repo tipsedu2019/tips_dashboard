@@ -52,11 +52,12 @@ import {
   type OpsRegistrationMigrationLegacySnapshot,
   type OpsRegistrationTrackStatus,
   type OpsRegistrationTrackSummary,
+  type OpsRegistrationObservationTrackSummary,
   type RegistrationSubject,
   type RegistrationWaitingKind,
 } from "./registration-track-service"
 import {
-  getRegistrationConsultationOutcomeSaveState,
+  getRegistrationConsultationProgressSaveState,
   getRegistrationWaitingDetailsDraft,
 } from "./registration-track-model.js"
 export { getRegistrationIdentityEditLock } from "./registration-track-model.js"
@@ -64,6 +65,12 @@ import { getRegistrationPersistenceErrorMessage } from "./registration-workflow.
 import { RegistrationSelect } from "./registration-select"
 import { RegistrationSaveButton } from "./registration-save-button"
 import type { RegistrationCustomerMessageTarget } from "./registration-customer-message-contract"
+
+import {
+  getRegistrationWaitingKindOptions,
+  REGISTRATION_WAITING_LABELS,
+  REGISTRATION_WORKFLOW_STATUS_LABELS,
+} from "./registration-workflow-status.js"
 
 export function isRegistrationDirectorCatalogRefreshError(message: string) {
   return message.includes("registration_director_refresh_required")
@@ -473,7 +480,9 @@ export const REGISTRATION_TRACK_STATUS_LABELS: Record<OpsRegistrationTrackStatus
 }
 const STATUS_LABELS = REGISTRATION_TRACK_STATUS_LABELS
 
-const WAITING_KIND_OPTIONS: Array<{ value: Exclude<RegistrationWaitingKind, "">; label: string }> = [
+// These specialized intake and history-resolution flows retain their explicit
+// term-specific routing data. The consultation progress selector itself offers one opening option.
+const LEGACY_WAITING_ROUTING_OPTIONS: Array<{ value: Exclude<RegistrationWaitingKind, "">; label: string }> = [
   { value: "current_class", label: "현재 학기 수강반 대기" },
   { value: "current_term_opening", label: "현재 학기 개강반 대기" },
   { value: "next_term_opening", label: "다음 학기 개강반 대기" },
@@ -679,7 +688,7 @@ function InquiryStageEditor({
               className="h-9"
               value={waitingKind}
               placeholder="대기 종류 선택"
-              options={WAITING_KIND_OPTIONS}
+              options={LEGACY_WAITING_ROUTING_OPTIONS}
               onValueChange={(value) => setWaitingKind(value as RegistrationWaitingKind)}
               disabled={saving}
             />
@@ -741,18 +750,25 @@ export function RegistrationWaitingDetailsEditor({
   const savedClassId = savedWaitingDetails.classId
   const savedRetakeDecision = savedWaitingDetails.retakeDecision
   const savedWaitingPersisted = savedWaitingDetails.persisted
-  const [waitingKind, setWaitingKind] = useState<RegistrationWaitingKind>(savedWaitingKind)
-  const [classId, setClassId] = useState(savedClassId)
+  const progressWaitingKind: RegistrationWaitingKind = track.workflowStatus === "waiting_current_class" ? "current_class"
+    : track.workflowStatus === "waiting_new_class" ? "current_term_opening"
+    : track.workflowStatus === "waiting_next_opening" ? "next_term_opening" : ""
+  const initialWaitingKind = progressWaitingKind || savedWaitingKind
+  const initialClassId = initialWaitingKind === "current_class" && savedWaitingKind === "current_class" ? savedClassId : ""
+  const [waitingKind, setWaitingKind] = useState<RegistrationWaitingKind>(initialWaitingKind)
+  const [classId, setClassId] = useState(initialClassId)
   const [saving, setSaving] = useState(false)
   const [refreshPending, setRefreshPending] = useState(false)
   const [validationError, setValidationError] = useState("")
   const sectionRef = useRef<HTMLElement | null>(null)
   const submissionKeys = useSubmissionKeys()
   const waitingDirty = !refreshPending && (
-    waitingKind !== savedWaitingKind
-    || classId !== savedClassId
+    (waitingKind !== initialWaitingKind || classId !== initialClassId)
+    && (waitingKind !== savedWaitingKind || classId !== savedClassId)
   )
-  const savedWaitingComplete = isRegistrationWaitingMessageSourceComplete(track)
+  const savedWaitingComplete = isRegistrationWaitingMessageSourceComplete(track) && savedWaitingKind === initialWaitingKind
+  const needsValidWaitingDetails = Boolean(progressWaitingKind && !savedWaitingComplete
+    && (progressWaitingKind !== "current_class" || classId))
   const customerMessageBlocked = waitingDirty || saving || refreshPending || !savedWaitingComplete
   useOwnedDirtyState(waitingDirty, onDirtyChange)
 
@@ -796,7 +812,7 @@ export function RegistrationWaitingDetailsEditor({
   }
 
   async function clearWaitingDetails() {
-    setWaitingKind("")
+    setWaitingKind(progressWaitingKind)
     setClassId("")
     setValidationError("")
     await saveWaitingDetails({ waitingKind: "", classId: "", retakeDecision: "" })
@@ -821,22 +837,32 @@ export function RegistrationWaitingDetailsEditor({
       {permissions.canManage && !refreshPending ? (
         <>
           <div className="grid gap-2 sm:grid-cols-2">
-            <RegistrationSelect
-              aria-label={`${track.subject} 대기 종류`}
-              className="h-9"
-              value={waitingKind}
-              placeholder="대기 종류 선택"
-              options={WAITING_KIND_OPTIONS}
-              onValueChange={(value) => setWaitingKind(value as RegistrationWaitingKind)}
-              disabled={saving}
-            />
+            {progressWaitingKind ? (
+              <div className="grid gap-1 text-sm">
+                <span className="text-xs text-muted-foreground">대기 구분</span>
+                <span className="font-medium">{REGISTRATION_WAITING_LABELS[progressWaitingKind]}</span>
+                {progressWaitingKind === "current_class" && !classId ? (
+                  <span className="text-xs text-muted-foreground">대기할 현재 수업을 선택해 주세요.</span>
+                ) : null}
+              </div>
+            ) : (
+              <RegistrationSelect
+                aria-label={`${track.subject} 대기 종류`}
+                className="h-9"
+                value={waitingKind}
+                placeholder="대기 종류 선택"
+                options={getRegistrationWaitingKindOptions(waitingKind)}
+                onValueChange={(value) => setWaitingKind(value as RegistrationWaitingKind)}
+                disabled={saving}
+              />
+            )}
             {waitingKind === "current_class" ? <SubjectClassSelect subject={track.subject} value={classId} onChange={setClassId} classOptions={classOptions} disabled={saving} /> : null}
           </div>
           <div className="border-t border-border/60 pt-3">
           <div className="flex flex-wrap justify-end gap-2">
             <RegistrationSaveButton
               type="button"
-              dirty={waitingDirty}
+              dirty={waitingDirty || needsValidWaitingDetails}
               saving={saving}
               blocked={refreshPending}
               actionLabel="대기 정보 저장"
@@ -1085,14 +1111,22 @@ export function RegistrationEnrollmentTrackEditor({
   )
 }
 
+type ConsultationProgressSection = "waiting" | "observation" | "registration"
+type ConsultationResultSaved = {trackId: string; section: ConsultationProgressSection}
+const PROTECTED_CONSULTATION_WORKFLOW_STAGES = new Set([
+  "observation_feedback_pending", "observation_completed",
+  "payment_in_progress", "registered", "not_registered", "inquiry_only",
+])
+
 export type RegistrationConsultationOutcomeEditorProps = {
   subject: RegistrationSubject
   consultation: OpsRegistrationConsultation
-  track: OpsRegistrationTrackSummary
+  track: OpsRegistrationCaseDetail["tracks"][number] | OpsRegistrationObservationTrackSummary
   editable: boolean
   onReload: () => void | Promise<void>
   onWarning: (message: string) => void
   onDirtyChange?: (dirty: boolean) => void
+  onProgressSaved?: (input: ConsultationResultSaved) => void
 }
 
 export function RegistrationConsultationOutcomeEditor({
@@ -1103,46 +1137,102 @@ export function RegistrationConsultationOutcomeEditor({
   onReload,
   onWarning,
   onDirtyChange,
+  onProgressSaved,
 }: RegistrationConsultationOutcomeEditorProps): JSX.Element {
-  const [outcome, setOutcome] = useState<"" | "undecided" | "waiting" | "observation" | "enrollment" | "not_registered">(consultation.outcome || "")
-  const [note, setNote] = useState(consultation.note || "")
+  type Outcome = OpsRegistrationConsultation["outcome"] | ""
+  type Draft = { outcome: Outcome; waitingKind: RegistrationWaitingKind; note: string; outcomeChoiceTouched: boolean; revision: number | null }
+  const savedWaitingKind: RegistrationWaitingKind =
+    track.workflowStatus === "waiting_current_class" ? "current_class"
+    : track.workflowStatus === "waiting_new_class" ? "current_term_opening"
+    : track.workflowStatus === "waiting_next_opening" ? "next_term_opening" : ""
+  const protectedStage = PROTECTED_CONSULTATION_WORKFLOW_STAGES.has(track.workflowStatus)
+  const observationFactHidden = track.observationSummaryVisible === false
+  const bookingBlocksOtherOutcomes = Boolean(track.observationCurrentStatus && track.observationCurrentStatus !== "canceled")
+  function canChooseOutcome(outcome: Outcome) {
+    return !protectedStage && !observationFactHidden && (!bookingBlocksOtherOutcomes
+      || (outcome === "observation" && (track.observationCurrentStatus === "scheduled" || track.workflowStatus === "observation_requested")))
+  }
+  const [storedDraft, setDraft] = useState<Draft | null>(null)
+  const draft = storedDraft?.revision != null ? storedDraft : {
+    outcome: consultation.outcome || "",
+    waitingKind: savedWaitingKind,
+    note: storedDraft?.note ?? consultation.note ?? "",
+    outcomeChoiceTouched: false,
+    revision: null,
+  } satisfies Draft
+  const { outcome, waitingKind, note } = draft
   const [saving, setSaving] = useState(false)
   const [refreshPending, setRefreshPending] = useState(false)
   const submissionKeys = useSubmissionKeys()
-  const saveState = getRegistrationConsultationOutcomeSaveState({
-    savedOutcome: consultation.outcome,
-    draftOutcome: outcome,
-    savedNote: consultation.note,
-    draftNote: note,
-    canEdit: editable,
-  })
+  function evaluateDraft(candidate: Draft) {
+    return getRegistrationConsultationProgressSaveState({
+      savedOutcome: consultation.outcome,
+      draftOutcome: candidate.outcome,
+      savedNote: consultation.note,
+      draftNote: candidate.note,
+      canEdit: editable,
+      savedWaitingKind,
+      draftWaitingKind: candidate.waitingKind,
+      outcomeChoiceTouched: candidate.outcomeChoiceTouched,
+      workflowStatus: track.workflowStatus,
+      allowProgressSelection: canChooseOutcome(candidate.outcome),
+    })
+  }
+  const saveState = evaluateDraft(draft)
+  const staleDraft = draft.revision !== null && draft.revision !== track.workflowRevision
+  const blockedOutcome = outcome !== (consultation.outcome || "") && !canChooseOutcome(outcome)
+  function updateDraft(patch: Partial<Draft>) {
+    const candidate = { ...draft, ...patch }
+    const revision = evaluateDraft(candidate).dirty ? draft.revision ?? track.workflowRevision : null
+    setDraft({ ...candidate, revision, outcomeChoiceTouched: revision !== null && candidate.outcomeChoiceTouched })
+  }
   useOwnedDirtyState(!refreshPending && saveState.editable && saveState.dirty, onDirtyChange)
 
+  const progressFocusRef = useRef<ConsultationResultSaved | null>(null)
+
+  function finishRefresh() {
+    const focus = progressFocusRef.current
+    progressFocusRef.current = null
+    if (focus) onProgressSaved?.(focus)
+  }
+
   async function submit() {
-    if (!outcome || !saveState.canSave || saving || refreshPending) return
-    const normalizedDraft = JSON.stringify({ consultationId: consultation.id, outcome, note, revision: track.workflowRevision })
-    const kind = "consultation-result-v2"
+    if (!saveState.canSave || staleDraft || blockedOutcome || saving || refreshPending) return
+    const expectedWorkflowRevision = draft.revision ?? track.workflowRevision
+    const normalizedDraft = JSON.stringify({ consultationId: consultation.id, outcome, note, waitingKind, applyProgress: saveState.applyProgress, revision: expectedWorkflowRevision, consultationUpdatedAt: consultation.updatedAt })
+    const kind = "consultation-progress-v3"
     const requestKey = submissionKeys.getOrCreate(kind, normalizedDraft)
     setSaving(true)
     try {
-      await saveRegistrationConsultationResult({
+      const receipt = await saveRegistrationConsultationResult({
         consultationId: consultation.id,
-        outcome,
+        outcome: outcome || null,
         note,
-        waitingKind: "",
+        waitingKind,
+        applyProgress: saveState.applyProgress,
         classId: "",
-        expectedWorkflowRevision: track.workflowRevision,
+        expectedWorkflowRevision,
+        expectedConsultationUpdatedAt: consultation.updatedAt,
         requestKey,
       })
+      const plan = saveState.plan
+      if (plan?.section && receipt.trackId === track.id && (receipt.workflowStatus === plan.status
+        || (plan.section === "observation" && receipt.workflowStatus === "observation_requested"))) {
+        progressFocusRef.current = {trackId: receipt.trackId, section: plan.section}
+      }
     } catch (error) {
       const message = errorMessage(error, "상담 결과를 저장하지 못했습니다.")
       onWarning(message.includes("registration_access_denied")
         ? "상담 결과를 저장할 권한이 없습니다."
         : message.includes("registration_observation_transition_requires_action")
           ? "청강을 취소 또는 미진행으로 마감한 뒤 상담 결과를 변경해 주세요."
-          : message.includes("registration_consultation_result_refresh_required")
+          : (message.includes("registration_consultation_result_refresh_required") || message.includes("registration_workflow_status_refresh_required") || message.includes("registration_consultation_fact_refresh_required"))
             ? "상담 결과가 변경되었습니다. 최신 내용을 불러온 뒤 다시 저장해 주세요."
-            : message)
+            : message.includes("55P03") || message.includes("lock timeout")
+              ? "다른 저장이 진행 중이에요. 잠시 후 다시 저장해 주세요."
+              : message.includes("registration_consultation_progress_locked")
+                ? "이미 다음 단계가 시작됐어요. 최신 상태를 확인해 주세요."
+                : message)
       setSaving(false)
       return
     }
@@ -1153,6 +1243,7 @@ export function RegistrationConsultationOutcomeEditor({
     try {
       await onReload()
       setRefreshPending(false)
+      finishRefresh()
     } catch {
       onWarning(COMMITTED_REFRESH_ERROR)
     } finally {
@@ -1166,6 +1257,7 @@ export function RegistrationConsultationOutcomeEditor({
     try {
       await onReload()
       setRefreshPending(false)
+      finishRefresh()
     } catch {
       onWarning("최신 상담 내용을 불러오지 못했습니다. 잠시 후 다시 시도하세요.")
     } finally {
@@ -1175,7 +1267,7 @@ export function RegistrationConsultationOutcomeEditor({
 
   return (
     <section data-registration-action-owner={`${subject}:consultation-outcome-save`} className="grid gap-4 border-t pt-4" aria-label={subject + " 상담 결과"}>
-      <h4 className="text-sm font-semibold">{consultation.mode === "phone" ? "전화상담" : "방문상담"} 결과</h4>
+      <h4 className="text-sm font-semibold">상담 완료</h4>
 
       {refreshPending ? (
         <Alert className="border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
@@ -1195,22 +1287,52 @@ export function RegistrationConsultationOutcomeEditor({
                   type="button"
                   aria-label={`${subject} 상담 결과 ${option.label}`}
                   variant={outcome === option.value ? "default" : "outline"}
-                  className={cn("h-9", selectionToggleClassName(outcome === option.value))}
+                  className={cn("min-h-11", selectionToggleClassName(outcome === option.value))}
                   aria-pressed={outcome === option.value}
-                  disabled={saving || !saveState.editable}
-                  onClick={() => setOutcome(option.value)}
+                  disabled={saving || !saveState.editable || !canChooseOutcome(option.value)}
+                  onClick={() => updateDraft({outcome: option.value, outcomeChoiceTouched: true})}
                 >
                   {option.label}
                 </Button>
               ))}
             </div>
           </fieldset>
+          {outcome === "waiting" && canChooseOutcome("waiting") ? (
+            <fieldset className="grid gap-2">
+              <legend className="mb-1 text-xs font-medium text-muted-foreground">대기 구분</legend>
+              <div className="grid grid-cols-2 gap-2">
+                {getRegistrationWaitingKindOptions(waitingKind).map((option) => (
+                  <Button key={option.value} type="button"
+                    aria-label={`${subject} ${option.label}`} aria-pressed={waitingKind === option.value}
+                    disabled={saving || !saveState.editable}
+                    variant={waitingKind === option.value ? "default" : "outline"}
+                    className={cn("min-h-11", selectionToggleClassName(waitingKind === option.value))}
+                    onClick={() => {
+                      if (waitingKind !== option.value) updateDraft({waitingKind: option.value, outcomeChoiceTouched: true})
+                    }}>
+                    {option.label}
+                  </Button>
+                ))}
+              </div>
+            </fieldset>
+          ) : null}
+          {saveState.needsWaitingKind || saveState.plan || protectedStage || bookingBlocksOtherOutcomes || observationFactHidden ? (
+            <p role="status" className="text-xs leading-relaxed text-muted-foreground">
+              {protectedStage || observationFactHidden
+                ? "이미 다음 단계가 시작되어 상담 내용만 수정할 수 있어요."
+                : saveState.needsWaitingKind
+                  ? "현재반 대기 또는 개강반 대기를 선택해 주세요."
+                  : saveState.plan
+                    ? `저장하면 진행상태가 ‘${REGISTRATION_WORKFLOW_STATUS_LABELS[saveState.plan.status]}’로 바뀝니다.${saveState.plan.section === "observation" ? " 청강 예약은 다음 화면에서 저장해 주세요." : saveState.plan.section === "registration" ? " 다음 화면에서 등록 정보를 입력해 주세요. 등록이 확정되는 것은 아니에요." : ""}`
+                    : "진행 중인 청강이 있어요. 다른 상담 결과를 선택하려면 청강부터 마감해 주세요."}
+            </p>
+          ) : null}
           <div className="grid gap-1.5">
             <Label htmlFor={`${subject}-consultation-note`}>상담 내용</Label>
             <Textarea
               id={`${subject}-consultation-note`}
               value={note}
-              onChange={(event) => setNote(event.target.value)}
+              onChange={(event) => updateDraft({note: event.target.value})}
               placeholder="상담 내용"
               rows={6}
               disabled={saving || !saveState.editable}
@@ -1219,13 +1341,19 @@ export function RegistrationConsultationOutcomeEditor({
           {!saveState.editable && consultation.status !== "completed" ? (
             <p className="text-xs text-muted-foreground">상담 책임자만 결과와 내용을 수정할 수 있습니다.</p>
           ) : null}
+          {staleDraft || blockedOutcome ? (
+            <div role="status" className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+              진행상태가 바뀌었어요. 최신 상태에서 다시 입력해 주세요.
+              <Button type="button" size="sm" variant="outline" onClick={() => setDraft(null)}>새 상태로 다시 입력</Button>
+            </div>
+          ) : null}
           <div className="flex justify-end">
             <RegistrationSaveButton
               type="button"
               data-registration-primary-action={`${subject}:consultation-outcome-save`}
               dirty={saveState.canSave}
               saving={saving}
-              blocked={refreshPending}
+              blocked={refreshPending || staleDraft || blockedOutcome}
               actionLabel="상담 결과 저장"
               cleanLabel={saveState.label}
               aria-label={`${subject} 상담 결과 저장`}
@@ -1629,7 +1757,7 @@ export function RegistrationMigrationReviewEditor({
           const target = targetStates[item.id]
           if (!target) return `${item.subject}: 단계 선택 안 함`
           if (target !== "waiting") return `${item.subject}: ${STATUS_LABELS[target]}`
-          const waitingKind = WAITING_KIND_OPTIONS.find((option) => option.value === waitingKinds[item.id])?.label || "대기 종류 선택 안 함"
+          const waitingKind = LEGACY_WAITING_ROUTING_OPTIONS.find((option) => option.value === waitingKinds[item.id])?.label || "대기 종류 선택 안 함"
           const classLabel = classOptions.find((option) => option.id === classIds[item.id])?.label
           return `${item.subject}: ${STATUS_LABELS[target]} · ${waitingKind}${classLabel ? ` · ${classLabel}` : ""}`
         }),
@@ -1795,7 +1923,7 @@ export function RegistrationMigrationReviewEditor({
                   placeholder="대기 종류 선택"
                   options={[
                     { value: "", label: "대기 종류 선택" },
-                    ...WAITING_KIND_OPTIONS,
+                    ...LEGACY_WAITING_ROUTING_OPTIONS,
                   ]}
                   onValueChange={(value) => {
                     if (!permissions.canManage) return

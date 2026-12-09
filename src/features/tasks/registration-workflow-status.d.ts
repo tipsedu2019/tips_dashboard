@@ -21,6 +21,7 @@ export type RegistrationObservationWorkflowStatus =
 export type RegistrationObservationTrackWorkflowStatus =
   | RegistrationWorkflowStatus
   | RegistrationObservationWorkflowStatus
+  | "observation_booking_pending"
 
 export type RegistrationWorkflowViewKey =
   | "inquiry"
@@ -62,6 +63,7 @@ export function getRegistrationWorkflowStatusFromLegacyTrack(track?: {
 }): RegistrationWorkflowStatus
 
 export function getRegistrationWorkflowStatusOptions(input?: {
+  currentStatus?: string | null
   viewerRole?: string | null
   viewerId?: string | null
   directorProfileId?: string | null
@@ -73,3 +75,13 @@ export function getRegistrationInlineWorkflowStatusOptions(input?: {
   viewerId?: string | null
   directorProfileId?: string | null
 }): RegistrationInlineWorkflowStatusOption[]
+
+
+export const REGISTRATION_STAGE_LABELS: Readonly<Record<"inquiry" | "level_test" | "consultation" | "waiting" | "observation" | "registration" | "admission", string>>
+export type RegistrationConsultationWaitingKind = "current_class" | "current_term_opening" | "next_term_opening"
+export const REGISTRATION_WAITING_LABELS: Readonly<Record<RegistrationConsultationWaitingKind, string>>
+export function getRegistrationWaitingKindOptions(currentKind?: string): Array<{value: RegistrationConsultationWaitingKind; label: string}>
+export function getRegistrationConsultationProgressPlan(input?: {outcome?: string; waitingKind?: string}): {
+  status: RegistrationObservationTrackWorkflowStatus
+  section: "waiting" | "observation" | "registration" | null
+} | null

@@ -9,6 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 import ts from "typescript"
 import { withPromiseTimeout } from "../src/lib/promise-timeout.ts"
 import { createRegistrationObservationChatService } from "../src/features/tasks/registration-observation-chat-service.ts"
+import { createRegistrationObservationAsyncOwnership } from "../src/features/tasks/registration-workspace-route.ts"
 import * as registrationClassOptions from "../src/features/tasks/registration-class-options.ts"
 
 const root = new URL("../", import.meta.url)
@@ -28,6 +29,8 @@ async function loadEditorModel() {
   assert.ok(end > start)
   const compiled = ts.transpileModule(
     `${source.slice(start + startMarker.length, end)}\nmodule.exports = {
+      getRegistrationObservationManagerLoadKey,
+      getRegistrationObservationBookingRoute,
       buildRegistrationObservationBookingInput,
       buildRegistrationObservationCancelInput,
       canLoadRegistrationObservationWorkspace,
@@ -285,6 +288,7 @@ test("mounted historical observation uses its exact attempt status and exposes n
     )
     const markup = renderToStaticMarkup(createElement(RegistrationObservationEditor, {
       trackId: deepLinkedAttempt.trackId,
+      workflowStatus: "observation_requested",
       workflowRevision: 12,
       observationRevision: deepLinkedAttempt.revision,
       appointmentNotificationRevision: deepLinkedAttempt.appointmentNotificationRevision,
@@ -323,7 +327,7 @@ test("mounted historical observation uses its exact attempt status and exposes n
 
 test("a successful observation mutation clears stale appointment warnings", async () => {
   const source = await readSource("src/features/tasks/registration-track-editor.tsx")
-  assert.match(source, /const handleObservationSaved = useCallback\(async \(\) => \{\s*onWarning\(""\)/)
+  assert.match(source, /const handleObservationSaved = useCallback\(async \(result: RegistrationObservationMutationResult\) => \{[\s\S]*?activeObservationManagerKey !== activeObservationManagerKeyRef\.current[\s\S]*?return\s*onWarning\(""\)[\s\S]*?observationManagerLoadOwnershipRef\.current\.begin\(managerRequestContext\)/)
 })
 
 test("observation fact save only exposes a later explicit single-source message action", async () => {
@@ -348,6 +352,7 @@ test("mounted saved observation exposes one booking AlimTalk action with the can
   const targets = []
   const markup = renderToStaticMarkup(createElement(RegistrationObservationEditor, {
     trackId: scheduled.trackId,
+    workflowStatus: "observation_requested",
     workflowRevision: 12,
     observationRevision: scheduled.revision,
     appointmentNotificationRevision: scheduled.appointmentNotificationRevision,
@@ -958,7 +963,7 @@ test("track editor mounts observation once before registration and only behind r
   assert.ok(shell.indexOf("observation=") < shell.indexOf("registration={registrationSection}"))
   assert.match(source, /const observationWorkspaceAvailable = Boolean\(activeTrack && canLoadRegistrationObservationWorkspace\(\{/)
   assert.match(shell, /observation=\{observationWorkspaceAvailable \? \(/)
-  assert.match(shell, /<RegistrationObservationEditor\s+key=\{activeTrack\.id\}/)
+  assert.match(shell, /<RegistrationObservationEditor\s+key=\{\x60\$\{activeTrack.id\}:\$\{activeTrack.workflowStatus\}:\$\{activeTrack.workflowRevision\}\x60\}[\s\S]*?workflowStatus=\{activeTrack.workflowStatus\}/)
   assert.match(source, /const canManageActiveObservation = activeTrack[\s\S]*?canManageRegistrationObservationTrack/)
   assert.match(source, /section === "observation" \? canManageActiveObservation/)
   assert.match(source, /const activeObservationDetail = canUseRegistrationObservationDetail/)
@@ -999,4 +1004,59 @@ test("track editor loads one bounded feedback DTO only for an owned visible pane
     "terminal decisions must mount the history panel without reopening the booking editor",
   )
   assert.doesNotMatch(loadEffect, /parentPhone|studentPhone|schoolName|inquiry|registrationTracks/)
+})
+
+test("booking route fails closed on mixed status, revision, or subject snapshots", async () => {
+  const { getRegistrationObservationBookingRoute: route } = await loadEditorModel()
+  const pending = {
+    trackId: "active", workflowStatus: "observation_booking_pending", workflowRevision: 6,
+    detailTrackId: "active", detailWorkflowStatus: "observation_booking_pending", detailWorkflowRevision: 6,
+    hasCurrentBooking: false,
+  }
+  assert.equal(route(pending), "strict")
+  assert.equal(route({...pending, detailWorkflowStatus: "consultation_completed", detailWorkflowRevision: 5}), "stale")
+  assert.equal(route({...pending, detailWorkflowRevision: 5}), "stale")
+  assert.equal(route({...pending, workflowStatus: "enrollment_requested"}), "stale")
+  assert.equal(route({...pending, detailTrackId: "other"}), "stale")
+  assert.equal(route({...pending, workflowStatus: "consultation_completed", detailWorkflowStatus: "consultation_completed"}), "legacy")
+})
+
+test("consultation progress in an open application starts a revision-owned manager read", async () => {
+  const { getRegistrationObservationManagerLoadKey: key, getRegistrationObservationBookingRoute: route } = await loadEditorModel()
+  const old = {taskId:"case", trackId:"same", workflowStatus:"consultation_completed", workflowRevision:5}
+  const pending = {...old, workflowStatus:"observation_booking_pending", workflowRevision:6}
+  const scope = (track) => ({targetKey:key(track), viewerId:"staff", runtimeVersion:1})
+  assert.notEqual(key(old), key(pending))
+  assert.notEqual(key(pending), key({...pending, workflowRevision:7}))
+
+  const owner = createRegistrationObservationAsyncOwnership()
+  const oldToken = owner.begin(scope(old))
+  let resolveOld, resolveFresh
+  let snapshot = old
+  let routeAtCompletion
+  const lateOld = new Promise(resolve => { resolveOld = resolve }).then(data => {
+    if (owner.owns(oldToken, scope(pending))) snapshot = data
+  })
+  const pendingToken = owner.begin(scope(pending))
+  const fresh = new Promise(resolve => { resolveFresh = resolve }).then(data => {
+    if (owner.owns(pendingToken, scope(pending))) {
+      snapshot = data
+      routeAtCompletion = route({...pending, detailTrackId:data.trackId,
+        detailWorkflowStatus:data.workflowStatus, detailWorkflowRevision:data.workflowRevision,
+        hasCurrentBooking:false})
+    }
+  })
+  assert.equal(route({...pending, detailTrackId:snapshot.trackId, detailWorkflowStatus:snapshot.workflowStatus,
+    detailWorkflowRevision:snapshot.workflowRevision, hasCurrentBooking:false}), "stale")
+  resolveFresh(pending)
+  await fresh
+  resolveOld(old)
+  await lateOld
+  assert.equal(snapshot.workflowRevision,6)
+  assert.equal(routeAtCompletion,"strict")
+
+  const source = await readSource("src/features/tasks/registration-track-editor.tsx")
+  assert.match(source, /const activeObservationManagerKey = [\s\S]*?getRegistrationObservationManagerLoadKey\(\{[\s\S]*?workflowStatus: activeTrack\.workflowStatus,[\s\S]*?workflowRevision: activeTrack\.workflowRevision,/)
+  assert.match(source, /void loadRegistrationObservationManagerDetail[\s\S]*?\}, \[\s*activeObservationManagerKey,/)
+  assert.match(source, /if \(activeTrack\.workflowStatus === "observation_booking_pending"[\s\S]*?result\.workflowRevision > activeTrack\.workflowRevision\) \{\s*await onReload\(refreshPlan\.preferredTrackId\)\s*return\s*\}/)
 })

@@ -42,9 +42,9 @@ async function mount(t) {
   const { requestAppNavigation } = loadNotificationComponent("src/lib/guarded-navigation.ts")
   const actions = {
     loadRegistrationObservationSessions: async () => [session],
-    saveRegistrationObservationBooking: () => {
+    saveRegistrationObservationBooking: (input) => {
       const request = Promise.withResolvers()
-      writes.push(request)
+      writes.push({ ...request, input })
       return request.promise
     },
     cancelRegistrationObservation: () => { throw new Error("unexpected cancel") },
@@ -55,9 +55,9 @@ async function mount(t) {
     const [dirty, setDirty] = useState(false)
     const guard = useDraftNavigation({ dirty })
     return createElement("div", { "data-dirty": String(dirty) }, guard.confirmation, createElement(RegistrationObservationEditor, {
-      key: mountKey, trackId: "track-a", workflowRevision: 1,
+      key: mountKey, trackId: "track-a", workflowStatus: "observation_requested", workflowRevision: 1,
       observationRevision: null, appointmentNotificationRevision: null,
-      detail: { currentObservation: null, attempts: [], classes: [{ id: "class-a", name: "합성 수업" }] },
+      detail: { track: { trackId: "track-a", workflowStatus: "observation_requested", workflowRevision: 1 }, currentObservation: null, attempts: [], classes: [{ id: "class-a", name: "합성 수업" }] },
       actions, onSaved: async () => {}, onDirtyChange: setDirty, ...currentProps,
     }))
   }
@@ -252,4 +252,39 @@ test("booking: a failed session refresh and explicit retry preserve the owned cl
   assert.equal(ui.writes.length, 1)
   await ui.flush(() => ui.writes[0].resolve({ changed: true, observation: null, appointment: null }))
   assert.equal(ui.dirty(), "false")
+})
+
+
+test("booking: pending consultation blocks stale detail and writes only with a matching strict revision", async (t) => {
+  const ui = await mount(t)
+  const pending = (workflowRevision, detailRevision) => ({
+    workflowStatus: "observation_booking_pending",
+    workflowRevision,
+    detail: { track: { trackId: "track-a", workflowStatus: "observation_booking_pending", workflowRevision: detailRevision },
+      currentObservation: null, attempts: [], classes: [{ id: "class-a", name: "합성 수업" }] },
+  })
+  await ui.render(pending(7, 7), true)
+  await ui.change("class-a", "청강 반")
+  await ui.change("normalized:session-a", "청강 회차")
+  await ui.flush(() => ui.button("청강 예약 저장").click())
+
+  // Leave the already-open confirmation mounted to exercise the real handler
+  // while the case has moved ahead of the displayed manager detail.
+  await ui.render(pending(8, 7))
+  assert.match(document.body.textContent, /최신 청강 정보를 확인한 뒤 예약할 수 있어요/)
+  const staleConfirmation = ui.button("청강 예약 저장", true)
+  assert.equal(staleConfirmation.disabled, true)
+  await ui.flush(() => staleConfirmation.click())
+  assert.equal(ui.writes.length, 0, "stale detail must not submit a legacy or strict write")
+
+  await ui.render(pending(8, 8))
+  assert.equal(ui.selectProps("청강 반").value, "class-a")
+  assert.equal(ui.selectProps("청강 회차").value, "normalized:session-a")
+  await ui.flush(() => ui.button("청강 예약 저장", true).click())
+  assert.equal(ui.writes.length, 1)
+  assert.equal(ui.writes[0].input.pendingConsultationBooking, true)
+  assert.equal(ui.writes[0].input.expectedWorkflowRevision, 8)
+  await ui.flush(() => ui.writes[0].reject(new Error("registration_observation_stale_revision")))
+  assert.equal(ui.dirty(), "true")
+  assert.equal(ui.selectProps("청강 회차").value, "normalized:session-a")
 })

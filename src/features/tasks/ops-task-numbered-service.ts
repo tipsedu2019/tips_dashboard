@@ -77,7 +77,7 @@ const enrollment: Check = (value) => {
 const TRACK: Shape = {
   ...fields("id taskId", uuid), subject: oneOf("영어", "수학", "과학"),
   status: oneOf("inquiry", "migration_review", "level_test_scheduled", "level_test_in_progress", "consultation_waiting", "visit_consultation_scheduled", "waiting", "enrollment_decided", "enrollment_processing", "registered", "not_registered", "inquiry_closed"),
-  workflowStatus: oneOf("inquiry", "level_test_requested", "consultation_requested", "consultation_completed", "waiting_current_class", "waiting_new_class", "waiting_next_opening", "enrollment_requested", "payment_in_progress", "registered", "not_registered", "inquiry_only", "observation_requested", "observation_feedback_pending", "observation_completed"),
+  workflowStatus: oneOf("inquiry", "level_test_requested", "consultation_requested", "consultation_completed", "waiting_current_class", "waiting_new_class", "waiting_next_opening", "enrollment_requested", "payment_in_progress", "registered", "not_registered", "inquiry_only", "observation_booking_pending", "observation_requested", "observation_feedback_pending", "observation_completed"),
   workflowRevision: (value) => count(value) && Number(value) > 0,
   ...fields("workflowStatusEnteredAt stageEnteredAt", timestamp), legacy: oneOf(false),
   ...fields("directorProfileId waitingDetailClassId observationCurrentId observationCurrentAppointmentId", nullable(uuid)),

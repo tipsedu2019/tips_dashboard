@@ -1089,6 +1089,16 @@
       "fileName": "20261207160000_ops_transfer_withdrawal_stats_reuse.sql",
       "status": "final",
       "sha256": "9669ad1dd382e257e381232c0afcd4e42effda1a3ef40693eecc085a49a4f369"
+    },
+    {
+      "fileName": "20261209163000_registration_consultation_progress.sql",
+      "status": "final",
+      "sha256": "126f100960e54065c7e61a5fbe43277ef54e209969820d4fa49de547c2d2cb5f"
+    },
+    {
+      "fileName": "20261209163001_validate_registration_consultation_progress.sql",
+      "status": "final",
+      "sha256": "412ec4531c2df84e1c5becf8591908cefa160c8412b5acee5530ff9e9fa38d27"
     }
   ]
 }

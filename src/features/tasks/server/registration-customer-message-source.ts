@@ -347,6 +347,7 @@ const APPOINTMENT_ELIGIBLE_WORKFLOW_STATUSES = new Set([
   "registered",
   "not_registered",
   "inquiry_only",
+  "observation_booking_pending",
   "observation_requested",
   "observation_feedback_pending",
   "observation_completed",

@@ -149,6 +149,7 @@ export type OpsRegistrationWorkflowStatus =
   | "level_test_requested"
   | "consultation_requested"
   | "consultation_completed"
+  | "observation_booking_pending"
   | "observation_requested"
   | "waiting_current_class"
   | "waiting_new_class"
@@ -164,6 +165,7 @@ const OPS_REGISTRATION_WORKFLOW_STATUSES: readonly OpsRegistrationWorkflowStatus
   "level_test_requested",
   "consultation_requested",
   "consultation_completed",
+  "observation_booking_pending",
   "observation_requested",
   "waiting_current_class",
   "waiting_new_class",
@@ -4025,24 +4027,29 @@ export function createRegistrationTrackService(
 
   async function saveRegistrationConsultationResult(input: {
     consultationId: string
-    outcome: "undecided" | "waiting" | "observation" | "enrollment" | "not_registered"
+    outcome: "undecided" | "waiting" | "observation" | "enrollment" | "not_registered" | null
     note: string
     waitingKind: RegistrationWaitingKind
     classId: string
     expectedWorkflowRevision: number
     requestKey: string
+    applyProgress?: boolean
+    expectedConsultationUpdatedAt?: string
   }) {
-    const result = await callRpc<Row>("save_registration_consultation_result_v2", {
+    const result = await callRpc<Row>(input.applyProgress === undefined ? "save_registration_consultation_result_v2" : "save_registration_consultation_progress_v3", {
       p_consultation_id: input.consultationId,
       p_outcome: input.outcome,
       p_note: nullableText(input.note),
       p_waiting_kind: input.outcome === "waiting" ? input.waitingKind || null : null,
-      p_class_id: input.outcome === "waiting" ? normalizeUuid(input.classId) : null,
+      ...(input.applyProgress === undefined
+        ? { p_class_id: input.outcome === "waiting" ? normalizeUuid(input.classId) : null }
+        : { p_apply_progress: input.applyProgress, p_expected_consultation_updated_at: input.expectedConsultationUpdatedAt }),
       p_expected_workflow_revision: input.expectedWorkflowRevision,
       p_request_key: requireRequestKey(input.requestKey),
     })
-    const outcome = text(value(result, "outcome"))
-    if (!(["undecided", "waiting", "observation", "enrollment", "not_registered"] as const).includes(outcome as never)) {
+    const outcome = nullableText(value(result, "outcome"))
+    if (!((["undecided", "waiting", "observation", "enrollment", "not_registered"] as const).includes(outcome as never)
+      || (value(result, "outcome") === null && input.outcome === null && input.applyProgress === false))) {
       throw new Error("registration_consultation_result_response_invalid")
     }
     return {

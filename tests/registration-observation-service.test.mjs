@@ -360,6 +360,17 @@ test("manager detail is a fresh bounded read and preserves old attempts outside 
   assert.deepEqual(client.retryArguments, [false, false]);
 });
 
+test("manager can open pending observation without any real booking", async () => {
+  const payload = { ...exactManagerDetail,
+    track: { ...exactManagerDetail.track, workflowStatus: "observation_booking_pending", observationReturnWorkflowStatus: null },
+    currentObservation: null, latestEnrollmentDecisionObservationId: null, latestDecisionObservation: null, attempts: [],
+  };
+  const client = captureRpcClient({ result: ok(payload) });
+  const result = await loadRegistrationObservationManagerDetail(client, { trackId: IDS.track });
+  assert.equal(result.track.workflowStatus, "observation_booking_pending");
+  assert.equal(result.currentObservation, null);
+});
+
 test("session reads dedupe only an identical bounded key", async () => {
   const pending = deferred();
   const client = captureRpcClient({ handler: () => pending.promise });
@@ -584,6 +595,23 @@ test("mutation maps each conditional revision without retry", async () => {
   assert.deepEqual(timeoutCalls, [12_000]);
   assert.deepEqual(client.retryArguments, [false]);
   assert.deepEqual(result, exactMutation);
+});
+
+test("pending consultation bookings use the strict stage-and-revision endpoint exactly once", async () => {
+  const client = captureRpcClient({ result: ok(exactMutation) });
+  await saveRegistrationObservationBooking(client, newBookingInput({ pendingConsultationBooking: true }));
+  assert.deepEqual(client.calls[0], {
+    name: "save_registration_pending_observation_booking_v1",
+    args: { p_track_id: IDS.track, p_class_id: IDS.class,
+      p_session_authority: "normalized", p_class_lesson_session_id: newBookingInput().classLessonSessionId, p_legacy_session_key: null,
+      p_expected_workflow_revision: 7, p_request_key: exactMutation.requestKey },
+  });
+  assert.equal(client.calls.length, 1);
+  await assert.rejects(saveRegistrationObservationBooking(client, newBookingInput({
+    pendingConsultationBooking: true, observationId: IDS.observation, expectedWorkflowRevision: null,
+    expectedAppointmentNotificationRevision: 4, expectedObservationRevision: 6,
+  })), /booking_input_invalid/);
+  assert.equal(client.calls.length, 1);
 });
 
 test("reschedule, cancel, enter, and withdrawal preserve exact RPC revision slots", async () => {

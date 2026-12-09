@@ -1,6 +1,8 @@
 "use client"
 
-import { useEffect, useRef, type ReactNode } from "react"
+import { REGISTRATION_STAGE_LABELS } from "./registration-workflow-status.js"
+
+import { useEffect, useRef, type ReactNode, type RefObject } from "react"
 
 import {
   isRegistrationApplicationSectionContentDisabled,
@@ -9,6 +11,7 @@ import {
 } from "./registration-application-model"
 
 export type RegistrationApplicationShellProps = {
+  rootRef?: RefObject<HTMLDivElement | null>
   mode: "create" | "detail"
   studentName: string
   closeAction: ReactNode
@@ -20,7 +23,7 @@ export type RegistrationApplicationShellProps = {
     RegistrationApplicationSectionState
   >
   sectionActions?: Partial<Record<RegistrationApplicationUiSectionKey, ReactNode>>
-  sectionNotices?: Partial<Record<RegistrationApplicationSectionKey, ReactNode>>
+  sectionNotices?: Partial<Record<RegistrationApplicationSectionKey | RegistrationApplicationUiSectionKey, ReactNode>>
   inquiry: ReactNode
   levelTest?: ReactNode
   consultation?: ReactNode
@@ -51,15 +54,7 @@ const APPLICATION_UI_SECTION_ORDER = SECTION_ORDER.map((section) => (
 const CREATE_UI_SECTION_ORDER = ["inquiry"] as const
 type RegistrationApplicationUiSectionKey = typeof APPLICATION_UI_SECTION_ORDER[number]
 
-const SECTION_TITLES: Record<RegistrationApplicationUiSectionKey, string> = {
-  inquiry: "문의",
-  level_test: "레벨테스트",
-  consultation: "상담",
-  waiting: "대기",
-  observation: "청강 신청",
-  registration: "등록",
-  admission: "입학",
-}
+const SECTION_TITLES = REGISTRATION_STAGE_LABELS
 
 function RegistrationApplicationSection({
   mode,
@@ -141,7 +136,8 @@ function RegistrationApplicationSection({
 }
 
 export function RegistrationApplicationShell(props: RegistrationApplicationShellProps) {
-  const shellRef = useRef<HTMLDivElement>(null)
+  const defaultShellRef = useRef<HTMLDivElement>(null)
+  const shellRef = props.rootRef ?? defaultShellRef
   const headerRef = useRef<HTMLElement>(null)
   useEffect(() => {
     const header = headerRef.current
@@ -163,7 +159,7 @@ export function RegistrationApplicationShell(props: RegistrationApplicationShell
       window.visualViewport?.removeEventListener("resize", updateMargin)
       window.removeEventListener("resize", updateMargin)
     }
-  }, [])
+  }, [shellRef])
   const sections = props.mode === "create"
     ? CREATE_UI_SECTION_ORDER
     : APPLICATION_UI_SECTION_ORDER.filter((section) => section !== "observation" || props.observation !== undefined)
@@ -197,7 +193,7 @@ export function RegistrationApplicationShell(props: RegistrationApplicationShell
               section={section}
               state={sectionState}
               actions={props.sectionActions?.[section]}
-              notice={section === "waiting" || section === "registration" ? undefined : props.sectionNotices?.[section]}
+              notice={props.sectionNotices?.[section]}
             >
               {props[contentKey]}
             </RegistrationApplicationSection>

@@ -1,6 +1,6 @@
 "use client"
 
-import { Children, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { Children, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -48,6 +48,7 @@ import {
   RegistrationObservationEditor,
   canLoadRegistrationObservationWorkspace,
   canUseRegistrationObservationDetail,
+  getRegistrationObservationManagerLoadKey,
   getRegistrationObservationUiErrorMessage,
   type RegistrationObservationActions,
 } from "./registration-observation-editor"
@@ -93,6 +94,7 @@ import {
   type RegistrationObservationAttempt,
   type RegistrationObservationFeedbackDetail,
   type RegistrationObservationManagerDetail,
+  type RegistrationObservationMutationResult,
   type RegistrationObservationRuntimeState,
 } from "./registration-observation-model"
 import {
@@ -229,7 +231,7 @@ function getRegistrationTrackFocusPanelId(context: TrackContext) {
   const { currentSection } = context.state
   if (currentSection === "admission" || currentSection === "level_test") return null
   const panelSection = currentSection === "placement"
-    ? track.status === "waiting" ? "waiting" : "registration"
+    ? (track.workflowStatus?.startsWith("waiting_") || (!track.workflowStatus && track.status === "waiting")) ? "waiting" : "registration"
     : currentSection
   return `registration-${panelSection}-${track.id}`
 }
@@ -252,9 +254,11 @@ function RegistrationTrackSectionFrame({
   displaySubject?: string
 }) {
   const sectionState = context.state.sections[section]
-  const placementCurrent = section !== "placement" || placementMode === "waiting"
-    ? context.track.status === "waiting"
-    : ["enrollment_decided", "enrollment_processing", "registered", "not_registered"].includes(context.track.status)
+  const workflowStatus = context.track.workflowStatus
+  const placementCurrent = placementMode === "waiting"
+    ? workflowStatus ? workflowStatus.startsWith("waiting_") : context.track.status === "waiting"
+    : workflowStatus ? ["enrollment_requested", "not_registered"].includes(workflowStatus)
+      : ["enrollment_decided", "enrollment_processing", "registered", "not_registered"].includes(context.track.status)
   const displayCurrent = section === "placement" ? placementCurrent : sectionState.current
   const panelSection = section === "placement" ? placementMode || "registration" : section
   const visibleChildren = Children.toArray(children)
@@ -335,8 +339,6 @@ export function RegistrationApplication({
   const activeObservationManagerKeyRef = useRef("")
   const activeObservationViewerIdRef = useRef(viewerId || "")
   const activeObservationRuntimeVersionRef = useRef(observationRuntime.runtimeVersion)
-  activeObservationViewerIdRef.current = viewerId || ""
-  activeObservationRuntimeVersionRef.current = observationRuntime.runtimeVersion
   const [consultationModeDrafts, setConsultationModeDrafts] = useState<Record<string, RegistrationConsultationMode>>({})
   const [consultationDirectorDirtyByTrackId, setConsultationDirectorDirtyByTrackId] = useState<Record<string, boolean>>({})
   const [consultationSharedSaving, setConsultationSharedSaving] = useState(false)
@@ -420,9 +422,10 @@ export function RegistrationApplication({
   const deepLinkedObservationHistoryEligible = activeDeepLinkedAttemptTerminal
     && canManageActiveObservation
   const activeObservationTrackIdRef = useRef(activeTrack?.id || null)
+  const outcomeNavigationRoot = useRef<HTMLDivElement>(null)
+  const outcomeNavigationOwner = useRef({taskId: detail.task.id, trackId: activeTrackId})
+  outcomeNavigationOwner.current = {taskId: detail.task.id, trackId: activeTrackId}
   const activeObservationTaskIdRef = useRef<string | null>(detail.task.id)
-  activeObservationTrackIdRef.current = activeTrack?.id || null
-  activeObservationTaskIdRef.current = detail.task.id
   const activeObservationDetail = canUseRegistrationObservationDetail({
     activeTrackId: activeTrack?.id || null,
     detailTrackId: observationDetail?.track.trackId || null,
@@ -435,15 +438,47 @@ export function RegistrationApplication({
     observationSummaryVisible: true,
   }))
   const activeObservationManagerKey = activeTrack && observationWorkspaceAvailable
-    ? `${detail.task.id}:${activeTrack.id}:manager`
+    ? getRegistrationObservationManagerLoadKey({
+        taskId: detail.task.id,
+        trackId: activeTrack.id,
+        workflowStatus: activeTrack.workflowStatus,
+        workflowRevision: activeTrack.workflowRevision,
+      })
     : ""
-  activeObservationManagerKeyRef.current = activeObservationManagerKey
+  // A visit has its own identity, even when a later visit has identical
+  // task, subject, revision and viewer values (A → B → A).
+  const observationManagerVisit = useMemo(() => ({}), [
+    activeObservationManagerKey, activeObservationTrackId, detail.task.id, viewerId, observationRuntime.runtimeVersion,
+  ])
+  const currentObservationManagerVisit = useRef<object | null>(null)
+  useLayoutEffect(() => {
+    // Publish the committed snapshot only. A suspended render must not
+    // displace the visible visit, and unmount retires it before microtasks.
+    currentObservationManagerVisit.current = observationManagerVisit
+    activeObservationManagerKeyRef.current = activeObservationManagerKey
+    activeObservationViewerIdRef.current = viewerId || ""
+    activeObservationRuntimeVersionRef.current = observationRuntime.runtimeVersion
+    activeObservationTrackIdRef.current = activeObservationTrackId
+    activeObservationTaskIdRef.current = detail.task.id
+    return () => {
+      if (currentObservationManagerVisit.current !== observationManagerVisit) return
+      currentObservationManagerVisit.current = null
+      activeObservationManagerKeyRef.current = ""
+      activeObservationViewerIdRef.current = ""
+      activeObservationTrackIdRef.current = null
+      activeObservationTaskIdRef.current = null
+      observationManagerLoadOwnershipRef.current.invalidate()
+    }
+  }, [observationManagerVisit, activeObservationManagerKey, activeObservationTrackId,
+    detail.task.id, viewerId, observationRuntime.runtimeVersion])
   const reviewTrack = genericTracks.find((track) => track.migrationReviewRequired) || null
   const activeMigrationConflictState = migrationConflictState?.taskId === detail.task.id
     ? migrationConflictState
     : null
 
-  useEffect(() => {
+  // Match the committed visit's lifetime: Suspense hides and reconnects
+  // layout effects even when the track and revision did not change.
+  useLayoutEffect(() => {
     setObservationDetail(null)
     setObservationDetailError("")
     if (
@@ -473,7 +508,8 @@ export function RegistrationApplication({
         viewerId: activeObservationViewerIdRef.current,
         runtimeVersion: activeObservationRuntimeVersionRef.current,
       } as const
-      if (!observationManagerLoadOwnershipRef.current.owns(
+      if (currentObservationManagerVisit.current !== observationManagerVisit
+        || !observationManagerLoadOwnershipRef.current.owns(
         managerRequestToken,
         currentManagerRequestContext,
       )) return
@@ -485,7 +521,8 @@ export function RegistrationApplication({
         viewerId: activeObservationViewerIdRef.current,
         runtimeVersion: activeObservationRuntimeVersionRef.current,
       } as const
-      if (!observationManagerLoadOwnershipRef.current.owns(
+      if (currentObservationManagerVisit.current !== observationManagerVisit
+        || !observationManagerLoadOwnershipRef.current.owns(
         managerRequestToken,
         currentManagerRequestContext,
       )) return
@@ -501,23 +538,14 @@ export function RegistrationApplication({
     activeObservationTrackId,
     observationRuntime.runtimeVersion,
     observationWorkspaceAvailable,
+    observationManagerVisit,
     viewerId,
   ])
 
-  useEffect(() => {
-    const taskId = detail.task.id
-    return () => {
-      if (activeObservationTaskIdRef.current === taskId) {
-        activeObservationTaskIdRef.current = null
-        activeObservationTrackIdRef.current = null
-      }
-    }
-  }, [detail.task.id])
-
-  const handleObservationSaved = useCallback(async () => {
-    onWarning("")
+  const handleObservationSaved = useCallback(async (result: RegistrationObservationMutationResult) => {
     if (
-      !activeTrack
+      currentObservationManagerVisit.current !== observationManagerVisit
+      || !activeTrack
       || !activeObservationManagerKey
       || !observationWorkspaceAvailable
       || !viewerId
@@ -533,6 +561,20 @@ export function RegistrationApplication({
     })
     if (!refreshPlan.loadManagerDetail) {
       await onReload()
+      return
+    }
+    // A completed mutation can arrive from an editor for an older snapshot.
+    // It must not replace the ownership token of the newer, in-flight read.
+    if (activeObservationManagerKey !== activeObservationManagerKeyRef.current
+      || viewerId !== activeObservationViewerIdRef.current
+      || observationRuntime.runtimeVersion !== activeObservationRuntimeVersionRef.current) return
+    onWarning("")
+    // A strict booking advances the workflow revision. The revision-owned
+    // effect loads manager detail for that new case snapshot, not the old one.
+    if (activeTrack.workflowStatus === "observation_booking_pending"
+      && result.operation === "book" && result.workflowStatus === "observation_requested"
+      && result.workflowRevision > activeTrack.workflowRevision) {
+      await onReload(refreshPlan.preferredTrackId)
       return
     }
     const managerRequestContext = {
@@ -553,7 +595,8 @@ export function RegistrationApplication({
         viewerId: activeObservationViewerIdRef.current,
         runtimeVersion: activeObservationRuntimeVersionRef.current,
       } as const
-      if (!observationManagerLoadOwnershipRef.current.owns(
+      if (currentObservationManagerVisit.current !== observationManagerVisit
+        || !observationManagerLoadOwnershipRef.current.owns(
         managerRequestToken,
         currentManagerRequestContext,
       )) return
@@ -571,7 +614,8 @@ export function RegistrationApplication({
         viewerId: activeObservationViewerIdRef.current,
         runtimeVersion: activeObservationRuntimeVersionRef.current,
       } as const
-      if (observationManagerLoadOwnershipRef.current.owns(
+      if (currentObservationManagerVisit.current === observationManagerVisit
+        && observationManagerLoadOwnershipRef.current.owns(
         managerRequestToken,
         currentManagerRequestContext,
       )) {
@@ -587,6 +631,7 @@ export function RegistrationApplication({
     detail.task.id,
     observationRuntime.runtimeVersion,
     observationWorkspaceAvailable,
+    observationManagerVisit,
     onReload,
     onWarning,
     viewerId,
@@ -699,8 +744,8 @@ export function RegistrationApplication({
       } satisfies RegistrationTrackActionPermissions] as const
     }
     const latestConsultation = detail.consultations
-      .filter((item) => item.trackId === track.id)
-      .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))[0] || null
+      .filter((item) => item.trackId === track.id && item.status !== "canceled")
+      .sort((left, right) => right.createdAt.localeCompare(left.createdAt) || right.id.localeCompare(left.id))[0] || null
     return [track.id, getRegistrationActionPermissions({ viewerId, viewerRole, track, activeConsultation: latestConsultation }) as RegistrationTrackActionPermissions]
   })), [detail.consultations, orderedTracks, viewerId, viewerRole])
   const trackStates = orderedTracks.map((track) => getRegistrationApplicationTrackState({
@@ -715,8 +760,8 @@ export function RegistrationApplication({
     })
     const visitConsultation = detail.consultations.find((item) => item.trackId === track.id && item.mode === "visit" && item.status === "scheduled") || null
     const latestConsultation = detail.consultations
-      .filter((item) => item.trackId === track.id)
-      .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))[0] || null
+      .filter((item) => item.trackId === track.id && item.status !== "canceled")
+      .sort((left, right) => right.createdAt.localeCompare(left.createdAt) || right.id.localeCompare(left.id))[0] || null
     return {
       track,
       permissions: permissionsByTrackId.get(track.id) || { canManage: false, canCompleteConsultation: false, readOnly: true },
@@ -932,6 +977,7 @@ export function RegistrationApplication({
       viewerId,
       viewerRole,
       directorProfileId: activeTrack.directorProfileId,
+      currentStatus: activeTrack.workflowStatus,
     })
     : []
   const notificationReadiness = getRegistrationManagementNotificationReadiness({
@@ -1004,6 +1050,7 @@ export function RegistrationApplication({
         && activeTrack
         && (
           isRegistrationObservationWorkflowStatus(activeTrack.workflowStatus)
+          || activeTrack.workflowStatus === "observation_booking_pending"
           || deepLinkedObservationHistoryEligible
         )
       ),
@@ -1097,6 +1144,7 @@ export function RegistrationApplication({
     if (section === "placement" && placementMode === "waiting") {
       return (
         <RegistrationWaitingDetailsEditor
+          key={`${track.id}:${track.workflowStatus}`}
           track={track}
           permissions={permissions}
           classOptions={classOptions}
@@ -1222,10 +1270,26 @@ export function RegistrationApplication({
               key={`consultation:${context.latestConsultation.id}:${context.latestConsultation.updatedAt}`}
               subject={context.track.subject}
               consultation={context.latestConsultation}
-              track={context.track}
+              track={orderedTracks.find((track) => track.id === context.track.id) ?? context.track}
               editable={Boolean(context.permissions.canManage || context.permissions.canCompleteConsultation || context.permissions.canEditConsultationResult)}
               onReload={onReload}
               onWarning={onWarning}
+              onProgressSaved={({trackId, section}) => {
+                const taskId = detail.task.id
+                const root = outcomeNavigationRoot.current
+                if (!root) return
+                window.requestAnimationFrame(() => {
+                  if (!root.isConnected || outcomeNavigationRoot.current !== root) return
+                  const current = outcomeNavigationOwner.current
+                  if (current.taskId !== taskId || current.trackId !== trackId) return
+                  const target = root.querySelector(`#registration-application-${section}`)
+                  target?.scrollIntoView({
+                    block: "start",
+                    behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+                  })
+                  target?.querySelector<HTMLElement>("[data-registration-section-heading]")?.focus({preventScroll:true})
+                })
+              }}
               onDirtyChange={(dirty) => setDirty(`consultation:track-${context.track.id}`, dirty, `outcome:${context.latestConsultation?.id || context.track.id}`)}
             />
           ) : null}
@@ -1476,6 +1540,7 @@ export function RegistrationApplication({
   return (
     <>
     <RegistrationApplicationShell
+      rootRef={outcomeNavigationRoot}
       mode="detail"
       studentName={detail.task.studentName || detail.task.title}
       closeAction={closeAction}
@@ -1698,6 +1763,14 @@ export function RegistrationApplication({
       )}
       waitingState={waitingState}
       registrationState={registrationState}
+      sectionNotices={{
+        observation: activeWorkflowStatus === "observation_booking_pending"
+          ? <p className="text-sm text-muted-foreground">청강할 반과 회차를 골라 예약을 저장해 주세요. 아직 예약되지 않았어요.</p>
+          : undefined,
+        registration: activeWorkflowStatus === "enrollment_requested"
+          ? <p className="text-sm text-muted-foreground">등록할 반과 수업 시작일을 확인해 저장해 주세요. 등록 완료는 별도입니다.</p>
+          : undefined,
+      }}
       waiting={(
         <RegistrationApplicationPlacementSection
           editable={waitingState.editable}
@@ -1712,8 +1785,9 @@ export function RegistrationApplication({
         activeTrack && activeObservationDetail ? (
           activeFeedbackHistoryOnly ? activeObservationFeedbackPanel : (
             <RegistrationObservationEditor
-              key={activeTrack.id}
+              key={`${activeTrack.id}:${activeTrack.workflowStatus}:${activeTrack.workflowRevision}`}
               trackId={activeTrack.id}
+              workflowStatus={activeTrack.workflowStatus}
               workflowRevision={activeTrack.workflowRevision}
               observationRevision={activeDeepLinkedAttempt?.revision
                 ?? activeObservationDetail.currentObservation?.revision

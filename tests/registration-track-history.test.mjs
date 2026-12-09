@@ -56,7 +56,7 @@ test("history keeps canonical snapshots but excludes unknown generic legacy rows
   assert.deepEqual(canonical.subjects, ["영어"]);
   assert.equal(canonical.metadata.waitingKind, "current_class");
   assert.equal(canonical.actorId, "actor");
-  assert.match(canonical.description, /대기 유형: 현재 수업 대기/);
+  assert.match(canonical.description, /대기 유형: 현재반 대기/);
   assert.match(canonical.description, /재응시 결정: 필요/);
   assert.match(canonical.description, /수업: class-old/);
   assert.doesNotMatch(canonical.description, /waitingKind:|retakeDecision:|classId:|current_class|required|waiting →|level_test_scheduled/);
@@ -297,7 +297,7 @@ test("batch cancellation keeps different per-subject routing snapshots as separa
   const events = buildRegistrationSubjectHistory(detail).filter((item) => item.kind === "event");
   assert.equal(events.length, 2);
   assert.deepEqual(events.map((item) => item.subjects), [["영어"], ["수학"]]);
-  assert.match(events.find((item) => item.subjects[0] === "영어").description, /현재 수업 대기/);
+  assert.match(events.find((item) => item.subjects[0] === "영어").description, /현재반 대기/);
   assert.match(events.find((item) => item.subjects[0] === "수학").description, /미등록 종료/);
 });
 

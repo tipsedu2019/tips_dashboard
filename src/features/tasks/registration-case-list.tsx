@@ -1,5 +1,7 @@
 "use client"
 
+import { REGISTRATION_WAITING_LABELS } from "./registration-workflow-status.js"
+
 import { createContext, memo, useContext, useMemo, type KeyboardEvent, type ReactNode } from "react"
 
 import { DATA_TABLE_LAYOUT_CLASS_NAME } from "@/components/data-table/data-table-surface"
@@ -75,12 +77,7 @@ const REGISTRATION_CASE_VIEW_COLUMN_TEMPLATES: Record<keyof typeof REGISTRATION_
 const TRACK_ALIGNED_VIEWS = new Set(["consultation_requested", "consultation_completed", "waiting", "observation", "enrollment", "completed"])
 const RegistrationCaseTrackLayout = createContext({ count: 1, aligned: false })
 
-const WAITING_KIND_LABELS = {
-  current_class: "현재반 대기",
-  current_term_opening: "신규반 대기",
-  next_term_opening: "다음 개강 알림",
-  "": "미정",
-} as const
+const WAITING_KIND_LABELS = { ...REGISTRATION_WAITING_LABELS, "": "미정" } as const
 
 const REGISTRATION_CASE_DATE_FORMATTER = new Intl.DateTimeFormat("ko-KR", {
   month: "short",
@@ -371,7 +368,9 @@ const RegistrationCaseProcessCells = memo(function RegistrationCaseProcessCells(
     <RegistrationCaseCell label="학생" cellRole={cellRole}>{student}</RegistrationCaseCell>
     {status}
     <RegistrationCaseCell label="책임자" cellRole={cellRole}>{trackLines((track) => <RegistrationCaseTrackValue track={track}>{track.directorName || "미지정"}</RegistrationCaseTrackValue>)}</RegistrationCaseCell>
-    <RegistrationCaseCell label="대기 유형 · 수업" cellRole={cellRole}>{trackLines((track) => <RegistrationCaseTrackValue track={track}><RegistrationCasePill tone="warning">{WAITING_KIND_LABELS[track.waitingDetailKind || track.waitingKind]}</RegistrationCasePill> <RegistrationCasePill>{track.waitingDetailClassId ? classLabelById.get(track.waitingDetailClassId) || track.waitingDetailClassId : "수업 미지정"}</RegistrationCasePill></RegistrationCaseTrackValue>)}</RegistrationCaseCell>
+    <RegistrationCaseCell label="대기 유형 · 수업" cellRole={cellRole}>{trackLines((track) => <RegistrationCaseTrackValue track={track}><RegistrationCasePill tone="warning">{(track.workflowStatus === "waiting_current_class" ? REGISTRATION_WAITING_LABELS.current_class
+      : track.workflowStatus === "waiting_new_class" || track.workflowStatus === "waiting_next_opening" ? REGISTRATION_WAITING_LABELS.current_term_opening
+      : WAITING_KIND_LABELS[track.waitingDetailKind || track.waitingKind])}</RegistrationCasePill> <RegistrationCasePill>{track.workflowStatus === "waiting_current_class" && track.waitingDetailKind === "current_class" && track.waitingDetailClassId ? classLabelById.get(track.waitingDetailClassId) || track.waitingDetailClassId : "수업 미지정"}</RegistrationCasePill></RegistrationCaseTrackValue>)}</RegistrationCaseCell>
     <RegistrationCaseCell label="진입 일시" cellRole={cellRole}>{trackLines((track) => <RegistrationCaseTrackValue track={track}>{formatRegistrationCaseTime(track.workflowStatusEnteredAt)}</RegistrationCaseTrackValue>)}</RegistrationCaseCell>
   </>
 
