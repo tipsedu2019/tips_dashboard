@@ -269,7 +269,7 @@ export const PUBLIC_CLASSES_SUMMARY_SCALAR_MIGRATION=Object.freeze({"fileName":"
 export const INDEPENDENT_APP_SESSION_BRIDGE_MIGRATION=Object.freeze({"fileName":"20261207020000_independent_app_session_bridge.sql","status":"final","sha256":"e554421ed5cb9f757b9653e157f6319dc1fe6bb0c64d335041b4c52e939fd698"});
 export const RETEST_CENTRAL_COHORT_MIGRATION=Object.freeze({fileName:'20261207132000_retest_central_cohort.sql',status:'final',sha256:'799fae7e5a0c6d16f08d4c56d67b5ef6874b5ab3fa63131a697aa9c4686e21ce'});
 export const REGISTRATION_CONSULTATION_PROGRESS_MIGRATIONS=Object.freeze([
- Object.freeze({fileName:'20261209163000_registration_consultation_progress.sql',status:'final',sha256:'3843cbd5e955ce226027167b59019516190e28b079d2feeae58d6b2414feea50'}),
+ Object.freeze({fileName:'20261209163000_registration_consultation_progress.sql',status:'final',sha256:'126f100960e54065c7e61a5fbe43277ef54e209969820d4fa49de547c2d2cb5f'}),
  Object.freeze({fileName:'20261209163001_validate_registration_consultation_progress.sql',status:'final',sha256:'412ec4531c2df84e1c5becf8591908cefa160c8412b5acee5530ff9e9fa38d27'}),
 ]);
 export const OPS_STATS_REUSE_MIGRATION=Object.freeze({"fileName":"20261207160000_ops_transfer_withdrawal_stats_reuse.sql","status":"final","sha256":"9669ad1dd382e257e381232c0afcd4e42effda1a3ef40693eecc085a49a4f369"});
