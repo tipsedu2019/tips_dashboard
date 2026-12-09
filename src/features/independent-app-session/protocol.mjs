@@ -4,6 +4,10 @@ const secret = /^Bearer ([A-Za-z0-9_-]{43,86})$/
 const staff = new Set(['admin', 'staff', 'assistant', 'teacher'])
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
 const headers = { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff' }
+const productionRouter = 'https://tipsedu.co.kr'
+const productionUpstream = 'https://tipsdashboard.vercel.app'
+const legacyRetestCallback = 'https://tips-word-retest.vercel.app/auth/dashboard/callback'
+const mountedRetestCallback = productionRouter + '/word-retest/auth/dashboard/callback'
 const fail = status => Response.json({ error: 'independent_app_session_unavailable' }, { status, headers })
 const ok = value => Response.json(value, { headers })
 function https(value) {
@@ -19,19 +23,19 @@ export function bridgeConfig(env) {
   const callbacks = endpoint && endpoint.pathname === '/auth/dashboard/callback' && endpoint.origin !== configured?.origin
     ? { vocab: endpoint.href }
     : {}
-  return configured && configured.pathname === '/' ? { dashboardOrigin: configured.origin, callbacks } : null
+  const mountedCallback = configured?.origin === productionRouter && callbacks.vocab === legacyRetestCallback
+    ? mountedRetestCallback : undefined
+  return configured && configured.pathname === '/' ? { dashboardOrigin: configured.origin, callbacks, mountedCallback } : null
 }
 // The academy's public Vercel router rewrites to this exact origin.
  // A forwarding header is never authority. Issue still requires the canonical
  // browser Origin; redeem/inspect still require an origin-less machine request.
-const productionRouter = 'https://tipsedu.co.kr'
-const productionUpstream = 'https://tipsdashboard.vercel.app'
 const acceptedServerOrigin = (url, canonical) => {
  const requestOrigin = new URL(url).origin
  return requestOrigin === canonical || (canonical === productionRouter && requestOrigin === productionUpstream)
 }
 const own = (o, k) => Object.hasOwn(o, k)
-async function json(request, keys) {
+async function json(request, keys, optional=[]) {
   if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') ?? '')) return null
   const stream = request.body?.getReader()
   if (!stream) return null
@@ -46,8 +50,9 @@ async function json(request, keys) {
       body += decoder.decode(value, { stream: true })
     }
     const parsed = JSON.parse(body + decoder.decode())
-    return parsed && Object.keys(parsed).length === keys.length &&
-      keys.every(k => own(parsed, k) && typeof parsed[k] === 'string') ? parsed : null
+    return parsed && !Array.isArray(parsed) &&
+      Object.keys(parsed).every(k => [...keys,...optional].includes(k) && typeof parsed[k] === 'string') &&
+      keys.every(k => own(parsed, k)) ? parsed : null
   } catch { return null }
 }
 const parseAuth = (request, pattern) => {
@@ -61,15 +66,18 @@ export function issueBridge(config, deps) {
       !acceptedServerOrigin(request.url, config.dashboardOrigin)) return fail(403)
     const bearer = parseAuth(request, jwt)
     if (!bearer) return fail(401)
-    const p = await json(request, ['app', 'challenge'])
+    const p = await json(request, ['app', 'challenge'], ['callbackMode'])
     if (!p || !own(config.callbacks, p.app) || !b64.test(p.challenge)) return fail(400)
+    const callback = p.callbackMode === undefined ? config.callbacks[p.app] :
+      p.app === 'vocab' && p.callbackMode === 'mounted' && config.mountedCallback === mountedRetestCallback ? mountedRetestCallback : null
+    if (!callback) return fail(400)
     try {
       // getUser (not getSession) validates the bearer against canonical Dashboard Auth.
       const id = await deps.authenticate(bearer, request.signal)
       if (!id) return fail(401)
       const code = await deps.issue({ bearer, verifiedId: id, app: p.app, challenge: p.challenge }, request.signal)
       if (!b64.test(code ?? '')) return fail(403)
-      return ok({ code, callback: config.callbacks[p.app], expiresIn: 60 })
+      return ok({ code, callback, expiresIn: 60 })
     } catch { return fail(503) }
   }
 }
@@ -82,9 +90,13 @@ export function parseBridgeMessage(data, origin, callbacks) {
 }
 // For a top-level mobile handoff only. Fragments are never sent to the
 // server; values still require the app's one-time PKCE verifier and cookie.
-export function parseTopLevelBridgeFragment(hash, callbacks) {
-  if (typeof hash !== "string" || hash.length > 160 || !hash.startsWith("#retest-v1=") ||
-      !own(callbacks ?? {}, "vocab")) return null
+export function parseTopLevelBridgeFragment(hash, callbacks, mountedCallback) {
+  if (typeof hash !== "string" || hash.length > 160 || !own(callbacks ?? {}, "vocab")) return null
+  if (hash.startsWith("#retest-mounted-v1=")) {
+    const mounted = /^#retest-mounted-v1=([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{43})$/.exec(hash)
+    return mounted && mountedCallback === mountedRetestCallback
+      ? { app: "vocab", state: mounted[1], challenge: mounted[2], callbackMode: /** @type {"mounted"} */ ("mounted") } : null
+  }
   const match = /^#retest-v1=([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{43})$/.exec(hash)
   if (!match) return null
   return parseBridgeMessage({ type: "tips-independent-session-request-v1", app: "vocab",
