@@ -199,6 +199,7 @@ jobs:
             --test supabase/tests/ops_task_source_plan_budget_test.sql \
             --test supabase/tests/active_registration_workflow_sqlstate_contract_test.sql \
             --test supabase/tests/registration_teacher_feedback_request_retirement_test.sql \
+            --test supabase/tests/registration_consultation_progress_test.sql \
             --test supabase/tests/registration_observation_status_independence_test.sql \
             --test supabase/tests/registration_observation_booking_test.sql \
             --test supabase/tests/registration_observation_class_lifecycle_test.sql \

@@ -15,7 +15,7 @@ alter table public.ops_registration_subject_tracks
     'waiting_current_class', 'waiting_new_class', 'waiting_next_opening',
     'enrollment_requested', 'payment_in_progress', 'registered',
     'not_registered', 'inquiry_only'
-  ));
+  )) not valid;
 
 create function dashboard_private.save_registration_consultation_progress_v3_impl(
   p_consultation_id uuid,

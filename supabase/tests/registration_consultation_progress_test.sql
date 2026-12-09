@@ -70,6 +70,13 @@ returns jsonb language sql as $$
   );
 $$;
 
+select ok(
+  (select convalidated from pg_constraint
+   where conname = 'ops_registration_subject_tracks_workflow_status_check'
+     and conrelid = 'public.ops_registration_subject_tracks'::regclass),
+  'follow-up migration validates the widened workflow check'
+);
+
 select pg_temp.consultation_progress_actor('99420000-0000-4000-8000-000000000002');
 set local role authenticated;
 select throws_ok(
