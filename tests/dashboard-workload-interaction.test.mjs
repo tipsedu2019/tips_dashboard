@@ -4,6 +4,7 @@ import { JSDOM } from "jsdom"
 import { act, createElement } from "react"
 import { createRoot } from "react-dom/client"
 import { loadNotificationComponent as load } from "./helpers/notification-component-loader.mjs"
+import { independentRetestDestination } from "../src/app/admin/word-retests/independent-ret-test.mjs"
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 const { getRoleCapabilities } = load("src/lib/auth-utils.ts")
@@ -28,6 +29,7 @@ function fixture(t, role) {
     ["next/navigation", { redirect, useRouter: () => router, usePathname: () => window.location.pathname,
       useSearchParams: () => new URLSearchParams(window.location.search) }],
     ["@/providers/auth-provider", { useAuth: () => auth }],
+    ["./independent-ret-test.mjs", { independentRetestDestination }],
     ["@/features/operations/academic-calendar-workspace", { AcademicCalendarWorkspace: () =>
       createElement("main", { "data-workspace": "academic-calendar" }) }],
     ["@/features/tasks/ops-task-workspace", { OpsTaskWorkspace: ({ workspace }) =>
@@ -41,7 +43,13 @@ function fixture(t, role) {
     await act(async () => root.render(createElement(AuthGuard, null, createElement(Page))))
     return [...destinations]
   }
-  return { visit, workspace: () => document.querySelector("main[data-workspace]")?.dataset.workspace }
+  async function retiredRetest(taskId) {
+    destinations.length = 0
+    const { default: Page } = load("src/app/admin/word-retests/page.tsx", boundaries)
+    await Page({ searchParams: Promise.resolve({ taskId }) })
+    return [...destinations]
+  }
+  return { visit, retiredRetest, workspace: () => document.querySelector("main[data-workspace]")?.dataset.workspace }
 }
 
 const homes = [
@@ -56,8 +64,15 @@ for (const [role, target, workspace] of homes) {
   test(`${role} enters its permitted workspace through the guarded admin index`, async (t) => {
     const f = fixture(t, role)
     assert.deepEqual(await f.visit("/admin"), [target])
-    assert.deepEqual(await f.visit(target), [])
-    assert.equal(f.workspace(), workspace)
+    if (role === "assistant") {
+      assert.deepEqual(await f.retiredRetest(), ["https://tips-word-retest.vercel.app/"])
+      assert.deepEqual(await f.retiredRetest("00000000-0000-4000-8000-00000000000a"),
+        ["https://tips-word-retest.vercel.app/detail?id=00000000-0000-4000-8000-00000000000a"])
+      assert.equal(f.workspace(), undefined)
+    } else {
+      assert.deepEqual(await f.visit(target), [])
+      assert.equal(f.workspace(), workspace)
+    }
     const items = buildAdminNavGroups({ ...getRoleCapabilities(role), isAdmin: role === "admin" }).flatMap(group => group.items)
     assert.equal(items.some(item => item.url === target), workspace !== "academic-calendar")
     if (role === "admin" || role === "staff") assert.equal(items[0].url, target)

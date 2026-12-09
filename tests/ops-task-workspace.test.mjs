@@ -720,7 +720,6 @@ test("dedicated operations are split into separate admin routes", async () => {
     ["src/app/admin/registration/page.tsx", "registration"],
     ["src/app/admin/transfer/page.tsx", "transfer"],
     ["src/app/admin/withdrawal/page.tsx", "withdrawal"],
-    ["src/app/admin/word-retests/page.tsx", "word_retest"],
   ];
 
   for (const [pathname, workspace] of routes) {

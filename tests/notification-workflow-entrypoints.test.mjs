@@ -11,7 +11,7 @@ async function createEntrypointFixture(t, overrides = {}) {
   const root = await mkdtemp(join(tmpdir(), "notification-entrypoints-"))
   t.after(() => rm(root, { recursive: true, force: true }))
   const files = {
-    "src/app/admin/word-retests/page.tsx": '<OpsTaskWorkspace workspace="word_retest" />',
+    "src/app/admin/word-retests/page.tsx": "redirect(independentRetestDestination(taskId))",
     "src/app/admin/registration/page.tsx": '<OpsTaskWorkspace workspace="registration" />',
     "src/app/admin/transfer/page.tsx": '<OpsTaskWorkspace workspace="transfer" />',
     "src/app/admin/withdrawal/page.tsx": '<OpsTaskWorkspace workspace="withdrawal" />',
@@ -233,4 +233,13 @@ test("실제 workflow 배열에서 빠진 업무는 다른 선언에 이름이 �
   await writeFile(file, (await readFile(file, "utf8")).replace('{ key: "word_retests" },', '') + '\nconst unrelated = { key: "word_retests" }\n')
   const result = await verifier.scanNotificationWorkflowEntrypoints(rootUrl)
   assert.deepEqual(result.blockers, ["common_panel_missing:word_retests"])
+})
+
+test("retired Retest entrypoint cannot silently restore the old workspace", async (t) => {
+  const verifier = await import(verifierUrl.href)
+  const rootUrl = await createEntrypointFixture(t, {
+    "src/app/admin/word-retests/page.tsx": '<OpsTaskWorkspace workspace="word_retest" />',
+  })
+  const result = await verifier.scanNotificationWorkflowEntrypoints(rootUrl)
+  assert.deepEqual(result.blockers, ["page_redirect_mismatch:word_retests"])
 })
