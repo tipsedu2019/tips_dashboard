@@ -3,6 +3,7 @@ export const independentAppUrls = {
   textbooks: "https://tipsedu.co.kr/textbooks",
   bookcover: "https://tipsedu.co.kr/bookcovermaker",
   academicCalendar: "https://tipsedu.co.kr/academic-calendar",
+  wordRetest: "https://tipsedu.co.kr/word-retest",
   englishStudio: "https://tipsedu.co.kr/test-gen",
 } as const
 
