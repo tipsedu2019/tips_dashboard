@@ -1,6 +1,6 @@
 begin;
 
-select plan(27);
+select plan(28);
 
 set local timezone = 'Asia/Seoul';
 set local statement_timeout = '120s';
@@ -886,12 +886,35 @@ select ok(
     from pg_catalog.pg_proc procedure
     where procedure.oid in (
       'dashboard_private.enter_registration_observation_v1_impl(uuid,integer,text)'::regprocedure,
-      'dashboard_private.save_registration_observation_booking_v1_impl(uuid,uuid,uuid,text,uuid,text,integer,integer,bigint,text)'::regprocedure,
       'dashboard_private.cancel_registration_observation_v1_impl(uuid,integer,bigint,text)'::regprocedure
     )
   ),
-  'final observation definitions neither gate on nor mutate manual workflow status revisions'
+  'enter and cancel neither gate on nor mutate manual workflow status revisions'
 );
+
+with booking as (
+  select pg_catalog.lower(pg_catalog.pg_get_functiondef(
+    'dashboard_private.save_registration_observation_booking_v1_impl(uuid,uuid,uuid,text,uuid,text,integer,integer,bigint,text)'::regprocedure
+  )) definition
+)
+select ok(
+  definition like $guard$%if v_operation = 'book' then
+    if v_track.workflow_status = 'observation_booking_pending'
+      and v_track.workflow_revision is distinct from p_expected_workflow_revision then
+      raise exception 'registration_observation_stale_revision' using errcode = '23514';%$guard$
+  and definition like $promotion$%if v_track.workflow_status = 'observation_booking_pending' then
+      perform dashboard_private.assert_registration_workflow_status_access(v_track.id, 'observation_requested');
+      update public.ops_registration_subject_tracks track
+      set workflow_status = 'observation_requested',
+          workflow_revision = track.workflow_revision + 1,%$promotion$
+  and pg_catalog.regexp_count(definition, 'set[[:space:]]+workflow_status') = 1
+  and pg_catalog.regexp_count(definition, 'workflow_revision[[:space:]]*=') = 1
+  and pg_catalog.regexp_count(definition, 'v_track\.workflow_revision[[:space:]]+is distinct from') = 1
+  and definition !~ 'v_track\.workflow_status[[:space:]]*<>'
+  and definition !~ 'v_track\.workflow_revision[[:space:]]*<>',
+  'legacy booking remains independent; only staged new booking gates on or promotes the workflow'
+)
+from booking;
 
 select ok(
   not exists (
