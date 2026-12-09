@@ -76,3 +76,20 @@ test('identity envelope denies out-of-scope or unbounded reference metadata',asy
    assert.equal(res.status,401)
  }
 })
+
+test('academy public router can reach the verified upstream without trusting forwarded headers', async () => {
+ const canonical = 'https://tipsedu.co.kr'
+ const upstream = 'https://tipsdashboard.vercel.app'
+ const cfg = bridgeConfig({INDEPENDENT_APPS_DASHBOARD_ORIGIN:canonical, INDEPENDENT_APP_WORD_RETEST_CALLBACK_URL:vocab})
+ const failIfCalled = () => assert.fail('no credentials should reach the verifier')
+ const issue = issueBridge(cfg,{authenticate:failIfCalled,issue:failIfCalled})
+ const redeem = redeemBridge(cfg,{redeem:failIfCalled})
+ const forIssue = (url,browserOrigin) => new Request(url+'/api/independent-app-session/issue',
+   {method:'POST',headers:{origin:browserOrigin,'x-forwarded-host':'tipsedu.co.kr'}})
+ assert.equal((await issue(forIssue(upstream,canonical))).status,401)
+ assert.equal((await issue(forIssue(upstream,upstream))).status,403)
+ assert.equal((await issue(forIssue('https://unexpected.vercel.app',canonical))).status,403)
+ assert.equal((await issueBridge(config,{authenticate:failIfCalled,issue:failIfCalled})(forIssue(upstream,root))).status,403)
+ assert.equal((await redeem(new Request(upstream+'/api/independent-app-session/redeem',{method:'POST'}))).status,401)
+ assert.equal((await redeem(new Request(upstream+'/api/independent-app-session/redeem',{method:'POST',headers:{origin:canonical}}))).status,403)
+})

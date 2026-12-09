@@ -21,6 +21,15 @@ export function bridgeConfig(env) {
     : {}
   return configured && configured.pathname === '/' ? { dashboardOrigin: configured.origin, callbacks } : null
 }
+// The academy's public Vercel router rewrites to this exact origin.
+ // A forwarding header is never authority. Issue still requires the canonical
+ // browser Origin; redeem/inspect still require an origin-less machine request.
+const productionRouter = 'https://tipsedu.co.kr'
+const productionUpstream = 'https://tipsdashboard.vercel.app'
+const acceptedServerOrigin = (url, canonical) => {
+ const requestOrigin = new URL(url).origin
+ return requestOrigin === canonical || (canonical === productionRouter && requestOrigin === productionUpstream)
+}
 const own = (o, k) => Object.hasOwn(o, k)
 async function json(request, keys) {
   if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') ?? '')) return null
@@ -49,7 +58,7 @@ export function issueBridge(config, deps) {
   return async request => {
     if (!config) return fail(503)
     if (request.method !== 'POST' || request.headers.get('origin') !== config.dashboardOrigin ||
-      new URL(request.url).origin !== config.dashboardOrigin) return fail(403)
+      !acceptedServerOrigin(request.url, config.dashboardOrigin)) return fail(403)
     const bearer = parseAuth(request, jwt)
     if (!bearer) return fail(401)
     const p = await json(request, ['app', 'challenge'])
@@ -76,7 +85,7 @@ export function redeemBridge(config, deps, inspect = false) {
     if (!config) return fail(503)
     // This is never a browser callback. Only an independent-app backend may call it.
     if (request.method !== 'POST' || request.headers.has('origin') ||
-       new URL(request.url).origin !== config.dashboardOrigin) return fail(403)
+       !acceptedServerOrigin(request.url, config.dashboardOrigin)) return fail(403)
     const key = parseAuth(request, secret)
     if (!key) return fail(401)
     const p = await json(request, inspect ? ['app','grant'] : ['app','code','verifier'])
