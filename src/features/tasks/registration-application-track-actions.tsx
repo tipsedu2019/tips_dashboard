@@ -52,6 +52,7 @@ import {
   type OpsRegistrationMigrationLegacySnapshot,
   type OpsRegistrationTrackStatus,
   type OpsRegistrationTrackSummary,
+  type OpsRegistrationObservationTrackSummary,
   type RegistrationSubject,
   type RegistrationWaitingKind,
 } from "./registration-track-service"
@@ -1113,14 +1114,14 @@ export function RegistrationEnrollmentTrackEditor({
 type ConsultationProgressSection = "waiting" | "observation" | "registration"
 type ConsultationResultSaved = {trackId: string; section: ConsultationProgressSection}
 const PROTECTED_CONSULTATION_WORKFLOW_STAGES = new Set([
-  "observation_requested", "observation_feedback_pending", "observation_completed",
+  "observation_feedback_pending", "observation_completed",
   "payment_in_progress", "registered", "not_registered", "inquiry_only",
 ])
 
 export type RegistrationConsultationOutcomeEditorProps = {
   subject: RegistrationSubject
   consultation: OpsRegistrationConsultation
-  track: OpsRegistrationTrackSummary
+  track: OpsRegistrationCaseDetail["tracks"][number] | OpsRegistrationObservationTrackSummary
   editable: boolean
   onReload: () => void | Promise<void>
   onWarning: (message: string) => void
@@ -1146,6 +1147,13 @@ export function RegistrationConsultationOutcomeEditor({
   const [waitingKind, setWaitingKind] = useState<RegistrationWaitingKind>(savedWaitingKind)
   const [outcomeChoiceTouched, setOutcomeChoiceTouched] = useState(false)
   const protectedStage = PROTECTED_CONSULTATION_WORKFLOW_STAGES.has(track.workflowStatus)
+    || (track.workflowStatus === "observation_requested"
+      && (track.observationSummaryVisible === false
+        || Boolean(track.observationCurrentStatus && track.observationCurrentStatus !== "canceled")))
+  const draftWorkflowRevision = useRef<number | null>(null)
+  function startDraft() {
+    draftWorkflowRevision.current ??= track.workflowRevision
+  }
   const [note, setNote] = useState(consultation.note || "")
   const [saving, setSaving] = useState(false)
   const [refreshPending, setRefreshPending] = useState(false)
@@ -1174,7 +1182,8 @@ export function RegistrationConsultationOutcomeEditor({
 
   async function submit() {
     if (!outcome || !saveState.canSave || saving || refreshPending) return
-    const normalizedDraft = JSON.stringify({ consultationId: consultation.id, outcome, note, waitingKind, applyProgress: saveState.applyProgress, revision: track.workflowRevision })
+    const expectedWorkflowRevision = draftWorkflowRevision.current ?? track.workflowRevision
+    const normalizedDraft = JSON.stringify({ consultationId: consultation.id, outcome, note, waitingKind, applyProgress: saveState.applyProgress, revision: expectedWorkflowRevision, consultationUpdatedAt: consultation.updatedAt })
     const kind = "consultation-progress-v3"
     const requestKey = submissionKeys.getOrCreate(kind, normalizedDraft)
     setSaving(true)
@@ -1186,7 +1195,8 @@ export function RegistrationConsultationOutcomeEditor({
         waitingKind,
         applyProgress: saveState.applyProgress,
         classId: "",
-        expectedWorkflowRevision: track.workflowRevision,
+        expectedWorkflowRevision,
+        expectedConsultationUpdatedAt: consultation.updatedAt,
         requestKey,
       })
       const plan = saveState.plan
@@ -1200,7 +1210,7 @@ export function RegistrationConsultationOutcomeEditor({
         ? "상담 결과를 저장할 권한이 없습니다."
         : message.includes("registration_observation_transition_requires_action")
           ? "청강을 취소 또는 미진행으로 마감한 뒤 상담 결과를 변경해 주세요."
-          : (message.includes("registration_consultation_result_refresh_required") || message.includes("registration_workflow_status_refresh_required"))
+          : (message.includes("registration_consultation_result_refresh_required") || message.includes("registration_workflow_status_refresh_required") || message.includes("registration_consultation_fact_refresh_required"))
             ? "상담 결과가 변경되었습니다. 최신 내용을 불러온 뒤 다시 저장해 주세요."
             : message.includes("55P03") || message.includes("lock timeout")
               ? "다른 저장이 진행 중이에요. 잠시 후 다시 저장해 주세요."
@@ -1265,6 +1275,7 @@ export function RegistrationConsultationOutcomeEditor({
                   aria-pressed={outcome === option.value}
                   disabled={saving || !saveState.editable || protectedStage}
                   onClick={() => {
+                    startDraft()
                     setOutcome(option.value)
                     setOutcomeChoiceTouched(true)
                   }}
@@ -1285,6 +1296,7 @@ export function RegistrationConsultationOutcomeEditor({
                     variant={waitingKind === option.value ? "default" : "outline"}
                     className={cn("min-h-11", selectionToggleClassName(waitingKind === option.value))}
                     onClick={() => {
+                      startDraft()
                       setWaitingKind(option.value)
                       setOutcomeChoiceTouched(true)
                     }}>
@@ -1310,7 +1322,7 @@ export function RegistrationConsultationOutcomeEditor({
             <Textarea
               id={`${subject}-consultation-note`}
               value={note}
-              onChange={(event) => setNote(event.target.value)}
+              onChange={(event) => { startDraft(); setNote(event.target.value) }}
               placeholder="상담 내용"
               rows={6}
               disabled={saving || !saveState.editable}

@@ -2,7 +2,7 @@
 
 import { REGISTRATION_STAGE_LABELS } from "./registration-workflow-status.js"
 
-import { useEffect, useRef, type ReactNode } from "react"
+import { useEffect, useRef, type ReactNode, type RefObject } from "react"
 
 import {
   isRegistrationApplicationSectionContentDisabled,
@@ -11,6 +11,7 @@ import {
 } from "./registration-application-model"
 
 export type RegistrationApplicationShellProps = {
+  rootRef?: RefObject<HTMLDivElement | null>
   mode: "create" | "detail"
   studentName: string
   closeAction: ReactNode
@@ -135,7 +136,8 @@ function RegistrationApplicationSection({
 }
 
 export function RegistrationApplicationShell(props: RegistrationApplicationShellProps) {
-  const shellRef = useRef<HTMLDivElement>(null)
+  const defaultShellRef = useRef<HTMLDivElement>(null)
+  const shellRef = props.rootRef ?? defaultShellRef
   const headerRef = useRef<HTMLElement>(null)
   useEffect(() => {
     const header = headerRef.current
@@ -157,7 +159,7 @@ export function RegistrationApplicationShell(props: RegistrationApplicationShell
       window.visualViewport?.removeEventListener("resize", updateMargin)
       window.removeEventListener("resize", updateMargin)
     }
-  }, [])
+  }, [shellRef])
   const sections = props.mode === "create"
     ? CREATE_UI_SECTION_ORDER
     : APPLICATION_UI_SECTION_ORDER.filter((section) => section !== "observation" || props.observation !== undefined)

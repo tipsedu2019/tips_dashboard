@@ -422,6 +422,7 @@ export function RegistrationApplication({
   const deepLinkedObservationHistoryEligible = activeDeepLinkedAttemptTerminal
     && canManageActiveObservation
   const activeObservationTrackIdRef = useRef(activeTrack?.id || null)
+  const outcomeNavigationRoot = useRef<HTMLDivElement>(null)
   const outcomeNavigationOwner = useRef({taskId: detail.task.id, trackId: activeTrackId})
   outcomeNavigationOwner.current = {taskId: detail.task.id, trackId: activeTrackId}
   const activeObservationTaskIdRef = useRef<string | null>(detail.task.id)
@@ -703,8 +704,8 @@ export function RegistrationApplication({
       } satisfies RegistrationTrackActionPermissions] as const
     }
     const latestConsultation = detail.consultations
-      .filter((item) => item.trackId === track.id)
-      .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))[0] || null
+      .filter((item) => item.trackId === track.id && item.status !== "canceled")
+      .sort((left, right) => right.createdAt.localeCompare(left.createdAt) || right.id.localeCompare(left.id))[0] || null
     return [track.id, getRegistrationActionPermissions({ viewerId, viewerRole, track, activeConsultation: latestConsultation }) as RegistrationTrackActionPermissions]
   })), [detail.consultations, orderedTracks, viewerId, viewerRole])
   const trackStates = orderedTracks.map((track) => getRegistrationApplicationTrackState({
@@ -719,8 +720,8 @@ export function RegistrationApplication({
     })
     const visitConsultation = detail.consultations.find((item) => item.trackId === track.id && item.mode === "visit" && item.status === "scheduled") || null
     const latestConsultation = detail.consultations
-      .filter((item) => item.trackId === track.id)
-      .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))[0] || null
+      .filter((item) => item.trackId === track.id && item.status !== "canceled")
+      .sort((left, right) => right.createdAt.localeCompare(left.createdAt) || right.id.localeCompare(left.id))[0] || null
     return {
       track,
       permissions: permissionsByTrackId.get(track.id) || { canManage: false, canCompleteConsultation: false, readOnly: true },
@@ -1229,16 +1230,19 @@ export function RegistrationApplication({
               key={`consultation:${context.latestConsultation.id}:${context.latestConsultation.updatedAt}`}
               subject={context.track.subject}
               consultation={context.latestConsultation}
-              track={context.track}
+              track={orderedTracks.find((track) => track.id === context.track.id) ?? context.track}
               editable={Boolean(context.permissions.canManage || context.permissions.canCompleteConsultation || context.permissions.canEditConsultationResult)}
               onReload={onReload}
               onWarning={onWarning}
               onProgressSaved={({trackId, section}) => {
                 const taskId = detail.task.id
+                const root = outcomeNavigationRoot.current
+                if (!root) return
                 window.requestAnimationFrame(() => {
+                  if (!root.isConnected || outcomeNavigationRoot.current !== root) return
                   const current = outcomeNavigationOwner.current
                   if (current.taskId !== taskId || current.trackId !== trackId) return
-                  const target = document.getElementById(`registration-application-${section}`)
+                  const target = root.querySelector(`#registration-application-${section}`)
                   target?.scrollIntoView({
                     block: "start",
                     behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
@@ -1496,6 +1500,7 @@ export function RegistrationApplication({
   return (
     <>
     <RegistrationApplicationShell
+      rootRef={outcomeNavigationRoot}
       mode="detail"
       studentName={detail.task.studentName || detail.task.title}
       closeAction={closeAction}
@@ -1740,7 +1745,8 @@ export function RegistrationApplication({
         activeTrack && activeObservationDetail ? (
           activeFeedbackHistoryOnly ? activeObservationFeedbackPanel : (
             <RegistrationObservationEditor
-              key={activeTrack.id}
+              key={activeObservationDetail.track.workflowStatus === "observation_booking_pending"
+                ? `${activeTrack.id}:pending:${activeObservationDetail.track.workflowRevision}` : activeTrack.id}
               trackId={activeTrack.id}
               workflowRevision={activeTrack.workflowRevision}
               observationRevision={activeDeepLinkedAttempt?.revision

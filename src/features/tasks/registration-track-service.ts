@@ -4034,6 +4034,7 @@ export function createRegistrationTrackService(
     expectedWorkflowRevision: number
     requestKey: string
     applyProgress?: boolean
+    expectedConsultationUpdatedAt?: string
   }) {
     const result = await callRpc<Row>(input.applyProgress === undefined ? "save_registration_consultation_result_v2" : "save_registration_consultation_progress_v3", {
       p_consultation_id: input.consultationId,
@@ -4042,7 +4043,7 @@ export function createRegistrationTrackService(
       p_waiting_kind: input.outcome === "waiting" ? input.waitingKind || null : null,
       ...(input.applyProgress === undefined
         ? { p_class_id: input.outcome === "waiting" ? normalizeUuid(input.classId) : null }
-        : { p_apply_progress: input.applyProgress }),
+        : { p_apply_progress: input.applyProgress, p_expected_consultation_updated_at: input.expectedConsultationUpdatedAt }),
       p_expected_workflow_revision: input.expectedWorkflowRevision,
       p_request_key: requireRequestKey(input.requestKey),
     })

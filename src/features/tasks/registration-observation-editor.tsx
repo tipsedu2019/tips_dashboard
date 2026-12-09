@@ -228,6 +228,7 @@ export function restoreRegistrationObservationDialogTriggerFocus(
 }
 
 type RegistrationObservationBookingDraftInput = Readonly<{
+  pendingConsultationBooking?: true
   trackId: string
   workflowRevision: number
   observationId: string | null
@@ -286,6 +287,7 @@ export function buildRegistrationObservationBookingInput(
   return {
     trackId: input.trackId,
     observationId: null,
+    ...(input.pendingConsultationBooking ? { pendingConsultationBooking: true } : {}),
     classId: input.classId,
     ...session,
     expectedWorkflowRevision: input.workflowRevision,
@@ -443,6 +445,9 @@ export function RegistrationObservationEditor({
   feedbackPanel,
   onDirtyChange,
 }: RegistrationObservationEditorProps) {
+  const pendingBookingRevision = detail.track.workflowStatus === "observation_booking_pending"
+    ? detail.track.workflowRevision
+    : null
   const selectedObservationId = deepLinkedAttempt?.observationId
     || detail.currentObservation?.observationId
     || null
@@ -672,9 +677,12 @@ export function RegistrationObservationEditor({
 
   async function saveBooking() {
     if (!bookingDirty || !validateBooking() || !selectedSession) return
+    const pendingConsultationBooking = !current && pendingBookingRevision !== null
+    const expectedBookingWorkflowRevision = pendingConsultationBooking ? pendingBookingRevision : workflowRevision
     const fingerprint = JSON.stringify({
       trackId,
-      workflowRevision,
+      pendingConsultationBooking,
+      workflowRevision: expectedBookingWorkflowRevision,
       observationId: current?.observationId || null,
       observationRevision,
       appointmentNotificationRevision,
@@ -688,7 +696,8 @@ export function RegistrationObservationEditor({
     const result = await commit(() => executeRegistrationObservationBooking(actions,
       buildRegistrationObservationBookingInput({
         trackId,
-        workflowRevision,
+        workflowRevision: expectedBookingWorkflowRevision,
+        ...(pendingConsultationBooking ? { pendingConsultationBooking: true } : {}),
         observationId: current?.observationId || null,
         observationRevision,
         appointmentNotificationRevision,

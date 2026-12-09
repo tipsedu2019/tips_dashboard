@@ -43,3 +43,14 @@ test('old opening status stays selectable as one alias; booking pending is not a
     assert.ok(!opts.some(x=>x.value==='observation_booking_pending'))
   }
 })
+
+test('same retained waiting draft after another staff member moved to enrollment is a note-only edit',()=>{
+  const plan=getRegistrationConsultationOutcomeSaveState({
+    canEdit:true,savedOutcome:'waiting',draftOutcome:'waiting',savedNote:'이전',draftNote:'보완',
+    savedWaitingKind:'',draftWaitingKind:'current_class',outcomeChoiceTouched:false,
+    workflowStatus:'enrollment_requested',
+  })
+  assert.equal(plan.canSave,true)
+  assert.equal(plan.applyProgress,false)
+  assert.equal(plan.plan,null)
+})

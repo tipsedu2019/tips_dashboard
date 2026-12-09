@@ -88,6 +88,7 @@ type RegistrationObservationBookingSessionInput =
     }>
 
 type RegistrationObservationNewBookingRevisionInput = Readonly<{
+  pendingConsultationBooking?: true
   observationId: null
   expectedWorkflowRevision: number
   expectedAppointmentNotificationRevision: null
@@ -880,7 +881,9 @@ export async function saveRegistrationObservationBooking(
     "expectedAppointmentNotificationRevision",
     "expectedObservationRevision",
     "requestKey",
-  ], [], "booking")
+  ], ["pendingConsultationBooking"], "booking")
+  if (row.pendingConsultationBooking !== undefined
+    && (row.pendingConsultationBooking !== true || row.observationId !== null)) inputInvalid("booking")
   const trackId = uuid(row.trackId, "booking")
   const classId = uuid(row.classId, "booking")
   const requestKey = nonblank(row.requestKey, "booking")
@@ -926,6 +929,17 @@ export async function saveRegistrationObservationBooking(
     operation = "reschedule"
   }
 
+  if (row.pendingConsultationBooking === true) {
+    return mutationRpc(client, "save_registration_pending_observation_booking_v1", {
+      p_track_id: trackId,
+      p_class_id: classId,
+      p_session_authority: sessionAuthority,
+      p_class_lesson_session_id: classLessonSessionId,
+      p_legacy_session_key: legacySessionKey,
+      p_expected_workflow_revision: expectedWorkflowRevision,
+      p_request_key: requestKey,
+    }, { operation: "book", requestKey, trackId })
+  }
   return mutationRpc(client, "save_registration_observation_booking_v1", {
     p_track_id: trackId,
     p_observation_id: observationId,
