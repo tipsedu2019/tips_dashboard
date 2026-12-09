@@ -65,9 +65,9 @@ for (const [role, target, workspace] of homes) {
     const f = fixture(t, role)
     assert.deepEqual(await f.visit("/admin"), [target])
     if (role === "assistant") {
-      assert.deepEqual(await f.retiredRetest(), ["https://tips-word-retest.vercel.app/"])
+      assert.deepEqual(await f.retiredRetest(), ["https://tipsedu.co.kr/word-retest"])
       assert.deepEqual(await f.retiredRetest("00000000-0000-4000-8000-00000000000a"),
-        ["https://tips-word-retest.vercel.app/detail?id=00000000-0000-4000-8000-00000000000a"])
+        ["https://tipsedu.co.kr/word-retest/detail?id=00000000-0000-4000-8000-00000000000a"])
       assert.equal(f.workspace(), undefined)
     } else {
       assert.deepEqual(await f.visit(target), [])
