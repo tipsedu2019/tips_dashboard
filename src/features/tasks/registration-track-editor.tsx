@@ -527,7 +527,6 @@ export function RegistrationApplication({
   }, [detail.task.id])
 
   const handleObservationSaved = useCallback(async (result: RegistrationObservationMutationResult) => {
-    onWarning("")
     if (
       !activeTrack
       || !activeObservationManagerKey
@@ -547,6 +546,12 @@ export function RegistrationApplication({
       await onReload()
       return
     }
+    // A completed mutation can arrive from an editor for an older snapshot.
+    // It must not replace the ownership token of the newer, in-flight read.
+    if (activeObservationManagerKey !== activeObservationManagerKeyRef.current
+      || viewerId !== activeObservationViewerIdRef.current
+      || observationRuntime.runtimeVersion !== activeObservationRuntimeVersionRef.current) return
+    onWarning("")
     // A strict booking advances the workflow revision. The revision-owned
     // effect loads manager detail for that new case snapshot, not the old one.
     if (activeTrack.workflowStatus === "observation_booking_pending"

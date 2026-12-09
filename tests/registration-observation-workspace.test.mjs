@@ -327,7 +327,7 @@ test("mounted historical observation uses its exact attempt status and exposes n
 
 test("a successful observation mutation clears stale appointment warnings", async () => {
   const source = await readSource("src/features/tasks/registration-track-editor.tsx")
-  assert.match(source, /const handleObservationSaved = useCallback\(async \(result: RegistrationObservationMutationResult\) => \{\s*onWarning\(""\)/)
+  assert.match(source, /const handleObservationSaved = useCallback\(async \(result: RegistrationObservationMutationResult\) => \{[\s\S]*?activeObservationManagerKey !== activeObservationManagerKeyRef\.current[\s\S]*?return\s*onWarning\(""\)[\s\S]*?observationManagerLoadOwnershipRef\.current\.begin\(managerRequestContext\)/)
 })
 
 test("observation fact save only exposes a later explicit single-source message action", async () => {

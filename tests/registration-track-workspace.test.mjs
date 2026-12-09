@@ -3107,6 +3107,7 @@ test("mounted observation child loads reject A-B-A and passive overwrites", asyn
         await flushMountedRegistrationWork()
         let view = render("consultation_completed",5)
         assert.equal(findEditor(view,mounted).props.detail.track.workflowRevision,5)
+        const onOldCancellation = findEditor(view,mounted).props.onSaved
 
         view = render("observation_booking_pending",6)
         assert.equal(requests.length,2)
@@ -3114,6 +3115,10 @@ test("mounted observation child loads reject A-B-A and passive overwrites", asyn
         assert.equal(stale.workflowRevision,6)
         assert.equal(stale.detail.track.workflowRevision,5)
 
+        const delayedCancellation = onOldCancellation({operation:"cancel",workflowStatus:"consultation_completed",workflowRevision:5})
+        assert.equal(requests.length,2, "late cancellation must not start a manager read or replace its owner")
+        await delayedCancellation
+        assert.deepEqual(reloads,[])
         requests[1].deferred.resolve(detail("observation_booking_pending",6))
         await flushMountedRegistrationWork()
         view = render("observation_booking_pending",6)
