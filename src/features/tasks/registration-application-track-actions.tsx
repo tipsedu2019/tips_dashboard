@@ -766,6 +766,8 @@ export function RegistrationWaitingDetailsEditor({
     && (waitingKind !== savedWaitingKind || classId !== savedClassId)
   )
   const savedWaitingComplete = isRegistrationWaitingMessageSourceComplete(track) && savedWaitingKind === initialWaitingKind
+  const needsValidWaitingDetails = Boolean(progressWaitingKind && !savedWaitingComplete
+    && (progressWaitingKind !== "current_class" || classId))
   const customerMessageBlocked = waitingDirty || saving || refreshPending || !savedWaitingComplete
   useOwnedDirtyState(waitingDirty, onDirtyChange)
 
@@ -859,7 +861,7 @@ export function RegistrationWaitingDetailsEditor({
           <div className="flex flex-wrap justify-end gap-2">
             <RegistrationSaveButton
               type="button"
-              dirty={waitingDirty}
+              dirty={waitingDirty || needsValidWaitingDetails}
               saving={saving}
               blocked={refreshPending}
               actionLabel="대기 정보 저장"
@@ -1202,7 +1204,9 @@ export function RegistrationConsultationOutcomeEditor({
             ? "상담 결과가 변경되었습니다. 최신 내용을 불러온 뒤 다시 저장해 주세요."
             : message.includes("55P03") || message.includes("lock timeout")
               ? "다른 저장이 진행 중이에요. 잠시 후 다시 저장해 주세요."
-              : message)
+              : message.includes("registration_consultation_progress_locked")
+                ? "이미 다음 단계가 시작됐어요. 최신 상태를 확인해 주세요."
+                : message)
       setSaving(false)
       return
     }
