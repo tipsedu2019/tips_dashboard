@@ -958,7 +958,7 @@ test("track editor mounts observation once before registration and only behind r
   assert.ok(shell.indexOf("observation=") < shell.indexOf("registration={registrationSection}"))
   assert.match(source, /const observationWorkspaceAvailable = Boolean\(activeTrack && canLoadRegistrationObservationWorkspace\(\{/)
   assert.match(shell, /observation=\{observationWorkspaceAvailable \? \(/)
-  assert.match(shell, /<RegistrationObservationEditor\s+key=\{activeTrack\.id\}/)
+  assert.match(shell, /<RegistrationObservationEditor\s+key=\{activeObservationDetail\.track\.workflowStatus === "observation_booking_pending"[\s\S]*?activeObservationDetail\.track\.workflowRevision[\s\S]*?: activeTrack\.id\}/)
   assert.match(source, /const canManageActiveObservation = activeTrack[\s\S]*?canManageRegistrationObservationTrack/)
   assert.match(source, /section === "observation" \? canManageActiveObservation/)
   assert.match(source, /const activeObservationDetail = canUseRegistrationObservationDetail/)

@@ -57,7 +57,7 @@ async function mount(t) {
     return createElement("div", { "data-dirty": String(dirty) }, guard.confirmation, createElement(RegistrationObservationEditor, {
       key: mountKey, trackId: "track-a", workflowRevision: 1,
       observationRevision: null, appointmentNotificationRevision: null,
-      detail: { currentObservation: null, attempts: [], classes: [{ id: "class-a", name: "합성 수업" }] },
+      detail: { track: { workflowStatus: "observation_requested", workflowRevision: 1 }, currentObservation: null, attempts: [], classes: [{ id: "class-a", name: "합성 수업" }] },
       actions, onSaved: async () => {}, onDirtyChange: setDirty, ...currentProps,
     }))
   }
