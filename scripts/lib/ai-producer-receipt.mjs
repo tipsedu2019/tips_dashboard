@@ -113,6 +113,8 @@ export const AI_SOURCE_CLOSURE=Object.freeze([
  'supabase/migrations/20261207020000_independent_app_session_bridge.sql',
  'supabase/migrations/20261207132000_retest_central_cohort.sql',
  'supabase/migrations/20261207160000_ops_transfer_withdrawal_stats_reuse.sql',
+ 'supabase/migrations/20261209163000_registration_consultation_progress.sql',
+ 'supabase/migrations/20261209163001_validate_registration_consultation_progress.sql',
  'supabase/rollbacks/20261207160000_ops_transfer_withdrawal_stats_reuse.sql',
  'supabase/tests/agent_api_class_students_test.sql',
  'supabase/rollbacks/20261202130000_class_close_remove_only_validation.sql',
