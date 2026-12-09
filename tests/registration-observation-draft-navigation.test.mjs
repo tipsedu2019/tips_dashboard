@@ -42,9 +42,9 @@ async function mount(t) {
   const { requestAppNavigation } = loadNotificationComponent("src/lib/guarded-navigation.ts")
   const actions = {
     loadRegistrationObservationSessions: async () => [session],
-    saveRegistrationObservationBooking: () => {
+    saveRegistrationObservationBooking: (input) => {
       const request = Promise.withResolvers()
-      writes.push(request)
+      writes.push({ ...request, input })
       return request.promise
     },
     cancelRegistrationObservation: () => { throw new Error("unexpected cancel") },
@@ -252,4 +252,23 @@ test("booking: a failed session refresh and explicit retry preserve the owned cl
   assert.equal(ui.writes.length, 1)
   await ui.flush(() => ui.writes[0].resolve({ changed: true, observation: null, appointment: null }))
   assert.equal(ui.dirty(), "false")
+})
+
+
+test("booking: a pending consultation uses the displayed detail revision, not a newer background revision", async (t) => {
+  const ui = await mount(t)
+  await ui.render({
+    workflowRevision: 8,
+    detail: { track: { workflowStatus: "observation_booking_pending", workflowRevision: 7 },
+      currentObservation: null, attempts: [], classes: [{ id: "class-a", name: "합성 수업" }] },
+  }, true)
+  await ui.change("class-a", "청강 반")
+  await ui.change("normalized:session-a", "청강 회차")
+  await ui.submit()
+  assert.equal(ui.writes.length, 1)
+  assert.equal(ui.writes[0].input.pendingConsultationBooking, true)
+  assert.equal(ui.writes[0].input.expectedWorkflowRevision, 7)
+  await ui.flush(() => ui.writes[0].reject(new Error("registration_observation_stale_revision")))
+  assert.equal(ui.dirty(), "true")
+  assert.equal(ui.selectProps("청강 회차").value, "normalized:session-a")
 })
