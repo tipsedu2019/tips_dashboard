@@ -411,14 +411,14 @@ test("historical attempt status outranks a receipt retained by the same track ed
   }), "예약 필요")
 })
 
-test("application shell places observation between waiting and registration", async () => {
+test("application shell places observation immediately after consultation and before waiting", async () => {
   const source = await readSource("src/features/tasks/registration-application-shell.tsx")
   const match = source.match(/const SECTION_ORDER = \[([\s\S]*?)\] as const/)
 
   assert.ok(match, "shell must publish one exact section order")
   assert.deepEqual(
     [...match[1].matchAll(/"([^"]+)"/g)].map((item) => item[1]),
-    ["inquiry", "levelTest", "consultation", "waiting", "observation", "registration", "admission"],
+    ["inquiry", "levelTest", "consultation", "observation", "waiting", "registration", "admission"],
   )
   assert.match(
     source,
