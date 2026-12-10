@@ -23,6 +23,7 @@ import type { RegistrationObservationTrackWorkflowStatus } from "./registration-
 import {
   REGISTRATION_WORKFLOW_STATUS_LABELS,
   getRegistrationInlineWorkflowStatusOptions,
+  getRegistrationListLayoutView,
   isRegistrationObservationWorkflowStatus,
 } from "./registration-workflow-status.js"
 
@@ -280,7 +281,7 @@ const RegistrationCaseProcessCells = memo(function RegistrationCaseProcessCells(
   />
   const classLabelById = providedClassLabelById ?? new Map(classes.map((classItem) => [classItem.id, classItem.label]))
   const textbookLabelById = providedTextbookLabelById ?? new Map(textbooks.map((textbook) => [textbook.id, textbook.label]))
-  const aligned = cellRole === "cell" && TRACK_ALIGNED_VIEWS.has(item.viewKey)
+  const aligned = cellRole === "cell" && TRACK_ALIGNED_VIEWS.has(getRegistrationListLayoutView(item.viewKey))
   const trackLines = (render: (track: RegistrationCaseListViewItem["matchingTracks"][number]) => ReactNode) => (
     <div className={aligned ? "contents" : "grid gap-1"}>{item.matchingTracks.map((track) => <div key={track.trackId} data-registration-track-line={track.trackId} className="flex min-h-8 min-w-0 items-center">{render(track)}</div>)}</div>
   )
@@ -364,7 +365,7 @@ const RegistrationCaseProcessCells = memo(function RegistrationCaseProcessCells(
     <RegistrationCaseCell label="완료 일시" cellRole={cellRole}>{trackLines((track) => <RegistrationCaseTrackValue track={track}>{formatRegistrationCaseTime(track.workflowStatusEnteredAt)}</RegistrationCaseTrackValue>)}</RegistrationCaseCell>
   </>
 
-  if (item.viewKey === "waiting") return <>
+  if (getRegistrationListLayoutView(item.viewKey) === "waiting") return <>
     <RegistrationCaseCell label="학생" cellRole={cellRole}>{student}</RegistrationCaseCell>
     {status}
     <RegistrationCaseCell label="책임자" cellRole={cellRole}>{trackLines((track) => <RegistrationCaseTrackValue track={track}>{track.directorName || "미지정"}</RegistrationCaseTrackValue>)}</RegistrationCaseCell>
@@ -434,7 +435,7 @@ function RegistrationCaseActions({
   return (
     <div
       role={cellRole}
-      style={cellRole === "cell" && TRACK_ALIGNED_VIEWS.has(item.viewKey) ? { gridRow: `span ${Math.max(1, item.matchingTracks.length)}` } : undefined}
+      style={cellRole === "cell" && TRACK_ALIGNED_VIEWS.has(getRegistrationListLayoutView(item.viewKey)) ? { gridRow: `span ${Math.max(1, item.matchingTracks.length)}` } : undefined}
       className={`flex min-w-0 flex-wrap items-start justify-end gap-1.5 ${cellRole !== "cell" ? "border-t border-border/60 pt-2.5 lg:border-0 lg:pt-0" : ""}`}
       onClick={(event) => event.stopPropagation()}
       onKeyDown={(event) => event.stopPropagation()}
@@ -462,7 +463,7 @@ export function RegistrationCaseListRow({
   showActionColumn = false,
 }: RegistrationCaseRowProps) {
   const trackCount = Math.max(1, item.matchingTracks.length)
-  const trackAligned = TRACK_ALIGNED_VIEWS.has(item.viewKey)
+  const trackAligned = TRACK_ALIGNED_VIEWS.has(getRegistrationListLayoutView(item.viewKey))
   const trackLayoutValue = useMemo(
     () => ({ count: trackCount, aligned: trackAligned }),
     [trackCount, trackAligned],
@@ -515,10 +516,10 @@ export function RegistrationCaseList({
   )
   const isEmpty = !loading && items.length === 0
   const viewKey = items[0]?.viewKey ?? "inquiry"
-  const columns = REGISTRATION_CASE_VIEW_COLUMNS[viewKey]
+  const columns = REGISTRATION_CASE_VIEW_COLUMNS[getRegistrationListLayoutView(viewKey)]
   const canDelete = (item: RegistrationCaseListViewItem) => item.matchingTracks.length > 0 && canDeleteTrackedCase(item)
   const showActionColumn = items.some(canDelete)
-  const gridTemplateColumns = `${REGISTRATION_CASE_VIEW_COLUMN_TEMPLATES[viewKey]}${showActionColumn ? " minmax(4.75rem, auto)" : ""}`
+  const gridTemplateColumns = `${REGISTRATION_CASE_VIEW_COLUMN_TEMPLATES[getRegistrationListLayoutView(viewKey)]}${showActionColumn ? " minmax(4.75rem, auto)" : ""}`
   const canOpenItem = (item: RegistrationCaseListViewItem) => !disabled
     && canOpenRegistrationCaseListItem(item)
     && (!item.parentOnlyInquiry || Boolean(onOpenCase))
@@ -603,7 +604,7 @@ export function RegistrationCaseList({
                 data-registration-case-row=""
                 tabIndex={entryAvailable ? 0 : undefined}
                 className={`grid min-h-[var(--table-row-height)] min-w-0 items-stretch gap-x-3 gap-y-1 border-b border-border/65 px-[var(--table-cell-padding-inline)] py-2.5 text-sm outline-none transition-colors last:border-b-0 ${entryAvailable ? "cursor-pointer hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50" : ""}`}
-                style={{ gridTemplateColumns, gridTemplateRows: TRACK_ALIGNED_VIEWS.has(item.viewKey) ? `repeat(${Math.max(1, item.matchingTracks.length)}, minmax(2rem, auto))` : undefined }}
+                style={{ gridTemplateColumns, gridTemplateRows: TRACK_ALIGNED_VIEWS.has(getRegistrationListLayoutView(item.viewKey)) ? `repeat(${Math.max(1, item.matchingTracks.length)}, minmax(2rem, auto))` : undefined }}
                 role="row"
                 aria-label={`${item.studentName} 등록 신청${entryAvailable ? " 열기" : ""}`}
                 onClick={entryAvailable ? () => openRegistrationCase(item) : undefined}

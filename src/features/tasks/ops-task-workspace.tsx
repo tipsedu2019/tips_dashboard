@@ -287,7 +287,7 @@ import {
   loadRegistrationObservationManagerAttempt,
   type RegistrationObservationClient,
 } from "./registration-observation-service"
-import { isRegistrationObservationWorkflowStatus } from "./registration-workflow-status.js"
+import { getRegistrationListLayoutView, isRegistrationObservationWorkflowStatus, REGISTRATION_WORKFLOW_VIEWS, type RegistrationWorkflowViewKey } from "./registration-workflow-status.js"
 const RegistrationApplicationCreate = dynamic(() => import("./registration-application-create").then((module) => module.RegistrationApplicationCreate), {
   loading: () => <div role="status" className="p-4 text-sm text-muted-foreground">불러오는 중…</div>,
 })
@@ -357,8 +357,7 @@ type TodoSortKey = "status" | "priority" | "due"
 type TodoDueFilterKey = "all" | "overdue" | "today" | "upcoming" | "unscheduled"
 type TodoSelectFilterKey = "all" | string
 type WithdrawalViewKey = "applicant" | "operations" | "closed"
-type RegistrationViewKey = "inquiry" | "level_test" | "consultation_requested" | "consultation_completed" | "waiting" | "enrollment" | "payment" | "completed"
-type RegistrationWorkspaceViewKey = RegistrationViewKey | "observation"
+type RegistrationWorkspaceViewKey = RegistrationWorkflowViewKey
 type RegistrationWorkspaceMode = "list" | "calendar"
 type WithdrawalPeriodFilter = "all" | "today" | "week" | "month" | "custom"
 type WordRetestMode = "assistant" | "teacher"
@@ -797,17 +796,7 @@ const WITHDRAWAL_VIEW_TABS: Array<{ key: WithdrawalViewKey; label: string }> = [
   { key: "closed", label: "완료" },
 ]
 
-const REGISTRATION_VIEW_TABS: Array<{ key: RegistrationWorkspaceViewKey; label: string }> = [
-  { key: "inquiry", label: "문의" },
-  { key: "level_test", label: "레벨테스트 신청" },
-  { key: "consultation_requested", label: "상담 신청" },
-  { key: "consultation_completed", label: "상담 완료" },
-  { key: "waiting", label: "대기" },
-  { key: "observation", label: "청강" },
-  { key: "enrollment", label: "등록" },
-  { key: "payment", label: "입학 진행" },
-  { key: "completed", label: "완료" },
-]
+const REGISTRATION_VIEW_TABS = REGISTRATION_WORKFLOW_VIEWS.map(([key, label]) => ({ key, label }))
 
 const REGISTRATION_VIEWS_REQUIRING_LINKED_LABELS = new Set<RegistrationWorkspaceViewKey>([
   "waiting",
@@ -2974,7 +2963,8 @@ function isRegistrationViewKey(value: string): value is RegistrationWorkspaceVie
 function normalizeRegistrationViewKey(value: string): RegistrationWorkspaceViewKey | null {
   if (isRegistrationViewKey(value)) return value
   if (value === "consulting") return "consultation_requested"
-  if (value === "closed") return "completed"
+  if (value === "waiting") return "waiting_opening"
+  if (value === "closed" || value === "completed") return "registered"
   return null
 }
 
@@ -8713,14 +8703,14 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     if (
       !isRegistrationWorkspace
       || registrationMode !== "list"
-      || !REGISTRATION_VIEWS_REQUIRING_LINKED_LABELS.has(registrationView)
-      || (registrationView === "completed" && !registrationFixtureRequested)
+      || !REGISTRATION_VIEWS_REQUIRING_LINKED_LABELS.has(getRegistrationListLayoutView(registrationView))
+      || (getRegistrationListLayoutView(registrationView) === "completed" && !registrationFixtureRequested)
     ) return
     void ensureRegistrationOptions()
   }, [ensureRegistrationOptions, isRegistrationWorkspace, registrationFixtureRequested, registrationMode, registrationView])
 
   const useCompletedClassLabels = isRegistrationWorkspace && !registrationFixtureRequested
-    && registrationMode === "list" && registrationView === "completed"
+    && registrationMode === "list" && getRegistrationListLayoutView(registrationView) === "completed"
     && !formOpen && !detailOpen && registrationApplicationHost.kind === "closed"
   const readCompletedClassLabels = useCallback(async (force = false) => {
     const generation = ++registrationCompletedClassesGenerationRef.current
@@ -8899,12 +8889,12 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       && !hasObservationDetail
     ) return
 
-    const nextView = registrationView === "observation" ? "waiting" : registrationView
+    const nextView = registrationView === "observation" ? "waiting_opening" : registrationView
     const nextMode = registrationView === "observation" || hasObservationDetail ? "list" : registrationMode
     setRegistrationMode(nextMode)
     setRegistrationView(nextView)
     setRegistrationCalendarKind("all")
-    if (nextView === "waiting") setRegistrationConsultationOwnerScope("mine")
+    if (nextView === "waiting_opening") setRegistrationConsultationOwnerScope("mine")
     setTaskFocus("none")
     setDetailOpen(false)
     setRegistrationApplicationHost({ kind: "closed" })
@@ -9388,7 +9378,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       : current
   }, [consultationOwnerId, numberedPage.scope, numberedServerPage, registrationView])
   const displayCompletedClassLabels = isRegistrationWorkspace && !registrationFixtureRequested
-    && displayedRegistrationFilters.view === "completed"
+    && getRegistrationListLayoutView(displayedRegistrationFilters.view) === "completed"
   const visibleRegistrationCaseItems = useMemo(
     () => numberedServerPage
       ? registrationCaseItems.flatMap((item) => filterRegistrationCaseListItems(

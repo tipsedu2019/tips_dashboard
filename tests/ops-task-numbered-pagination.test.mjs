@@ -938,7 +938,7 @@ for (const statsOutcome of ['pending', 'unavailable']) test(`ordinary catalogs b
 });
 
 test('registration linked catalogs render independently while optional stats remain pending', async (t) => {
-  const page = await workspace(t, { workspace: 'registration', search: '?flow=waiting', deferTables: true, pendingRpcNames: ['registration_subject_tracks_runtime_version'] });
+  const page = await workspace(t, { workspace: 'registration', search: '?flow=waiting_current_class', deferTables: true, pendingRpcNames: ['registration_subject_tracks_runtime_version'] });
   t.after(async () => act(async () => { for (const request of page.requests.filter((r) => r.name === 'registration_subject_tracks_runtime_version')) request.resolve({ error: null, data: 1 }); }));
   const request = page.requests.find((r) => r.name === 'list_ops_task_numbered_page_v1');
   const patch = registrationPatch(1);
@@ -1957,7 +1957,7 @@ const completedPatch = (n) => {
   return patch;
 };
 const registrationReads = (page, name = 'list_ops_task_numbered_page_v1') => page.requests.filter(request => request.name === name);
-const finishRegistrationStats = (page, total, view = 'completed', byView = { completed: 44 }, metrics = {}) => {
+const finishRegistrationStats = (page, total, view = 'registered', byView = { registered: 44 }, metrics = {}) => {
   const request = registrationReads(page, 'get_ops_task_list_stats_v1').findLast(request => request.args.p_filters.view === view);
   assert.ok(request, 'requested stats scope exists');
   request.resolve({ error: null, data: { total, byStatus: {}, byView, metrics, facets: {} } });
@@ -2202,7 +2202,7 @@ for (const outcome of ['pending', 'failed']) test('registration empty previous s
   const page = await workspace(t, { workspace: 'registration', search: '?flow=enrollment' });
   await act(async () => page.finish(page.requests.indexOf(registrationReads(page)[0]), 0));
   await act(async () => finishRegistrationStats(page, 0, 'enrollment'));
-  const completed = [...document.querySelectorAll('[role="tab"]')].find(tab => tab.textContent.includes('완료44'));
+  const completed = [...document.querySelectorAll('[role="tab"]')].find(tab => tab.textContent.includes('등록 완료44'));
   await act(async () => clickTab(completed));
   const read = registrationReads(page).at(-1);
   await act(async () => finishRegistrationStats(page, 44));
@@ -2222,9 +2222,9 @@ for (const scope of ['empty', 'search', 'mine']) test('registration legitimate e
   const read = registrationReads(page).at(-1);
   await act(async () => page.finish(page.requests.indexOf(read), 0));
   await act(async () => finishRegistrationStats(page, 0, read.args.p_filters.view,
-    scope === 'mine' ? { consultation_requested: 6, completed: 44 } : { completed: 0 }, { consultationMine: 0, consultationAll: 6 }));
+    scope === 'mine' ? { consultation_requested: 6, registered: 44 } : { registered: 0 }, { consultationMine: 0, consultationAll: 6 }));
   assert.equal(document.querySelector('[role="alert"]'), null);
-  assert.match(document.body.textContent, scope === 'mine' ? /내 담당 상담 신청이 없습니다/ : scope === 'search' ? /검색 결과가 없습니다/ : /완료 단계에 등록 업무가 없습니다/);
+  assert.match(document.body.textContent, scope === 'mine' ? /내 담당 상담 신청이 없습니다/ : scope === 'search' ? /검색 결과가 없습니다/ : /등록 완료 단계에 등록 업무가 없습니다/);
 });
 
 for (const tracks of ['missing', 'wrong-stage']) test('registration nonempty page with no presentable completed track reports conflict: ' + tracks, async t => {
@@ -2241,24 +2241,24 @@ test('registration late previous stats and rejected page cannot create a count c
   const page = await workspace(t, { workspace: 'registration', search: '?flow=completed' });
   const oldPage = registrationReads(page)[0];
   const oldStats = registrationReads(page, 'get_ops_task_list_stats_v1')[0];
-  await act(async () => clickTab([...document.querySelectorAll('[role="tab"]')].find(tab => tab.textContent === '등록')));
+  await act(async () => clickTab([...document.querySelectorAll('[role="tab"]')].find(tab => tab.textContent === '등록 신청')));
   const nextPage = registrationReads(page).at(-1);
   await act(async () => page.finish(page.requests.indexOf(nextPage), 0));
   await act(async () => finishRegistrationStats(page, 0, 'enrollment'));
   await act(async () => {
-    oldStats.resolve({ error: null, data: { total: 44, byView: { completed: 44 }, metrics: {}, facets: {} } });
+    oldStats.resolve({ error: null, data: { total: 44, byView: { registered: 44 }, metrics: {}, facets: {} } });
     oldPage.reject(new Error('obsolete private failure'));
   });
   assert.equal(document.querySelector('[role="alert"]'), null);
-  assert.match(document.body.textContent, /등록 단계에 등록 업무가 없습니다/);
+  assert.match(document.body.textContent, /등록 신청 단계에 등록 업무가 없습니다/);
   assert.equal(document.body.textContent.includes('obsolete private failure'), false);
 });
 
-test('registration completed 44 parents paginates 15 rows and accepts terminal workflow variants across resize', async t => {
+test('registration registered 44 parents paginate 15 rows without including terminal siblings across resize', async t => {
   const page = await workspace(t, { workspace: 'registration', search: '?flow=enrollment' });
   await act(async () => page.finish(page.requests.indexOf(registrationReads(page)[0]), 0));
   await act(async () => finishRegistrationStats(page, 0, 'enrollment'));
-  await act(async () => clickTab([...document.querySelectorAll('[role="tab"]')].find(tab => tab.textContent.includes('완료44'))));
+  await act(async () => clickTab([...document.querySelectorAll('[role="tab"]')].find(tab => tab.textContent.includes('등록 완료44'))));
   await act(async () => currentComponentProps('DataTablePagination').onPageSizeChange(15));
   const read = registrationReads(page).at(-1);
   assert.equal(read.args.p_page, 1); assert.equal(read.args.p_page_size, 15);
@@ -2287,11 +2287,11 @@ test('registration count conflict retry can confirm a genuinely empty completed 
   await act(async () => page.finish(page.requests.indexOf(registrationReads(page)[0]), 0));
   const retry = [...document.querySelector('[role="alert"]').querySelectorAll('button')].find(button => button.textContent.includes('다시'));
   await act(async () => retry.click());
-  await act(async () => finishRegistrationStats(page, 0, 'completed', { completed: 0 }));
+  await act(async () => finishRegistrationStats(page, 0, 'registered', { registered: 0 }));
   await act(async () => page.finish(page.requests.indexOf(registrationReads(page).at(-1)), 0));
   assert.equal(document.querySelector('[role="alert"]'), null);
-  assert.match(document.body.textContent, /완료 단계에 등록 업무가 없습니다/);
-  assert.equal(document.querySelector('[role="tab"][aria-selected="true"]').textContent, '완료');
+  assert.match(document.body.textContent, /등록 완료 단계에 등록 업무가 없습니다/);
+  assert.equal(document.querySelector('[role="tab"][aria-selected="true"]').textContent, '등록 완료');
 });
 
 test('registration first-read permission failure remains an error despite completed stats', async t => {
@@ -2322,7 +2322,7 @@ async function completedLabelPage(t, options = {}) {
   await act(async () => {
     page.finish(page.requests.findIndex(r => r.name === 'list_ops_task_numbered_page_v1'), options.pageTotal ?? 1, [patch]);
     for (const r of page.requests) {
-      if (r.name === 'get_ops_task_list_stats_v1') r.resolve({ error: null, data: { total: options.statsTotal ?? 1, byView: { completed: options.statsTotal ?? 1 }, metrics: {}, facets: {} } });
+      if (r.name === 'get_ops_task_list_stats_v1') r.resolve({ error: null, data: { total: options.statsTotal ?? 1, byView: { registered: options.statsTotal ?? 1 }, metrics: {}, facets: {} } });
       if (r.name === 'registration_subject_tracks_runtime_version' || r.name === 'registration_observation_runtime_version') r.resolve({ error: null, data: 1 });
     }
   });
@@ -2380,7 +2380,7 @@ for (const outcome of ['success', 'failure']) test(`008 late completed classes $
   assert.equal(currentComponentProps('RegistrationCaseList').classes[0].label, '현재 수강 수업');
   assert.equal(currentComponentProps('RegistrationCaseList').textbooks[0].label, '합성 교재');
   assert.equal(document.body.textContent.includes('수업명을 불러오지 못했습니다.'), false);
-  await act(async () => clickTab(document.querySelector('[data-registration-view-tab="completed"]')));
+  await act(async () => clickTab(document.querySelector('[data-registration-view-tab="registered"]')));
   const fresh = page.tableRequests.at(-1);
   assert.notEqual(fresh, oldClasses);
   assert.equal(fresh.table, 'classes');

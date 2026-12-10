@@ -225,8 +225,8 @@ test("observation is an independent application and progress section", () => {
       ["inquiry", "reached"],
       ["level_test", "reached"],
       ["consultation", "reached"],
-      ["waiting", "skipped"],
       ["observation", "current"],
+      ["waiting", "skipped"],
       ["registration", "upcoming"],
       ["admission", "upcoming"],
     ],
@@ -268,14 +268,14 @@ const cases = [
   ["inquiry_closed", "inquiry"],
 ]
 
-const progressKeys = ["inquiry", "level_test", "consultation", "waiting", "observation", "registration", "admission"]
+const progressKeys = ["inquiry", "level_test", "consultation", "observation", "waiting", "registration", "admission"]
 
 test("registration progress derives seven ordered steps from the active track status", () => {
   const expectedStatesByStatus = {
     inquiry: ["current", "upcoming", "upcoming", "upcoming", "upcoming", "upcoming", "upcoming"],
     level_test_scheduled: ["reached", "current", "upcoming", "upcoming", "upcoming", "upcoming", "upcoming"],
     consultation_waiting: ["reached", "reached", "current", "upcoming", "upcoming", "upcoming", "upcoming"],
-    waiting: ["reached", "reached", "reached", "current", "upcoming", "upcoming", "upcoming"],
+    waiting: ["reached", "reached", "reached", "upcoming", "current", "upcoming", "upcoming"],
     enrollment_processing: ["reached", "reached", "reached", "skipped", "skipped", "reached", "current"],
   }
 
@@ -811,5 +811,20 @@ test("progress stepper and active section honor decoupled workflowStatus even wh
     })
     assert.equal(trackState.currentSection, expectedSection, `currentSection mismatch for workflowStatus=${workflowStatus}`)
     assert.equal(trackState.sections[expectedSection].current, true, `active section flag missing for workflowStatus=${workflowStatus}`)
+  }
+})
+
+test("modal navigation and section title vocabulary follow the displayed progress without changing actions", () => {
+  for (const [workflowStatus,key,label] of [
+    ["consultation_requested","consultation","상담 신청"], ["consultation_completed","consultation","상담 완료"],
+    ["waiting_current_class","waiting","현재반 대기"], ["waiting_next_opening","waiting","개강반 대기"],
+    ["observation_booking_pending","observation","청강"], ["enrollment_requested","registration","등록 신청"],
+    ["payment_in_progress","admission","등록 진행 중"], ["registered","admission","등록 완료"],
+    ["not_registered","registration","미등록"], ["inquiry_only","inquiry","문의만"],
+  ]) {
+    const steps=getRegistrationApplicationProgress("inquiry", "", workflowStatus)
+    const matched=steps.find(step=>step.key===key)
+    assert.equal(matched.label,label)
+    assert.ok(steps.findIndex(step=>step.key==="observation") < steps.findIndex(step=>step.key==="waiting"))
   }
 })

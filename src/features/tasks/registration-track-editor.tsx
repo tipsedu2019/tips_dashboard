@@ -58,7 +58,6 @@ import {
   shouldMountRegistrationObservationFeedbackOnly,
 } from "./registration-observation-feedback-panel"
 import {
-  REGISTRATION_TRACK_STATUS_LABELS,
   RegistrationConsultationOutcomeEditor,
   RegistrationEnrollmentTrackEditor,
   RegistrationMigrationConflictNotice,
@@ -133,9 +132,10 @@ import {
   getRegistrationManagementNotificationReadiness,
 } from "./registration-consultation-notification.js"
 import {
-  REGISTRATION_WORKFLOW_STATUS_LABELS,
   getRegistrationWorkflowViewKey,
   getRegistrationWorkflowStatusOptions,
+  getRegistrationInlineWorkflowStatusOptions,
+  getRegistrationWorkflowTabLabel,
   isRegistrationObservationWorkflowStatus,
 } from "./registration-workflow-status.js"
 
@@ -1523,6 +1523,14 @@ export function RegistrationApplication({
     : workflowView === "enrollment" ? "registration"
     : workflowView === "payment" || workflowView === "completed" ? "admission"
     : "inquiry"
+  const progressSteps = activeGenericTrack
+    ? getRegistrationApplicationProgress(
+      activeGenericTrack.status,
+      activeTrack?.waitingDetailKind || activeGenericTrack.waitingKind,
+      activeGenericTrack.workflowStatus,
+      focusedContext?.latestConsultation?.status === "completed",
+    )
+    : []
   const sectionActions: RegistrationApplicationShellProps["sectionActions"] = {
     [managementNotificationSection]: managementNotificationActions,
     consultation: canManageCase ? (
@@ -1557,7 +1565,7 @@ export function RegistrationApplication({
               tracks={orderedTracks.map((track) => ({
                 id: track.id,
                 subject: track.subject,
-                statusLabel: REGISTRATION_WORKFLOW_STATUS_LABELS[track.workflowStatus] || REGISTRATION_TRACK_STATUS_LABELS[track.status],
+                statusLabel: getRegistrationWorkflowTabLabel(track.workflowStatus),
                 viewKey: getRegistrationWorkflowViewKey(track.workflowStatus),
               }))}
               value={activeTrackId}
@@ -1576,10 +1584,7 @@ export function RegistrationApplication({
                     onValueChange={(value) => void changeWorkflowStatus(value)}
                     placeholder="진행상태 선택"
                     className="w-full data-[size=default]:h-11 sm:w-44 sm:data-[size=default]:h-9"
-                    options={[
-                      { value: activeTrack.workflowStatus, label: REGISTRATION_WORKFLOW_STATUS_LABELS[activeTrack.workflowStatus] },
-                      ...workflowStatusOptions.filter((option) => option.value !== activeTrack.workflowStatus),
-                    ]}
+                    options={getRegistrationInlineWorkflowStatusOptions({ currentStatus: activeTrack.workflowStatus, viewerRole })}
                   />
                 </div>
               </>
@@ -1592,10 +1597,11 @@ export function RegistrationApplication({
           ) : null}
         </div>
       )}
+      progressLabels={Object.fromEntries(progressSteps.map(({key,label}) => [key,label]))}
       progress={activeGenericTrack ? (
         <RegistrationApplicationProgressStepper
           subjectLabel={activeTrack?.subject}
-          steps={getRegistrationApplicationProgress(activeGenericTrack.status, activeGenericTrack.waitingKind, activeGenericTrack.workflowStatus)}
+          steps={progressSteps}
         />
       ) : null}
       sectionStates={openSectionStates}

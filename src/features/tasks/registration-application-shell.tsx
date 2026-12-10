@@ -1,10 +1,9 @@
 "use client"
 
-import { REGISTRATION_STAGE_LABELS } from "./registration-workflow-status.js"
-
 import { useEffect, useRef, type ReactNode, type RefObject } from "react"
 
 import {
+  getRegistrationApplicationProgress,
   isRegistrationApplicationSectionContentDisabled,
   type RegistrationApplicationSectionKey,
   type RegistrationApplicationSectionState,
@@ -18,6 +17,7 @@ export type RegistrationApplicationShellProps = {
   historyAction?: ReactNode
   subjectNavigation?: ReactNode
   progress?: ReactNode
+  progressLabels?: Partial<Record<RegistrationApplicationUiSectionKey, string>>
   sectionStates: Record<
     RegistrationApplicationSectionKey,
     RegistrationApplicationSectionState
@@ -46,7 +46,7 @@ const SECTION_CONTENT_KEY = {
 } as const
 
 const SECTION_ORDER = [
-  "inquiry", "levelTest", "consultation", "waiting", "observation", "registration", "admission",
+  "inquiry", "levelTest", "consultation", "observation", "waiting", "registration", "admission",
 ] as const
 const APPLICATION_UI_SECTION_ORDER = SECTION_ORDER.map((section) => (
   section === "levelTest" ? "level_test" : section
@@ -54,11 +54,12 @@ const APPLICATION_UI_SECTION_ORDER = SECTION_ORDER.map((section) => (
 const CREATE_UI_SECTION_ORDER = ["inquiry"] as const
 type RegistrationApplicationUiSectionKey = typeof APPLICATION_UI_SECTION_ORDER[number]
 
-const SECTION_TITLES = REGISTRATION_STAGE_LABELS
+const SECTION_TITLES = Object.fromEntries(getRegistrationApplicationProgress("inquiry").map(({ key, label }) => [key, label]))
 
 function RegistrationApplicationSection({
   mode,
   section,
+  title,
   state,
   notice,
   actions,
@@ -66,6 +67,7 @@ function RegistrationApplicationSection({
 }: {
   mode: "create" | "detail"
   section: RegistrationApplicationUiSectionKey
+  title: string
   state: RegistrationApplicationSectionState
   notice?: ReactNode
   actions?: ReactNode
@@ -78,10 +80,10 @@ function RegistrationApplicationSection({
     editable: state.editable,
   })
   const stateLabel = contentDisabled
-    ? `${SECTION_TITLES[section]}: ${state.lockReason || "입력 잠김"}`
+    ? `${title}: ${state.lockReason || "입력 잠김"}`
     : state.current
-      ? `${SECTION_TITLES[section]}: 현재 진행 단계`
-      : `${SECTION_TITLES[section]}: 사용 가능`
+      ? `${title}: 현재 진행 단계`
+      : `${title}: 사용 가능`
   const visibleLockReason = state.lockReason === "현재 진행 단계가 아닙니다"
     ? ""
     : state.lockReason
@@ -103,7 +105,7 @@ function RegistrationApplicationSection({
           }`}
         >
           {state.current && !contentDisabled ? <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary" /> : null}
-          {SECTION_TITLES[section]}
+          {title}
         </h3>
       </header>
       <div
@@ -191,6 +193,7 @@ export function RegistrationApplicationShell(props: RegistrationApplicationShell
               key={section}
               mode={props.mode}
               section={section}
+              title={props.progressLabels?.[section] || SECTION_TITLES[section]}
               state={sectionState}
               actions={props.sectionActions?.[section]}
               notice={props.sectionNotices?.[section]}
