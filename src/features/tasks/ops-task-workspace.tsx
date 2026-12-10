@@ -996,7 +996,7 @@ function RegistrationFormSection({
       data-registration-current={active ? "true" : "false"}
       className={[
         "grid min-w-0 gap-3 border-t py-4 first:border-t-0 first:pt-0",
-        active ? "-mx-3 border-l-2 border-l-primary bg-primary/5 px-3" : "",
+        active ? "-mx-3 bg-primary/5 px-3" : "",
       ].join(" ")}
     >
       <div className="flex min-w-0 items-center gap-2">
@@ -1012,7 +1012,6 @@ function RegistrationFormSection({
       </div>
       <fieldset disabled={!enabled} className={[
         "grid min-w-0 gap-3",
-        active ? "[&_button[aria-haspopup]]:border-primary/45 [&_input]:border-primary/45 [&_select]:border-primary/45" : "",
         !enabled ? "cursor-not-allowed opacity-45" : "",
       ].join(" ")}>
         <legend className="sr-only">{title}</legend>

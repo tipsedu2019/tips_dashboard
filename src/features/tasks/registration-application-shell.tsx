@@ -100,11 +100,10 @@ function RegistrationApplicationSection({
         <h3
           data-registration-section-heading
           tabIndex={-1}
-          className={`inline-flex items-center gap-1.5 rounded-sm text-xs font-semibold tracking-tight outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 ${
+          className={`inline-flex items-center rounded-sm text-xs font-semibold tracking-tight outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 ${
             contentDisabled ? "text-muted-foreground/75" : state.current ? "text-primary" : "text-muted-foreground"
           }`}
         >
-          {state.current && !contentDisabled ? <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary" /> : null}
           {title}
         </h3>
       </header>
@@ -113,7 +112,7 @@ function RegistrationApplicationSection({
           contentDisabled
             ? "border-border/60 bg-muted/20 opacity-70"
             : state.current
-              ? "border-primary/35 bg-primary/5 ring-1 ring-primary/15"
+              ? "border-primary/35 bg-primary/5"
               : "border-border/75 bg-card/60"
         }`}
       >
