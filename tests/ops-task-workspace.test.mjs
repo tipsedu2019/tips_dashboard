@@ -2550,7 +2550,9 @@ test("withdrawal workspace follows request processing and completed queues", asy
   );
   assertIncludesAll(withdrawalDataTableSource, [
     'aria-label="퇴원 전체 필터"',
-    'aria-label="퇴원 누가 필터"',
+    'label="퇴원 검색 조건"',
+    'label="과목 필터"',
+    'label="선생님 필터"',
     'label="퇴원 검색 범위"',
     'label="퇴원 검색"',
     'aria-label="퇴원 신청 데이터테이블"',
@@ -3107,7 +3109,9 @@ test("transfer workspace inherits withdrawal layout while preserving transfer fi
 
   assertIncludesAll(transferDataTableSource, [
     'aria-label="전반 전체 필터"',
-    'aria-label="전반 누가 필터"',
+    'label="전반 검색 조건"',
+    'label="과목 필터"',
+    'label="선생님 필터"',
     'aria-label="전반 신청 데이터테이블"',
     'data-testid="transfer-mobile-task-list"',
     'aria-label="전반 모바일 목록"',
