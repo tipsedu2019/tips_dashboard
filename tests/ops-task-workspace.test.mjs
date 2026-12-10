@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { access, readFile } from "node:fs/promises";
 import * as registrationNotificationModel from "../src/features/tasks/registration-consultation-notification.js";
 
+import { REGISTRATION_WORKFLOW_VIEWS } from "../src/features/tasks/registration-workflow-status.js";
+
 const root = new URL("../", import.meta.url);
 
 const ko = {
@@ -816,7 +818,7 @@ test("registration workspace replaces Notion registration management with one ap
   );
 
   assertIncludesAll(combined, [
-    'type RegistrationViewKey = "inquiry" | "level_test" | "consultation_requested" | "consultation_completed" | "waiting" | "enrollment" | "payment" | "completed"',
+    'const REGISTRATION_VIEW_TABS = REGISTRATION_WORKFLOW_VIEWS.map',
     "REGISTRATION_VIEW_TABS",
     "STATUS_TO_VIEW",
     "getRegistrationTrackViewKey",
@@ -836,14 +838,6 @@ test("registration workspace replaces Notion registration management with one ap
   ]);
 
   assertIncludesAll(workspaceSource, [
-    '{ key: "inquiry", label: "문의" }',
-    '{ key: "level_test", label: "레벨테스트 신청" }',
-    '{ key: "consultation_requested", label: "상담 신청" }',
-    '{ key: "consultation_completed", label: "상담 완료" }',
-    '{ key: "waiting", label: "대기" }',
-    '{ key: "enrollment", label: "등록" }',
-    '{ key: "payment", label: "입학 진행" }',
-    '{ key: "completed", label: "완료" }',
     'isRegistrationWorkspace ? registrationMode === "calendar" ? "등록 예약 종류" : "등록 흐름"',
     "const workspaceSurfaceClassName = isWithdrawalWorkspace || isTransferWorkspace || isRegistrationWorkspace",
     "registrationCounts",
@@ -1031,32 +1025,15 @@ test("registration keeps the observation tab in its fixed position before runtim
     readSource("src/features/tasks/registration-case-list.tsx"),
     readSource("src/features/tasks/registration-track-model.js"),
   ]);
-  const tabsSource = workspaceSource.slice(
-    workspaceSource.indexOf("const REGISTRATION_VIEW_TABS"),
-    workspaceSource.indexOf("const REGISTRATION_GRADE_OPTIONS"),
-  );
-
-  const expectedTabs = [
-    '{ key: "inquiry", label: "문의" }',
-    '{ key: "level_test", label: "레벨테스트 신청" }',
-    '{ key: "consultation_requested", label: "상담 신청" }',
-    '{ key: "consultation_completed", label: "상담 완료" }',
-    '{ key: "waiting", label: "대기" }',
-    '{ key: "observation", label: "청강" }',
-    '{ key: "enrollment", label: "등록" }',
-    '{ key: "payment", label: "입학 진행" }',
-    '{ key: "completed", label: "완료" }',
-  ];
-  const declaredTabs = tabsSource
-    .slice(tabsSource.indexOf("[", tabsSource.indexOf("REGISTRATION_VIEW_TABS")) + 1, tabsSource.indexOf("\n]"))
-    .split("\n")
-    .map((line) => {
-      const trimmed = line.trim();
-      return trimmed.endsWith(",") ? trimmed.slice(0, -1) : trimmed;
-    })
-    .filter((line) => line.startsWith("{ key:"));
-
-  assert.deepEqual(declaredTabs, expectedTabs, "the fixed nine-tab order must not change after a runtime probe");
+  assert.deepEqual(REGISTRATION_WORKFLOW_VIEWS, [
+    ["inquiry", "문의"], ["level_test", "레벨테스트"],
+    ["consultation_requested", "상담 신청"], ["consultation_completed", "상담 완료"],
+    ["observation", "청강"], ["waiting_opening", "개강반 대기"],
+    ["waiting_current_class", "현재반 대기"], ["enrollment", "등록 신청"],
+    ["payment", "등록 진행 중"], ["registered", "등록 완료"],
+    ["not_registered", "미등록"], ["inquiry_only", "문의만"],
+  ]);
+  assert.match(workspaceSource, /const registrationViewTabs = useMemo\(\(\) => REGISTRATION_VIEW_TABS, \[\]\)/);
   assert.ok(!workspaceSource.includes('tab.key !== "observation" || registrationObservationRuntime.available'));
   assert.ok(workspaceSource.includes(": registrationViewTabs.map((tab) => {"));
   assertIncludesAll(trackModelSource, [
