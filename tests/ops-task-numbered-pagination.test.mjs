@@ -3120,3 +3120,15 @@ for (const type of ['withdrawal','transfer']) test(`${type} initially requests t
   await act(async () => widen.click());
   assert.equal(page.requests.filter(r => r.name === first.name).at(-1).args.p_filters.period, 'all');
 });
+
+for (const type of ['withdrawal','transfer']) test(`${type} restores legacy today as a single Seoul date without an all-history read`, async t => {
+  t.mock.timers.enable({apis:['Date'],now:new Date('2026-08-30T15:01:00Z')});
+  const filters={taskType:type,search:'',statuses:[],view:'operations',subject:null,teacher:null,period:'today',
+    dateFrom:null,dateTo:null,filterColumn:null,sortColumn:null,sortDirection:null};
+  const page=await workspace(t,{workspace:type,historyState:{tipsOpsTaskList:{
+    version:1,actorScope:'["actor-a","staff"]',pathname:'/admin/'+type,filters,page:3,pageSize:10,scrollY:0,
+  }}});
+  const first=page.requests.find(r=>r.name==='list_ops_task_numbered_page_v1');
+  assert.deepEqual([first.args.p_filters.view, first.args.p_filters.period, first.args.p_filters.dateFrom, first.args.p_filters.dateTo,first.args.p_page],
+    ['operations','custom','2026-08-31','2026-08-31',1]);
+});
