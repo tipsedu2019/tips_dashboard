@@ -13314,7 +13314,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
                 embedded
 	              key={registrationView}
 	              items={inlineRegistrationRows}
-                activeView={registrationView}
+                activeView={inlineRegistrationRows[0]?.viewKey ?? registrationView}
                 inlineItemId={inlineRegistrationActive ? inlineRegistrationItem?.taskId : undefined}
                 inlineTrackId={"focusTrackId" in registrationApplicationHost ? registrationApplicationHost.focusTrackId : null}
                 inlineEditor={inlineRegistrationEditor}
