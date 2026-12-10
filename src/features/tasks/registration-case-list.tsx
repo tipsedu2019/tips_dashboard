@@ -52,7 +52,7 @@ export type RegistrationCaseListProps = {
 
 const REGISTRATION_CASE_VIEW_COLUMNS = {
   inquiry: ["학생", "과목 · 진행상태", "연락처", "문의 일시", "요청 사항"],
-  level_test: ["학생", "과목 · 진행상태", "예약 일시", "장소", "레벨테스트 결과"],
+  level_test: ["학생", "과목 · 진행상태", "예약 · 완료 일시", "장소", "레벨테스트 결과"],
   consultation_requested: ["학생", "과목 · 진행상태", "상담 방식", "책임자", "예약 일시 · 장소"],
   consultation_completed: ["학생", "과목 · 진행상태", "책임자", "완료 일시"],
   waiting: ["학생", "과목 · 진행상태", "책임자", "대기 유형 · 수업", "진입 일시"],
@@ -336,9 +336,26 @@ const RegistrationCaseProcessCells = memo(function RegistrationCaseProcessCells(
     return <>
       <RegistrationCaseCell label="학생" cellRole={cellRole}>{student}</RegistrationCaseCell>
       {status}
-      <RegistrationCaseCell label="예약 일시" cellRole={cellRole}>{levelTestAppointments.length > 0 ? <div className="grid gap-1 tabular-nums">{levelTestAppointments.map((appointment) => <div key={`${appointment.scheduledAt}:${appointment.place}`} className="flex min-w-0 flex-wrap items-center gap-1.5">{showSubjects ? <RegistrationCasePill tone="primary">{appointment.subjects.join(" · ")}</RegistrationCasePill> : null}<span>{formatRegistrationCaseTime(appointment.scheduledAt)}</span></div>)}</div> : "미정"}</RegistrationCaseCell>
+      <RegistrationCaseCell label="예약 · 완료 일시" cellRole={cellRole}>
+        <div className="grid gap-1 tabular-nums">
+          {levelTestAppointments.length > 0 ? levelTestAppointments.map((appointment) => (
+            <div key={`${appointment.scheduledAt}:${appointment.place}`} className="flex min-w-0 flex-wrap items-center gap-1.5">
+              {showSubjects ? <RegistrationCasePill tone="primary">{appointment.subjects.join(" · ")}</RegistrationCasePill> : null}
+              <span>예약 {formatRegistrationCaseTime(appointment.scheduledAt)}</span>
+            </div>
+          )) : <span>예약 미정</span>}
+          {registration?.levelTestCompletedAt ? <span>완료 {formatRegistrationCaseTime(registration.levelTestCompletedAt)}</span> : null}
+        </div>
+      </RegistrationCaseCell>
       <RegistrationCaseCell label="장소" cellRole={cellRole}>{levelTestAppointments.length > 0 ? <div className="grid gap-1">{levelTestAppointments.map((appointment) => <div key={`${appointment.scheduledAt}:${appointment.place}`} className="flex min-w-0 flex-wrap items-center gap-1.5">{showSubjects ? <RegistrationCasePill tone="primary">{appointment.subjects.join(" · ")}</RegistrationCasePill> : null}<RegistrationCasePill>{appointment.place || "미정"}</RegistrationCasePill></div>)}</div> : <RegistrationCasePill>미정</RegistrationCasePill>}</RegistrationCaseCell>
-      <RegistrationCaseCell label="레벨테스트 결과" cellRole={cellRole}>{registration?.levelTestMaterialLink ? <a href={registration.levelTestMaterialLink} target="_blank" rel="noreferrer" className="font-medium text-primary underline-offset-4 hover:underline" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>결과 링크 열기</a> : <RegistrationCasePill tone={registration?.levelTestResult ? "primary" : "neutral"}>{registration?.levelTestResult || "미등록"}</RegistrationCasePill>}</RegistrationCaseCell>
+      <RegistrationCaseCell label="레벨테스트 결과" cellRole={cellRole}>
+        <div className="grid min-w-0 justify-items-start gap-1">
+          {registration?.levelTestResult || !registration?.levelTestMaterialLink
+            ? <RegistrationCasePill tone={registration?.levelTestResult ? "primary" : "neutral"}>{registration?.levelTestResult || "미등록"}</RegistrationCasePill>
+            : null}
+          {registration?.levelTestMaterialLink ? <a href={registration.levelTestMaterialLink} target="_blank" rel="noreferrer" className="font-medium text-primary underline-offset-4 hover:underline" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>결과 링크 열기</a> : null}
+        </div>
+      </RegistrationCaseCell>
     </>
   }
 
