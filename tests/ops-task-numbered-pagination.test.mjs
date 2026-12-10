@@ -489,7 +489,7 @@ for (const role of ['admin', 'staff', 'teacher']) test('parent-only inquiry open
     onOpenCase: taskId => opened.push(taskId), onOpen: () => unexpected.push('track-open'), onEdit: () => unexpected.push('edit'),
     onStatusChange: () => unexpected.push('status'), onDelete: () => unexpected.push('delete') };
   await act(async () => root.render(createElement(RegistrationCaseList, props)));
-  assert.equal(document.querySelectorAll('[data-registration-case-row]').length, 2);
+  assert.equal(document.querySelectorAll('[data-registration-case-row]').length, 1);
   for (const row of document.querySelectorAll('[data-registration-case-row]')) {
     assert.equal(row.tabIndex, 0);
     assert.equal(row.querySelector('button'), null, 'even a permissive caller cannot add a parent-only delete/status action');
@@ -497,15 +497,24 @@ for (const role of ['admin', 'staff', 'teacher']) test('parent-only inquiry open
       await act(async () => row.dispatchEvent(event));
     }
   }
-  assert.deepEqual(opened, Array(6).fill(id(1)));
+  assert.deepEqual(opened, Array(3).fill(id(1)));
   assert.deepEqual(unexpected, []);
   assert.deepEqual(parent.registrationTracks, []);
+  const inlineOpened = []
+  await act(async () => root.render(createElement(RegistrationCaseList, {
+    ...props, onOpenInline: (item, trackId) => inlineOpened.push([item.taskId, trackId]),
+  })));
+  const inline = document.querySelector('[data-registration-case-row] [aria-expanded]');
+  assert.ok(inline);
+  await act(async () => inline.click());
+  assert.deepEqual(inlineOpened, [[id(1), null]], 'parent-only inline opens just the saved case');
+  assert.equal(opened.length, 3, 'inline action must not also open the modal');
   await act(async () => root.render(createElement(RegistrationCaseList, { ...props, disabled: true })));
   for (const row of document.querySelectorAll('[data-registration-case-row]')) {
     assert.equal(row.hasAttribute('tabindex'), false);
     await act(async () => row.click());
   }
-  assert.equal(opened.length, 6);
+  assert.equal(opened.length, 3);
   await act(async () => root.render(createElement(RegistrationCaseList, { ...props, onOpenCase: undefined })));
   for (const row of document.querySelectorAll('[data-registration-case-row]')) assert.equal(row.hasAttribute('tabindex'), false, 'no dead keyboard target without a case reader');
 });

@@ -1277,7 +1277,7 @@ function plain(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
-test("case list renders one keyed application row in each responsive surface", async () => {
+test("case list renders one keyed application row shared by responsive layouts", async () => {
   const source = await readListSource();
 
   assert.match(source, /export function RegistrationCaseList/);
@@ -1292,20 +1292,20 @@ test("case list renders one keyed application row in each responsive surface", a
 test("case list makes the whole visible row a keyboard-accessible entry point", async () => {
   const source = await readListSource()
 
-  assert.equal((source.match(/data-registration-case-row=""/g) || []).length, 2)
+  assert.equal((source.match(/data-registration-case-row=""/g) || []).length, 1)
   assert.equal(
-    (source.match(/const entryAvailable = !disabled && canOpenRegistrationCaseListItem\(item\)/g) || []).length,
-    2,
-    "both responsive rows must retain base-detail interaction for concealed observation rows",
+    (source.match(/const entryAvailable = canOpenItem\(item\)/g) || []).length,
+    1,
+    "the shared responsive row must retain base-detail interaction for concealed observation rows",
   )
-  assert.equal((source.match(/tabIndex=\{entryAvailable \? 0 : undefined\}/g) || []).length, 2)
+  assert.equal((source.match(/tabIndex=\{entryAvailable \? 0 : undefined\}/g) || []).length, 1)
   assert.equal(
     (source.match(/onClick=\{entryAvailable \? \(\) => openRegistrationCase\(item\) : undefined\}/g) || []).length,
-    2,
+    1,
   )
   assert.equal(
     (source.match(/aria-label=\{`\$\{item\.studentName\} 등록 신청\$\{entryAvailable \? " 열기" : ""\}`\}/g) || []).length,
-    2,
+    1,
   )
   assert.match(source, /event\.key !== "Enter" && event\.key !== " "/)
   assert.match(
@@ -1514,8 +1514,8 @@ test("case list renders application-scoped desktop and mobile rows", async () =>
   assert.match(source, /visitScheduledAt/);
   assert.match(source, /visitPlace/);
   assert.match(source, /phoneReadyAt/);
-  assert.match(source, /className="grid min-w-0 gap-2 p-2 lg:hidden"/);
-  assert.match(source, /className="hidden w-full min-w-0 overflow-hidden lg:block"/);
+  assert.match(source, /className="grid w-full min-w-0 gap-2 overflow-hidden p-2 lg:block lg:p-0"/);
+  assert.match(source, /data-registration-inline-editor/);
   assert.match(source, /className=\{embedded \? "min-w-0" : DATA_TABLE_LAYOUT_CLASS_NAME\}/);
   assert.doesNotMatch(source, /md:hidden|md:block/);
   assert.match(source, /const targetTrack = item\.viewKey === "observation"[\s\S]*?item\.matchingTracks\.find\(\(track\) => track\.observationSummaryVisible\)[\s\S]*?: item\.representativeTrack/);

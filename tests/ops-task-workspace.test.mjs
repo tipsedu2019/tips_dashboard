@@ -641,7 +641,8 @@ test("common registration host owns one shell close while other forms keep dialo
   );
   assert.match(registrationHostSource, /showCloseButton=\{false\}/);
   assert.match(registrationHostSource, /closeAction=\{\([\s\S]*?requestRegistrationApplicationClose/);
-  assert.match(registrationHostSource, /registrationApplicationHost\.kind === "detail"[\s\S]*?closeAction=\{registrationDetailCloseAction\}/);
+  assert.match(registrationHostSource, /registrationApplicationHost\.kind === "detail"[\s\S]*?\{registrationApplicationEditor\}/);
+  assert.match(workspaceSource, /const registrationApplicationEditor = registrationApplicationHost\.kind === "detail"[\s\S]*?closeAction=\{registrationDetailCloseAction\}/);
 
   assert.doesNotMatch(formDialogSource, /\bshowCloseButtonText\b/);
   assert.doesNotMatch(workspaceSource, /function blurActiveElementBeforeDialog/);
@@ -1415,12 +1416,12 @@ test("registration tabs render compact application rows without the retired pare
 
   assertIncludesAll(workspaceSource, [
     "key={registrationView}",
-    "items={displayedRegistrationCaseItems}",
+    "items={inlineRegistrationRows}",
     "viewerRole={registrationViewerRole}",
   ]);
   assertIncludesAll(tableSource, [
     'aria-label="등록 신청 목록"',
-    'aria-label="등록 신청 모바일 목록"',
+    'data-testid="registration-case-mobile-list"',
     'aria-label="등록 신청 데이터테이블"',
     "items.map((item)",
     "RegistrationCaseListRow",
@@ -1450,7 +1451,7 @@ test("registration rows expose process-specific columns and safe deletion", asyn
   ]);
   assertIncludesAll(workspaceSource, [
     "canDelete={(item) => canDeleteTask(item.task)}",
-    "onDelete={(item) => requestRemoveTask(item.task)}",
+    "onDelete={(item) => guardInlineRegistrationNavigation(() => requestRemoveTask(item.task))}",
   ]);
 });
 
@@ -1539,8 +1540,8 @@ test("registration alone uses the application list while neighboring operation t
   assert.match(workspaceSource, /isRegistrationWorkspace \? \([\s\S]*?<RegistrationCaseList/);
   assert.match(workspaceSource, /isWithdrawalWorkspace \? \([\s\S]*?<WithdrawalDataTable/);
   assert.match(workspaceSource, /isTransferWorkspace \? \([\s\S]*?<TransferDataTable/);
-  assert.match(workspaceSource, /onOpen=\{\(taskId, trackId\) => void openRegistrationTrack\(taskId, trackId\)\}/);
-  assert.match(workspaceSource, /onEdit=\{\(taskId, trackId\) => void editRegistrationTrack\(taskId, trackId\)\}/);
+  assert.match(workspaceSource, /onOpen=\{\(taskId, trackId\) => guardInlineRegistrationNavigation\(\(\) => void openRegistrationTrack\(taskId, trackId\)\)\}/);
+  assert.match(workspaceSource, /onEdit=\{\(taskId, trackId\) => guardInlineRegistrationNavigation\(\(\) => void editRegistrationTrack\(taskId, trackId\)\)\}/);
   assert.match(workspaceSource, /onStatusChange=\{\(track, workflowStatus\) => void handleRegistrationWorkflowStatusChange\(track, workflowStatus\)\}/);
   assert.doesNotMatch(workspaceSource, /handleRegistrationTrackAction|RegistrationCaseListAction/);
 });

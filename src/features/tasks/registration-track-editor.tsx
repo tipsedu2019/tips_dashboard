@@ -43,6 +43,7 @@ import { RegistrationApplicationPlacementSection } from "./registration-applicat
 import { RegistrationApplicationHistoryAction } from "./registration-application-history-action"
 import { RegistrationApplicationProgressStepper } from "./registration-application-progress-stepper"
 import { RegistrationApplicationShell, type RegistrationApplicationShellProps } from "./registration-application-shell"
+import type { RegistrationApplicationUiSectionKey } from "./registration-application-shell"
 import { RegistrationApplicationSubjectTabs } from "./registration-application-subject-tabs"
 import {
   RegistrationObservationEditor,
@@ -152,7 +153,25 @@ const registrationObservationActions: RegistrationObservationActions = {
 }
 export type RegistrationTrackViewerRole = "admin" | "staff" | "assistant" | "teacher" | null
 
+const INLINE_SECTION_BY_VIEW = {
+  inquiry: "inquiry",
+  level_test: "level_test",
+  consultation_requested: "consultation",
+  consultation_completed: "consultation",
+  observation: "observation",
+  waiting_opening: "waiting",
+  waiting_current_class: "waiting",
+  waiting: "waiting",
+  enrollment: "registration",
+  payment: "admission",
+  registered: "admission",
+  not_registered: "registration",
+  inquiry_only: "inquiry",
+  completed: "admission",
+} as const satisfies Record<import("./registration-workflow-status.js").RegistrationWorkflowViewKey, RegistrationApplicationUiSectionKey>
+
 export type RegistrationApplicationProps = {
+  inlineView?: keyof typeof INLINE_SECTION_BY_VIEW
   task: OpsTask
   detail: OpsRegistrationObservationCaseDetail
   focusTrackId: string | null
@@ -291,6 +310,7 @@ function RegistrationTrackSectionFrame({
 }
 
 export function RegistrationApplication({
+  inlineView,
   task,
   detail,
   focusTrackId,
@@ -1549,6 +1569,7 @@ export function RegistrationApplication({
     <>
     <RegistrationApplicationShell
       rootRef={outcomeNavigationRoot}
+      inlineSection={inlineView ? INLINE_SECTION_BY_VIEW[inlineView] : undefined}
       mode="detail"
       studentName={detail.task.studentName || detail.task.title}
       closeAction={closeAction}
