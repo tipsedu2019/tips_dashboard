@@ -6418,7 +6418,8 @@ function WithdrawalDataTable({
           <div className="px-3 py-10 text-center text-sm text-muted-foreground">불러오는 중입니다.</div>
         ) : readError && tasks.length === 0 ? null : visibleWithdrawalTasks.length === 0 ? (
           <div className="grid gap-3 px-3 py-10 text-center text-sm text-muted-foreground">
-            <span>{tasks.length === 0 ? emptyLabel : "표시할 퇴원 신청이 없습니다."}</span>
+            <span>{withdrawalPeriodFilter !== "all" ? "조회 조건에 맞는 신청이 없어요. 이전 신청은 전체 기간에서 확인할 수 있어요." : tasks.length === 0 ? emptyLabel : "표시할 퇴원 신청이 없습니다."}</span>
+            {withdrawalPeriodFilter !== "all" ? <div><Button type="button" variant="outline" size="form" onClick={() => setWithdrawalPeriodFilter("all")}>전체 기간 보기</Button></div> : null}
             {tasks.length === 0 && showEmptyAction ? (
               <span>
                 <Button type="button" size="sm" onClick={onCreate}>
@@ -6558,7 +6559,8 @@ function WithdrawalDataTable({
           <div className="px-4 py-12 text-center text-sm text-muted-foreground">불러오는 중입니다.</div>
         ) : readError && tasks.length === 0 ? null : visibleWithdrawalTasks.length === 0 ? (
           <div className="grid gap-3 px-4 py-12 text-center text-sm text-muted-foreground">
-            <span>{tasks.length === 0 ? emptyLabel : "표시할 퇴원 신청이 없습니다."}</span>
+            <span>{withdrawalPeriodFilter !== "all" ? "조회 조건에 맞는 신청이 없어요. 이전 신청은 전체 기간에서 확인할 수 있어요." : tasks.length === 0 ? emptyLabel : "표시할 퇴원 신청이 없습니다."}</span>
+            {withdrawalPeriodFilter !== "all" ? <div><Button type="button" variant="outline" size="form" onClick={() => setWithdrawalPeriodFilter("all")}>전체 기간 보기</Button></div> : null}
             {tasks.length === 0 && showEmptyAction ? (
               <span>
                 <Button type="button" size="sm" onClick={onCreate}>
@@ -6885,7 +6887,8 @@ function TransferDataTable({
           <div className="px-3 py-10 text-center text-sm text-muted-foreground">불러오는 중입니다.</div>
         ) : readError && tasks.length === 0 ? null : visibleTransferTasks.length === 0 ? (
           <div className="grid gap-3 px-3 py-10 text-center text-sm text-muted-foreground">
-            <span>{tasks.length === 0 ? emptyLabel : "표시할 전반 신청이 없습니다."}</span>
+            <span>{transferPeriodFilter !== "all" ? "조회 조건에 맞는 신청이 없어요. 이전 신청은 전체 기간에서 확인할 수 있어요." : tasks.length === 0 ? emptyLabel : "표시할 전반 신청이 없습니다."}</span>
+            {transferPeriodFilter !== "all" ? <div><Button type="button" variant="outline" size="form" onClick={() => setTransferPeriodFilter("all")}>전체 기간 보기</Button></div> : null}
             {tasks.length === 0 && showEmptyAction ? (
               <span>
                 <Button type="button" size="sm" onClick={onCreate}>
@@ -7025,7 +7028,8 @@ function TransferDataTable({
           <div className="px-4 py-12 text-center text-sm text-muted-foreground">불러오는 중입니다.</div>
         ) : readError && tasks.length === 0 ? null : visibleTransferTasks.length === 0 ? (
           <div className="grid gap-3 px-4 py-12 text-center text-sm text-muted-foreground">
-            <span>{tasks.length === 0 ? emptyLabel : "표시할 전반 신청이 없습니다."}</span>
+            <span>{transferPeriodFilter !== "all" ? "조회 조건에 맞는 신청이 없어요. 이전 신청은 전체 기간에서 확인할 수 있어요." : tasks.length === 0 ? emptyLabel : "표시할 전반 신청이 없습니다."}</span>
+            {transferPeriodFilter !== "all" ? <div><Button type="button" variant="outline" size="form" onClick={() => setTransferPeriodFilter("all")}>전체 기간 보기</Button></div> : null}
             {tasks.length === 0 && showEmptyAction ? (
               <span>
                 <Button type="button" size="sm" onClick={onCreate}>

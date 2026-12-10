@@ -3115,6 +3115,8 @@ for (const type of ['withdrawal','transfer']) test(`${type} initially requests t
   assert.equal(page.requests.length, before);
   const dates = document.querySelector('[data-ops-custom-dates]');
   assert.equal(presets.closest('[data-ops-condition-facets]').nextElementSibling, dates);
-  await act(async () => [...presets.querySelectorAll('button')].find(b => b.textContent.trim() === '전체 기간').click());
+  const widen = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '전체 기간 보기');
+  assert.ok(widen, 'an empty week must offer the full history without changing other filters');
+  await act(async () => widen.click());
   assert.equal(page.requests.filter(r => r.name === first.name).at(-1).args.p_filters.period, 'all');
 });
