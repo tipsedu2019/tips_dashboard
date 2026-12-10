@@ -1313,7 +1313,7 @@ function MakeupRequestDataTable({
             <DataTableSearchField ref={searchRef} value={filterValue} onValueChange={setFilterValue} label="휴보강 검색" placeholder={`${filterColumn.label} 검색`} />
           </div>}
           actions={<>{readFeedback}{columnSettingsControl}{createAction}</>}
-          filters={<DataTableFilterPanel label="휴보강 검색 조건" onReset={resetFilters} canReset={canResetFilters} activeFilters={[
+          filters={<DataTableFilterPanel stableHeight label="휴보강 검색 조건" onReset={resetFilters} canReset={canResetFilters} activeFilters={[
             ...(filterValue ? [{ label: "검색", value: filterValue }] : []),
             ...(filterColumnKey !== "className" ? [{ label: "검색 범위", value: filterColumn.label }] : []),
             ...(selectedSubjectFilter !== "all" ? [{label: "과목", value: selectedSubjectFilter}] : []),
