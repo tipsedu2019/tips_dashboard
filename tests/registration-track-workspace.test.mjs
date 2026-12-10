@@ -752,7 +752,7 @@ test("registration application shell separates waiting and registration in fixed
   const sectionOrder = shell.match(/const SECTION_ORDER = \[([\s\S]*?)\] as const/)
   assert.ok(sectionOrder)
   const keys = Array.from(sectionOrder[1].matchAll(/"([a-zA-Z_]+)"/g), ([, key]) => key === "levelTest" ? "level_test" : key)
-  assert.deepEqual(keys, ["inquiry", "level_test", "consultation", "observation", "waiting", "registration", "admission"])
+  assert.deepEqual(keys, ["inquiry", "level_test", "consultation", "waiting", "observation", "registration", "admission"])
   assert.match(shell, /const SECTION_TITLES = Object\.fromEntries\(getRegistrationApplicationProgress\("inquiry"\)/)
   assert.match(shell, /aria-disabled/)
   assert.match(shell, /editable/)

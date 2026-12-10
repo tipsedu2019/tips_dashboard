@@ -48,8 +48,8 @@ test("registration workflow exposes observation statuses and the twelve-view ord
   assert.equal(REGISTRATION_WORKFLOW_STATUS_LABELS.waiting_next_opening, "개강반 대기")
   assert.deepEqual(REGISTRATION_WORKFLOW_VIEWS, [
     ["inquiry", "문의"], ["level_test", "레벨테스트"], ["consultation_requested", "상담 신청"],
-    ["consultation_completed", "상담 완료"], ["observation", "청강"],
-    ["waiting_opening", "개강반 대기"], ["waiting_current_class", "현재반 대기"], ["enrollment", "등록 신청"],
+    ["consultation_completed", "상담 완료"], ["waiting_opening", "개강반 대기"],
+    ["waiting_current_class", "현재반 대기"], ["observation", "청강"], ["enrollment", "등록 신청"],
     ["payment", "등록 진행 중"], ["registered", "등록 완료"], ["not_registered", "미등록"], ["inquiry_only", "문의만"],
   ])
   assert.equal(getRegistrationWorkflowViewKey("waiting_next_opening"), "waiting")
@@ -78,7 +78,7 @@ test("workflow status is one property with the same choices for every authorized
 
   const allStatuses = [
     "inquiry","level_test_requested","consultation_requested","consultation_completed",
-    "observation_requested","waiting_new_class","waiting_current_class","enrollment_requested",
+    "waiting_new_class","waiting_current_class","observation_requested","enrollment_requested",
     "payment_in_progress","registered","not_registered","inquiry_only",
   ]
 
@@ -147,7 +147,7 @@ test("inline status choices retain the current value and expose the full propert
     }).map(({ value }) => value),
     [
       "inquiry","level_test_requested","consultation_requested","consultation_completed",
-      "observation_requested","waiting_new_class","waiting_current_class","enrollment_requested",
+      "waiting_new_class","waiting_current_class","observation_requested","enrollment_requested",
       "payment_in_progress","registered","not_registered","inquiry_only",
     ],
   )
@@ -165,7 +165,7 @@ test("inline status choices retain the current value and expose the full propert
 
 test("row status choices and top tabs share the requested order, even when the last status is selected", async () => {
   const { REGISTRATION_WORKFLOW_VIEWS, getRegistrationInlineWorkflowStatusOptions, getRegistrationWorkflowTabKey } = await loadWorkflowStatus()
-  const labels = ["문의","레벨테스트","상담 신청","상담 완료","청강","개강반 대기","현재반 대기","등록 신청","등록 진행 중","등록 완료","미등록","문의만"]
+  const labels = ["문의","레벨테스트","상담 신청","상담 완료","개강반 대기","현재반 대기","청강","등록 신청","등록 진행 중","등록 완료","미등록","문의만"]
   assert.deepEqual(REGISTRATION_WORKFLOW_VIEWS.map(([,label]) => label), labels)
   for (const currentStatus of ["inquiry_only","waiting_next_opening","observation_booking_pending","observation_feedback_pending"]) {
     const options = getRegistrationInlineWorkflowStatusOptions({viewerRole:"admin",currentStatus})

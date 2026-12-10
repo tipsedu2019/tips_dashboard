@@ -47,7 +47,7 @@ const SECTION_CONTENT_KEY = {
 } as const
 
 const SECTION_ORDER = [
-  "inquiry", "levelTest", "consultation", "observation", "waiting", "registration", "admission",
+  "inquiry", "levelTest", "consultation", "waiting", "observation", "registration", "admission",
 ] as const
 const APPLICATION_UI_SECTION_ORDER = SECTION_ORDER.map((section) => (
   section === "levelTest" ? "level_test" : section

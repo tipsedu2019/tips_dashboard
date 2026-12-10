@@ -225,8 +225,8 @@ test("observation is an independent application and progress section", () => {
       ["inquiry", "reached"],
       ["level_test", "reached"],
       ["consultation", "reached"],
-      ["observation", "current"],
       ["waiting", "skipped"],
+      ["observation", "current"],
       ["registration", "upcoming"],
       ["admission", "upcoming"],
     ],
@@ -268,14 +268,14 @@ const cases = [
   ["inquiry_closed", "inquiry"],
 ]
 
-const progressKeys = ["inquiry", "level_test", "consultation", "observation", "waiting", "registration", "admission"]
+const progressKeys = ["inquiry", "level_test", "consultation", "waiting", "observation", "registration", "admission"]
 
 test("registration progress derives seven ordered steps from the active track status", () => {
   const expectedStatesByStatus = {
     inquiry: ["current", "upcoming", "upcoming", "upcoming", "upcoming", "upcoming", "upcoming"],
     level_test_scheduled: ["reached", "current", "upcoming", "upcoming", "upcoming", "upcoming", "upcoming"],
     consultation_waiting: ["reached", "reached", "current", "upcoming", "upcoming", "upcoming", "upcoming"],
-    waiting: ["reached", "reached", "reached", "upcoming", "current", "upcoming", "upcoming"],
+    waiting: ["reached", "reached", "reached", "current", "upcoming", "upcoming", "upcoming"],
     enrollment_processing: ["reached", "reached", "reached", "skipped", "skipped", "reached", "current"],
   }
 
@@ -825,6 +825,6 @@ test("modal navigation and section title vocabulary follow the displayed progres
     const steps=getRegistrationApplicationProgress("inquiry", "", workflowStatus)
     const matched=steps.find(step=>step.key===key)
     assert.equal(matched.label,label)
-    assert.ok(steps.findIndex(step=>step.key==="observation") < steps.findIndex(step=>step.key==="waiting"))
+    assert.deepEqual(steps.map((step) => step.key), progressKeys)
   }
 })

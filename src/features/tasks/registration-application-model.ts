@@ -341,7 +341,7 @@ export type RegistrationApplicationProgressStep = {
 // Preserve the business-state calculation order below; only the visible
 // navigation follows the order of the registration list.
 const REGISTRATION_APPLICATION_VISUAL_ORDER: RegistrationApplicationProgressKey[] = [
-  "inquiry", "level_test", "consultation", "observation", "waiting", "registration", "admission",
+  "inquiry", "level_test", "consultation", "waiting", "observation", "registration", "admission",
 ]
 
 const WORKFLOW_STATUS_PROGRESS_SECTION: Record<

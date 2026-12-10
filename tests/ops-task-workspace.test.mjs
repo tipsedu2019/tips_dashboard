@@ -1029,8 +1029,8 @@ test("registration keeps the observation tab in its fixed position before runtim
   assert.deepEqual(REGISTRATION_WORKFLOW_VIEWS, [
     ["inquiry", "문의"], ["level_test", "레벨테스트"],
     ["consultation_requested", "상담 신청"], ["consultation_completed", "상담 완료"],
-    ["observation", "청강"], ["waiting_opening", "개강반 대기"],
-    ["waiting_current_class", "현재반 대기"], ["enrollment", "등록 신청"],
+    ["waiting_opening", "개강반 대기"], ["waiting_current_class", "현재반 대기"],
+    ["observation", "청강"], ["enrollment", "등록 신청"],
     ["payment", "등록 진행 중"], ["registered", "등록 완료"],
     ["not_registered", "미등록"], ["inquiry_only", "문의만"],
   ]);
