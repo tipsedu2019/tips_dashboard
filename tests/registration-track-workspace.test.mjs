@@ -16,7 +16,7 @@ import {
 import { createRegistrationObservationAsyncOwnership } from "../src/features/tasks/registration-workspace-route.ts";
 import * as registrationTrackModel from "../src/features/tasks/registration-track-model.js";
 import { getSelectableRegistrationScheduleSessions } from "../src/features/tasks/registration-workflow.js";
-import { getRegistrationWorkflowViewKey, REGISTRATION_STAGE_LABELS } from "../src/features/tasks/registration-workflow-status.js";
+import { getRegistrationWorkflowViewKey, getRegistrationWorkflowTabLabel } from "../src/features/tasks/registration-workflow-status.js";
 
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
@@ -601,7 +601,14 @@ async function loadMountedRegistrationApplication({
     ["./registration-workflow-status.js", {
       REGISTRATION_WORKFLOW_STATUS_LABELS: new Proxy({}, { get: () => "등록 신청" }),
       getRegistrationWorkflowViewKey,
+      getRegistrationWorkflowTabLabel,
       getRegistrationWorkflowStatusOptions: workflowStatusOptions,
+      getRegistrationInlineWorkflowStatusOptions: (input) => {
+        const options = workflowStatusOptions(input)
+        return options.some(({ value }) => value === input.currentStatus)
+          ? options
+          : [{ value: input.currentStatus, label: getRegistrationWorkflowTabLabel(input.currentStatus) }, ...options]
+      },
       isRegistrationObservationWorkflowStatus: (status) => String(status).startsWith("observation_"),
     }],
     ["@/lib/utils", { cn: (...parts) => parts.filter(Boolean).join(" ") }],
@@ -745,8 +752,8 @@ test("registration application shell separates waiting and registration in fixed
   const sectionOrder = shell.match(/const SECTION_ORDER = \[([\s\S]*?)\] as const/)
   assert.ok(sectionOrder)
   const keys = Array.from(sectionOrder[1].matchAll(/"([a-zA-Z_]+)"/g), ([, key]) => key === "levelTest" ? "level_test" : key)
-  assert.deepEqual(keys.map((key) => REGISTRATION_STAGE_LABELS[key]), ["문의", "레벨테스트", "상담", "대기", "청강", "등록", "입학"])
-  assert.match(shell, /const SECTION_TITLES = REGISTRATION_STAGE_LABELS/)
+  assert.deepEqual(keys, ["inquiry", "level_test", "consultation", "observation", "waiting", "registration", "admission"])
+  assert.match(shell, /const SECTION_TITLES = Object\.fromEntries\(getRegistrationApplicationProgress\("inquiry"\)/)
   assert.match(shell, /aria-disabled/)
   assert.match(shell, /editable/)
   assert.match(shell, /isRegistrationApplicationSectionContentDisabled/)
@@ -768,11 +775,11 @@ test("registration progress supports consultation to waiting to registration and
   const model = await readFile(new URL("../src/features/tasks/registration-application-model.ts", import.meta.url), "utf8")
   assert.match(model, /"consultation",\s*"waiting",\s*"observation",\s*"registration",\s*"admission"/)
   assert.match(model, /waitingKind[\s\S]*?"skipped"/)
-  assert.match(model, /const REGISTRATION_APPLICATION_PROGRESS_LABELS = REGISTRATION_STAGE_LABELS/)
-  assert.equal(REGISTRATION_STAGE_LABELS.waiting, "대기")
-  assert.equal(REGISTRATION_STAGE_LABELS.observation, "청강")
   assert.match(model, /workflowStatus\?\.startsWith\("observation_"\)[\s\S]*?"observation"/)
-  assert.equal(REGISTRATION_STAGE_LABELS.registration, "등록")
+  assert.match(model, /consultation: getRegistrationWorkflowTabLabel\(effective === "consultation_completed"/)
+  assert.match(model, /observation: getRegistrationWorkflowTabLabel\("observation_requested"\)/)
+  assert.match(model, /waiting: getRegistrationWorkflowTabLabel\(effective === "waiting_current_class"/)
+  assert.match(model, /registration: getRegistrationWorkflowTabLabel\(effective === "not_registered"/)
 })
 
 test("registration start schedule calendar keeps past lessons available for delayed enrollment notice", async () => {
@@ -801,7 +808,8 @@ test("saved registration keeps the status selector and uses progress only for se
   assert.doesNotMatch(detail, /registrationObservationActions\.enterRegistrationObservation/)
   assert.match(detail, /await setRegistrationWorkflowStatus\(/)
   assert.match(detail, /<RegistrationApplicationProgressStepper/)
-  assert.match(detail, /steps=\{getRegistrationApplicationProgress\(activeGenericTrack.status, activeGenericTrack.waitingKind, activeGenericTrack.workflowStatus\)\}/)
+  assert.match(detail, /const progressSteps = activeGenericTrack\s*\? getRegistrationApplicationProgress\(\s*activeGenericTrack.status,\s*activeTrack\?\.waitingDetailKind \|\| activeGenericTrack.waitingKind,\s*activeGenericTrack.workflowStatus,/)
+  assert.match(detail, /steps=\{progressSteps\}/)
 })
 
 test("new registration owns only the inquiry subject picker before subject journeys begin", async () => {
@@ -1093,7 +1101,8 @@ test("registration detail keeps every workflow section visible in one continuous
 
   assert.match(model, /upcoming: boolean/)
   assert.match(shell, /id=\{`registration-application-\$\{section\}`\}/)
-  assert.match(shell, /<section[\s\S]*?SECTION_TITLES\[section\][\s\S]*?\{children\}[\s\S]*?<\/section>/)
+  assert.match(shell, /<section[\s\S]*?<h3[\s\S]*?\{title\}[\s\S]*?<\/h3>[\s\S]*?\{children\}[\s\S]*?<\/section>/)
+  assert.match(shell, /title=\{props.progressLabels\?\.\[section\] \|\| SECTION_TITLES\[section\]\}/)
   assert.match(shell, /lg:grid-cols-\[7rem_minmax\(0,1fr\)\]/)
   assert.match(shell, /sticky -top-6/)
   assert.doesNotMatch(shell, /SECTION_INDEX|01|02|03|04|05|06/)
@@ -1561,7 +1570,7 @@ test("waiting list shows the manual workflow entry time instead of the legacy pi
   const source = await readListSource();
   const waitingCells = sourceBetween(
     source,
-    'if (item.viewKey === "waiting")',
+    'if (getRegistrationListLayoutView(item.viewKey) === "waiting")',
     'if (item.viewKey === "enrollment")',
   );
 
