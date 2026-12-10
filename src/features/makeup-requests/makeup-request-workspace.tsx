@@ -113,12 +113,11 @@ const MAKEUP_REQUEST_VIEW_TABS: Array<{ id: MakeupRequestView; label: string }> 
   { id: "closed", label: "승인/반려" },
 ]
 
-const MAKEUP_REQUEST_PERIOD_FILTERS: Array<{ key: MakeupRequestPeriodFilter; label: string }> = [
-  { key: "all", label: "전체 기간" },
-  { key: "today", label: "오늘" },
+const MAKEUP_REQUEST_PERIOD_FILTERS: Array<{ key: Exclude<MakeupRequestPeriodFilter, "today">; label: string }> = [
   { key: "week", label: "이번주" },
   { key: "month", label: "이번달" },
-  { key: "custom", label: "직접입력" },
+  { key: "all", label: "전체 기간" },
+  { key: "custom", label: "직접 입력" },
 ]
 
 const EMPTY_INPUT: MakeupRequestInput = {
@@ -1124,6 +1123,7 @@ function MakeupRequestFilterSelect({
   value,
   allLabel,
   includeAll = true,
+  compact = false,
   options,
   onChange,
 }: {
@@ -1132,16 +1132,17 @@ function MakeupRequestFilterSelect({
   value: string
   allLabel: string
   includeAll?: boolean
+  compact?: boolean
   options: MakeupRequestSelectFilterOption[]
   onChange: (value: string) => void
 }) {
   const id = useId()
   const selectedLabel = value === "all" ? allLabel : options.find(option => option.value === value)?.label || "선택됨"
   return (
-    <div className={DATA_TABLE_FILTER_FIELD_CLASS_NAME}>
-    <Label htmlFor={id} className="text-xs font-medium text-muted-foreground">{label}</Label>
+    <div className={compact ? "min-w-0" : DATA_TABLE_FILTER_FIELD_CLASS_NAME}>
+    {compact ? null : <Label htmlFor={id} className="text-xs font-medium text-muted-foreground">{label}</Label>}
     <Select value={value} onValueChange={onChange}>
-      <SelectTrigger id={id} aria-label={ariaLabel} className="w-full">
+      <SelectTrigger id={id} aria-label={ariaLabel} className={compact ? "w-full min-w-0 data-[size=default]:h-11 sm:data-[size=default]:h-9" : "w-full"}>
         <SelectValue>{selectedLabel}</SelectValue>
       </SelectTrigger>
       <SelectContent>
@@ -1159,18 +1160,10 @@ function MakeupRequestFilterSelect({
 
 function MakeupRequestPeriodFilterBar({
   value,
-  startDate,
-  endDate,
   onChange,
-  onStartDateChange,
-  onEndDateChange,
 }: {
   value: MakeupRequestPeriodFilter
-  startDate: string
-  endDate: string
   onChange: (value: MakeupRequestPeriodFilter) => void
-  onStartDateChange: (value: string) => void
-  onEndDateChange: (value: string) => void
 }) {
   return (
     <fieldset className="grid min-w-0 gap-1.5" aria-label="휴보강 기간 필터">
@@ -1191,22 +1184,6 @@ function MakeupRequestPeriodFilterBar({
           </Button>
         ))}
       </div>
-      {value === "custom" ? (
-        <div className="grid min-w-0 gap-2 sm:max-w-sm sm:grid-cols-2">
-          <DatePickerControl
-            value={startDate}
-            onChange={onStartDateChange}
-            placeholder="시작일"
-            ariaLabel="휴보강 기간 시작일"
-          />
-          <DatePickerControl
-            value={endDate}
-            onChange={onEndDateChange}
-            placeholder="종료일"
-            ariaLabel="휴보강 기간 종료일"
-          />
-        </div>
-      ) : null}
     </fieldset>
   )
 }
@@ -1272,7 +1249,7 @@ function MakeupRequestDataTable({
   const setFilterValue = (search: string) => onFiltersChange({ search })
   const selectedSubjectFilter = filters.subject
   const selectedTeacherFilter = filters.teacher
-  const makeupPeriodFilter = filters.period
+  const makeupPeriodFilter = filters.period === "today" ? "custom" : filters.period
   const makeupPeriodStartDate = filters.dateFrom
   const makeupPeriodEndDate = filters.dateTo
   const columnDefinitions = useMemo(() => tableColumns.map(column => ({
@@ -1287,9 +1264,13 @@ function MakeupRequestDataTable({
   const filterColumn = tableColumns.find((column) => column.columnKey === filterColumnKey) || tableColumns[1]
   const visibleRequests = requests
   const hasResultFilters = Boolean(filterValue.trim()) || selectedSubjectFilter !== "all" || selectedTeacherFilter !== "all" || makeupPeriodFilter !== "all"
-  const canResetFilters = Boolean(filterValue) || filterColumnKey !== "className" || hasResultFilters
-  const resetFilters = () => onFiltersChange({ search: "", filterColumn: "className", subject: "all", teacher: "all", period: "all" })
-  const emptyLabel = hasResultFilters ? "검색 조건에 맞는 신청서가 없습니다." : "표시할 신청서가 없습니다."
+  const canResetFilters = Boolean(filterValue) || filterColumnKey !== "className" || selectedSubjectFilter !== "all" || selectedTeacherFilter !== "all" || makeupPeriodFilter !== "week"
+  const resetFilters = () => onFiltersChange({ search: "", filterColumn: "className", subject: "all", teacher: "all", period: "week" })
+  const emptyLabel = canResetFilters && hasResultFilters
+    ? "검색 조건에 맞는 신청서가 없습니다."
+    : makeupPeriodFilter === "week"
+      ? "이번주에 표시할 신청서가 없습니다. 이전 신청은 전체 기간에서 확인할 수 있어요."
+      : "표시할 신청서가 없습니다."
   const readFeedback = readError ? <DataTableReadFeedback label="조회 실패" message={readErrorMessage}
     retryLabel="휴보강 목록 다시 불러오기" onRetry={onRetry} returnFocusRef={searchRef} /> : loading ? (
       <span role="status" className="min-w-0 text-xs text-muted-foreground" title={acceptedCriteriaLabel}>
@@ -1326,7 +1307,11 @@ function MakeupRequestDataTable({
     <div className="grid min-w-0 gap-2">
       <div className={DATA_TABLE_LAYOUT_CLASS_NAME}>
         <DataTableWorkspaceToolbar aria-label="휴보강 전체 필터"
-          search={<DataTableSearchField ref={searchRef} value={filterValue} onValueChange={setFilterValue} label="휴보강 검색" placeholder={`${filterColumn.label} 검색`} />}
+          search={<div className="grid min-w-0 grid-cols-[minmax(0,7.5rem)_minmax(0,1fr)] items-center gap-2 sm:grid-cols-[minmax(0,9rem)_minmax(0,1fr)]">
+            <MakeupRequestFilterSelect label="검색 범위" ariaLabel="휴보강 검색 범위" includeAll={false} compact value={filterColumnKey} allLabel="수업" options={tableColumns.filter(column => column.columnKey !== "action").map(column => ({value: column.columnKey, label: column.label, count: 0}))} onChange={value => onFiltersChange({filterColumn: value as MakeupNumberedFilters["filterColumn"]})} />
+
+            <DataTableSearchField ref={searchRef} value={filterValue} onValueChange={setFilterValue} label="휴보강 검색" placeholder={`${filterColumn.label} 검색`} />
+          </div>}
           actions={<>{readFeedback}{columnSettingsControl}{createAction}</>}
           filters={<DataTableFilterPanel label="휴보강 검색 조건" onReset={resetFilters} canReset={canResetFilters} activeFilters={[
             ...(filterValue ? [{ label: "검색", value: filterValue }] : []),
@@ -1336,7 +1321,6 @@ function MakeupRequestDataTable({
             ...(makeupPeriodFilter !== "all" ? [{label: "기간", value: MAKEUP_REQUEST_PERIOD_FILTERS.find(item => item.key === makeupPeriodFilter)?.label || "기간"}] : []),
           ]}>
           <DataTableFilters aria-label="휴보강 선택 필터">
-            <MakeupRequestFilterSelect label="검색 범위" ariaLabel="휴보강 검색 범위" includeAll={false} value={filterColumnKey} allLabel="수업" options={tableColumns.filter(column => column.columnKey !== "action").map(column => ({value: column.columnKey, label: column.label, count: 0}))} onChange={value => onFiltersChange({filterColumn: value as MakeupNumberedFilters["filterColumn"]})} />
             <MakeupRequestFilterSelect
               label="과목"
               ariaLabel="과목 필터"
@@ -1355,16 +1339,15 @@ function MakeupRequestDataTable({
               options={teacherFilterOptions}
               onChange={(teacher) => onFiltersChange({ teacher })}
             />
-          <MakeupRequestPeriodFilterBar
-            value={makeupPeriodFilter}
-            startDate={makeupPeriodStartDate}
-            endDate={makeupPeriodEndDate}
-            onChange={(period) => onFiltersChange({ period })}
-            onStartDateChange={(dateFrom) => onFiltersChange({ dateFrom })}
-            onEndDateChange={(dateTo) => onFiltersChange({ dateTo })}
-          />
-          <Button type="button" variant="ghost" size="form" className="hidden md:inline-flex" onClick={resetFilters} disabled={!canResetFilters}>조건 초기화</Button>
+            <MakeupRequestPeriodFilterBar value={makeupPeriodFilter} onChange={(period) => onFiltersChange({ period })} />
+            <Button type="button" variant="ghost" size="form" className="hidden md:inline-flex" onClick={resetFilters} disabled={!canResetFilters}>조건 초기화</Button>
           </DataTableFilters>
+          {makeupPeriodFilter === "custom" ? (
+            <div className="mt-2 grid min-w-0 gap-2 sm:max-w-sm sm:grid-cols-2" role="group" aria-label="휴보강 직접 입력 기간">
+              <DatePickerControl value={makeupPeriodStartDate} onChange={(dateFrom) => onFiltersChange({ period: "custom", dateFrom })} placeholder="시작일" ariaLabel="휴보강 기간 시작일" />
+              <DatePickerControl value={makeupPeriodEndDate} onChange={(dateTo) => onFiltersChange({ period: "custom", dateTo })} placeholder="종료일" ariaLabel="휴보강 기간 종료일" />
+            </div>
+          ) : null}
           </DataTableFilterPanel>}
         />
         <div className="hidden md:block">
@@ -2097,14 +2080,24 @@ function createMakeupClassSchedulePlanLoadCache(
   }
 }
 
-const EMPTY_NUMBERED_FILTERS: MakeupNumberedFilters = { view: "mine", subject: "all", teacher: "all", period: "all", dateFrom: "", dateTo: "", filterColumn: "className", search: "", sortColumn: null, sortDirection: null }
+function defaultMakeupNumberedFilters(): MakeupNumberedFilters {
+  const week = getMakeupRequestWeekRange(toDateKey(new Date()))
+  return { view: "mine", subject: "all", teacher: "all", period: "week", dateFrom: week.start, dateTo: week.end, filterColumn: "className", search: "", sortColumn: null, sortDirection: null }
+}
 type MakeupPageState = NumberedPageSnapshot<MakeupRequest> & Partial<Pick<MakeupNumberedPage, "viewCounts" | "subjectOptions" | "teacherOptions">>
 
 function makeupNavigationFromUrl(params: URLSearchParams, commonRead = false) {
-  let filters = { ...EMPTY_NUMBERED_FILTERS }
+  let filters = defaultMakeupNumberedFilters()
   try {
     const serialized = params.get("makeupFilters")
-    if (serialized) filters = { ...filters, ...JSON.parse(serialized) }
+    if (serialized) {
+      const saved = JSON.parse(serialized)
+      if (saved?.period === "all" || saved?.period === "custom" || saved?.period === "today") {
+        // Keep old explicit whole-history and one-sided date bookmarks exact.
+        filters = { ...filters, dateFrom: "", dateTo: "" }
+      }
+      filters = { ...filters, ...saved }
+    }
   } catch { /* Invalid navigation starts at the default scope. */ }
   const view = params.get("view")
   if (MAKEUP_REQUEST_VIEW_TABS.some((tab) => tab.id === view)) filters.view = view as MakeupRequestView
@@ -2155,14 +2148,31 @@ function MakeupRequestWorkspaceContent({ actorScope }: { actorScope: string }) {
   const customDates = useRef(makeupCustomDatesFromUrl(new URLSearchParams(searchParams.toString()), navigation.filters))
   const changeFilters = useCallback((patch: Partial<MakeupNumberedFilters>) => {
     // A new preset selection uses today's local date; saved/custom ranges stay explicit.
-    const todayKey = patch.period === "today" || patch.period === "week" || patch.period === "month"
-      ? toDateKey(new Date()) : ""
+    const todayKey = patch.period ? toDateKey(new Date()) : ""
     setNavigation((current) => {
       const filters = commonMakeupFilters({ ...current.filters, ...patch }, role === "teacher")
-      if (patch.dateFrom !== undefined || patch.dateTo !== undefined) customDates.current = { dateFrom: patch.dateFrom ?? customDates.current.dateFrom, dateTo: patch.dateTo ?? customDates.current.dateTo }
-      if (patch.period) {
+      if (patch.period === "custom") {
+        const week = getMakeupRequestWeekRange(todayKey)
+        const hasDateEdit = patch.dateFrom !== undefined || patch.dateTo !== undefined
+        const previousDates = current.filters.period === "custom" || current.filters.period === "today" && hasDateEdit
+          ? current.filters
+          : customDates.current.dateFrom || customDates.current.dateTo
+            ? customDates.current
+            : current.filters.dateFrom || current.filters.dateTo
+              ? current.filters
+              : { dateFrom: week.start, dateTo: week.end }
+        const dates = { dateFrom: patch.dateFrom ?? previousDates.dateFrom, dateTo: patch.dateTo ?? previousDates.dateTo }
+        if (!dates.dateFrom && !dates.dateTo) return current
+        if (dates.dateFrom && dates.dateTo && dates.dateFrom > dates.dateTo) {
+          if (patch.dateFrom !== undefined) dates.dateTo = dates.dateFrom
+          else if (patch.dateTo !== undefined) dates.dateFrom = dates.dateTo
+          else return current
+        }
+        customDates.current = dates
+        Object.assign(filters, dates)
+      } else if (patch.period) {
         const range = filters.period === "week" ? getMakeupRequestWeekRange(todayKey) : filters.period === "month" ? getMakeupRequestMonthRange(todayKey) : { start: todayKey, end: todayKey }
-        Object.assign(filters, filters.period === "all" ? { dateFrom: "", dateTo: "" } : filters.period === "custom" ? customDates.current : { dateFrom: range.start, dateTo: range.end })
+        Object.assign(filters, filters.period === "all" ? { dateFrom: "", dateTo: "" } : { dateFrom: range.start, dateTo: range.end })
       }
       return { filters, page: 1 }
     })
