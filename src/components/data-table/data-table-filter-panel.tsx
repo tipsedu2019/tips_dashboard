@@ -16,12 +16,14 @@ export function DataTableFilterPanel({
   activeFilters,
   onReset,
   canReset = activeFilters.length > 0,
+  stableHeight = false,
   children,
 }: {
   label?: string;
   activeFilters: DataTableActiveFilter[];
   onReset?: () => void;
   canReset?: boolean;
+  stableHeight?: boolean;
   children: ReactNode;
 }) {
   const isMobile = useIsMobile();
@@ -53,7 +55,7 @@ export function DataTableFilterPanel({
         </span>
       </div>
       {isMobile ? (
-        <SheetContent side="bottom" aria-describedby={undefined} className="max-h-[85dvh] gap-0"
+        <SheetContent side="bottom" aria-describedby={undefined} className={`max-h-[85dvh] gap-0${stableHeight ? " h-[min(28rem,85dvh)]" : ""}`}
           onCloseAutoFocus={(event) => {
             if (window.matchMedia("(min-width: 768px)").matches) {
               event.preventDefault();

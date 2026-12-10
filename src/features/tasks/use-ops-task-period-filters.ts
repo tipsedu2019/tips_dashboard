@@ -21,7 +21,8 @@ export function useOpsTaskPeriodFilters(draft: OpsTaskPageFilters, owner: string
   const scope = JSON.stringify([owner, draft.taskType, "view" in draft ? draft.view : draft.queue])
   const complete = !("period" in draft) || draft.period !== "custom"
     || (Boolean(draft.dateFrom && draft.dateTo) && !getOpsTaskPeriodDraftError(draft.dateFrom, draft.dateTo))
-  const fallback = complete ? draft : { ...draft, period: "all" as const, dateFrom: null, dateTo: null }
+  const defaultPeriod = draft.taskType === "transfer" || draft.taskType === "withdrawal" ? "week" : "all"
+  const fallback: OpsTaskPageFilters = complete ? draft : { ...draft, period: defaultPeriod, dateFrom: null, dateTo: null }
   const [committed, setCommitted] = useState(() => ({ scope, filters: fallback, key: JSON.stringify(fallback) }))
 
   if (committed.scope !== scope) {
