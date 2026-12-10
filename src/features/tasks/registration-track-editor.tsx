@@ -1009,7 +1009,7 @@ export function RegistrationApplication({
     } catch (error) {
       const diagnostic = error && typeof error === "object" && "message" in error ? String(error.message) : ""
       onWarning(diagnostic.includes("registration_observation_booking_required")
-        ? "청강 반과 회차를 선택해 예약을 저장한 뒤 청강 신청으로 변경하세요."
+        ? "청강 수업과 회차를 선택해 예약을 저장한 뒤 청강 신청으로 변경하세요."
         : errorMessage(error, "진행상태를 변경하지 못했습니다. 최신 정보를 확인해 주세요."))
     } finally {
       setWorkflowStatusSaving(false)
@@ -1771,10 +1771,10 @@ export function RegistrationApplication({
       registrationState={registrationState}
       sectionNotices={{
         observation: activeWorkflowStatus === "observation_booking_pending"
-          ? <p className="text-sm text-muted-foreground">청강할 반과 회차를 골라 예약을 저장해 주세요. 아직 예약되지 않았어요.</p>
+          ? <p className="text-sm text-muted-foreground">청강할 수업과 회차를 골라 예약을 저장해 주세요. 아직 예약되지 않았어요.</p>
           : undefined,
         registration: activeWorkflowStatus === "enrollment_requested"
-          ? <p className="text-sm text-muted-foreground">등록할 반과 수업 시작일을 확인해 저장해 주세요. 등록 완료는 별도입니다.</p>
+          ? <p className="text-sm text-muted-foreground">등록할 수업과 시작일을 확인해 저장해 주세요. 등록 완료는 별도입니다.</p>
           : undefined,
       }}
       waiting={(

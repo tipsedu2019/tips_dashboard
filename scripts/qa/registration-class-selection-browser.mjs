@@ -27,37 +27,45 @@ for (const width of [1440, 390]) {
   const report = { width, blocked, errors };
   try {
     await page.goto(`${base}/admin/registration?fixture=registration-subject-tracks&fixtureRole=english_admin&taskId=20000000-0000-4000-8000-000000000002&trackId=20000000-0000-4000-8000-000000000001`);
-    const choose = async (name, option) => { await page.getByRole('combobox', { name, exact: true }).click(); await page.getByRole('option', { name: option, exact: true }).click(); };
+    const choose = async (name, option) => { await page.getByRole('combobox', { name, exact: true }).click(); await page.getByRole('option', { name: option, exact: typeof option === 'string' }).click(); };
     const optionLabels = async name => { await page.getByRole('combobox', { name, exact: true }).click(); const labels = await page.getByRole('option').allTextContents(); await page.keyboard.press('Escape'); return labels; };
     const enrollment = '영어 수업 1 선택';
     await page.getByRole('combobox', { name: enrollment, exact: true }).waitFor({ timeout: 30000 });
-    await page.getByRole('combobox', { name: '청강 반', exact: true }).waitFor({ timeout: 10000 });
+    await page.getByRole('combobox', { name: '청강 수업', exact: true }).waitFor({ timeout: 10000 });
     if (process.env.QA_BASELINE === '1') {
       report.gradeControlCount = await page.getByRole('combobox', { name: `${enrollment} 학년`, exact: true }).count();
       report.classOptions = await optionLabels(enrollment);
-      await choose(enrollment, '영어 2반');
+      await choose(enrollment, /^영어 2반/);
       const book = page.getByRole('button', { name: '영어 수업 1 교재 선택', exact: true });
       await book.waitFor();
       report.defaultBooks = await book.getAttribute('title');
       await page.getByRole('region', { name: '영어 수강 수업', exact: true }).scrollIntoViewIfNeeded();
       await page.screenshot({ path: `${out}/enrollment-${width}.png` });
-      await page.getByRole('combobox', { name: '청강 반', exact: true }).scrollIntoViewIfNeeded();
+      await page.getByRole('combobox', { name: '청강 수업', exact: true }).scrollIntoViewIfNeeded();
       await page.screenshot({ path: `${out}/observation-${width}.png` });
       report.passed = true; reports.push(report); await context.close(); continue;
     }
 
     report.gradeOptions = await optionLabels(`${enrollment} 학년`);
     assert.deepEqual(report.gradeOptions, ['전체 학년', '중1', '중2', '고3', '학년 미지정']);
-    for (const name of [enrollment, '청강 반']) {
+    const itemSummary = async name => {
+      await page.getByRole('combobox', { name, exact: true }).click();
+      const options = await page.getByRole('option').evaluateAll(nodes => nodes.map(node => {
+        const badge=node.querySelector('[data-course-opening-status]');
+        return badge ? [badge.previousElementSibling.textContent,badge.textContent] : [node.textContent,null];
+      }));
+      await page.keyboard.press('Escape');return options;
+    };
+    for (const name of [enrollment, '청강 수업']) {
       await choose(`${name} 학년`, '중1');
-      assert.deepEqual(await optionLabels(name), ['반 선택', '영어 2반', '영어 10반']);
+      assert.deepEqual(await itemSummary(name), [['수업 선택',null], ['영어 2반','개강 준비'], ['영어 10반','개강']]);
       await choose(`${name} 학년`, '중2');
-      assert.deepEqual(await optionLabels(name), ['반 선택', '영어 2반']);
+      assert.deepEqual(await itemSummary(name), [['수업 선택',null], ['영어 2반','개강 준비']]);
       await choose(`${name} 학년`, '학년 미지정');
-      assert.deepEqual(await optionLabels(name), ['반 선택', '학년 공통반']);
+      assert.deepEqual(await itemSummary(name), [['수업 선택',null], ['학년 공통반','상태 확인']]);
       await choose(`${name} 학년`, '중1');
     }
-    await choose(enrollment, '영어 2반');
+    await choose(enrollment, /^영어 2반/);
     const bookButton = page.getByRole('button', { name: '영어 수업 1 교재 선택', exact: true });
     await page.waitForFunction(() => document.querySelector('[aria-label="영어 수업 1 교재 선택"]')?.getAttribute('title') === '합성 교재 a, 합성 교재 b, 합성 교재 c');
     assert.equal(await bookButton.getAttribute('title'), '합성 교재 a, 합성 교재 b, 합성 교재 c');
@@ -70,8 +78,9 @@ for (const width of [1440, 390]) {
     await page.keyboard.press('Escape');
     assert.equal(await bookButton.getAttribute('title'), '합성 교재 a, 합성 교재 c');
     await choose(`${enrollment} 학년`, '고3');
-    await page.waitForFunction(() => document.querySelector('[aria-label="영어 수업 1 선택"]')?.textContent === '영어 2반', { timeout: 3000 });
-    assert.equal(await page.getByRole('combobox', { name: enrollment, exact: true }).innerText(), '영어 2반');
+    await page.waitForFunction(() => document.querySelector('[aria-label="영어 수업 1 선택"]')?.querySelector('[data-course-opening-status]')?.textContent === '개강 준비', { timeout: 3000 });
+    assert.match(await page.getByRole('combobox', { name: enrollment, exact: true }).innerText(), /영어 2반/);
+    await page.getByText('기존 선택은 유지했어요.',{exact:false}).first().waitFor();
     assert.equal(await bookButton.getAttribute('title'), '합성 교재 a, 합성 교재 c');
     await page.getByRole('combobox', { name: enrollment, exact: true }).focus();
     await page.keyboard.press('Enter');
@@ -81,8 +90,20 @@ for (const width of [1440, 390]) {
     await choose(`${enrollment} 학년`, '중1');
     await page.getByRole('region', { name: '영어 수강 수업', exact: true }).scrollIntoViewIfNeeded();
     await page.screenshot({ path: `${out}/enrollment-${width}.png` });
-    await page.getByRole('combobox', { name: '청강 반 학년', exact: true }).scrollIntoViewIfNeeded();
+    await page.getByRole('combobox', { name: '청강 수업 학년', exact: true }).scrollIntoViewIfNeeded();
     await page.screenshot({ path: `${out}/observation-${width}.png` });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await page.goto(`${base}/admin/registration?fixture=registration-subject-tracks&fixtureRole=english_admin&taskId=fixture-task-waiting-notice&trackId=fixture-track-waiting-notice-english`);
+    const waiting='영어 수업 선택';
+    await page.getByRole('combobox',{name:waiting,exact:true}).waitFor({timeout:15000});
+    await choose(`${waiting} 학년`,'중1');
+    assert.deepEqual(await itemSummary(waiting),[['수업 선택',null],['영어 2반','개강 준비'],['영어 10반','개강']]);
+    await choose(`${waiting} 학년`,'중2');
+    assert.deepEqual(await itemSummary(waiting),[['수업 선택',null],['영어 2반','개강 준비']]);
+    assert.match(await page.getByRole('combobox',{name:waiting,exact:true}).innerText(),/영어 10반/);
+    assert.equal(await page.getByRole('combobox',{name:waiting,exact:true}).locator('[data-course-opening-status]').innerText(),'개강');
+    await choose(waiting,/^영어 2반/);
+    assert.equal(await page.getByRole('combobox',{name:waiting,exact:true}).locator('[data-course-opening-status]').innerText(),'개강 준비');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     report.passed = true;
   } catch (error) {

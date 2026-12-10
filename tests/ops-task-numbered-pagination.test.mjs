@@ -1639,9 +1639,9 @@ for (const mode of ['booking']) test(`real registration ${mode} child protects p
   await settleDraftUi(() => app().onFocusTrack('20000000-0000-4000-8000-000000000001'));
   assert.ok(document.querySelector("[data-registration-application-dirty]"), document.body.textContent.slice(-4000));
   assert.ok(app());
-  assert.ok(document.querySelector('[aria-label="청강 반"], [id^="observation-decision-"]'), JSON.stringify({runtime:app().observationRuntime,body:document.body.textContent.slice(-9000)}));
+  assert.ok(document.querySelector('[aria-label="청강 수업"], [id^="observation-decision-"]'), JSON.stringify({runtime:app().observationRuntime,body:document.body.textContent.slice(-9000)}));
   const choice = mode === 'booking' ? '20000000-0000-4000-8000-000000000003' : 'waiting_current_class';
-  const selector = () => currentComponentProps('RegistrationSelect', p => mode === 'booking' ? p['aria-label'] === '청강 반' : p.id?.startsWith('observation-decision-'));
+  const selector = () => currentComponentProps('RegistrationSelect', p => mode === 'booking' ? p['aria-label'] === '청강 수업' : p.id?.startsWith('observation-decision-'));
   await settleDraftUi(() => selector().onValueChange(choice));
   assert.equal(unloadIsBlocked(), true);
   const { requestAppNavigation } = page.load('src/lib/guarded-navigation.ts'); const routes = [];
@@ -1730,7 +1730,7 @@ test('real registration legacy observation history is read-only and survives par
     assert.equal(value('기존 사유'), feedbackBefore.feedbackReason);
     assert.equal(history.querySelector('button, input, select, textarea, form, [role="combobox"]'), null, 'historical feedback has no editing controls');
     assert.equal(document.querySelector('[id^="observation-decision-"]'), null, 'retired decision control stays absent');
-    assert.equal(document.querySelector('[aria-label="청강 반"], [aria-label="청강 회차"]'), null, 'completed history has no booking editor');
+    assert.equal(document.querySelector('[aria-label="청강 수업"], [aria-label="청강 회차"]'), null, 'completed history has no booking editor');
     assert.equal([...document.querySelectorAll('button')].some(button => ['청강 확인', '참석 확인'].includes(button.textContent.trim())), false, 'retired confirmation actions stay absent');
     assert.deepStrictEqual(structuredClone(manager()), managerBefore, 'manager history and revisions are preserved');
     assert.deepStrictEqual(structuredClone(feedback()), feedbackBefore, 'legacy feedback is preserved');

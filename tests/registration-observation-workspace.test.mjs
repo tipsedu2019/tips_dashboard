@@ -858,7 +858,7 @@ test("observation UI errors normalize domain, timeout, network, and prerequisite
     },
     {
       error: { message: "registration_observation_session_invalid" },
-      want: "청강 예약에 필요한 정보를 확인할 수 없습니다. 반과 회차를 다시 선택해 주세요.",
+      want: "청강 예약에 필요한 정보를 확인할 수 없습니다. 수업과 회차를 다시 선택해 주세요.",
     },
     {
       error: { message: "registration_observation_session_time_ambiguous" },

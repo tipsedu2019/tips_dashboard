@@ -4143,8 +4143,9 @@ test("registration stage selects have subject-specific accessible names", async 
   const waitingSource = sourceBetween(source, "export function RegistrationWaitingDetailsEditor(", "export function RegistrationTrackStageEditor(")
   const migrationSource = source.slice(source.indexOf("export function RegistrationMigrationReviewEditor"))
 
-  assert.match(subjectSelectSource, /aria-label=\{`\$\{subject\} 수업 선택`\}/)
-  assert.match(subjectSelectSource, /className="h-9 w-full min-w-0/)
+  assert.match(subjectSelectSource, /label=\{`\$\{subject\} 수업 선택`\}/)
+  assert.match(subjectSelectSource, /<RegistrationClassSelect/)
+  assert.match(subjectSelectSource, /classes=\{matchingClasses\}/)
   assert.match(inquirySource, /aria-label=\{`\$\{track\.subject\} 대기 종류`\}/)
   assert.match(waitingSource, /aria-label=\{`\$\{track\.subject\} 대기 종류`\}/)
   assert.match(migrationSource, /aria-label=\{`\$\{track\.subject\} 대기 종류`\}/)

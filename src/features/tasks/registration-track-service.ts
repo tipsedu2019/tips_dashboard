@@ -2236,6 +2236,7 @@ function mapRegistrationClassOptions(classRows: Row[]): OpsClassOption[] {
       meta: [text(value(row, "grade")), text(value(row, "teacher"))].filter(Boolean).join(" · "),
       subject: text(value(row, "subject")),
       grade: text(value(row, "grade")),
+      status: text(value(row, "status")),
       teacher: text(value(row, "teacher")),
       room: text(value(row, "room")),
       schedule: "",

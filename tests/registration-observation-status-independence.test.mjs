@@ -34,11 +34,11 @@ test("observation booking availability derives from booking facts, not workflow 
 
   assert.match(
     source,
-    /const canBook = !deepLinkedAttempt[\s\S]*?current\.status === "scheduled"/u,
+    /const canBook = bookingRoute !== "stale" && !deepLinkedAttempt[\s\S]*?current\.status === "scheduled"/u,
   )
   assert.doesNotMatch(source, /const canBook = workflowStatus/u)
   assert.doesNotMatch(source, /const readOnly = workflowStatus/u)
-  assert.match(source, /청강할 반을 선택하세요/u)
+  assert.match(source, /청강할 수업을 선택하세요/u)
   assert.match(source, /청강 예약 저장/u)
 })
 

@@ -195,7 +195,7 @@ export function getRegistrationObservationUiErrorMessage(
     || diagnostic.includes("registration_observation_booking_revision_required")
     || diagnostic.includes("registration_observation_revision_combination_invalid")
   ) {
-    return "청강 예약에 필요한 정보를 확인할 수 없습니다. 반과 회차를 다시 선택해 주세요."
+    return "청강 예약에 필요한 정보를 확인할 수 없습니다. 수업과 회차를 다시 선택해 주세요."
   }
   if (code === "P0002" || diagnostic.includes("registration_observation_not_found")) {
     return "청강 정보를 찾을 수 없습니다. 화면을 새로고침해 주세요."
@@ -593,11 +593,11 @@ export function RegistrationObservationEditor({
   useEffect(() => { onDirtyChange?.(navigationDirty) }, [navigationDirty, onDirtyChange])
   useEffect(() => () => { dirtyCallbackRef.current?.(false) }, [])
   // The manager response remains the authority for eligible observation classes.
-  const classOptions = detail.classes.map((classItem) => ({
-    id: classItem.id,
-    label: classItem.name,
-    grade: classCatalog.find((item) => item.id === classItem.id)?.grade || "",
-  }))
+  const catalogById = new Map(classCatalog.map((item) => [item.id, item]))
+  const classOptions = detail.classes.map((classItem) => {
+    const catalogClass = catalogById.get(classItem.id)
+    return { id: classItem.id, label: classItem.name, grade: catalogClass?.grade, status: catalogClass?.status }
+  })
   const sessionOptions = sessions.map((session) => ({ value: sessionValue(session), label: sessionLabel(session) }))
 
   useEffect(() => {
@@ -637,7 +637,7 @@ export function RegistrationObservationEditor({
     if (current && (observationRevision === null || appointmentNotificationRevision === null)) {
       return "최신 예약 버전을 확인할 수 없습니다."
     }
-    if (!classId) return "청강할 반을 선택하세요."
+    if (!classId) return "청강할 수업을 선택하세요."
     if (sessionsLoading) return "청강 회차를 불러오는 중입니다."
     if (sessionError) return sessionError
     if (!selectedSession) return sessionId
@@ -693,7 +693,7 @@ export function RegistrationObservationEditor({
     setValidationAttempted(true)
     setMutationError(prerequisiteError)
     const invalidControl = !classId
-      ? '[aria-label="청강 반"]'
+      ? '[aria-label="청강 수업"]'
       : `#registration-observation-session-${trackId}`
     window.requestAnimationFrame(() => {
       document.querySelector<HTMLElement>(invalidControl)?.focus()
@@ -803,7 +803,7 @@ export function RegistrationObservationEditor({
         <div className="grid gap-3">
           <div className="grid gap-1.5">
             <RegistrationClassSelect
-              label="청강 반"
+              label="청강 수업"
               value={classId}
               classes={classOptions}
               disabled={saving || mutationCommitted}
@@ -816,7 +816,7 @@ export function RegistrationObservationEditor({
                 setMutationError("")
               }}
             />
-            {validationAttempted && !classId ? <p id={`registration-observation-class-error-${trackId}`} className="text-xs text-destructive">청강할 반을 선택하세요.</p> : null}
+            {validationAttempted && !classId ? <p id={`registration-observation-class-error-${trackId}`} className="text-xs text-destructive">청강할 수업을 선택하세요.</p> : null}
           </div>
 
           {classId ? (
@@ -896,7 +896,7 @@ export function RegistrationObservationEditor({
         >
           <DialogHeader>
             <DialogTitle>청강 예약을 저장할까요?</DialogTitle>
-            <DialogDescription>선택한 반과 회차로 청강 예약을 저장합니다.</DialogDescription>
+            <DialogDescription>선택한 수업과 회차로 청강 예약을 저장합니다.</DialogDescription>
           </DialogHeader>
           {mutationError ? <p role="alert" className="text-sm text-destructive">{mutationError}</p> : null}
           <DialogFooter>
