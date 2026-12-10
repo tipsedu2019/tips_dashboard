@@ -953,7 +953,8 @@ test('registration linked catalogs render independently while optional stats rem
   const patch = registrationPatch(1);
   patch.registrationTracks = patch.registrationTracks.map((track) => ({ ...track, status: 'waiting', workflowStatus: 'waiting_current_class', waitingKind: 'current_class', waitingDetailKind: 'current_class', waitingDetailClassId: id(800) }));
   await act(async () => page.finish(page.requests.indexOf(request), 1, [patch]));
-  assert.ok(document.body.textContent.includes(id(800)), document.body.textContent);
+  assert.ok(document.body.textContent.includes('수업 정보 확인 필요'), document.body.textContent);
+  assert.equal(document.body.textContent.includes(id(800)), false, 'waiting rows must not display the internal class ID while the catalog loads');
   await act(async () => {
     for (const pending of page.tableRequests) pending.resolve({ error: null, data: pending.table === 'classes'
       ? [{ id: id(800), name: 'INDEPENDENT CLASS', subject: '영어', grade: '중1', teacher: '담당', room: '101', textbook_ids: [], status: 'active' }] : [] });
