@@ -2453,7 +2453,7 @@ test("withdrawal workspace follows request processing and completed queues", asy
     "withdrawalView",
     "syncWithdrawalView",
     "getWithdrawalViewTasks",
-    "withdrawalCounts",
+    "operationViewCounts",
     "WithdrawalDataTable",
     "WithdrawalPeriodFilterBar",
     "WithdrawalFilterSelect",
@@ -2556,7 +2556,7 @@ test("withdrawal workspace follows request processing and completed queues", asy
   );
   assert.match(withdrawalDataTableSource, /getWithdrawalMobileNextActionLabel/);
   assert.match(source, /labelPrefix = "퇴원"/);
-  assert.match(source, /aria-label=\{`\$\{labelPrefix\} 기간 필터`\}/);
+  assert.match(source, /aria-label=\{enabled \? `\$\{labelPrefix\} 기간 필터` : undefined\}/);
   assertIncludesAll(withdrawalPeriodFilterSource, [
     "<DatePickerControl",
     'placeholder="시작일"',
@@ -3000,7 +3000,7 @@ test("transfer workspace inherits withdrawal layout while preserving transfer fi
     "TRANSFER_TABLE_COLUMN_WIDTHS",
     "TRANSFER_TABLE_COLUMN_MIN_WIDTHS",
     "isTransferWorkspace",
-    "transferCounts",
+    "operationViewCounts",
     "TransferDataTable",
     "TransferScheduleCalendarField",
     "TransferOperationsChecklistChips",

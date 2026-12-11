@@ -1818,7 +1818,7 @@ test('retired task hotkeys do not move focus or request form submission', async 
 });
 
 for (const type of ['withdrawal', 'transfer', 'word_retest']) test(`${type} date drafts issue no page or stats requests until the range is complete`, async t => {
-  const page = await workspace(t, { workspace: type });
+  const page = await workspace(t, { workspace: type, search: type === 'word_retest' ? '' : '?flow=closed' });
   const first = page.requests.find(r => r.name === 'list_ops_task_numbered_page_v1');
   await act(async () => page.finish(page.requests.indexOf(first), 1, [operationPatch(type, '기간 유지 학생')]));
   const initialRequestCount = page.requests.length;
@@ -1848,14 +1848,14 @@ for (const type of ['withdrawal', 'transfer', 'word_retest']) test(`${type} date
 });
 
 for (const type of ['withdrawal', 'transfer', 'word_retest']) test(`${type} incomplete period cannot retain another tab's results`, async t => {
-  const page = await workspace(t, { workspace: type });
+  const page = await workspace(t, { workspace: type, search: type === 'word_retest' ? '' : '?flow=closed' });
   const first = page.requests.find(r => r.name === 'list_ops_task_numbered_page_v1');
   await act(async () => page.finish(page.requests.indexOf(first), 1, [operationPatch(type, '이전 탭 학생')]));
   await act(async () => [...document.querySelectorAll('button')].find(b => b.textContent === (type === 'word_retest' ? '직접입력' : '직접 입력')).click());
   const before = page.requests.length;
   const tab = document.querySelector('[role="tab"][aria-selected="true"]');
   await act(async () => tab.focus());
-  await act(async () => pressTabKey(tab, 'End'));
+  await act(async () => pressTabKey(tab, type === 'word_retest' ? 'End' : 'Home'));
   const target = document.activeElement;
   assert.notEqual(target, tab);
   await act(async () => pressTabKey(target, 'Enter'));
@@ -1866,9 +1866,13 @@ for (const type of ['withdrawal', 'transfer', 'word_retest']) test(`${type} inco
   assert.notEqual(latest.args.p_filters[key], first.args.p_filters[key]);
   for (const request of reads) {
     assert.equal(request.args.p_filters[key], latest.args.p_filters[key]);
-    assert.equal(request.args.p_filters.period, type === 'word_retest' ? 'all' : 'week');
+    assert.equal(request.args.p_filters.period, 'all');
     assert.equal(request.args.p_filters.dateFrom, null);
     assert.equal(request.args.p_filters.dateTo, null);
+  }
+  if (type !== 'word_retest') {
+    assert.equal(document.querySelector('[data-ops-period-buttons]'), null);
+    assert.doesNotMatch(document.body.textContent, /이전 탭 학생/);
   }
   await act(async () => page.finish(page.requests.indexOf(latest), 0));
   assert.equal(document.body.textContent.includes('이전 탭 학생'), false);
@@ -3117,8 +3121,8 @@ for (const [kind, viewerRole] of [['transfer', 'staff'], ['withdrawal', 'staff']
   });
 }
 
-for (const type of ['withdrawal','transfer']) test(`${type} initially requests this week with matching controls and can still read older history when empty`, async t => {
-  const page = await workspace(t, { workspace: type });
+for (const type of ['withdrawal','transfer']) test(`${type} requests this week only for history with matching controls and can still read older history when empty`, async t => {
+  const page = await workspace(t, { workspace: type, search: '?flow=closed' });
   const first = page.requests.find(r => r.name === 'list_ops_task_numbered_page_v1');
   assert.equal(first.args.p_filters.period, 'week');
   const scope = document.querySelector('[data-slot="data-table-search"]');
@@ -3145,12 +3149,42 @@ for (const type of ['withdrawal','transfer']) test(`${type} initially requests t
 
 for (const type of ['withdrawal','transfer']) test(`${type} restores legacy today as a single Seoul date without an all-history read`, async t => {
   t.mock.timers.enable({apis:['Date'],now:new Date('2026-08-30T15:01:00Z')});
-  const filters={taskType:type,search:'',statuses:[],view:'operations',subject:null,teacher:null,period:'today',
+  const filters={taskType:type,search:'',statuses:[],view:'closed',subject:null,teacher:null,period:'today',
     dateFrom:null,dateTo:null,filterColumn:null,sortColumn:null,sortDirection:null};
   const page=await workspace(t,{workspace:type,historyState:{tipsOpsTaskList:{
     version:1,actorScope:'["actor-a","staff"]',pathname:'/admin/'+type,filters,page:3,pageSize:10,scrollY:0,
   }}});
   const first=page.requests.find(r=>r.name==='list_ops_task_numbered_page_v1');
   assert.deepEqual([first.args.p_filters.view, first.args.p_filters.period, first.args.p_filters.dateFrom, first.args.p_filters.dateTo,first.args.p_page],
-    ['operations','custom','2026-08-31','2026-08-31',1]);
+    ['closed','custom','2026-08-31','2026-08-31',1]);
+});
+
+for (const type of ['withdrawal', 'transfer']) test(`${type} old active bookmark reads every date and new history starts this week`, async t => {
+  const filters = { taskType:type, search:'', statuses:[], view:'operations', subject:null, teacher:null, period:'custom',
+    dateFrom:'2026-08-01', dateTo:'2026-08-15', filterColumn:null, sortColumn:null, sortDirection:null };
+  const page = await workspace(t, { workspace:type, search:'?flow=operations', historyState:{ tipsOpsTaskList:{
+    version:1, actorScope:'["actor-a","staff"]', pathname:'/admin/'+type, filters, page:3, pageSize:10, scrollY:0
+  } } });
+  const reads = name => page.requests.filter(r => r.name === name);
+  const list = () => reads('list_ops_task_numbered_page_v1').at(-1);
+  const active = list();
+  assert.equal(active.args.p_page, 1, 'when an old narrower active scope is widened, start on page one');
+  assert.deepEqual(active.args.p_filters, { ...filters, period:'all', dateFrom:null, dateTo:null });
+  assert.equal(reads('get_ops_task_list_stats_v1').at(-1).args.p_filters.period, 'all');
+  assert.equal(document.querySelector('[data-ops-period-buttons]'), null);
+  await acceptOperationStats(reads('get_ops_task_list_stats_v1').at(-1), 11);
+  assert.equal(operationApplicantTab().getAttribute('aria-label'), '신청 11건');
+  await act(async () => page.finish(page.requests.indexOf(active), 1, [operationPatch(type, '오래 전부터 진행 중')]));
+  assert.match(document.body.textContent, /오래 전부터 진행 중/);
+  const current = document.querySelector('[role="tab"][aria-selected="true"]');
+  await act(async () => current.focus());
+  await act(async () => pressTabKey(current, 'End'));
+  await act(async () => pressTabKey(document.activeElement, 'Enter'));
+  assert.equal(list().args.p_filters.view, 'closed');
+  assert.equal(list().args.p_filters.period, 'week');
+  assert.doesNotMatch(document.body.textContent, /오래 전부터 진행 중/, 'active rows are not shown in history');
+  await acceptOperationStats(reads('get_ops_task_list_stats_v1').at(-1), 2);
+  assert.equal(operationApplicantTab().getAttribute('aria-label'), '신청', 'a narrowed history query must not give an active badge a misleading number');
+  await act(async () => page.finish(page.requests.indexOf(list()), 0));
+  assert.equal(document.querySelector('[data-ops-period-buttons] [aria-pressed="true"]').textContent.trim(), '이번주');
 });

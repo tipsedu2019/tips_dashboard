@@ -5953,6 +5953,7 @@ function WithdrawalFilterSelect({
 }
 
 function WithdrawalPeriodFilterBar({
+  enabled,
   value,
   startDate,
   endDate,
@@ -5963,6 +5964,7 @@ function WithdrawalPeriodFilterBar({
   facets,
   reset,
 }: {
+  enabled: boolean
   value: WithdrawalPeriodFilter
   startDate: string
   endDate: string
@@ -5975,10 +5977,10 @@ function WithdrawalPeriodFilterBar({
 }) {
   const dateError = getOpsTaskPeriodDraftError(startDate, endDate)
   return (
-    <div className="grid min-w-0 gap-2" aria-label={`${labelPrefix} 기간 필터`}>
+    <div className="grid min-w-0 gap-2" aria-label={enabled ? `${labelPrefix} 기간 필터` : undefined}>
       <DataTableFilters aria-label={`${labelPrefix} 선택 필터`} data-ops-condition-facets="">
         {facets}
-        <fieldset className="col-span-full grid min-w-0 gap-1.5" aria-label="기간">
+        {enabled ? <fieldset className="col-span-full grid min-w-0 gap-1.5" aria-label="기간">
           <legend className="mb-1.5 text-xs font-medium text-muted-foreground">기간</legend>
           <div data-ops-period-buttons="" className="flex min-w-0 flex-wrap items-center gap-1">
           {WITHDRAWAL_PERIOD_FILTERS.map((filter) => (
@@ -5989,10 +5991,10 @@ function WithdrawalPeriodFilterBar({
             </Button>
           ))}
           </div>
-        </fieldset>
+        </fieldset> : null}
         {reset}
       </DataTableFilters>
-      {value === "custom" ? (
+      {enabled && value === "custom" ? (
         <div data-ops-custom-dates="" className="grid min-w-0 gap-2 sm:max-w-sm sm:grid-cols-2">
           <DatePickerControl
             value={startDate}
@@ -6214,6 +6216,7 @@ function WithdrawalDataTable({
   searchRef,
   onPageControlsChange,
   initialControls = EMPTY_OPERATION_TABLE_PAGE_CONTROLS,
+  showHistoryPeriod = false,
 }: {
   commonReadOnly?: boolean
   tasks: OpsTask[]
@@ -6238,6 +6241,7 @@ function WithdrawalDataTable({
   toolbarActions?: ReactNode
   searchRef?: Ref<HTMLInputElement>
   onPageControlsChange?: (controls: OperationTablePageControls) => void
+  showHistoryPeriod?: boolean
   initialControls?: OperationTablePageControls
 }) {
   const safeInitialControls = sanitizeOperationalCommonControls("withdrawal", initialControls, commonReadOnly)
@@ -6280,7 +6284,7 @@ function WithdrawalDataTable({
     if (serverPaged) return tasks
     const selectionFilteredTasks = tasks
       .filter((task) => matchesWithdrawalSelectionFilters(task, selectedSubjectFilter, selectedTeacherFilter))
-      .filter((task) => matchesWithdrawalPeriodFilter(task, withdrawalPeriodFilter, todayKey, withdrawalPeriodStartDate, withdrawalPeriodEndDate))
+      .filter((task) => !showHistoryPeriod || matchesWithdrawalPeriodFilter(task, withdrawalPeriodFilter, todayKey, withdrawalPeriodStartDate, withdrawalPeriodEndDate))
     const normalizedFilter = filterValue.trim().toLocaleLowerCase("ko")
     const nextTasks = normalizedFilter
       ? selectionFilteredTasks.filter((task) => getWithdrawalTableValue(task, filterColumnKey).toLocaleLowerCase("ko").includes(normalizedFilter))
@@ -6301,6 +6305,7 @@ function WithdrawalDataTable({
     filterValue,
     selectedSubjectFilter,
     selectedTeacherFilter,
+    showHistoryPeriod,
     tasks,
     todayKey,
     withdrawalPeriodEndDate,
@@ -6353,13 +6358,13 @@ function WithdrawalDataTable({
   }
 
   const canReset = Boolean(filterValue || filterColumnKey !== "student" || selectedSubjectFilter !== "all" ||
-    selectedTeacherFilter !== "all" || withdrawalPeriodFilter !== "week")
+    selectedTeacherFilter !== "all" || (showHistoryPeriod && withdrawalPeriodFilter !== "week"))
   const resetFilters = () => {
     setFilterValue("")
     setFilterColumnKey("student")
     setSelectedSubjectFilter("all")
     setSelectedTeacherFilter("all")
-    setWithdrawalPeriodFilter("week")
+    if (showHistoryPeriod) setWithdrawalPeriodFilter("week")
   }
 
   return (
@@ -6378,9 +6383,10 @@ function WithdrawalDataTable({
           ...(filterColumnKey !== "student" ? [{label: "검색 범위", value: filterColumn.label}] : []),
           ...(selectedSubjectFilter !== "all" ? [{label: "과목", value: selectedSubjectFilter}] : []),
           ...(selectedTeacherFilter !== "all" ? [{label: "선생님", value: selectedTeacherFilter}] : []),
-          ...(withdrawalPeriodFilter !== "all" ? [{label: "기간", value: WITHDRAWAL_PERIOD_FILTERS.find(item => item.key === withdrawalPeriodFilter)?.label || "기간"}] : []),
+          ...(showHistoryPeriod && withdrawalPeriodFilter !== "all" ? [{label: "기간", value: WITHDRAWAL_PERIOD_FILTERS.find(item => item.key === withdrawalPeriodFilter)?.label || "기간"}] : []),
         ]}>
           <WithdrawalPeriodFilterBar
+            enabled={showHistoryPeriod}
             labelPrefix="퇴원"
             value={withdrawalPeriodFilter}
             startDate={withdrawalPeriodStartDate}
@@ -6407,8 +6413,8 @@ function WithdrawalDataTable({
           <div className="px-3 py-10 text-center text-sm text-muted-foreground">불러오는 중입니다.</div>
         ) : readError && tasks.length === 0 ? null : visibleWithdrawalTasks.length === 0 ? (
           <div className="grid gap-3 px-3 py-10 text-center text-sm text-muted-foreground">
-            <span>{withdrawalPeriodFilter !== "all" ? "조회 조건에 맞는 신청이 없어요. 이전 신청은 전체 기간에서 확인할 수 있어요." : tasks.length === 0 ? emptyLabel : "표시할 퇴원 신청이 없습니다."}</span>
-            {withdrawalPeriodFilter !== "all" ? <div><Button type="button" variant="outline" size="form" onClick={() => setWithdrawalPeriodFilter("all")}>전체 기간 보기</Button></div> : null}
+            <span>{showHistoryPeriod && withdrawalPeriodFilter !== "all" ? "조회 조건에 맞는 신청이 없어요. 이전 신청은 전체 기간에서 확인할 수 있어요." : tasks.length === 0 ? emptyLabel : "표시할 퇴원 신청이 없습니다."}</span>
+            {showHistoryPeriod && withdrawalPeriodFilter !== "all" ? <div><Button type="button" variant="outline" size="form" onClick={() => setWithdrawalPeriodFilter("all")}>전체 기간 보기</Button></div> : null}
             {tasks.length === 0 && showEmptyAction ? (
               <span>
                 <Button type="button" size="sm" onClick={onCreate}>
@@ -6548,8 +6554,8 @@ function WithdrawalDataTable({
           <div className="px-4 py-12 text-center text-sm text-muted-foreground">불러오는 중입니다.</div>
         ) : readError && tasks.length === 0 ? null : visibleWithdrawalTasks.length === 0 ? (
           <div className="grid gap-3 px-4 py-12 text-center text-sm text-muted-foreground">
-            <span>{withdrawalPeriodFilter !== "all" ? "조회 조건에 맞는 신청이 없어요. 이전 신청은 전체 기간에서 확인할 수 있어요." : tasks.length === 0 ? emptyLabel : "표시할 퇴원 신청이 없습니다."}</span>
-            {withdrawalPeriodFilter !== "all" ? <div><Button type="button" variant="outline" size="form" onClick={() => setWithdrawalPeriodFilter("all")}>전체 기간 보기</Button></div> : null}
+            <span>{showHistoryPeriod && withdrawalPeriodFilter !== "all" ? "조회 조건에 맞는 신청이 없어요. 이전 신청은 전체 기간에서 확인할 수 있어요." : tasks.length === 0 ? emptyLabel : "표시할 퇴원 신청이 없습니다."}</span>
+            {showHistoryPeriod && withdrawalPeriodFilter !== "all" ? <div><Button type="button" variant="outline" size="form" onClick={() => setWithdrawalPeriodFilter("all")}>전체 기간 보기</Button></div> : null}
             {tasks.length === 0 && showEmptyAction ? (
               <span>
                 <Button type="button" size="sm" onClick={onCreate}>
@@ -6679,6 +6685,7 @@ function TransferDataTable({
   searchRef,
   onPageControlsChange,
   initialControls = EMPTY_OPERATION_TABLE_PAGE_CONTROLS,
+  showHistoryPeriod = false,
 }: {
   commonReadOnly?: boolean
   tasks: OpsTask[]
@@ -6703,6 +6710,7 @@ function TransferDataTable({
   toolbarActions?: ReactNode
   searchRef?: Ref<HTMLInputElement>
   onPageControlsChange?: (controls: OperationTablePageControls) => void
+  showHistoryPeriod?: boolean
   initialControls?: OperationTablePageControls
 }) {
   const safeInitialControls = sanitizeOperationalCommonControls("transfer", initialControls, commonReadOnly)
@@ -6749,7 +6757,7 @@ function TransferDataTable({
         if (selectedTeacherFilter !== "all" && getTransferFilterValue(task, "fromTeacher") !== selectedTeacherFilter) return false
         return true
       })
-      .filter((task) => matchesTransferPeriodFilter(task, transferPeriodFilter, todayKey, transferPeriodStartDate, transferPeriodEndDate))
+      .filter((task) => !showHistoryPeriod || matchesTransferPeriodFilter(task, transferPeriodFilter, todayKey, transferPeriodStartDate, transferPeriodEndDate))
     const normalizedFilter = filterValue.trim().toLocaleLowerCase("ko")
     const nextTasks = normalizedFilter
       ? selectionFilteredTasks.filter((task) => getTransferTableValue(task, filterColumnKey).toLocaleLowerCase("ko").includes(normalizedFilter))
@@ -6770,6 +6778,7 @@ function TransferDataTable({
     filterValue,
     selectedSubjectFilter,
     selectedTeacherFilter,
+    showHistoryPeriod,
     tasks,
     todayKey,
     transferPeriodEndDate,
@@ -6822,13 +6831,13 @@ function TransferDataTable({
   }
 
   const canReset = Boolean(filterValue || filterColumnKey !== "student" || selectedSubjectFilter !== "all" ||
-    selectedTeacherFilter !== "all" || transferPeriodFilter !== "week")
+    selectedTeacherFilter !== "all" || (showHistoryPeriod && transferPeriodFilter !== "week"))
   const resetFilters = () => {
     setFilterValue("")
     setFilterColumnKey("student")
     setSelectedSubjectFilter("all")
     setSelectedTeacherFilter("all")
-    setTransferPeriodFilter("week")
+    if (showHistoryPeriod) setTransferPeriodFilter("week")
   }
 
   return (
@@ -6847,9 +6856,10 @@ function TransferDataTable({
           ...(filterColumnKey !== "student" ? [{label: "검색 범위", value: filterColumn.label}] : []),
           ...(selectedSubjectFilter !== "all" ? [{label: "과목", value: selectedSubjectFilter}] : []),
           ...(selectedTeacherFilter !== "all" ? [{label: "선생님", value: selectedTeacherFilter}] : []),
-          ...(transferPeriodFilter !== "all" ? [{label: "기간", value: WITHDRAWAL_PERIOD_FILTERS.find(item => item.key === transferPeriodFilter)?.label || "기간"}] : []),
+          ...(showHistoryPeriod && transferPeriodFilter !== "all" ? [{label: "기간", value: WITHDRAWAL_PERIOD_FILTERS.find(item => item.key === transferPeriodFilter)?.label || "기간"}] : []),
         ]}>
           <WithdrawalPeriodFilterBar
+            enabled={showHistoryPeriod}
             labelPrefix="전반"
             value={transferPeriodFilter}
             startDate={transferPeriodStartDate}
@@ -6876,8 +6886,8 @@ function TransferDataTable({
           <div className="px-3 py-10 text-center text-sm text-muted-foreground">불러오는 중입니다.</div>
         ) : readError && tasks.length === 0 ? null : visibleTransferTasks.length === 0 ? (
           <div className="grid gap-3 px-3 py-10 text-center text-sm text-muted-foreground">
-            <span>{transferPeriodFilter !== "all" ? "조회 조건에 맞는 신청이 없어요. 이전 신청은 전체 기간에서 확인할 수 있어요." : tasks.length === 0 ? emptyLabel : "표시할 전반 신청이 없습니다."}</span>
-            {transferPeriodFilter !== "all" ? <div><Button type="button" variant="outline" size="form" onClick={() => setTransferPeriodFilter("all")}>전체 기간 보기</Button></div> : null}
+            <span>{showHistoryPeriod && transferPeriodFilter !== "all" ? "조회 조건에 맞는 신청이 없어요. 이전 신청은 전체 기간에서 확인할 수 있어요." : tasks.length === 0 ? emptyLabel : "표시할 전반 신청이 없습니다."}</span>
+            {showHistoryPeriod && transferPeriodFilter !== "all" ? <div><Button type="button" variant="outline" size="form" onClick={() => setTransferPeriodFilter("all")}>전체 기간 보기</Button></div> : null}
             {tasks.length === 0 && showEmptyAction ? (
               <span>
                 <Button type="button" size="sm" onClick={onCreate}>
@@ -7017,8 +7027,8 @@ function TransferDataTable({
           <div className="px-4 py-12 text-center text-sm text-muted-foreground">불러오는 중입니다.</div>
         ) : readError && tasks.length === 0 ? null : visibleTransferTasks.length === 0 ? (
           <div className="grid gap-3 px-4 py-12 text-center text-sm text-muted-foreground">
-            <span>{transferPeriodFilter !== "all" ? "조회 조건에 맞는 신청이 없어요. 이전 신청은 전체 기간에서 확인할 수 있어요." : tasks.length === 0 ? emptyLabel : "표시할 전반 신청이 없습니다."}</span>
-            {transferPeriodFilter !== "all" ? <div><Button type="button" variant="outline" size="form" onClick={() => setTransferPeriodFilter("all")}>전체 기간 보기</Button></div> : null}
+            <span>{showHistoryPeriod && transferPeriodFilter !== "all" ? "조회 조건에 맞는 신청이 없어요. 이전 신청은 전체 기간에서 확인할 수 있어요." : tasks.length === 0 ? emptyLabel : "표시할 전반 신청이 없습니다."}</span>
+            {showHistoryPeriod && transferPeriodFilter !== "all" ? <div><Button type="button" variant="outline" size="form" onClick={() => setTransferPeriodFilter("all")}>전체 기간 보기</Button></div> : null}
             {tasks.length === 0 && showEmptyAction ? (
               <span>
                 <Button type="button" size="sm" onClick={onCreate}>
@@ -8006,7 +8016,10 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   const [registrationSubjectCapabilityError, setRegistrationSubjectCapabilityError] = useState("")
   const [view, setView] = useState<ViewKey>("all")
   const [todoView, setTodoView] = useState<TodoViewKey>("inbox")
-  const [withdrawalView, setWithdrawalView] = useState<WithdrawalViewKey>("applicant")
+  const [withdrawalView, setWithdrawalView] = useState<WithdrawalViewKey>(() => {
+    const initialFlow = searchParams.get("flow") || ""
+    return isWithdrawalViewKey(initialFlow) ? initialFlow : "applicant"
+  })
   const [registrationView, setRegistrationView] = useState<RegistrationWorkspaceViewKey>("inquiry")
   const [registrationObservationRuntime, setRegistrationObservationRuntime] = useState<RegistrationObservationRuntimeState>({
     runtimeVersion: 0,
@@ -8244,9 +8257,9 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
         view: withdrawalView,
         subject: controls.subject,
         teacher: controls.teacher,
-        period: controls.period,
-        dateFrom: controls.period === "custom" ? controls.dateFrom : null,
-        dateTo: controls.period === "custom" ? controls.dateTo : null,
+        period: withdrawalView === "closed" ? controls.period : "all",
+        dateFrom: withdrawalView === "closed" && controls.period === "custom" ? controls.dateFrom : null,
+        dateTo: withdrawalView === "closed" && controls.period === "custom" ? controls.dateTo : null,
         filterColumn: controls.filterColumn as never,
         sortColumn: controls.sortColumn as never,
         sortDirection: controls.sortDirection,
@@ -8349,6 +8362,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       const legacyDay = filters.period === "today" ? isoToSeoulDateTimeInput(new Date().toISOString()).slice(0, 10) : ""
       if (legacyDay) filters = { ...filters, period: "custom", dateFrom: legacyDay, dateTo: legacyDay }
       filters = sanitizeOperationalCommonControls(filters.taskType, filters, operationalReadOnly)
+      if (filters.view !== "closed") filters = { ...filters, period: "all", dateFrom: null, dateTo: null }
     }
     const routeChanged = Boolean(saved && JSON.stringify(filters) !== JSON.stringify(saved.filters))
     if (filters) {
@@ -8377,7 +8391,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       } else {
         setWithdrawalView(filters.view)
         setOperationTablePageControls({ search: filters.search, subject: filters.subject, teacher: filters.teacher,
-          period: filters.period, dateFrom: filters.dateFrom || "", dateTo: filters.dateTo || "",
+          period: filters.view === "closed" ? filters.period : "week", dateFrom: filters.dateFrom || "", dateTo: filters.dateTo || "",
           filterColumn: filters.filterColumn, sortColumn: filters.sortColumn, sortDirection: filters.sortDirection })
       }
     }
@@ -8423,7 +8437,15 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     setRegistrationApplicationHost({ kind: "closed" })
     setData(null)
   }, [commonReadDenied])
-  const loading = (numberedServerPage ? numberedPage.totalCount === null && numberedPage.loading : workspaceLoading) || registrationFixtureTransitioning
+  const acceptedOperationView = (isWithdrawalWorkspace || isTransferWorkspace) && numberedPage.scope
+    ? (JSON.parse(numberedPage.scope) as { filters: Extract<OpsTaskPageFilters, { taskType: "transfer" | "withdrawal" }> }).filters.view
+    : null
+  // A retained history page must never become rows in an active queue (or vice
+  // versa). Keep normal stale-while-refresh behavior within a single queue.
+  const staleOperationQueue = acceptedOperationView !== null && (acceptedOperationView === "closed") !== (withdrawalView === "closed")
+  const loading = (numberedServerPage
+    ? (numberedPage.totalCount === null || staleOperationQueue) && numberedPage.loading
+    : workspaceLoading) || registrationFixtureTransitioning
   const data = useMemo(() => {
     if (!numberedServerPage) return workspaceData
     if (numberedPage.totalCount === null && !workspaceData) return null
@@ -9335,8 +9357,10 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     operations: getWithdrawalViewTasks(scopedTasks, "operations").length,
     closed: getWithdrawalViewTasks(scopedTasks, "closed").length,
   }, [authoritativeTaskStats?.byView, hasAuthoritativeTaskStats, scopedTasks])
-  const withdrawalCounts = operationViewCounts
-  const transferCounts = operationViewCounts
+  // The existing stats RPC applies a history date to every sibling bucket.
+  // Do not present its narrowed active count as the all-date queue count.
+  const operationHistoryCountsScoped = (taskPageFilters.taskType === "transfer" || taskPageFilters.taskType === "withdrawal")
+    && taskPageFilters.view === "closed" && taskPageFilters.period !== "all"
   const operationFilterOptions = useMemo(() => ({
     subject: hasAuthoritativeTaskStats ? authoritativeTaskStats?.facets.subject || [] : [],
     teacher: hasAuthoritativeTaskStats ? authoritativeTaskStats?.facets.teacher || [] : [],
@@ -9362,7 +9386,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
         WITHDRAWAL_VIEW_TABS.find(tab => tab.key === filters.view)?.label,
         filters.search ? `${columns.find(column => column.columnKey === filters.filterColumn)?.label || "검색"} “${filters.search}”` : "검색어 없음",
         filters.subject, filters.teacher,
-        filters.period === "all" ? "전체 기간" : `${filters.dateFrom || "시작일 전체"} ~ ${filters.dateTo || "종료일 전체"}`,
+        filters.view === "closed" ? filters.period === "all" ? "전체 기간" : `${filters.dateFrom || "시작일 전체"} ~ ${filters.dateTo || "종료일 전체"}` : null,
         `${numberedPage.page}페이지`,
       ].filter(Boolean).join(" · ")
     }
@@ -9572,7 +9596,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     return getCompleteOpsTaskFixturePage(rows, fixturePage, fixturePageSize.pageSize)
   }, [filteredTasks, fixturePage, fixturePageSize.pageSize, isWordRetestWorkspace, numberedServerPage, wordRetestTablePageSort])
   const completeFixtureRegistrationPage = useMemo(() => numberedServerPage ? null : getCompleteOpsTaskFixturePage(visibleRegistrationCaseItems, fixturePage, fixturePageSize.pageSize), [fixturePage, fixturePageSize.pageSize, numberedServerPage, visibleRegistrationCaseItems])
-  const visibleTasks = completeFixtureTaskPage?.rows || filteredTasks
+  const visibleTasks = staleOperationQueue ? [] : completeFixtureTaskPage?.rows || filteredTasks
   const displayedRegistrationCaseItems = completeFixtureRegistrationPage?.rows || visibleRegistrationCaseItems
   // Counts and rows are separate reads. Only compare accepted matching scopes;
   // a legitimate empty owner/search scope must not inherit another tab's count.
@@ -9588,7 +9612,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     && numberedServerPage && displayedRegistrationCaseItems.length === 0
     && (numberedPage.loading || Boolean(numberedPage.error) || registrationListCountMismatch)
   const fixtureNumberedPage = isRegistrationWorkspace ? completeFixtureRegistrationPage : completeFixtureTaskPage
-  const listNumberedPage = fixtureNumberedPage || numberedPage
+  const listNumberedPage = fixtureNumberedPage || (staleOperationQueue ? { ...numberedPage, totalCount: null } : numberedPage)
 
   useEffect(() => {
     if (!isWordRetestWorkspace) return
@@ -12971,16 +12995,17 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
 	                  })
 	              : isWithdrawalWorkspace || isTransferWorkspace
 	                ? WITHDRAWAL_VIEW_TABS.map((tab) => {
-	                  const withdrawalCount = (isTransferWorkspace ? transferCounts : withdrawalCounts)[tab.key]
+	                  const suppressCount = operationHistoryCountsScoped && tab.key !== "closed"
+                    const withdrawalCount = suppressCount ? 0 : operationViewCounts[tab.key]
 
 	                  return (
 	                    <WorkspaceTabsTrigger
 	                      key={tab.key}
 	                      value={tab.key}
-	                      aria-label={operationStatsUnknown ? `${tab.label} 건수 ${operationStatsStatus === "error" ? "확인 불가" : "확인 중"}` : withdrawalCount > 0 ? `${tab.label} ${withdrawalCount}건` : tab.label}
+	                      aria-label={operationStatsUnknown && !suppressCount ? `${tab.label} 건수 ${operationStatsStatus === "error" ? "확인 불가" : "확인 중"}` : withdrawalCount > 0 ? `${tab.label} ${withdrawalCount}건` : tab.label}
 	                    >
 	                      <span>{tab.label}</span>
-	                      {operationStatsUnknown ? <span aria-hidden="true" className="text-xs text-muted-foreground">—</span> : withdrawalCount > 0 && (
+	                      {operationStatsUnknown && !suppressCount ? <span aria-hidden="true" className="text-xs text-muted-foreground">—</span> : withdrawalCount > 0 && (
 	                        <span aria-hidden="true" className="text-xs tabular-nums opacity-80">
 	                          {withdrawalCount}
 	                        </span>
@@ -13214,9 +13239,9 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
 
 
         {!isWordRetestWorkspace && !isRegistrationList && numberedPage.error ? <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
-          목록을 불러오지 못했습니다.{numberedPage.totalCount !== null ? ` 이전 조회 결과: ${acceptedCriteriaLabel}` : ""}
+          목록을 불러오지 못했습니다.{numberedPage.totalCount !== null && !staleOperationQueue ? ` 이전 조회 결과: ${acceptedCriteriaLabel}` : ""}
           <Button variant="outline" size="sm" disabled={numberedPage.loading} onClick={() => { workspaceRef.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus(); void numberedPage.retry() }}>다시 시도</Button>
-        </div> : !isWordRetestWorkspace && !isRegistrationList && numberedPage.loading && numberedPage.totalCount !== null ? <div role="status" className="text-sm text-muted-foreground">목록을 갱신하는 중입니다. 이전 조회 결과: {acceptedCriteriaLabel}</div> : registrationListCountMismatch && registrationMode === "list" ? <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+        </div> : !isWordRetestWorkspace && !isRegistrationList && numberedPage.loading && numberedPage.totalCount !== null && !staleOperationQueue ? <div role="status" className="text-sm text-muted-foreground">목록을 갱신하는 중입니다. 이전 조회 결과: {acceptedCriteriaLabel}</div> : registrationListCountMismatch && registrationMode === "list" ? <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
           목록과 집계 건수가 일치하지 않습니다. 다시 조회해 주세요.
           <Button variant="outline" size="form" onClick={() => {
             workspaceRef.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus()
@@ -13274,6 +13299,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
               commonReadOnly={operationalReadOnly}
 	            key={`withdrawal:${navigationRestore.key}`}
 	            initialControls={operationTablePageControls}
+              showHistoryPeriod={withdrawalView === "closed"}
 	            tasks={visibleTasks}
 	            todayKey={todayKey}
 	            loading={loading}
@@ -13302,6 +13328,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
               commonReadOnly={operationalReadOnly}
 	            key={`transfer:${navigationRestore.key}`}
 	            initialControls={operationTablePageControls}
+              showHistoryPeriod={withdrawalView === "closed"}
 	            tasks={visibleTasks}
 	            todayKey={todayKey}
 	            loading={loading}
