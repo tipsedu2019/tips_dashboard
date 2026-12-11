@@ -51,6 +51,7 @@ import type { DateTimePickerDraftState } from "@/components/ui/date-time-picker"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 const GoogleChatDeliveryControl = dynamic(
   () => import("@/features/notifications/notification-delivery-control").then((module) => module.GoogleChatDeliveryControl),
   { ssr: false },
@@ -539,7 +540,7 @@ const EMPTY_OPERATION_TABLE_PAGE_CONTROLS: OperationTablePageControls = {
   search: "",
   subject: null,
   teacher: null,
-  period: "all",
+  period: "week",
   dateFrom: null,
   dateTo: null,
   filterColumn: null,
@@ -547,11 +548,10 @@ const EMPTY_OPERATION_TABLE_PAGE_CONTROLS: OperationTablePageControls = {
   sortDirection: null,
 }
 const WITHDRAWAL_PERIOD_FILTERS: Array<{ key: WithdrawalPeriodFilter; label: string }> = [
-  { key: "all", label: "전체 기간" },
-  { key: "today", label: "오늘" },
   { key: "week", label: "이번주" },
   { key: "month", label: "이번달" },
-  { key: "custom", label: "직접입력" },
+  { key: "all", label: "전체 기간" },
+  { key: "custom", label: "직접 입력" },
 ]
 const WITHDRAWAL_TABLE_COLUMNS: Array<{
   columnKey: WithdrawalTableColumnKey
@@ -5942,17 +5942,23 @@ function WithdrawalFilterSelect({
 }) {
   // These operation facets use their display names as values. A missing
   // aggregate must not relabel an active condition as "전체".
+  const id = useId()
   const displayedOptions = includeAll && value !== "all" && !options.some((option) => option.value === value)
     ? [{ value, label: value }, ...options]
     : options
+  const selectedLabel = value === "all" ? allLabel : displayedOptions.find((option) => option.value === value)?.label || allLabel
   return (
-    <div className="min-w-[8rem] flex-1 sm:max-w-[10rem]" onPointerDown={onOpen}>
-      <TaskListboxField
-        label={<span className="sr-only">{label}</span>}
-        value={value}
-        options={includeAll ? [{ value: "all", label: allLabel }, ...displayedOptions] : displayedOptions}
-        onChange={onChange}
-      />
+    <div className={includeAll ? DATA_TABLE_FILTER_FIELD_CLASS_NAME : "min-w-0"}>
+      {includeAll ? <Label htmlFor={id} className="text-xs font-medium text-muted-foreground">{label.replace(/ 필터$/, "")}</Label> : null}
+      <Select value={value} onValueChange={onChange} onOpenChange={(open) => { if (open) onOpen?.() }}>
+        <SelectTrigger id={id} aria-label={label} className={includeAll ? "w-full" : "w-full min-w-0 data-[size=default]:h-11 sm:data-[size=default]:h-9"}>
+          <SelectValue>{selectedLabel}</SelectValue>
+        </SelectTrigger>
+        <SelectContent>
+          {includeAll ? <SelectItem value="all">{allLabel}</SelectItem> : null}
+          {displayedOptions.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
+        </SelectContent>
+      </Select>
     </div>
   )
 }
@@ -5965,6 +5971,8 @@ function WithdrawalPeriodFilterBar({
   onStartDateChange,
   onEndDateChange,
   labelPrefix = "퇴원",
+  facets,
+  reset,
 }: {
   value: WithdrawalPeriodFilter
   startDate: string
@@ -5973,28 +5981,30 @@ function WithdrawalPeriodFilterBar({
   onStartDateChange: (value: string) => void
   onEndDateChange: (value: string) => void
   labelPrefix?: string
+  facets: ReactNode
+  reset: ReactNode
 }) {
+  const dateError = getOpsTaskPeriodDraftError(startDate, endDate)
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-2" aria-label={`${labelPrefix} 기간 필터`}>
-      <div className="inline-flex max-w-full overflow-x-auto rounded-md border bg-background p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {WITHDRAWAL_PERIOD_FILTERS.map((filter) => (
-          <button
-            key={filter.key}
-            type="button"
-            aria-pressed={value === filter.key}
-            aria-label={`${filter.label} ${labelPrefix} 보기`}
-            onClick={() => onChange(filter.key)}
-            className={[
-              "shrink-0 rounded px-3 py-1.5 text-sm font-medium",
-              value === filter.key ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
-            ].join(" ")}
-          >
-            {filter.label}
-          </button>
-        ))}
-      </div>
+    <div className="grid min-w-0 gap-2" aria-label={`${labelPrefix} 기간 필터`}>
+      <DataTableFilters aria-label={`${labelPrefix} 선택 필터`} data-ops-condition-facets="">
+        {facets}
+        <fieldset className="col-span-full grid min-w-0 gap-1.5" aria-label="기간">
+          <legend className="mb-1.5 text-xs font-medium text-muted-foreground">기간</legend>
+          <div data-ops-period-buttons="" className="flex min-w-0 flex-wrap items-center gap-1">
+          {WITHDRAWAL_PERIOD_FILTERS.map((filter) => (
+            <Button key={filter.key} type="button" size="form" variant={value === filter.key ? "secondary" : "ghost"}
+              aria-pressed={value === filter.key} aria-label={`${filter.label} ${labelPrefix} 보기`}
+              onClick={() => onChange(filter.key)}>
+              {filter.label}
+            </Button>
+          ))}
+          </div>
+        </fieldset>
+        {reset}
+      </DataTableFilters>
       {value === "custom" ? (
-        <div className="grid min-w-[18rem] flex-1 gap-2 sm:max-w-sm sm:grid-cols-2">
+        <div data-ops-custom-dates="" className="grid min-w-0 gap-2 sm:max-w-sm sm:grid-cols-2">
           <DatePickerControl
             value={startDate}
             onChange={onStartDateChange}
@@ -6007,8 +6017,8 @@ function WithdrawalPeriodFilterBar({
             placeholder="종료일"
             ariaLabel={`${labelPrefix} 기간 종료일`}
           />
-          {getOpsTaskPeriodDraftError(startDate, endDate) ? (
-            <p role="alert" className="col-span-full text-sm text-destructive">{getOpsTaskPeriodDraftError(startDate, endDate)}</p>
+          {dateError ? <p role="alert" className="col-span-full text-sm text-destructive">{dateError}</p> : !startDate || !endDate ? (
+            <p className="col-span-full text-xs text-muted-foreground">시작일과 종료일을 모두 선택하면 적용돼요.</p>
           ) : null}
         </div>
       ) : null}
@@ -6211,6 +6221,7 @@ function WithdrawalDataTable({
   serverFilterOptions,
   onFilterOpen,
   statsFeedback,
+  toolbarActions,
   searchRef,
   onPageControlsChange,
   initialControls = EMPTY_OPERATION_TABLE_PAGE_CONTROLS,
@@ -6235,6 +6246,7 @@ function WithdrawalDataTable({
   serverFilterOptions?: { subject: TodoFilterOption[]; teacher: TodoFilterOption[] }
   onFilterOpen?: () => void
   statsFeedback?: ReactNode
+  toolbarActions?: ReactNode
   searchRef?: Ref<HTMLInputElement>
   onPageControlsChange?: (controls: OperationTablePageControls) => void
   initialControls?: OperationTablePageControls
@@ -6351,53 +6363,53 @@ function WithdrawalDataTable({
     window.addEventListener("pointerup", handlePointerUp)
   }
 
+  const canReset = Boolean(filterValue || filterColumnKey !== "student" || selectedSubjectFilter !== "all" ||
+    selectedTeacherFilter !== "all" || withdrawalPeriodFilter !== "week")
+  const resetFilters = () => {
+    setFilterValue("")
+    setFilterColumnKey("student")
+    setSelectedSubjectFilter("all")
+    setSelectedTeacherFilter("all")
+    setWithdrawalPeriodFilter("week")
+  }
+
   return (
     <div className={DATA_TABLE_LAYOUT_CLASS_NAME}>
       <DataTableWorkspaceToolbar aria-label="퇴원 전체 필터"
-        feedback={<>{statsFeedback}{columnSettingsControl}</>}
+        actions={<>{statsFeedback}{columnSettingsControl}{toolbarActions}</>}
         search={
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div className="grid min-w-0 grid-cols-[minmax(0,7.5rem)_minmax(0,1fr)] items-center gap-2 sm:grid-cols-[minmax(0,9rem)_minmax(0,1fr)]">
           <WithdrawalFilterSelect label="퇴원 검색 범위" includeAll={false} value={filterColumnKey} allLabel="학생" options={WITHDRAWAL_TABLE_COLUMNS.filter(column => column.columnKey !== "action" && (!commonReadOnly || isOperationalCommonColumn("withdrawal", column.columnKey))).map(column => ({ value: column.columnKey, label: column.label }))} onChange={value => setFilterColumnKey(value as WithdrawalTableColumnKey)} />
-          <DataTableSearchField ref={searchRef} value={filterValue} onValueChange={setFilterValue} label="퇴원 검색" placeholder={`${filterColumn.label} 검색`} className="min-w-32" />
+          <DataTableSearchField ref={searchRef} value={filterValue} onValueChange={setFilterValue} label="퇴원 검색" placeholder={`${filterColumn.label} 검색`} />
         </div>
         }
         filters={
-        <DataTableFilterPanel label="퇴원 검색 조건" activeFilters={[
+        <DataTableFilterPanel stableHeight label="퇴원 검색 조건" onReset={resetFilters} canReset={canReset} activeFilters={[
+          ...(filterValue ? [{label: "검색", value: filterValue}] : []),
+          ...(filterColumnKey !== "student" ? [{label: "검색 범위", value: filterColumn.label}] : []),
           ...(selectedSubjectFilter !== "all" ? [{label: "과목", value: selectedSubjectFilter}] : []),
           ...(selectedTeacherFilter !== "all" ? [{label: "선생님", value: selectedTeacherFilter}] : []),
           ...(withdrawalPeriodFilter !== "all" ? [{label: "기간", value: WITHDRAWAL_PERIOD_FILTERS.find(item => item.key === withdrawalPeriodFilter)?.label || "기간"}] : []),
         ]}>
-          <div className="flex flex-wrap items-center gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2" aria-label="퇴원 누가 필터">
-          <WithdrawalFilterSelect
-            label="과목 필터"
-            value={selectedSubjectFilter}
-            allLabel="과목 전체"
-            options={subjectFilterOptions}
-            onOpen={onFilterOpen}
-            onChange={(value) => {
-              setSelectedSubjectFilter(value)
-              setSelectedTeacherFilter("all")
-            }}
+          <WithdrawalPeriodFilterBar
+            labelPrefix="퇴원"
+            value={withdrawalPeriodFilter}
+            startDate={withdrawalPeriodStartDate}
+            endDate={withdrawalPeriodEndDate}
+            onChange={setWithdrawalPeriodFilter}
+            onStartDateChange={setWithdrawalPeriodStartDate}
+            onEndDateChange={setWithdrawalPeriodEndDate}
+            facets={<>
+            <WithdrawalFilterSelect label="과목 필터" value={selectedSubjectFilter} allLabel="과목 전체"
+              options={subjectFilterOptions} onOpen={onFilterOpen} onChange={(value) => {
+                setSelectedSubjectFilter(value)
+                setSelectedTeacherFilter("all")
+              }} />
+            <WithdrawalFilterSelect label="선생님 필터" value={selectedTeacherFilter} allLabel="선생님 전체"
+              options={teacherFilterOptions} onOpen={onFilterOpen} onChange={setSelectedTeacherFilter} />
+            </>}
+            reset={<Button type="button" variant="ghost" size="form" className="hidden md:inline-flex" onClick={resetFilters} disabled={!canReset}>조건 초기화</Button>}
           />
-          <WithdrawalFilterSelect
-            label="선생님 필터"
-            value={selectedTeacherFilter}
-            allLabel="선생님 전체"
-            options={teacherFilterOptions}
-            onOpen={onFilterOpen}
-            onChange={setSelectedTeacherFilter}
-          />
-        </div>
-        <WithdrawalPeriodFilterBar
-          value={withdrawalPeriodFilter}
-          startDate={withdrawalPeriodStartDate}
-          endDate={withdrawalPeriodEndDate}
-          onChange={setWithdrawalPeriodFilter}
-          onStartDateChange={setWithdrawalPeriodStartDate}
-          onEndDateChange={setWithdrawalPeriodEndDate}
-        />
-          </div>
         </DataTableFilterPanel>
         }
       />
@@ -6406,7 +6418,8 @@ function WithdrawalDataTable({
           <div className="px-3 py-10 text-center text-sm text-muted-foreground">불러오는 중입니다.</div>
         ) : readError && tasks.length === 0 ? null : visibleWithdrawalTasks.length === 0 ? (
           <div className="grid gap-3 px-3 py-10 text-center text-sm text-muted-foreground">
-            <span>{tasks.length === 0 ? emptyLabel : "표시할 퇴원 신청이 없습니다."}</span>
+            <span>{withdrawalPeriodFilter !== "all" ? "조회 조건에 맞는 신청이 없어요. 이전 신청은 전체 기간에서 확인할 수 있어요." : tasks.length === 0 ? emptyLabel : "표시할 퇴원 신청이 없습니다."}</span>
+            {withdrawalPeriodFilter !== "all" ? <div><Button type="button" variant="outline" size="form" onClick={() => setWithdrawalPeriodFilter("all")}>전체 기간 보기</Button></div> : null}
             {tasks.length === 0 && showEmptyAction ? (
               <span>
                 <Button type="button" size="sm" onClick={onCreate}>
@@ -6546,7 +6559,8 @@ function WithdrawalDataTable({
           <div className="px-4 py-12 text-center text-sm text-muted-foreground">불러오는 중입니다.</div>
         ) : readError && tasks.length === 0 ? null : visibleWithdrawalTasks.length === 0 ? (
           <div className="grid gap-3 px-4 py-12 text-center text-sm text-muted-foreground">
-            <span>{tasks.length === 0 ? emptyLabel : "표시할 퇴원 신청이 없습니다."}</span>
+            <span>{withdrawalPeriodFilter !== "all" ? "조회 조건에 맞는 신청이 없어요. 이전 신청은 전체 기간에서 확인할 수 있어요." : tasks.length === 0 ? emptyLabel : "표시할 퇴원 신청이 없습니다."}</span>
+            {withdrawalPeriodFilter !== "all" ? <div><Button type="button" variant="outline" size="form" onClick={() => setWithdrawalPeriodFilter("all")}>전체 기간 보기</Button></div> : null}
             {tasks.length === 0 && showEmptyAction ? (
               <span>
                 <Button type="button" size="sm" onClick={onCreate}>
@@ -6672,6 +6686,7 @@ function TransferDataTable({
   serverFilterOptions,
   onFilterOpen,
   statsFeedback,
+  toolbarActions,
   searchRef,
   onPageControlsChange,
   initialControls = EMPTY_OPERATION_TABLE_PAGE_CONTROLS,
@@ -6696,6 +6711,7 @@ function TransferDataTable({
   serverFilterOptions?: { subject: TodoFilterOption[]; teacher: TodoFilterOption[] }
   onFilterOpen?: () => void
   statsFeedback?: ReactNode
+  toolbarActions?: ReactNode
   searchRef?: Ref<HTMLInputElement>
   onPageControlsChange?: (controls: OperationTablePageControls) => void
   initialControls?: OperationTablePageControls
@@ -6816,54 +6832,53 @@ function TransferDataTable({
     window.addEventListener("pointerup", handlePointerUp)
   }
 
+  const canReset = Boolean(filterValue || filterColumnKey !== "student" || selectedSubjectFilter !== "all" ||
+    selectedTeacherFilter !== "all" || transferPeriodFilter !== "week")
+  const resetFilters = () => {
+    setFilterValue("")
+    setFilterColumnKey("student")
+    setSelectedSubjectFilter("all")
+    setSelectedTeacherFilter("all")
+    setTransferPeriodFilter("week")
+  }
+
   return (
     <div className={DATA_TABLE_LAYOUT_CLASS_NAME}>
       <DataTableWorkspaceToolbar aria-label="전반 전체 필터"
-        feedback={<>{statsFeedback}{columnSettingsControl}</>}
+        actions={<>{statsFeedback}{columnSettingsControl}{toolbarActions}</>}
         search={
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div className="grid min-w-0 grid-cols-[minmax(0,7.5rem)_minmax(0,1fr)] items-center gap-2 sm:grid-cols-[minmax(0,9rem)_minmax(0,1fr)]">
           <WithdrawalFilterSelect label="전반 검색 범위" includeAll={false} value={filterColumnKey} allLabel="학생" options={TRANSFER_TABLE_COLUMNS.filter(column => column.columnKey !== "action" && (!commonReadOnly || isOperationalCommonColumn("transfer", column.columnKey))).map(column => ({ value: column.columnKey, label: column.label }))} onChange={value => setFilterColumnKey(value as TransferTableColumnKey)} />
-          <DataTableSearchField ref={searchRef} value={filterValue} onValueChange={setFilterValue} label="전반 검색" placeholder={`${filterColumn.label} 검색`} className="min-w-32" />
+          <DataTableSearchField ref={searchRef} value={filterValue} onValueChange={setFilterValue} label="전반 검색" placeholder={`${filterColumn.label} 검색`} />
         </div>
         }
         filters={
-        <DataTableFilterPanel label="전반 검색 조건" activeFilters={[
+        <DataTableFilterPanel stableHeight label="전반 검색 조건" onReset={resetFilters} canReset={canReset} activeFilters={[
+          ...(filterValue ? [{label: "검색", value: filterValue}] : []),
+          ...(filterColumnKey !== "student" ? [{label: "검색 범위", value: filterColumn.label}] : []),
           ...(selectedSubjectFilter !== "all" ? [{label: "과목", value: selectedSubjectFilter}] : []),
           ...(selectedTeacherFilter !== "all" ? [{label: "선생님", value: selectedTeacherFilter}] : []),
           ...(transferPeriodFilter !== "all" ? [{label: "기간", value: WITHDRAWAL_PERIOD_FILTERS.find(item => item.key === transferPeriodFilter)?.label || "기간"}] : []),
         ]}>
-          <div className="flex flex-wrap items-center gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2" aria-label="전반 누가 필터">
-          <WithdrawalFilterSelect
-            label="과목 필터"
-            value={selectedSubjectFilter}
-            allLabel="과목 전체"
-            options={subjectFilterOptions}
-            onOpen={onFilterOpen}
-            onChange={(value) => {
-              setSelectedSubjectFilter(value)
-              setSelectedTeacherFilter("all")
-            }}
+          <WithdrawalPeriodFilterBar
+            labelPrefix="전반"
+            value={transferPeriodFilter}
+            startDate={transferPeriodStartDate}
+            endDate={transferPeriodEndDate}
+            onChange={setTransferPeriodFilter}
+            onStartDateChange={setTransferPeriodStartDate}
+            onEndDateChange={setTransferPeriodEndDate}
+            facets={<>
+            <WithdrawalFilterSelect label="과목 필터" value={selectedSubjectFilter} allLabel="과목 전체"
+              options={subjectFilterOptions} onOpen={onFilterOpen} onChange={(value) => {
+                setSelectedSubjectFilter(value)
+                setSelectedTeacherFilter("all")
+              }} />
+            <WithdrawalFilterSelect label="선생님 필터" value={selectedTeacherFilter} allLabel="선생님 전체"
+              options={teacherFilterOptions} onOpen={onFilterOpen} onChange={setSelectedTeacherFilter} />
+            </>}
+            reset={<Button type="button" variant="ghost" size="form" className="hidden md:inline-flex" onClick={resetFilters} disabled={!canReset}>조건 초기화</Button>}
           />
-          <WithdrawalFilterSelect
-            label="선생님 필터"
-            value={selectedTeacherFilter}
-            allLabel="선생님 전체"
-            options={teacherFilterOptions}
-            onOpen={onFilterOpen}
-            onChange={setSelectedTeacherFilter}
-          />
-        </div>
-        <WithdrawalPeriodFilterBar
-          labelPrefix="전반"
-          value={transferPeriodFilter}
-          startDate={transferPeriodStartDate}
-          endDate={transferPeriodEndDate}
-          onChange={setTransferPeriodFilter}
-          onStartDateChange={setTransferPeriodStartDate}
-          onEndDateChange={setTransferPeriodEndDate}
-        />
-          </div>
         </DataTableFilterPanel>
         }
       />
@@ -6872,7 +6887,8 @@ function TransferDataTable({
           <div className="px-3 py-10 text-center text-sm text-muted-foreground">불러오는 중입니다.</div>
         ) : readError && tasks.length === 0 ? null : visibleTransferTasks.length === 0 ? (
           <div className="grid gap-3 px-3 py-10 text-center text-sm text-muted-foreground">
-            <span>{tasks.length === 0 ? emptyLabel : "표시할 전반 신청이 없습니다."}</span>
+            <span>{transferPeriodFilter !== "all" ? "조회 조건에 맞는 신청이 없어요. 이전 신청은 전체 기간에서 확인할 수 있어요." : tasks.length === 0 ? emptyLabel : "표시할 전반 신청이 없습니다."}</span>
+            {transferPeriodFilter !== "all" ? <div><Button type="button" variant="outline" size="form" onClick={() => setTransferPeriodFilter("all")}>전체 기간 보기</Button></div> : null}
             {tasks.length === 0 && showEmptyAction ? (
               <span>
                 <Button type="button" size="sm" onClick={onCreate}>
@@ -7012,7 +7028,8 @@ function TransferDataTable({
           <div className="px-4 py-12 text-center text-sm text-muted-foreground">불러오는 중입니다.</div>
         ) : readError && tasks.length === 0 ? null : visibleTransferTasks.length === 0 ? (
           <div className="grid gap-3 px-4 py-12 text-center text-sm text-muted-foreground">
-            <span>{tasks.length === 0 ? emptyLabel : "표시할 전반 신청이 없습니다."}</span>
+            <span>{transferPeriodFilter !== "all" ? "조회 조건에 맞는 신청이 없어요. 이전 신청은 전체 기간에서 확인할 수 있어요." : tasks.length === 0 ? emptyLabel : "표시할 전반 신청이 없습니다."}</span>
+            {transferPeriodFilter !== "all" ? <div><Button type="button" variant="outline" size="form" onClick={() => setTransferPeriodFilter("all")}>전체 기간 보기</Button></div> : null}
             {tasks.length === 0 && showEmptyAction ? (
               <span>
                 <Button type="button" size="sm" onClick={onCreate}>
@@ -8340,6 +8357,8 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       if (isWithdrawalViewKey(view)) filters = { ...filters, view }
     }
     if (filters && (filters.taskType === "transfer" || filters.taskType === "withdrawal")) {
+      const legacyDay = filters.period === "today" ? isoToSeoulDateTimeInput(new Date().toISOString()).slice(0, 10) : ""
+      if (legacyDay) filters = { ...filters, period: "custom", dateFrom: legacyDay, dateTo: legacyDay }
       filters = sanitizeOperationalCommonControls(filters.taskType, filters, operationalReadOnly)
     }
     const routeChanged = Boolean(saved && JSON.stringify(filters) !== JSON.stringify(saved.filters))
@@ -12807,6 +12826,14 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     </span>
   ) : undefined
 
+  const operationalToolbarActions = isWithdrawalWorkspace || isTransferWorkspace ? (<>
+    <TeacherRequestActions Fields={TeacherTransitionRequestFields} domain={isTransferWorkspace ? "transfer" : "withdrawal"} onChanged={() => { void reload(true) }} />
+    {showToolbarCreate ? <Button type="button" size="sm" onClick={() => openCreate(scopedTaskType)} disabled={createActionDisabled}>
+      <Plus className="size-4" aria-hidden="true" />
+      {getWorkspaceCreateActionLabel(workspace, workspaceLabel)}
+    </Button> : null}
+  </>) : null
+
   const workspaceSurfaceClassName = isWithdrawalWorkspace || isTransferWorkspace || isRegistrationWorkspace || isWordRetestWorkspace
     ? "flex flex-col gap-2"
     : "flex flex-col gap-2 rounded-lg border bg-card p-3 shadow-xs"
@@ -12957,7 +12984,6 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
               ))}
           </WorkspaceTabsList>
           <div className={isTodoWorkspace ? "flex shrink-0 flex-wrap items-center justify-end gap-2" : isWordRetestWorkspace ? "flex shrink-0 items-center justify-end gap-2" : "flex flex-wrap items-center gap-2 lg:shrink-0 lg:justify-end"}>
-            {(isTransferWorkspace || isWithdrawalWorkspace) && <TeacherRequestActions Fields={TeacherTransitionRequestFields} domain={isTransferWorkspace ? "transfer" : "withdrawal"} onChanged={() => { void reload(true) }} />}
 	            {!isTodoWorkspace && !isRegistrationWorkspace && !isWithdrawalWorkspace && !isTransferWorkspace && !isWordRetestWorkspace && taskFocus !== "none" && (
               <Button type="button" variant="secondary" size="sm" onClick={() => syncView(view)}>
                 <X className="size-4" />
@@ -12976,7 +13002,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
                 <span className="sr-only">새로고침</span>
               </Button>
             )}
-	            {showToolbarCreate && !isRegistrationList && !isWordRetestWorkspace && (
+	            {showToolbarCreate && !isRegistrationList && !isWordRetestWorkspace && !isTransferWorkspace && !isWithdrawalWorkspace && (
 	              <Button type="button" size="sm" onClick={() => openCreate(scopedTaskType)} disabled={createActionDisabled}>
 	                <Plus className="size-4" />
 	                {getWorkspaceCreateActionLabel(workspace, workspaceLabel)}
@@ -13169,7 +13195,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
           ) : (
             <TaskListSkeleton showType={!isTodoWorkspace} />
           )
-	        ) : shouldHideEmptySurface || hideUnconfirmedRegistrationEmpty ? null : isRegistrationWorkspace ? (
+	        ) : (shouldHideEmptySurface || hideUnconfirmedRegistrationEmpty) && !isTransferWorkspace && !isWithdrawalWorkspace ? null : isRegistrationWorkspace ? (
             registrationMode === "calendar" ? (
               <RegistrationAppointmentCalendar
                 refreshToken={`${registrationFixtureRevision}:${registrationCalendarRefreshToken}`}
@@ -13227,6 +13253,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
 	            serverPaged={Boolean(numberedServerPage)}
 	            serverFilterOptions={operationFilterOptions}
               statsFeedback={operationStatsFeedback}
+              toolbarActions={operationalToolbarActions}
               searchRef={operationSearchRef}
 	            onFilterOpen={() => void ensureTaskOptions()}
 	            onPageControlsChange={setOperationTablePageControls}
@@ -13254,6 +13281,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
 	            serverPaged={Boolean(numberedServerPage)}
 	            serverFilterOptions={operationFilterOptions}
               statsFeedback={operationStatsFeedback}
+              toolbarActions={operationalToolbarActions}
               searchRef={operationSearchRef}
 	            onFilterOpen={() => void ensureTaskOptions()}
 	            onPageControlsChange={setOperationTablePageControls}

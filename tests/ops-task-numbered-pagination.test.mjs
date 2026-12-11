@@ -1812,7 +1812,7 @@ for (const type of ['withdrawal', 'transfer', 'word_retest']) test(`${type} date
   const first = page.requests.find(r => r.name === 'list_ops_task_numbered_page_v1');
   await act(async () => page.finish(page.requests.indexOf(first), 1, [operationPatch(type, '기간 유지 학생')]));
   const initialRequestCount = page.requests.length;
-  const custom = [...document.querySelectorAll('button')].find(b => b.textContent === '직접입력');
+  const custom = [...document.querySelectorAll('button')].find(b => b.textContent === (type === 'word_retest' ? '직접입력' : '직접 입력'));
   assert.ok(custom);
   await act(async () => custom.click());
   assert.equal(page.requests.length, initialRequestCount, 'empty range must not reach either RPC');
@@ -1841,7 +1841,7 @@ for (const type of ['withdrawal', 'transfer', 'word_retest']) test(`${type} inco
   const page = await workspace(t, { workspace: type });
   const first = page.requests.find(r => r.name === 'list_ops_task_numbered_page_v1');
   await act(async () => page.finish(page.requests.indexOf(first), 1, [operationPatch(type, '이전 탭 학생')]));
-  await act(async () => [...document.querySelectorAll('button')].find(b => b.textContent === '직접입력').click());
+  await act(async () => [...document.querySelectorAll('button')].find(b => b.textContent === (type === 'word_retest' ? '직접입력' : '직접 입력')).click());
   const before = page.requests.length;
   const tab = document.querySelector('[role="tab"][aria-selected="true"]');
   await act(async () => tab.focus());
@@ -1856,7 +1856,7 @@ for (const type of ['withdrawal', 'transfer', 'word_retest']) test(`${type} inco
   assert.notEqual(latest.args.p_filters[key], first.args.p_filters[key]);
   for (const request of reads) {
     assert.equal(request.args.p_filters[key], latest.args.p_filters[key]);
-    assert.equal(request.args.p_filters.period, 'all');
+    assert.equal(request.args.p_filters.period, type === 'word_retest' ? 'all' : 'week');
     assert.equal(request.args.p_filters.dateFrom, null);
     assert.equal(request.args.p_filters.dateTo, null);
   }
@@ -1885,7 +1885,7 @@ test('period draft commitment preserves prior scope and resets on viewer change 
   }
   const invalid = { ...defaults, period: 'custom', dateFrom: '2026-09-01', dateTo: null };
   await render(invalid, 'actor-b:withdrawal');
-  assert.equal(result.period, 'all');
+  assert.equal(result.period, 'week');
   assert.equal(result.dateFrom, null);
   assert.equal(result.dateTo, null);
   await render({ ...defaults, period: 'custom', dateFrom: '2024-02-29', dateTo: '2024-02-29' });
@@ -2528,7 +2528,11 @@ for (const kind of ['transfer', 'withdrawal']) test(`ops auxiliary stats recover
   const initialStatsCount = generalStatsReads(page).length;
   await failOperationStats(failedStats);
   assert.equal(operationApplicantTab().getAttribute('aria-label'), '신청 건수 확인 불가');
-  const labels = () => [...document.querySelector(`[aria-label="${kind === 'transfer' ? '전반' : '퇴원'} 누가 필터"]`).querySelectorAll('[role="combobox"]')].map(node => node.textContent);
+  const labels = () => ['과목 필터', '선생님 필터'].map(label => {
+    const control = document.querySelector(`[role="combobox"][aria-label="${label}"]`);
+    assert.ok(control, `real ${label} control remains available`);
+    return control.textContent;
+  });
   assert.deepEqual(labels(), ['수학', '합성 담당'], 'unavailable facets must not relabel selected values as all');
   const retry = operationStatsRetry();
   retry.focus();
@@ -3094,3 +3098,41 @@ for (const [kind, viewerRole] of [['transfer', 'staff'], ['withdrawal', 'staff']
     if (kind !== 'word_retest') assert.equal(operationApplicantTab().getAttribute('aria-label'), '신청 7건');
   });
 }
+
+for (const type of ['withdrawal','transfer']) test(`${type} initially requests this week with matching controls and can still read older history when empty`, async t => {
+  const page = await workspace(t, { workspace: type });
+  const first = page.requests.find(r => r.name === 'list_ops_task_numbered_page_v1');
+  assert.equal(first.args.p_filters.period, 'week');
+  const scope = document.querySelector('[data-slot="data-table-search"]');
+  const input = scope.querySelector('input[type="search"]');
+  const scopeButton = scope.querySelector('button[aria-haspopup="listbox"], button[role="combobox"]');
+  assert.ok(input && scopeButton);
+  assert.ok(scopeButton.compareDocumentPosition(input) & 4);
+  await act(async () => page.finish(page.requests.indexOf(first), 0));
+  const labels = [...document.querySelectorAll('[data-ops-period-buttons] button')].map(b => b.textContent.trim());
+  assert.deepEqual(labels, ['이번주','이번달','전체 기간','직접 입력']);
+  const presets = document.querySelector('[data-ops-period-buttons]');
+  assert.equal(presets.querySelector('[aria-pressed="true"]').textContent.trim(), '이번주');
+  assert.equal(document.querySelector('[data-ops-custom-dates]'), null);
+  const before = page.requests.length;
+  await act(async () => [...presets.querySelectorAll('button')].at(-1).click());
+  assert.equal(page.requests.length, before);
+  const dates = document.querySelector('[data-ops-custom-dates]');
+  assert.equal(presets.closest('[data-ops-condition-facets]').nextElementSibling, dates);
+  const widen = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '전체 기간 보기');
+  assert.ok(widen, 'an empty week must offer the full history without changing other filters');
+  await act(async () => widen.click());
+  assert.equal(page.requests.filter(r => r.name === first.name).at(-1).args.p_filters.period, 'all');
+});
+
+for (const type of ['withdrawal','transfer']) test(`${type} restores legacy today as a single Seoul date without an all-history read`, async t => {
+  t.mock.timers.enable({apis:['Date'],now:new Date('2026-08-30T15:01:00Z')});
+  const filters={taskType:type,search:'',statuses:[],view:'operations',subject:null,teacher:null,period:'today',
+    dateFrom:null,dateTo:null,filterColumn:null,sortColumn:null,sortDirection:null};
+  const page=await workspace(t,{workspace:type,historyState:{tipsOpsTaskList:{
+    version:1,actorScope:'["actor-a","staff"]',pathname:'/admin/'+type,filters,page:3,pageSize:10,scrollY:0,
+  }}});
+  const first=page.requests.find(r=>r.name==='list_ops_task_numbered_page_v1');
+  assert.deepEqual([first.args.p_filters.view, first.args.p_filters.period, first.args.p_filters.dateFrom, first.args.p_filters.dateTo,first.args.p_page],
+    ['operations','custom','2026-08-31','2026-08-31',1]);
+});

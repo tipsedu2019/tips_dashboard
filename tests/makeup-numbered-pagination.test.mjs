@@ -5,11 +5,12 @@ import test from 'node:test';
 import { act } from 'react';
 import { modules, id, stamp, filters, row, counts, facets, response, transport, servicePath, setup, button, tab } from './helpers/makeup-numbered-harness.mjs';
 
-test('makeup condition reset preserves workflow and personal state while returning to the unfiltered first page', async t => {
+test('makeup condition reset preserves workflow and personal state while returning to the current week', async t => {
   const dates = { dateFrom: '2026-09-01', dateTo: '2026-09-12' };
   const selected = { ...filters, view: 'closed', search: '가상사유', filterColumn: 'reason', subject: '영어', teacher: 'name:교사', period: 'custom', ...dates, sortColumn: 'teacher', sortDirection: 'desc' };
   const query = new URLSearchParams({ view: 'closed', page: '2', makeupFilters: JSON.stringify(selected), makeupCustomDates: JSON.stringify(dates) });
-  const p = await setup(t, { search: `?${query}` });
+  isolatePeriodClock(t);
+  const p = await setup(t, { search: `?${query}`, clock: '2026-08-31T16:30:00Z' });
   await act(async () => p.finish(p.numbered()[0], 30));
   await act(async () => button('컬럼 구성').click());
   await act(async () => button('과목 표시').click());
@@ -22,7 +23,7 @@ test('makeup condition reset preserves workflow and personal state while returni
   const reset = p.numbered().at(-1);
   assert.equal(reset.args.p_page, 1);
   assert.equal(reset.args.p_page_size, 10);
-  assert.deepEqual(reset.args.p_filters, { ...filters, view: 'closed', sortColumn: 'teacher', sortDirection: 'desc' });
+  assert.deepEqual(reset.args.p_filters, { ...filters, view: 'closed', period: 'week', dateFrom: '2026-08-31', dateTo: '2026-09-06', sortColumn: 'teacher', sortDirection: 'desc' });
   assert.equal(button('조건 초기화').disabled, true);
   assert.ok(search === document.querySelector('input[type="search"]'), 'search keeps its DOM identity');
   assert.ok(create === button('휴보강 신청'), 'create keeps its DOM identity');
@@ -30,7 +31,7 @@ test('makeup condition reset preserves workflow and personal state while returni
   assert.equal(tab('승인/반려').getAttribute('aria-selected'), 'true');
   await act(async () => p.finish(reset, 30));
   assert.deepEqual(JSON.parse(new URLSearchParams(window.location.search).get('makeupCustomDates')), dates);
-  await act(async () => button('직접입력 휴보강 보기').click());
+  await act(async () => button('직접 입력 휴보강 보기').click());
   assert.equal(p.numbered().at(-1).args.p_filters.dateFrom, dates.dateFrom);
   assert.equal(p.numbered().at(-1).args.p_filters.dateTo, dates.dateTo);
   assert.equal(p.requests.some(r => r.name && !['list_makeup_numbered_page_v1', 'get_makeup_reservation_context_v1', 'get_makeup_effective_occupancy_v1', 'get_my_makeup_director_subjects_v1'].includes(r.name)), false);
@@ -354,16 +355,17 @@ test('presets use browser-local day across UTC and month boundaries and preserve
   const oldTimezone = process.env.TZ; process.env.TZ = 'Asia/Seoul'; t.after(() => { if (oldTimezone === undefined) delete process.env.TZ; else process.env.TZ = oldTimezone; });
   const p = await setup(t, { clock: '2026-08-31T16:30:00Z', search: '?view=approvalPending&page=11' });
   await act(async () => p.finish(p.numbered()[0]));
-  await act(async () => button('오늘 휴보강 보기').click());
-  assert.equal(p.numbered().at(-1).args.p_filters.dateFrom, '2026-09-01'); assert.equal(p.numbered().at(-1).args.p_page, 1);
-  await act(async () => button('이번주 휴보강 보기').click());
-  assert.deepEqual([p.numbered().at(-1).args.p_filters.dateFrom,p.numbered().at(-1).args.p_filters.dateTo], ['2026-08-31','2026-09-06']);
+  assert.equal(button('오늘 휴보강 보기'), undefined);
+  assert.deepEqual(periodBounds(p.numbered()[0]), ['2026-08-31','2026-09-06']);
   await act(async () => button('이번달 휴보강 보기').click());
-  assert.deepEqual([p.numbered().at(-1).args.p_filters.dateFrom,p.numbered().at(-1).args.p_filters.dateTo], ['2026-09-01','2026-09-30']);
+  assert.deepEqual(periodBounds(p.numbered().at(-1)), ['2026-09-01','2026-09-30']);
+  assert.equal(p.numbered().at(-1).args.p_page, 1);
+  await act(async () => button('이번주 휴보강 보기').click());
+  assert.deepEqual(periodBounds(p.numbered().at(-1)), ['2026-08-31','2026-09-06']);
   await act(async () => p.observed.changeFilters({ period: 'custom', dateFrom: '2026-08-15', dateTo: '' }));
   await act(async () => button('전체 기간 휴보강 보기').click());
   assert.equal(p.numbered().at(-1).args.p_filters.dateFrom, '');
-  await act(async () => button('직접입력 휴보강 보기').click());
+  await act(async () => button('직접 입력 휴보강 보기').click());
   assert.equal(p.numbered().at(-1).args.p_filters.dateFrom, '2026-08-15'); assert.equal(p.numbered().at(-1).args.p_filters.dateTo, '');
 });
 
@@ -385,10 +387,9 @@ function assertPeriodReadsOnly(page) {
 }
 const periodBounds = request => [request.args.p_filters.dateFrom, request.args.p_filters.dateTo];
 for (const boundary of [
-  { name: 'midnight', label: '오늘', before: '2026-08-31T14:59:00Z', after: '2026-08-31T15:01:00Z', old: ['2026-08-31', '2026-08-31'], next: ['2026-09-01', '2026-09-01'] },
   { name: 'week', label: '이번주', before: '2026-08-30T14:59:00Z', after: '2026-08-30T15:01:00Z', old: ['2026-08-24', '2026-08-30'], next: ['2026-08-31', '2026-09-06'] },
+  { name: 'browser timezone', timezone: 'UTC', label: '이번주', before: '2026-08-30T23:59:00Z', after: '2026-08-31T00:01:00Z', old: ['2026-08-24', '2026-08-30'], next: ['2026-08-31', '2026-09-06'] },
   { name: 'month', label: '이번달', before: '2026-09-30T14:59:00Z', after: '2026-09-30T15:01:00Z', old: ['2026-09-01', '2026-09-30'], next: ['2026-10-01', '2026-10-31'] },
-  { name: 'browser timezone', timezone: 'UTC', label: '오늘', before: '2026-08-31T23:59:00Z', after: '2026-09-01T00:01:00Z', old: ['2026-08-31', '2026-08-31'], next: ['2026-09-01', '2026-09-01'] },
 ]) test(`makeup explicit period selection advances across ${boundary.name} without remount`, async t => {
   isolatePeriodClock(t, boundary.timezone);
   const initial = { clock: boundary.before, search: '?view=approvalPending&page=11' };
@@ -431,24 +432,24 @@ for (const custom of [
   await act(async () => p.observed.changeFilters({ search: '합성 수업' }));
   assert.deepEqual(periodBounds(p.numbered().at(-1)), [custom.dateFrom, custom.dateTo], 'unselected custom bounds survive other filter changes');
   await act(async () => p.finish(p.numbered().at(-1)));
-  await act(async () => button('오늘 휴보강 보기').click());
-  assert.deepEqual(periodBounds(p.numbered().at(-1)), ['2026-09-01', '2026-09-01']);
+  await act(async () => button('이번달 휴보강 보기').click());
+  assert.deepEqual(periodBounds(p.numbered().at(-1)), ['2026-09-01', '2026-09-30']);
   await act(async () => p.finish(p.numbered().at(-1)));
   await act(async () => button('전체 기간 휴보강 보기').click());
   assert.deepEqual(periodBounds(p.numbered().at(-1)), ['', '']);
   await act(async () => p.finish(p.numbered().at(-1)));
-  await act(async () => button('직접입력 휴보강 보기').click());
+  await act(async () => button('직접 입력 휴보강 보기').click());
   assert.deepEqual(periodBounds(p.numbered().at(-1)), [custom.dateFrom, custom.dateTo], 'quick choices do not overwrite retained custom inputs');
   assertPeriodReadsOnly(p);
 });
 
 test('makeup saved period retry and Back retain explicit dates after the clock advances', async t => {
   isolatePeriodClock(t);
-  const initial = { clock: '2026-08-31T14:59:00Z', search: '?view=approvalPending' };
+  const initial = { clock: '2026-08-31T14:59:00Z', search: '?view=approvalPending&makeupFilters=' + encodeURIComponent(JSON.stringify({ ...filters, period: 'today', dateFrom: '2026-08-31', dateTo: '2026-08-31' })) };
   const p = await setup(t, initial);
-  await act(async () => p.finish(p.numbered()[0]));
-  await act(async () => button('오늘 휴보강 보기').click());
-  const old = p.numbered().at(-1);
+  assert.equal(button('오늘 휴보강 보기'), undefined);
+  const old = p.numbered()[0];
+  assert.deepEqual(periodBounds(old), ['2026-08-31', '2026-08-31']);
   await act(async () => p.finish(old, 1));
   const savedUrl = window.location.href;
   initial.clock = '2026-08-31T15:01:00Z';
@@ -460,8 +461,8 @@ test('makeup saved period retry and Back retain explicit dates after the clock a
   const retry = p.numbered().at(-1);
   assert.deepEqual(retry.args.p_filters, failed.args.p_filters);
   await act(async () => p.finish(retry, 1));
-  await act(async () => button('오늘 휴보강 보기').click());
-  assert.deepEqual(periodBounds(p.numbered().at(-1)), ['2026-09-01', '2026-09-01']);
+  await act(async () => button('이번달 휴보강 보기').click());
+  assert.deepEqual(periodBounds(p.numbered().at(-1)), ['2026-09-01', '2026-09-30']);
   await act(async () => p.finish(p.numbered().at(-1), 1));
   await act(async () => {
     window.history.replaceState(null, '', savedUrl);
@@ -634,7 +635,7 @@ test('Back restores retained custom input independently of effective preset boun
   await act(async()=>{window.history.replaceState(null,'','?view=approvalPending&makeupFilters='+encodeURIComponent(JSON.stringify({...filters,period:'today',dateFrom:'2026-08-31',dateTo:'2026-08-31'}))+'&makeupCustomDates='+encodeURIComponent(JSON.stringify(custom)));window.dispatchEvent(new window.PopStateEvent('popstate'));});
   assert.doesNotMatch(document.body.textContent,/OLD DETAIL/);
   await act(async()=>p.finish(p.numbered().at(-1)));
-  await act(async()=>button('직접입력 휴보강 보기').click());
+  await act(async()=>button('직접 입력 휴보강 보기').click());
   assert.equal(p.numbered().at(-1).args.p_filters.dateFrom,custom.dateFrom);assert.equal(p.numbered().at(-1).args.p_filters.dateTo,'');
 });
 
@@ -855,6 +856,47 @@ test('sorting after a failed search preserves the requested search scope and val
   assert.equal(requested.sortColumn,'teacher');
 });
 
+
+test('fresh makeup reads only the browser-local week, and custom dates do not move filter controls', async t => {
+  isolatePeriodClock(t);
+  const p = await setup(t, { clock: '2026-08-31T16:30:00Z' });
+  const first = p.numbered()[0];
+  assert.equal(first.args.p_page, 1);
+  assert.equal(first.args.p_filters.period, 'week');
+  assert.deepEqual(periodBounds(first), ['2026-08-31','2026-09-06']);
+  await act(async () => p.finish(first));
+  const command = document.querySelector('[data-slot="data-table-command-row"]');
+  const scope = command.querySelector('[aria-label="휴보강 검색 범위"]');
+  const search = command.querySelector('input[type=search]');
+  assert.ok(scope.compareDocumentPosition(search) & window.Node.DOCUMENT_POSITION_FOLLOWING);
+  const periods = [...document.querySelectorAll('[aria-label="휴보강 기간 필터"] button')];
+  assert.deepEqual(periods.map(button => button.textContent), ['이번주', '이번달', '전체 기간', '직접 입력']);
+  assert.equal(periods[0].getAttribute('aria-pressed'), 'true');
+  const fixed = document.querySelector('[aria-label="휴보강 선택 필터"]');
+  const subject = fixed.querySelector('[aria-label="과목 필터"]');
+  const teacher = fixed.querySelector('[aria-label="선생님 필터"]');
+  await act(async () => button('직접 입력 휴보강 보기').click());
+  assert.equal(fixed.querySelector('[aria-label="과목 필터"]'), subject);
+  assert.equal(fixed.querySelector('[aria-label="선생님 필터"]'), teacher);
+  const custom = document.querySelector('[aria-label^="휴보강 기간 시작일"]');
+  assert.ok(custom);
+  assert.equal(fixed.contains(custom), false, 'custom dates are below the fixed row');
+  assert.deepEqual(periodBounds(p.numbered().at(-1)), ['2026-08-31','2026-09-06']);
+  assertPeriodReadsOnly(p);
+});
+
+test('a saved all-time view keeps its range but opening fresh custom dates returns to a bounded week', async t => {
+  isolatePeriodClock(t);
+  const p = await setup(t, { clock: '2026-08-31T16:30:00Z', search: '?view=closed&makeupFilters=' + encodeURIComponent(JSON.stringify({ period: 'all' })) });
+  const first = p.numbered()[0];
+  assert.equal(first.args.p_filters.period, 'all');
+  assert.deepEqual(periodBounds(first), ['', '']);
+  await act(async () => p.finish(first));
+  await act(async () => button('직접 입력 휴보강 보기').click());
+  assert.equal(p.numbered().at(-1).args.p_filters.period, 'custom');
+  assert.deepEqual(periodBounds(p.numbered().at(-1)), ['2026-08-31', '2026-09-06']);
+  assertPeriodReadsOnly(p);
+});
 
 test('makeup search scope contains only real columns without an all sentinel',async t=>{
   const p=await setup(t);
