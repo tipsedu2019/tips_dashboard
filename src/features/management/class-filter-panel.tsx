@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode, Ref } from "react";
-import { Plus, X } from "lucide-react";
+import { Plus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { DataTableSearchField } from "@/components/data-table/data-table-search-field";
@@ -13,8 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { cn } from "@/lib/utils";
-import { DataTableCommandRow, DataTableFilters, DATA_TABLE_FILTER_FIELD_CLASS_NAME } from "@/components/data-table/data-table-surface";
+import { DataTableWorkspaceToolbar, DataTableFilters, DATA_TABLE_FILTER_FIELD_CLASS_NAME } from "@/components/data-table/data-table-surface";
 import { DataTableFilterPanel } from "@/components/data-table/data-table-filter-panel";
 
 export type ClassFilterPanelOption = {
@@ -32,6 +31,7 @@ export type ClassFilterPanelSelect = {
   emptyValue?: string;
   emptyLabel?: string;
   disabled?: boolean;
+  secondary?: boolean;
   onChange: (value: string) => void;
 };
 
@@ -45,16 +45,13 @@ type ClassFilterPanelProps = {
   onSearchCompositionEnd?: (value: string) => void;
   searchInputRef?: Ref<HTMLInputElement>;
   readFeedback?: ReactNode;
-  summaryLabel?: ReactNode;
   showReset?: boolean;
   onReset?: () => void;
   createLabel?: string;
   onCreate?: () => void;
   createDisabled?: boolean;
-  footerAction?: ReactNode;
   toolbarAction?: ReactNode;
   selectionActions?: ReactNode;
-  className?: string;
 };
 
 function normalizeOptions(options: ClassFilterPanelOption[] = []) {
@@ -71,16 +68,13 @@ export function ClassFilterPanel({
   onSearchCompositionEnd,
   searchInputRef,
   readFeedback,
-  summaryLabel,
   showReset = false,
   onReset,
   createLabel,
   onCreate,
   createDisabled = false,
-  footerAction,
   toolbarAction,
   selectionActions,
-  className,
 }: ClassFilterPanelProps) {
   const hasCreate = Boolean(createLabel);
 
@@ -119,21 +113,28 @@ export function ClassFilterPanel({
     );
   };
 
+  const secondarySelects = selects.filter((select) => select.secondary);
+  const summarizeSelects = (items: ClassFilterPanelSelect[]) => items.flatMap((select) => {
+    const value = select.value;
+    if (!value || value === (select.emptyValue || "all")) return [];
+    return [{ label: select.label, value: select.options.find((option) => option.value === value)?.label || value }];
+  });
+
   return (
-    <div className={cn("flex flex-col gap-2 border border-border/70 bg-background px-3 py-3", className)}>
-      <DataTableCommandRow
-        reserveActions={hasCreate || Boolean(toolbarAction) || Boolean(selectionActions) || Boolean(readFeedback)}
-        search={<DataTableSearchField ref={searchInputRef}
-            label={searchPlaceholder}
-            clearLabel={`${searchPlaceholder} 지우기`}
-            placeholder={searchPlaceholder}
-            value={searchValue}
-            onValueChange={(value, detail) => onSearchChange(value, detail ? { syncUrl: !detail.isComposing } : undefined)}
-            onSubmit={() => onSearchSubmit?.()}
-            onCompositionStart={onSearchCompositionStart}
-            onCompositionEnd={onSearchCompositionEnd}
-          />}
-        actions={<>{readFeedback}{selectionActions ?? <>
+    <DataTableWorkspaceToolbar
+      aria-label={`${searchPlaceholder} 도구`}
+      reserveActions={hasCreate || Boolean(toolbarAction) || Boolean(selectionActions) || Boolean(readFeedback)}
+      search={<DataTableSearchField ref={searchInputRef}
+        label={searchPlaceholder}
+        clearLabel={`${searchPlaceholder} 지우기`}
+        placeholder={searchPlaceholder}
+        value={searchValue}
+        onValueChange={(value, detail) => onSearchChange(value, detail ? { syncUrl: !detail.isComposing } : undefined)}
+        onSubmit={() => onSearchSubmit?.()}
+        onCompositionStart={onSearchCompositionStart}
+        onCompositionEnd={onSearchCompositionEnd}
+      />}
+      actions={<>{readFeedback}{selectionActions ?? <>
         {hasCreate ? (
           <Button
             variant={createDisabled ? "outline" : "default"}
@@ -141,39 +142,27 @@ export function ClassFilterPanel({
             onClick={onCreate}
             disabled={createDisabled}
           >
-            <Plus className="size-4" />
+            <Plus aria-hidden="true" />
             {createLabel}
           </Button>
         ) : null}
         {toolbarAction}
-        </>}</>}
-      />
-
-      <DataTableFilterPanel label={`${searchPlaceholder} 조건`} onReset={onReset} canReset={showReset}
-        activeFilters={selects.flatMap((select) => {
-          const value = select.value;
-          if (!value || value === (select.emptyValue || "all")) return [];
-          return [{ label: select.label, value: select.options.find((option) => option.value === value)?.label || value }];
-        })}>
-      <DataTableFilters aria-label={`${searchPlaceholder} 조건`}>
-        {selects.map(renderSelectField)}
-        {showReset ? (
-          <div className="hidden h-9 items-center md:ml-auto md:flex">
-            <Button type="button" variant="ghost" className="h-9 px-2.5 text-xs" onClick={onReset}>
-              <X className="size-3.5" />
+      </>}</>}
+      filters={<DataTableFilterPanel stableHeight label={`${searchPlaceholder} 조건`} onReset={onReset} canReset={showReset}
+        activeFilters={summarizeSelects(selects)}
+        secondary={secondarySelects.length ? {
+          activeFilters: summarizeSelects(secondarySelects),
+          controls: <DataTableFilters aria-label="추가 검색 조건">{secondarySelects.map(renderSelectField)}</DataTableFilters>,
+        } : undefined}>
+        <DataTableFilters aria-label={`${searchPlaceholder} 조건`}>
+          {selects.filter((select) => !select.secondary).map(renderSelectField)}
+          {onReset ? (
+            <Button type="button" variant="ghost" size="form" className="hidden md:inline-flex" disabled={!showReset} onClick={onReset}>
               조건 초기화
             </Button>
-          </div>
-        ) : null}
-      </DataTableFilters>
-      </DataTableFilterPanel>
-
-      {summaryLabel || footerAction ? (
-        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground" aria-live="polite">
-          {summaryLabel ? <span>{summaryLabel}</span> : null}
-          {footerAction}
-        </div>
-      ) : null}
-    </div>
+          ) : null}
+        </DataTableFilters>
+      </DataTableFilterPanel>}
+    />
   );
 }

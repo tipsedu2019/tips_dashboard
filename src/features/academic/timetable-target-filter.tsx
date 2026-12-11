@@ -44,7 +44,8 @@ export function TimetableTargetFilter({
             id={id}
             type="button"
             variant="outline"
-            className="h-9 w-full min-w-0 justify-between font-normal"
+            size="form"
+            className="w-full min-w-0 justify-between font-normal"
             aria-label={`${label} 선택: ${summary}`}
           >
             <span className="truncate">{summary}</span>

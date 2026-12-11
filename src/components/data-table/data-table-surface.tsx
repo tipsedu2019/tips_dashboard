@@ -84,16 +84,17 @@ export function DataTableCommandRow({ search, actions, feedback, reserveActions 
 }
 
 /** Shared two-row layout: search and actions, then conditions and a compact total. */
-export function DataTableWorkspaceToolbar({ search, actions, feedback, filters, summary, ...props }: {
+export function DataTableWorkspaceToolbar({ search, actions, feedback, filters, summary, reserveActions, ...props }: {
   search: ReactNode;
   actions?: ReactNode;
   feedback?: ReactNode;
   filters?: ReactNode;
   summary?: ReactNode;
+  reserveActions?: boolean;
 } & Omit<React.ComponentProps<"div">, "children">) {
   return (
     <DataTableToolbar {...props}>
-      <DataTableCommandRow search={search} actions={actions} feedback={feedback} />
+      <DataTableCommandRow search={search} actions={actions} feedback={feedback} reserveActions={reserveActions} />
       <div data-slot="data-table-condition-row" className="flex min-h-11 min-w-0 flex-col justify-center gap-2 sm:min-h-9 lg:flex-row lg:items-center lg:justify-between">
         {filters ? <div className="min-w-0 flex-1">{filters}</div> : null}
         {summary ? <span className="shrink-0 text-xs tabular-nums text-muted-foreground" aria-live="polite">{summary}</span> : null}

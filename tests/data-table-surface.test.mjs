@@ -145,7 +145,8 @@ test("management lists share the opt-in surface without replacing domain state o
   assert.match(source, /<DataTableHeaderCell/);
   assert.match(source, /<DataTableBodyCell[\s\S]*?wrap/);
   assert.match(source, /<DataTableSortButton[\s\S]*?direction=\{sortState\}/);
-  assert.match(source, /kind === "classes" \? \(\s*<ClassFilterPanel[\s\S]*?className=\{DATA_TABLE_TOOLBAR_CLASS_NAME\}/);
+  assert.match(source, /kind === "classes" \? \(\s*<ClassFilterPanel\s+selects=\{classFilterSelects\}/);
+  assert.match(source, /kind === "students" \? \(\s*<DataTableWorkspaceToolbar/);
   assert.match(source, /const STORAGE_VERSION = MANAGEMENT_TABLE_STORAGE_VERSION/);
   assert.match(source, /useDebouncedValue\(globalFilter, 300\)/);
   assert.match(source, /getFilteredSelectedRowModel/);

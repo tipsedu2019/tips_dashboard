@@ -9,7 +9,6 @@
 }
 
 .student-workspace > .\@container\/main { margin-top: 0; }
-.student-filter-status:empty { display: none; }
 
 :is(.student-fields, .class-fields, .class-schedule-fields) :is([data-slot="input"], [data-slot="select-trigger"]) {
   height: var(--student-control-height);

@@ -11,7 +11,9 @@ test("class toolbar uses the shared class filter panel", async () => {
 
   assert.match(source, /<ClassFilterPanel[\s\S]*?selects=\{classFilterSelects\}/);
   assert.doesNotMatch(source, /CLASS_QUICK_FILTER_IDS|classFilterChips/);
-  assert.match(panelSource, /selects\.map\(renderSelectField\)/);
+  assert.match(panelSource, /selects\.filter\(\(select\) => !select.secondary\)\.map\(renderSelectField\)/);
+  assert.match(panelSource, /secondarySelects\.map\(renderSelectField\)/);
+  assert.match(panelSource, /<DataTableWorkspaceToolbar/);
   assert.match(panelSource, /searchPlaceholder/);
   assert.match(panelSource, /<DataTableSearchField ref=\{searchInputRef\}/);
   assert.match(panelSource, /label=\{searchPlaceholder\}/);
@@ -23,8 +25,9 @@ test("class toolbar removes the secondary result summary strip under filters", a
   const source = await readFile(new URL("src/features/management/management-data-table.tsx", root), "utf8");
   const panelSource = await readFile(new URL("src/features/management/class-filter-panel.tsx", root), "utf8");
 
-  assert.match(source, /summaryLabel=\{""\}/);
-  assert.doesNotMatch(source, /summaryLabel=\{showSummaryBadge \? summaryLabel : ""\}/);
+  const classToolbar = source.match(/<ClassFilterPanel[\s\S]*?\/>/)?.[0] || "";
+  assert.ok(classToolbar);
+  assert.doesNotMatch(classToolbar, /summaryLabel=|footerAction=/);
   assert.doesNotMatch(panelSource, /showFooterReset|ClassFilterPanelChip/);
   assert.match(panelSource, /<DataTableFilters/);
   assert.match(panelSource, /조건 초기화/);

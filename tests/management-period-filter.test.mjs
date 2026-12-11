@@ -137,9 +137,22 @@ test("legacy class period links remove only period and retain search, filters, p
   assert.equal(document.querySelector('#period-filter'), null);
   assert.doesNotMatch(document.body.textContent, /2026 2학기|기간 없음/);
   assert.equal(document.querySelector('#status-filter').textContent, "종강");
-  for (const id of ["subject", "grade", "teacher", "classroom"]) {
-    assert.ok(document.querySelector(`#class-${id}-filter`), `${id} filter stays available`);
+  for (const id of ["subject", "grade", "teacher"]) {
+    assert.ok(document.querySelector(`#class-${id}-filter`), `${id} filter stays immediately available`);
   }
+  const disclosure = document.querySelector('button[aria-controls][aria-label^="추가 필터"]');
+  assert.ok(disclosure, "the existing classroom condition is retrievable through the extra filters control");
+  assert.equal(disclosure.getAttribute("aria-label"), "추가 필터, 강의실: A실");
+  assert.equal(disclosure.getAttribute("aria-expanded"), "false");
+  assert.equal(document.querySelector("#class-classroom-filter"), null, "collapsed conditions must not create focusable controls");
+  await act(async () => disclosure.click());
+  assert.equal(disclosure.getAttribute("aria-expanded"), "true");
+  assert.equal(document.querySelector("#class-classroom-filter")?.textContent, "A실");
+  assert.equal(window.location.search, `?${expected}`, "disclosure does not change list filters");
+  await act(async () => disclosure.click());
+  assert.equal(disclosure.getAttribute("aria-expanded"), "false");
+  assert.equal(document.querySelector("#class-classroom-filter"), null);
+  assert.equal(disclosure.getAttribute("aria-label"), "추가 필터, 강의실: A실");
 });
 
 test("initial class period cleanup waits for the router history patch before canonical URL restoration", async (t) => {

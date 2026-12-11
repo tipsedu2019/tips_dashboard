@@ -73,7 +73,6 @@ import {
   DATA_TABLE_MOBILE_ITEM_CLASS_NAME,
   DATA_TABLE_PAGER_CLASS_NAME,
   DATA_TABLE_TABLE_CLASS_NAME,
-  DATA_TABLE_TOOLBAR_CLASS_NAME,
   DataTableBodyCell,
   DataTableBodyRow,
   DataTableHeaderCell,
@@ -82,6 +81,7 @@ import {
   DataTableSortButton,
   DataTableToolbar,
   DataTableCommandRow,
+  DataTableWorkspaceToolbar,
   DataTableReadFeedback,
   DataTableFilters,
   DATA_TABLE_FILTER_FIELD_CLASS_NAME,
@@ -2262,6 +2262,7 @@ const ManagementDataTableContent = memo(function ManagementDataTableContent({
             const currentValue = (column?.getFilterValue() as string) || "";
             return {
               id: `class-${filter.id}`,
+              secondary: filter.id === "classroom",
               label: filter.label,
               value: currentValue || "all",
               allowEmpty: true,
@@ -2670,7 +2671,6 @@ const ManagementDataTableContent = memo(function ManagementDataTableContent({
     <div ref={tableLayoutRef} className={DATA_TABLE_LAYOUT_CLASS_NAME}>
       {kind === "classes" ? (
         <ClassFilterPanel
-          className={DATA_TABLE_TOOLBAR_CLASS_NAME}
           selects={classFilterSelects}
           searchValue={String(globalFilter || "")}
           searchPlaceholder={`${emptyLabel} 검색`}
@@ -2682,68 +2682,64 @@ const ManagementDataTableContent = memo(function ManagementDataTableContent({
           }}
           searchInputRef={searchInputRef}
           readFeedback={readFeedback}
-          summaryLabel={""}
           showReset={hasActiveFilters}
           onReset={resetFilters}
           createLabel={createLabel}
           onCreate={actions.onCreate}
           createDisabled={!hasCreateAction}
-          footerAction={null}
           selectionActions={bulkActionBar}
           toolbarAction={columnSettingsControl}
         />
+      ) : kind === "students" ? (
+        <DataTableWorkspaceToolbar
+          aria-label="학생 검색 도구"
+          search={searchControl}
+          actions={<>{readFeedback}{bulkActionBar ?? <>{createControl}{columnSettingsControl}</>}</>}
+          filters={<DataTableFilterPanel stableHeight label="학생 검색 조건" onReset={resetFilters} canReset={hasActiveFilters}
+            activeFilters={[
+              { label: "재원 상태", value: normalizedStudentStatusFilter },
+              { label: "학교 구분", value: studentSchoolCategoryFilter },
+              { label: "학교", value: studentSchoolFilter },
+              { label: "학년", value: studentGradeFilter },
+            ].filter((filter) => Boolean(filter.value))}
+            secondary={{
+              activeFilters: studentSchoolFilter ? [{ label: "학교", value: studentSchoolFilter }] : [],
+              controls: <DataTableFilters aria-label="추가 학생 검색 조건">
+                {renderStudentQuickFilter("학교", renderStudentSchoolSelect(), "sm:w-52")}
+              </DataTableFilters>,
+            }}>
+            <DataTableFilters data-testid="student-quick-filters" aria-label="학생 검색 조건">
+              {renderStudentQuickFilter("재원 상태", renderStudentStatusSelect())}
+              {renderStudentQuickFilter("학교 구분", renderStudentSchoolCategorySelect())}
+              {renderStudentQuickFilter("학년", renderStudentGradeSelect())}
+              <Button type="button" variant="ghost" size="form" className="hidden md:inline-flex" onClick={resetFilters} disabled={!hasActiveFilters}>조건 초기화</Button>
+            </DataTableFilters>
+          </DataTableFilterPanel>}
+        />
       ) : (
-        <DataTableToolbar className={cn("gap-2", kind === "students" && "student-list-toolbar")}>
+        <DataTableToolbar className="gap-2">
           <DataTableCommandRow search={searchControl} actions={<>{readFeedback}{bulkActionBar ?? <>{createControl}{columnSettingsControl}</>}</>} />
-          {kind !== "students" ? (
-            <DataTableFilters>
-              {badgeColumn ? (
-                <div className="min-w-0 flex-1 sm:w-40 sm:flex-none">
-                  <Label htmlFor="badge-filter" className="sr-only">
-                    {badgeLabel}
-                  </Label>
-                  <Select
-                    value={badgeFilter || "all"}
-                    onValueChange={(value) => {
-                      const nextValue = value === "all" ? "" : value;
-                      badgeColumn.setFilterValue(nextValue);
-                      syncTextbookListQueryState({ publisher: nextValue });
-                      setRowSelection({});
-                    }}
-                  >
-                    <SelectTrigger className="h-9 w-full" id="badge-filter" aria-label={badgeLabel}>
-                      <SelectValue placeholder={badgeLabel} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">전체 {badgeLabel}</SelectItem>
-                      {badgeOptions.map((option) => (
-                        <SelectItem key={option} value={option}>
-                          {option}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              ) : null}
-              <div className="min-w-0 flex-1 sm:w-32 sm:flex-none">
-                <Label htmlFor="status-filter" className="sr-only">
-                  {statusLabel}
+          <DataTableFilters>
+            {badgeColumn ? (
+              <div className="min-w-0 flex-1 sm:w-40 sm:flex-none">
+                <Label htmlFor="badge-filter" className="sr-only">
+                  {badgeLabel}
                 </Label>
                 <Select
-                  value={statusFilter || "all"}
+                  value={badgeFilter || "all"}
                   onValueChange={(value) => {
                     const nextValue = value === "all" ? "" : value;
-                    statusColumn?.setFilterValue(nextValue);
-                    syncTextbookListQueryState({ status: nextValue });
+                    badgeColumn.setFilterValue(nextValue);
+                    syncTextbookListQueryState({ publisher: nextValue });
                     setRowSelection({});
                   }}
                 >
-                  <SelectTrigger className="h-9 w-full" id="status-filter" aria-label={statusLabel}>
-                    <SelectValue placeholder={statusLabel} />
+                  <SelectTrigger className="h-9 w-full" id="badge-filter" aria-label={badgeLabel}>
+                    <SelectValue placeholder={badgeLabel} />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">전체 {statusLabel}</SelectItem>
-                    {statusOptions.map((option) => (
+                    <SelectItem value="all">전체 {badgeLabel}</SelectItem>
+                    {badgeOptions.map((option) => (
                       <SelectItem key={option} value={option}>
                         {option}
                       </SelectItem>
@@ -2751,38 +2747,42 @@ const ManagementDataTableContent = memo(function ManagementDataTableContent({
                   </SelectContent>
                 </Select>
               </div>
-            </DataTableFilters>
-          ) : null}
-
-          {kind === "students" ? (
-            <DataTableFilterPanel label="학생 검색 조건" onReset={resetFilters} canReset={hasActiveFilters} activeFilters={[
-              { label: "재원 상태", value: normalizedStudentStatusFilter },
-              { label: "학교 구분", value: studentSchoolCategoryFilter },
-              { label: "학교", value: studentSchoolFilter },
-              { label: "학년", value: studentGradeFilter },
-            ].filter((filter) => Boolean(filter.value))}>
-            <DataTableFilters data-testid="student-quick-filters" aria-label="학생 검색 조건">
-              {renderStudentQuickFilter("재원 상태", renderStudentStatusSelect())}
-              {renderStudentQuickFilter("학교 구분", renderStudentSchoolCategorySelect())}
-              {renderStudentQuickFilter("학교", renderStudentSchoolSelect(), "sm:w-52")}
-              {renderStudentQuickFilter("학년", renderStudentGradeSelect())}
-              {hasActiveFilters ? <div className="hidden h-9 items-center md:ml-auto md:flex">{resetControl}</div> : null}
-            </DataTableFilters>
-            </DataTableFilterPanel>
-          ) : null}
-
-          <div className={cn("flex flex-wrap items-center gap-2 text-xs text-muted-foreground", kind === "students" && "student-filter-status")} aria-live="polite">
+            ) : null}
+            <div className="min-w-0 flex-1 sm:w-32 sm:flex-none">
+              <Label htmlFor="status-filter" className="sr-only">
+                {statusLabel}
+              </Label>
+              <Select
+                value={statusFilter || "all"}
+                onValueChange={(value) => {
+                  const nextValue = value === "all" ? "" : value;
+                  statusColumn?.setFilterValue(nextValue);
+                  syncTextbookListQueryState({ status: nextValue });
+                  setRowSelection({});
+                }}
+              >
+                <SelectTrigger className="h-9 w-full" id="status-filter" aria-label={statusLabel}>
+                  <SelectValue placeholder={statusLabel} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">전체 {statusLabel}</SelectItem>
+                  {statusOptions.map((option) => (
+                    <SelectItem key={option} value={option}>
+                      {option}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </DataTableFilters>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground empty:hidden" aria-live="polite">
             {showSummaryBadge ? <Badge variant="secondary">{summaryLabel}</Badge> : null}
             {rows.length !== filteredRowCount ? <Badge variant="outline">전체 {rows.length}건</Badge> : null}
             {grouping.length > 0 ? <Badge variant="outline">그룹 {grouping.length}단</Badge> : null}
-            {kind !== "students" ? (
-              <>
-                {normalizedGlobalFilter ? <Badge variant="outline">검색어 {normalizedGlobalFilter}</Badge> : null}
-                {badgeFilter ? <Badge variant="outline">{badgeLabel} {badgeFilter}</Badge> : null}
-                {statusFilter ? <Badge variant="outline">{statusLabel} {statusFilter}</Badge> : null}
-                {resetControl}
-              </>
-            ) : null}
+            {normalizedGlobalFilter ? <Badge variant="outline">검색어 {normalizedGlobalFilter}</Badge> : null}
+            {badgeFilter ? <Badge variant="outline">{badgeLabel} {badgeFilter}</Badge> : null}
+            {statusFilter ? <Badge variant="outline">{statusLabel} {statusFilter}</Badge> : null}
+            {resetControl}
           </div>
         </DataTableToolbar>
       )}
