@@ -83,7 +83,7 @@ test("compact timetable blocks keep class names readable", async () => {
 test("timetable reuses shared tabs and responsive filters without semester controls", async () => {
   const source = await readSource("src/features/academic/timetable-workspace.tsx");
   assert.match(source, /WorkspaceTabsList\s+aria-label="시간표 보기"/);
-  assert.match(source, /DataTableFilterPanel\s+label="시간표 조건"/);
+  assert.match(source, /DataTableFilterPanel\s+stableHeight\s+label="시간표 조건"/);
   assert.match(source, /TimetableTargetFilter/);
   assert.doesNotMatch(source, /period-filter|setClassGroupId/);
   assert.match(source, /xl:\[grid-template-columns:var\(--timetable-panel-columns\)\]/);
