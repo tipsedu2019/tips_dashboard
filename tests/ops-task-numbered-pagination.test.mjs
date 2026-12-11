@@ -2097,7 +2097,7 @@ test('registration shared search preserves deferred page resets and guards compo
   assert.ok(page.requests.every(request => /^(list_|get_|read_)|_runtime_version$/.test(request.name)), 'search only issues existing read RPCs');
 });
 
-test('registration command feedback preserves consultation scope, accepted rows and the create trigger through retry', async t => {
+test('registration changed search hides previous rows and keeps consultation scope and create trigger through retry', async t => {
   const page = await workspace(t, { workspace: 'registration', viewerId: id(800), search: '?flow=consultation_requested&owner=mine' });
   supportRegistrationRetryFocus();
   const patch = registrationPatch(1, '합성 상담 학생');
@@ -2107,16 +2107,22 @@ test('registration command feedback preserves consultation scope, accepted rows 
   const command = input.closest('[data-slot="data-table-command-row"]');
   const create = [...command.querySelectorAll('button')].find(button => button.textContent.includes('등록 추가'));
   const list = document.querySelector('[data-testid="registration-case-desktop-list"]');
-  const accepted = list.textContent;
+  assert.match(list.textContent, /합성 상담 학생/);
+  assert.ok(document.querySelector('[aria-label="페이지당 행 수"]'));
   await act(async () => input[Object.keys(input).find(key => key.startsWith('__reactProps'))].onChange({ target: { value: '새 합성 조건' } }));
   const failed = registrationReads(page).at(-1);
   assert.equal(failed.args.p_filters.consultationOwnerId, id(800));
   assert.ok(command.querySelector('[role="status"]'));
+  assert.ok(document.querySelector('[data-ops-list-skeleton]'));
+  assert.equal(document.querySelector('[data-registration-case-row]'), null);
+  assert.equal(document.querySelector('[aria-label="페이지당 행 수"]'), null);
   await act(async () => failed.reject(new Error('synthetic unavailable')));
   const feedback = command.querySelector('[role="alert"]');
-  assert.match(feedback.textContent, /목록을 불러오지 못했습니다.*이전 조회 결과/);
+  assert.match(feedback.textContent, /목록을 불러오지 못했습니다/);
+  assert.doesNotMatch(feedback.textContent, /이전 조회 결과/);
   assert.equal(document.querySelectorAll('[role="alert"]').length, 1, 'there is one main read failure, not an extra row or count-conflict alert');
-  assert.equal(list.textContent, accepted);
+  assert.equal(document.querySelector('[data-registration-case-row]'), null);
+  assert.equal(document.querySelector('[aria-label="페이지당 행 수"]'), null);
   assert.ok([...command.querySelectorAll('button')].find(button => button.textContent.includes('등록 추가')) === create);
   assert.ok(document.querySelector('[aria-label="상담 목록 범위"]'));
   await act(async () => command.querySelector('button[aria-label="목록 다시 불러오기"]').click());
@@ -2225,7 +2231,7 @@ for (const outcome of ['pending', 'failed']) test('registration empty previous s
   assertNoRegistrationFalseEmpty();
   assert.equal(document.body.textContent.includes('synthetic private timeout'), false);
   const feedback = document.querySelector('[data-slot="data-table-command-row"]');
-  assert.match(feedback.textContent, outcome === 'pending' ? /목록 갱신 중/ : /불러오지 못했습니다/);
+  assert.match(feedback.textContent, outcome === 'pending' ? /목록을 불러오고/ : /불러오지 못했습니다/);
 });
 
 for (const scope of ['empty', 'search', 'mine']) test('registration legitimate empty scope remains explained: ' + scope, async t => {
@@ -3182,7 +3188,7 @@ for (const type of ['withdrawal', 'transfer']) test(`${type} old active bookmark
   assert.equal(document.querySelector('[data-ops-period-buttons] [aria-pressed="true"]').textContent.trim(), '이번주');
 });
 
-for (const kind of ['registration', 'transfer', 'withdrawal']) test(`ops loading stays in the ${kind} table on delayed reads`, async t => {
+for (const kind of ['transfer', 'withdrawal']) test(`ops loading stays in the ${kind} table on delayed reads`, async t => {
   const page = await workspace(t, { workspace: kind });
   const skeleton = () => document.querySelector('[data-ops-list-skeleton]');
   const status = () => document.querySelector('[data-ops-list-read-status]');
@@ -3208,5 +3214,47 @@ for (const kind of ['registration', 'transfer', 'withdrawal']) test(`ops loading
   await act(async () => next.reject(new Error('synthetic outage')));
   assert.match(document.body.textContent, /목록을 불러오지 못했습니다/);
   assert.match(document.body.textContent, new RegExp(name));
+  assert.equal(skeleton(), null);
+});
+
+test('registration held same-scope pagination retains acceptance; a different status hides it until freshly accepted', async t => {
+  const page = await workspace(t, { workspace: 'registration' });
+  supportRegistrationRetryFocus();
+  const skeleton = () => document.querySelector('[data-ops-list-skeleton]');
+  const row = () => document.querySelector('[data-registration-case-row]');
+  const pager = () => document.querySelector('[aria-label="다음 페이지"]');
+  assert.ok(skeleton());
+  const first = registrationReads(page)[0];
+  await act(async () => page.finish(page.requests.indexOf(first), 20, Array.from({ length: 10 }, (_, i) => registrationPatch(i + 1, `합성 이전학생${i + 1}`))));
+  await act(async () => finishRegistrationStats(page, 20, first.args.p_filters.view, { inquiry: 20, registered: 44 }));
+  assert.ok(row());
+  assert.ok(pager());
+  const accepted = row();
+  await act(async () => pager().click());
+  const sameScope = registrationReads(page).at(-1);
+  assert.equal(sameScope.args.p_page, 2);
+  assert.equal(row(), accepted, 'true same-scope refresh retains the original mounted row');
+  assert.equal(skeleton(), null);
+  assert.ok(document.querySelector('[data-ops-list-read-status]').classList.contains('sr-only'));
+  const completed = [...document.querySelectorAll('[role="tab"]')].find(tab => tab.textContent.includes('등록 완료44'));
+  assert.ok(completed, 'accepted stats were visible before selection');
+  await act(async () => clickTab(completed));
+  const changed = registrationReads(page).at(-1);
+  assert.equal(changed.args.p_page, 1);
+  assert.equal(changed.args.p_filters.view, 'registered');
+  assert.equal(row(), null);
+  assert.equal(pager(), null);
+  assert.ok(skeleton());
+  assert.doesNotMatch(completed.textContent, /44/, 'prior stats disappear before the new scope is accepted');
+  await act(async () => changed.reject(new Error('synthetic changed-scope failure')));
+  assert.match(document.body.textContent, /목록을 불러오지 못했습니다/);
+  assert.equal(row(), null);
+  assert.equal(pager(), null);
+  await act(async () => document.querySelector('button[aria-label="목록 다시 불러오기"]').click());
+  assert.ok(skeleton());
+  const retry = registrationReads(page).at(-1);
+  await act(async () => page.finish(page.requests.indexOf(retry), 1, [completedPatch(1)]));
+  assert.ok(row(), 'fresh accepted scope makes its own actions visible');
+  assert.doesNotMatch(document.body.textContent, /합성 이전학생/);
   assert.equal(skeleton(), null);
 });

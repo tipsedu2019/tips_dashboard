@@ -8426,6 +8426,11 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     restorationKey: String(navigationRestore.key),
     onPageCommit: commitListPage,
   })
+  // The read controller retains its last accepted page for same-scope refresh.
+  // New committed filter scopes must never expose that page's row actions.
+  const registrationScopeUnaccepted = isRegistrationWorkspace && numberedServerPage
+    && (!numberedScopeReady || numberedPage.scope !== numberedPage.requestedScope)
+  const registrationListReadError = numberedScopeReady ? numberedPage.currentScopeError : null
   const commonReadDenied = operationalReadOnly && isNumberedPagePermissionError(numberedPage.error)
   useEffect(() => {
     if (!commonReadDenied) return
@@ -9303,7 +9308,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     () => numberedServerPage ? tasks : tasks.filter((task) => task.type === scopedTaskType),
     [numberedServerPage, scopedTaskType, tasks],
   )
-  const authoritativeTaskStats = recoverOperationStats && taskStatsFilterScope !== taskStatsRequestScope ? undefined : data?.stats
+  const authoritativeTaskStats = (recoverOperationStats || isRegistrationWorkspace) && taskStatsFilterScope !== taskStatsRequestScope ? undefined : data?.stats
   const operationStatsStatus = operationStatsState.scope === taskStatsRequestScope ? operationStatsState.status : "loading"
   const operationStatsUnknown = recoverOperationStats && numberedServerPage && !authoritativeTaskStats
   // Production never treats a selected page as a complete catalog/count source.
@@ -9395,17 +9400,17 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   }, [numberedPage.scope, numberedPage.page])
   const displayedRegistrationFilters = useMemo(() => {
     const current = { view: registrationView, consultationOwnerId }
-    if (!numberedServerPage || !numberedPage.scope) return current
+    if (!numberedServerPage || !numberedPage.scope || registrationScopeUnaccepted) return current
     const { filters } = JSON.parse(numberedPage.scope) as { filters: OpsTaskPageFilters }
     // Wire null means all owners; the presentation model uses undefined for all.
     return filters.taskType === "registration"
       ? { view: filters.view, consultationOwnerId: filters.consultationOwnerId ?? undefined }
       : current
-  }, [consultationOwnerId, numberedPage.scope, numberedServerPage, registrationView])
+  }, [consultationOwnerId, numberedPage.scope, numberedServerPage, registrationScopeUnaccepted, registrationView])
   const displayCompletedClassLabels = isRegistrationWorkspace && !registrationFixtureRequested
     && getRegistrationListLayoutView(displayedRegistrationFilters.view) === "completed"
   const visibleRegistrationCaseItems = useMemo(
-    () => numberedServerPage
+    () => registrationScopeUnaccepted ? [] : numberedServerPage
       ? registrationCaseItems.flatMap((item) => filterRegistrationCaseListItems(
         [item], displayedRegistrationFilters.view, "", {
           consultationOwnerId: displayedRegistrationFilters.consultationOwnerId,
@@ -9418,7 +9423,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
         deferredQuery,
         { consultationOwnerId },
       ),
-    [consultationOwnerId, numberedPage.scope, numberedServerPage, deferredQuery, displayedRegistrationFilters, registrationCaseItems, registrationView],
+    [consultationOwnerId, numberedPage.scope, numberedServerPage, deferredQuery, displayedRegistrationFilters, registrationCaseItems, registrationScopeUnaccepted, registrationView],
   )
   const registrationConsultationScopeCounts = useMemo(() => hasAuthoritativeTaskStats ? ({
     mine: authoritativeTaskStats?.metrics.consultationMine || 0,
@@ -9601,7 +9606,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   const displayedRegistrationCaseItems = completeFixtureRegistrationPage?.rows || visibleRegistrationCaseItems
   // Counts and rows are separate reads. Only compare accepted matching scopes;
   // a legitimate empty owner/search scope must not inherit another tab's count.
-  const registrationListCountMismatch = isRegistrationWorkspace && numberedServerPage
+  const registrationListCountMismatch = isRegistrationWorkspace && numberedServerPage && !registrationScopeUnaccepted
     && !numberedPage.loading && !numberedPage.error && numberedPage.scope !== null
     && displayedRegistrationCaseItems.length === 0
     && (Number(numberedPage.totalCount) > 0 || (
@@ -9611,7 +9616,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     ))
   const hideUnconfirmedRegistrationEmpty = isRegistrationWorkspace && registrationMode === "list"
     && numberedServerPage && displayedRegistrationCaseItems.length === 0
-    && (numberedPage.loading || Boolean(numberedPage.error) || registrationListCountMismatch)
+    && (registrationScopeUnaccepted || numberedPage.loading || Boolean(registrationListReadError) || registrationListCountMismatch)
   const fixtureNumberedPage = isRegistrationWorkspace ? completeFixtureRegistrationPage : completeFixtureTaskPage
   const listNumberedPage = fixtureNumberedPage || (staleOperationQueue ? { ...numberedPage, totalCount: null } : numberedPage)
 
@@ -12757,7 +12762,9 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   const isRegistrationList = isRegistrationWorkspace && registrationMode === "list"
   const usesStableListLoading = isRegistrationList || isWithdrawalWorkspace || isTransferWorkspace
   const listReadPending = usesStableListLoading && (loading || numberedPage.loading)
-  const showRegistrationListSkeleton = isRegistrationList && listReadPending && displayedRegistrationCaseItems.length === 0
+  const registrationListReadPending = isRegistrationList
+    && (registrationScopeUnaccepted ? !registrationListReadError : listReadPending)
+  const showRegistrationListSkeleton = registrationListReadPending && displayedRegistrationCaseItems.length === 0
   const workspaceSearchControl = isWordRetestWorkspace || isRegistrationList ? (
     <DataTableSearchField ref={taskSearchInputRef} value={query} onValueChange={setQuery}
       label={`${workspaceLabel} 검색`} clearLabel="검색 지우기" placeholder={WORKSPACE_SEARCH_PLACEHOLDERS[workspace]} />
@@ -12874,13 +12881,13 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       </DataTableFilters>
     </DataTableFilterPanel>
   ) : null
-  const listReadFeedback = numberedPage.error ? (
+  const listReadFeedback = (isRegistrationList ? registrationListReadError : numberedPage.error) ? (
     <DataTableReadFeedback label="목록 조회 실패"
-      message={`목록을 불러오지 못했습니다.${numberedPage.totalCount !== null ? ` 이전 조회 결과: ${acceptedCriteriaLabel}` : ""}`}
+      message={`목록을 불러오지 못했습니다.${numberedPage.totalCount !== null && !(isRegistrationList && registrationScopeUnaccepted) ? ` 이전 조회 결과: ${acceptedCriteriaLabel}` : ""}`}
       retryLabel="목록 다시 불러오기" returnFocusRef={taskSearchInputRef} onRetry={() => numberedPage.retry()} />
   ) : isRegistrationList ? (
     <span role="status" className="sr-only" data-ops-list-read-status="">
-      {listReadPending ? numberedPage.totalCount !== null ? `목록 갱신 중 · 이전 조회 결과: ${acceptedCriteriaLabel}` : "목록을 불러오고 있습니다." : ""}
+      {registrationListReadPending ? numberedPage.totalCount !== null && !registrationScopeUnaccepted ? `목록 갱신 중 · 이전 조회 결과: ${acceptedCriteriaLabel}` : "목록을 불러오고 있습니다." : ""}
     </span>
   ) : !usesStableListLoading && numberedPage.loading && numberedPage.totalCount !== null ? (
     <span role="status" className="min-w-0 truncate text-xs text-muted-foreground" title={`이전 조회 결과: ${acceptedCriteriaLabel}`}>
@@ -13454,7 +13461,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
             completionBlockersByTaskId={visibleCompletionBlockersByTaskId}
           />
         )}
-        {!(isRegistrationWorkspace && registrationMode === "calendar") ? (
+        {!(isRegistrationWorkspace && registrationMode === "calendar") && !(isRegistrationList && registrationScopeUnaccepted) ? (
           <div className={isRegistrationList ? cn(DATA_TABLE_PAGER_CLASS_NAME, "sm:flex-col sm:items-stretch") : "grid gap-2 border-t pt-3"}>
 
             <DataTablePagination
