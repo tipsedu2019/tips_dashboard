@@ -12,7 +12,6 @@ import {
 export type RegistrationApplicationShellProps = {
   rootRef?: RefObject<HTMLDivElement | null>
   mode: "create" | "detail"
-  inlineSection?: RegistrationApplicationUiSectionKey
   studentName: string
   closeAction: ReactNode
   historyAction?: ReactNode
@@ -141,22 +140,10 @@ export function RegistrationApplicationShell(props: RegistrationApplicationShell
   const defaultShellRef = useRef<HTMLDivElement>(null)
   const shellRef = props.rootRef ?? defaultShellRef
   const headerRef = useRef<HTMLElement>(null)
-  const inlineSection = props.inlineSection
-  useEffect(() => {
-    if (!inlineSection || !shellRef.current) return
-    const frame = window.requestAnimationFrame(() => {
-      const shell = shellRef.current
-      const heading = shell?.querySelector<HTMLElement>(`[data-registration-application-section="${inlineSection}"] [data-registration-section-heading]`)
-      const active = document.activeElement
-      if (active !== document.body && !active?.matches('[aria-controls^="registration-inline-"]')) return
-      heading?.focus()
-    })
-    return () => window.cancelAnimationFrame(frame)
-  }, [inlineSection, shellRef])
   useEffect(() => {
     const header = headerRef.current
     const shell = shellRef.current
-    if (!header || !shell || inlineSection) return
+    if (!header || !shell) return
     const updateMargin = () => {
       // A mobile keyboard can leave less room than the sticky header needs.
       const compactViewport = (window.visualViewport?.height ?? window.innerHeight) < 600
@@ -173,19 +160,14 @@ export function RegistrationApplicationShell(props: RegistrationApplicationShell
       window.visualViewport?.removeEventListener("resize", updateMargin)
       window.removeEventListener("resize", updateMargin)
     }
-  }, [inlineSection, shellRef])
+  }, [shellRef])
   const sections = props.mode === "create"
     ? CREATE_UI_SECTION_ORDER
     : APPLICATION_UI_SECTION_ORDER.filter((section) => section !== "observation" || props.observation !== undefined)
 
-  const shownSections = inlineSection && sections.some((section) => section === inlineSection)
-    ? [inlineSection, ...sections.filter((section) => section !== inlineSection)] : sections
-
   return (
-    <div ref={shellRef} data-registration-application-mode={props.mode} data-registration-inline-stage={inlineSection} className="group/registration-shell min-w-0 [&_select:disabled]:border-muted-foreground/20 [&_select:disabled]:bg-muted [&_select:disabled]:text-muted-foreground [&_select:disabled]:opacity-100">
-      <header ref={headerRef} className={inlineSection
-        ? "border-b border-border/80 pb-3"
-        : "sticky -top-6 z-20 group-data-[registration-compact-viewport=true]/registration-shell:static -mx-6 -mt-6 border-b border-border/80 bg-background/95 backdrop-blur-sm dark:bg-card/95 px-6 pb-3 pt-4"}>
+    <div ref={shellRef} data-registration-application-mode={props.mode} className="group/registration-shell min-w-0 [&_select:disabled]:border-muted-foreground/20 [&_select:disabled]:bg-muted [&_select:disabled]:text-muted-foreground [&_select:disabled]:opacity-100">
+      <header ref={headerRef} className="sticky -top-6 z-20 group-data-[registration-compact-viewport=true]/registration-shell:static -mx-6 -mt-6 border-b border-border/80 bg-background/95 backdrop-blur-sm dark:bg-card/95 px-6 pb-3 pt-4">
         <div className="flex min-w-0 items-center justify-between gap-3">
           <h2 className="min-w-0 break-words text-lg font-semibold tracking-tight [overflow-wrap:anywhere]">{props.studentName}</h2>
           <div className="flex items-center justify-end gap-1.5">
@@ -198,7 +180,7 @@ export function RegistrationApplicationShell(props: RegistrationApplicationShell
       </header>
 
       <div className="pb-4">
-        {shownSections.map((section) => {
+        {sections.map((section) => {
           const contentKey = SECTION_CONTENT_KEY[section]
           const sectionState = section === "waiting"
             ? props.waitingState || props.sectionStates.placement

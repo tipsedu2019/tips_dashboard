@@ -1515,7 +1515,7 @@ test("case list renders application-scoped desktop and mobile rows", async () =>
   assert.match(source, /visitPlace/);
   assert.match(source, /phoneReadyAt/);
   assert.match(source, /className="grid w-full min-w-0 gap-2 overflow-hidden p-2 lg:block lg:p-0"/);
-  assert.match(source, /data-registration-inline-editor/);
+  assert.doesNotMatch(source, /data-registration-inline-editor|행 편집/);
   assert.match(source, /className=\{embedded \? "min-w-0" : DATA_TABLE_LAYOUT_CLASS_NAME\}/);
   assert.doesNotMatch(source, /md:hidden|md:block/);
   assert.match(source, /const targetTrack = item\.viewKey === "observation"[\s\S]*?item\.matchingTracks\.find\(\(track\) => track\.observationSummaryVisible\)[\s\S]*?: item\.representativeTrack/);
@@ -1718,9 +1718,7 @@ test("workspace derives tab counts from application cases before filtering the s
     /filterRegistrationCaseListItems\(\s*registrationCaseItems,\s*registrationView,\s*deferredQuery,\s*\{ consultationOwnerId \},\s*\)/,
   );
   assert.match(source, /<RegistrationCaseList/);
-  assert.match(source, /items=\{inlineRegistrationRows\}/);
-  assert.match(source, /const inlineRegistrationPinned = inlineRegistrationActive && inlineRegistrationItem\s*&& !displayedRegistrationCaseItems.some/);
-  assert.match(source, /\? \[inlineRegistrationItem, \.\.\.displayedRegistrationCaseItems\]\s*: displayedRegistrationCaseItems/);
+  assert.match(source, /items=\{displayedRegistrationCaseItems\}/);
   assert.match(source, /viewerId=\{registrationViewerId\}/);
   assert.match(source, /viewerRole=\{registrationViewerRole\}/);
   assert.doesNotMatch(source, /\bregistrationPipeline\b/);
@@ -1732,7 +1730,7 @@ test("workspace derives tab counts from application cases before filtering the s
   assert.match(source, /emptyLabel=\{registrationEmptyLabel\}/);
   assert.match(
     source,
-    /loading && !inlineRegistrationActive && !isWithdrawalWorkspace && !isTransferWorkspace \? \(\s*isRegistrationWorkspace \? \([\s\S]*?등록 업무를 불러오는 중입니다\./,
+    /loading && !isWithdrawalWorkspace && !isTransferWorkspace \? \(\s*isRegistrationWorkspace \? \([\s\S]*?등록 업무를 불러오는 중입니다\./,
   );
 });
 

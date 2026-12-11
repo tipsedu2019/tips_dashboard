@@ -2,7 +2,7 @@
 
 import { REGISTRATION_WAITING_LABELS } from "./registration-workflow-status.js"
 
-import { createContext, Fragment, memo, useContext, useMemo, type CSSProperties, type KeyboardEvent, type ReactNode } from "react"
+import { createContext, memo, useContext, useMemo, type CSSProperties, type KeyboardEvent, type ReactNode } from "react"
 
 import { DATA_TABLE_LAYOUT_CLASS_NAME } from "@/components/data-table/data-table-surface"
 
@@ -49,10 +49,6 @@ export type RegistrationCaseListProps = {
   canDelete: (item: RegistrationCaseListViewItem) => boolean
   onDelete: (item: RegistrationCaseListViewItem) => void
   onPreload?: () => void
-  inlineItemId?: string
-  inlineTrackId?: string | null
-  inlineEditor?: ReactNode
-  onOpenInline?: (item: RegistrationCaseListViewItem, trackId: string | null, trigger: HTMLElement) => void
 }
 
 const REGISTRATION_CASE_VIEW_COLUMNS = {
@@ -534,10 +530,6 @@ export function RegistrationCaseList({
   canDelete: canDeleteTrackedCase,
   onDelete,
   onPreload,
-  inlineItemId,
-  inlineTrackId,
-  inlineEditor,
-  onOpenInline,
 }: RegistrationCaseListProps) {
   const classLabelById = useMemo(
     () => new Map(classes.map((classItem) => [classItem.id, classItem.label])),
@@ -553,8 +545,7 @@ export function RegistrationCaseList({
   const columns = REGISTRATION_CASE_VIEW_COLUMNS[listLayout]
   const canDelete = (item: RegistrationCaseListViewItem) => item.matchingTracks.length > 0 && canDeleteTrackedCase(item)
   const showActionColumn = items.some(canDelete)
-  const showInlineColumn = Boolean(onOpenInline)
-  const gridTemplateColumns = `${REGISTRATION_CASE_VIEW_COLUMN_TEMPLATES[listLayout]}${showActionColumn ? " minmax(4.75rem, auto)" : ""}${showInlineColumn ? " minmax(5rem, auto)" : ""}`
+  const gridTemplateColumns = `${REGISTRATION_CASE_VIEW_COLUMN_TEMPLATES[listLayout]}${showActionColumn ? " minmax(4.75rem, auto)" : ""}`
   const canOpenItem = (item: RegistrationCaseListViewItem) => !disabled
     && canOpenRegistrationCaseListItem(item)
     && (!item.parentOnlyInquiry || Boolean(onOpenCase))
@@ -610,20 +601,17 @@ export function RegistrationCaseList({
             <div className="hidden min-h-[var(--table-header-height)] min-w-0 items-center gap-x-3 border-b border-border/80 bg-muted/85 px-[var(--table-cell-padding-inline)] text-xs font-semibold tracking-[0.005em] text-muted-foreground lg:grid" style={{ gridTemplateColumns }} role="row">
               {columns.map((column) => <div key={column} className="py-2" role="columnheader">{column}</div>)}
               {showActionColumn ? <div className="py-2 text-right" role="columnheader">관리</div> : null}
-              {showInlineColumn ? <div className="py-2 text-right" role="columnheader">행 편집</div> : null}
             </div>
             {items.map((item) => {
               const entryAvailable = canOpenItem(item)
-              const isExpanded = inlineItemId === item.taskId && Boolean(inlineEditor)
-              const editTargets = item.parentOnlyInquiry ? [null] : item.matchingTracks.filter((track) => !track.track.legacy)
               const trackRows = TRACK_ALIGNED_VIEWS.has(getRegistrationListLayoutView(item.viewKey))
-              const editorId = `registration-inline-${item.taskId}`
               const layout = {
                 "--registration-columns": gridTemplateColumns,
                 "--registration-rows": trackRows ? `repeat(${Math.max(1, item.matchingTracks.length)}, minmax(2rem, auto))` : "auto",
               } as CSSProperties
-              return <Fragment key={item.taskId}>
+              return (
                 <div
+                  key={item.taskId}
                   data-registration-case-row=""
                   tabIndex={entryAvailable ? 0 : undefined}
                   className={`grid min-w-0 grid-cols-1 gap-2.5 rounded-[var(--radius-surface)] border border-border/80 bg-background p-3.5 text-sm outline-none transition-colors lg:min-h-[var(--table-row-height)] lg:grid-cols-[var(--registration-columns)] lg:grid-rows-[var(--registration-rows)] lg:items-stretch lg:gap-x-3 lg:gap-y-1 lg:rounded-none lg:border-x-0 lg:border-t-0 lg:border-b-border/65 lg:px-[var(--table-cell-padding-inline)] lg:py-2.5 lg:last:border-b-0 ${entryAvailable ? "cursor-pointer hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50" : ""}`}
@@ -636,34 +624,8 @@ export function RegistrationCaseList({
                   onFocus={entryAvailable && onPreload ? onPreload : undefined}
                 >
                   <RegistrationCaseListRow item={item} viewerId={viewerId} viewerRole={viewerRole} disabled={disabled} classes={classes} textbooks={textbooks} classLabelById={classLabelById} textbookLabelById={textbookLabelById} onOpen={onOpen} onEdit={onEdit} onStatusChange={onStatusChange} canDelete={canDelete} onDelete={onDelete} cellRole="cell" showActionColumn={showActionColumn} />
-                  {showInlineColumn ? <div role="cell" className="flex flex-wrap items-start justify-start gap-1 lg:flex-col lg:items-end" onClick={(event) => event.stopPropagation()}>
-                    {editTargets.map((track) => {
-                      const trackId = track?.trackId ?? null
-                      const expanded = isExpanded && (item.parentOnlyInquiry || inlineTrackId === trackId)
-                      const subject = track ? `${track.subject} ` : ""
-                      const canEdit = track
-                        ? getRegistrationSummaryActionPermissions({ viewerId, viewerRole, track: track.track }).canManage
-                        : viewerRole === "admin" || viewerRole === "staff"
-                      return <Button key={trackId ?? "parent"} type="button" variant={expanded ? "secondary" : "outline"} size="sm"
-                        className="min-h-11 whitespace-nowrap lg:min-h-8" aria-expanded={expanded} aria-controls={expanded ? editorId : undefined}
-                        aria-label={`${item.studentName} ${subject}${expanded ? "행 접기" : canEdit ? "행에서 보기 · 입력" : "행에서 보기"}`}
-                        disabled={!entryAvailable}
-                        onClick={(event) => onOpenInline?.(item, trackId, event.currentTarget)}
-                      >
-                        {editTargets.length > 1 ? subject : ""}{expanded ? "접기" : canEdit ? "행 편집" : "행 보기"}
-                      </Button>
-                    })}
-                  </div> : null}
                 </div>
-                {isExpanded ? (
-                  <div role="row" className="min-w-0">
-                    <div role="cell" aria-colspan={columns.length + Number(showActionColumn) + Number(showInlineColumn)} id={editorId}
-                      data-registration-inline-editor="" className="min-w-0 rounded-[var(--radius-surface)] border border-primary/25 bg-card p-3 lg:rounded-none lg:border-x-0 sm:p-4">
-                      {inlineEditor}
-                    </div>
-                  </div>
-                ) : null}
-              </Fragment>
+              )
             })}
           </div>
         </div>

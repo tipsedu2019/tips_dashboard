@@ -183,22 +183,10 @@
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--timetable-block-accent) 24%, transparent);
   border-radius: var(--radius-surface);
-  padding: 10px 10px 10px 14px;
+  padding: 10px;
   text-align: left;
   line-height: 1.4;
   transition: border-color var(--motion-duration-control) var(--motion-easing-control), filter var(--motion-duration-control) var(--motion-easing-control);
-}
-
-.scope :global(.timetable-block::before) {
-  content: '';
-  position: absolute;
-  top: 9px;
-  bottom: 9px;
-  left: 5px;
-  width: 2px;
-  border-radius: var(--radius-control);
-  background: var(--timetable-block-accent);
-  pointer-events: none;
 }
 
 .scope :global(.timetable-block:hover) {
@@ -208,13 +196,7 @@
 
 .scope :global(.timetable-block.is-compact) {
   gap: 4px;
-  padding: 8px 7px 8px 12px;
-}
-
-.scope :global(.timetable-block.is-compact::before) {
-  top: 8px;
-  bottom: 8px;
-  left: 4px;
+  padding: 8px 7px;
 }
 
 .scope :global(.block-name) {

@@ -508,6 +508,7 @@ export function AcademicCurriculumWorkspace() {
     },
     {
       id: "classroom",
+      secondary: true,
       label: "강의실",
       value: classroom || "all",
       allowEmpty: true,
@@ -564,7 +565,6 @@ export function AcademicCurriculumWorkspace() {
       <section className={DATA_TABLE_LAYOUT_CLASS_NAME} aria-label="반별 수업계획">
         <ClassFilterPanel
           selects={filterSelects}
-          className={DATA_TABLE_TOOLBAR_CLASS_NAME}
           searchValue={search}
           searchPlaceholder="수업 검색"
           onSearchChange={searchInput.onChange}

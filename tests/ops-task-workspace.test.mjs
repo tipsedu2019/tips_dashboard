@@ -1416,7 +1416,7 @@ test("registration tabs render compact application rows without the retired pare
 
   assertIncludesAll(workspaceSource, [
     "key={registrationView}",
-    "items={inlineRegistrationRows}",
+    "items={displayedRegistrationCaseItems}",
     "viewerRole={registrationViewerRole}",
   ]);
   assertIncludesAll(tableSource, [
@@ -1451,7 +1451,7 @@ test("registration rows expose process-specific columns and safe deletion", asyn
   ]);
   assertIncludesAll(workspaceSource, [
     "canDelete={(item) => canDeleteTask(item.task)}",
-    "onDelete={(item) => guardInlineRegistrationNavigation(() => requestRemoveTask(item.task))}",
+    "onDelete={(item) => requestRemoveTask(item.task)}",
   ]);
 });
 
@@ -1540,9 +1540,9 @@ test("registration alone uses the application list while neighboring operation t
   assert.match(workspaceSource, /isRegistrationWorkspace \? \([\s\S]*?<RegistrationCaseList/);
   assert.match(workspaceSource, /isWithdrawalWorkspace \? \([\s\S]*?<WithdrawalDataTable/);
   assert.match(workspaceSource, /isTransferWorkspace \? \([\s\S]*?<TransferDataTable/);
-  assert.match(workspaceSource, /onOpen=\{\(taskId, trackId\) => guardInlineRegistrationNavigation\(\(\) => void openRegistrationTrack\(taskId, trackId\)\)\}/);
-  assert.match(workspaceSource, /onEdit=\{\(taskId, trackId\) => guardInlineRegistrationNavigation\(\(\) => void editRegistrationTrack\(taskId, trackId\)\)\}/);
-  assert.match(workspaceSource, /onStatusChange=\{\(track, workflowStatus\) => guardInlineRegistrationNavigation\(\(\) => void handleRegistrationWorkflowStatusChange\(track, workflowStatus\)\)\}/);
+  assert.match(workspaceSource, /onOpen=\{\(taskId, trackId\) => void openRegistrationTrack\(taskId, trackId\)\}/);
+  assert.match(workspaceSource, /onEdit=\{\(taskId, trackId\) => void editRegistrationTrack\(taskId, trackId\)\}/);
+  assert.match(workspaceSource, /onStatusChange=\{\(track, workflowStatus\) => void handleRegistrationWorkflowStatusChange\(track, workflowStatus\)\}/);
   assert.doesNotMatch(workspaceSource, /handleRegistrationTrackAction|RegistrationCaseListAction/);
 });
 
@@ -2453,7 +2453,7 @@ test("withdrawal workspace follows request processing and completed queues", asy
     "withdrawalView",
     "syncWithdrawalView",
     "getWithdrawalViewTasks",
-    "withdrawalCounts",
+    "operationViewCounts",
     "WithdrawalDataTable",
     "WithdrawalPeriodFilterBar",
     "WithdrawalFilterSelect",
@@ -2556,7 +2556,7 @@ test("withdrawal workspace follows request processing and completed queues", asy
   );
   assert.match(withdrawalDataTableSource, /getWithdrawalMobileNextActionLabel/);
   assert.match(source, /labelPrefix = "퇴원"/);
-  assert.match(source, /aria-label=\{`\$\{labelPrefix\} 기간 필터`\}/);
+  assert.match(source, /aria-label=\{enabled \? `\$\{labelPrefix\} 기간 필터` : undefined\}/);
   assertIncludesAll(withdrawalPeriodFilterSource, [
     "<DatePickerControl",
     'placeholder="시작일"',
@@ -3000,7 +3000,7 @@ test("transfer workspace inherits withdrawal layout while preserving transfer fi
     "TRANSFER_TABLE_COLUMN_WIDTHS",
     "TRANSFER_TABLE_COLUMN_MIN_WIDTHS",
     "isTransferWorkspace",
-    "transferCounts",
+    "operationViewCounts",
     "TransferDataTable",
     "TransferScheduleCalendarField",
     "TransferOperationsChecklistChips",

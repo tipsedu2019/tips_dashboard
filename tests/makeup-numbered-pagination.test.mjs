@@ -353,7 +353,7 @@ test('fresh teacher create honors effective-year director rotation and preserves
 
 test('presets use browser-local day across UTC and month boundaries and preserve custom open bounds', async (t) => {
   const oldTimezone = process.env.TZ; process.env.TZ = 'Asia/Seoul'; t.after(() => { if (oldTimezone === undefined) delete process.env.TZ; else process.env.TZ = oldTimezone; });
-  const p = await setup(t, { clock: '2026-08-31T16:30:00Z', search: '?view=approvalPending&page=11' });
+  const p = await setup(t, { clock: '2026-08-31T16:30:00Z', search: '?view=closed&page=11' });
   await act(async () => p.finish(p.numbered()[0]));
   assert.equal(button('오늘 휴보강 보기'), undefined);
   assert.deepEqual(periodBounds(p.numbered()[0]), ['2026-08-31','2026-09-06']);
@@ -392,7 +392,7 @@ for (const boundary of [
   { name: 'month', label: '이번달', before: '2026-09-30T14:59:00Z', after: '2026-09-30T15:01:00Z', old: ['2026-09-01', '2026-09-30'], next: ['2026-10-01', '2026-10-31'] },
 ]) test(`makeup explicit period selection advances across ${boundary.name} without remount`, async t => {
   isolatePeriodClock(t, boundary.timezone);
-  const initial = { clock: boundary.before, search: '?view=approvalPending&page=11' };
+  const initial = { clock: boundary.before, search: '?view=closed&page=11' };
   const p = await setup(t, initial);
   await act(async () => p.finish(p.numbered()[0]));
   const preset = button(`${boundary.label} 휴보강 보기`);
@@ -422,7 +422,7 @@ for (const custom of [
   { dateFrom: '', dateTo: '2026-09-15' },
 ]) test(`makeup explicit period choice preserves custom ${custom.dateFrom ? 'start' : 'end'} bound across midnight`, async t => {
   isolatePeriodClock(t);
-  const initial = { clock: '2026-08-31T14:59:00Z', search: '?view=approvalPending&makeupFilters=' + encodeURIComponent(JSON.stringify({ ...filters, period: 'custom', ...custom })) };
+  const initial = { clock: '2026-08-31T14:59:00Z', search: '?view=closed&makeupFilters=' + encodeURIComponent(JSON.stringify({ ...filters, period: 'custom', ...custom })) };
   const p = await setup(t, initial);
   await act(async () => p.finish(p.numbered()[0]));
   const requestCount = p.numbered().length;
@@ -445,7 +445,7 @@ for (const custom of [
 
 test('makeup saved period retry and Back retain explicit dates after the clock advances', async t => {
   isolatePeriodClock(t);
-  const initial = { clock: '2026-08-31T14:59:00Z', search: '?view=approvalPending&makeupFilters=' + encodeURIComponent(JSON.stringify({ ...filters, period: 'today', dateFrom: '2026-08-31', dateTo: '2026-08-31' })) };
+  const initial = { clock: '2026-08-31T14:59:00Z', search: '?view=closed&makeupFilters=' + encodeURIComponent(JSON.stringify({ ...filters, period: 'today', dateFrom: '2026-08-31', dateTo: '2026-08-31' })) };
   const p = await setup(t, initial);
   assert.equal(button('오늘 휴보강 보기'), undefined);
   const old = p.numbered()[0];
@@ -628,11 +628,11 @@ test('late collision catalogs cannot overwrite fresh normalized form sessions', 
 });
 
 test('Back restores retained custom input independently of effective preset bounds and removes obsolete detail',async(t)=>{
-  const p=await setup(t,{search:'?view=approvalPending&requestId='+id(999)});
+  const p=await setup(t,{search:'?view=closed&requestId='+id(999)});
   await act(async()=>p.finish(p.numbered()[0]));
   await act(async()=>p.requests.find(r=>r.name==='get_makeup_detail_v1').resolve({data:row(999,{className:'OLD DETAIL'}),error:null}));
   const custom={dateFrom:'2026-07-15',dateTo:''};
-  await act(async()=>{window.history.replaceState(null,'','?view=approvalPending&makeupFilters='+encodeURIComponent(JSON.stringify({...filters,period:'today',dateFrom:'2026-08-31',dateTo:'2026-08-31'}))+'&makeupCustomDates='+encodeURIComponent(JSON.stringify(custom)));window.dispatchEvent(new window.PopStateEvent('popstate'));});
+  await act(async()=>{window.history.replaceState(null,'','?view=closed&makeupFilters='+encodeURIComponent(JSON.stringify({...filters,period:'today',dateFrom:'2026-08-31',dateTo:'2026-08-31'}))+'&makeupCustomDates='+encodeURIComponent(JSON.stringify(custom)));window.dispatchEvent(new window.PopStateEvent('popstate'));});
   assert.doesNotMatch(document.body.textContent,/OLD DETAIL/);
   await act(async()=>p.finish(p.numbered().at(-1)));
   await act(async()=>button('직접 입력 휴보강 보기').click());
@@ -857,9 +857,9 @@ test('sorting after a failed search preserves the requested search scope and val
 });
 
 
-test('fresh makeup reads only the browser-local week, and custom dates do not move filter controls', async t => {
+test('fresh makeup history reads only the browser-local week, and custom dates do not move filter controls', async t => {
   isolatePeriodClock(t);
-  const p = await setup(t, { clock: '2026-08-31T16:30:00Z' });
+  const p = await setup(t, { clock: '2026-08-31T16:30:00Z', search: '?view=closed' });
   const first = p.numbered()[0];
   assert.equal(first.args.p_page, 1);
   assert.equal(first.args.p_filters.period, 'week');
@@ -908,7 +908,7 @@ test('makeup search scope contains only real columns without an all sentinel',as
 });
 
 test('makeup failed filters identify the accepted search and dates beside retained rows', async t => {
-  const p = await setup(t, {search:`?view=approvalPending&makeupFilters=${encodeURIComponent(JSON.stringify({filterColumn:'reason',search:'기존사유',period:'custom',dateFrom:'2026-09-01',dateTo:'2026-09-10'}))}`});
+  const p = await setup(t, {search:`?view=closed&makeupFilters=${encodeURIComponent(JSON.stringify({filterColumn:'reason',search:'기존사유',period:'custom',dateFrom:'2026-09-01',dateTo:'2026-09-10'}))}`});
   await act(async () => p.finish(p.numbered()[0], 1, {rows:[row(1)]}));
   await act(async () => p.observed.changeFilters({search:'새사유'}));
   await act(async () => p.numbered().at(-1).reject(new Error('Synthetic unavailable')));
@@ -934,4 +934,35 @@ for (const owns of [true, false]) test(`displayed viewer assignment cannot grant
   assert.equal(Boolean(button('승인')), false);
   assert.equal(Boolean(button('휴보강 신청')), true, 'unchanged pre-existing viewer create entry');
   assert.equal(p.requests.some(r => /create_makeup|transition_makeup|approve_makeup/.test(r.name || '')), false);
+});
+
+test('active makeup queues ignore legacy date ranges and preserve the chosen history range across tabs', async t => {
+  isolatePeriodClock(t);
+  const legacy = { ...filters, view:'approvalPending', period:'custom', dateFrom:'2026-07-01', dateTo:'2026-07-10' };
+  const p = await setup(t, { clock:'2026-08-31T16:30:00Z', search:'?view=approvalPending&page=3&makeupFilters='+encodeURIComponent(JSON.stringify(legacy)) });
+  const first = p.numbered()[0];
+  assert.equal(first.args.p_page, 1, 'legacy narrow page number is not reused in the widened queue');
+  assert.equal(first.args.p_filters.period, 'all');
+  assert.deepEqual(periodBounds(first), ['', '']);
+  await act(async () => p.finish(first, 1, { rows:[row(1,{ className:'합성 오래된 진행 업무' })] }));
+  assert.equal(button('이번주 휴보강 보기'), undefined);
+  assert.match(document.body.textContent, /합성 오래된 진행 업무/);
+  await act(async () => clickTab(tab('승인/반려')));
+  let next = p.numbered().at(-1);
+  assert.equal(next.args.p_filters.period, 'week');
+  assert.deepEqual(periodBounds(next), ['2026-08-31','2026-09-06']);
+  await act(async () => p.finish(next, 1));
+  await act(async () => button('이번달 휴보강 보기').click());
+  await act(async () => p.finish(p.numbered().at(-1), 1));
+  await act(async () => clickTab(tab('결재대기')));
+  next = p.numbered().at(-1);
+  assert.equal(next.args.p_filters.period, 'all');
+  assert.deepEqual(periodBounds(next), ['', '']);
+  assert.equal(button('이번주 휴보강 보기'), undefined);
+  await act(async () => p.finish(next, 1));
+  await act(async () => clickTab(tab('승인/반려')));
+  next = p.numbered().at(-1);
+  assert.equal(next.args.p_filters.period, 'month');
+  assert.deepEqual(periodBounds(next), ['2026-09-01','2026-09-30']);
+  assertPeriodReadsOnly(p);
 });

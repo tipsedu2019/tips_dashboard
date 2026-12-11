@@ -288,3 +288,11 @@ test("operational panels share one reversible empty row without hiding another p
   assert.deepEqual(geometry(), savedGeometry);
   assert.equal(h.requests.length, 1, "view toggle must not fetch or mutate data");
 });
+
+test("timetable blocks keep their border and focus ring without an inset stripe", async () => {
+  const skin = await readFile(new URL("../src/features/academic/timetable-grid-skin.module.css", import.meta.url), "utf8");
+  assert.doesNotMatch(skin, /\.timetable-block[^\n]*::before/);
+  assert.match(skin, /\.timetable-block\)\s*\{[^}]*border: 1px solid color-mix\([^}]*padding: 10px;/s);
+  assert.match(skin, /\.timetable-block\.is-compact\)\s*\{[^}]*padding: 8px 7px;/s);
+  assert.match(skin, /\.timetable-block:focus-visible\)\s*\{[^}]*outline: 2px solid var\(--ring\);/s);
+});

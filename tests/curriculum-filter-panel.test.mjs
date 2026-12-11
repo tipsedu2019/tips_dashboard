@@ -231,10 +231,12 @@ test("curriculum work queue restores scroll position after opening class detail"
   assert.match(source, /rememberCurriculumScrollPosition\(\)/);
 });
 
-test("shared class filter panel exposes all conditions and reset directly", async () => {
+test("shared class filter panel gives common conditions priority and keeps all conditions reachable", async () => {
   const source = await readFile(new URL("src/features/management/class-filter-panel.tsx", root), "utf8");
   assert.match(source, /<DataTableFilters/);
-  assert.match(source, /selects\.map\(renderSelectField\)/);
+  assert.match(source, /selects\.filter\(\(select\) => !select.secondary\)\.map\(renderSelectField\)/);
+  assert.match(source, /secondarySelects\.map\(renderSelectField\)/);
+  assert.match(source, /<DataTableWorkspaceToolbar/);
   assert.match(source, /<DataTableSearchField[\s\S]*?label=\{searchPlaceholder\}/);
   assert.match(source, /onClick=\{onReset\}/);
   assert.doesNotMatch(source, /Popover|menuSelects|quickSelects|filterCount|ClassFilterPanelChip/);

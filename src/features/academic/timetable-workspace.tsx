@@ -19,7 +19,6 @@ import {
   School,
   User,
   type LucideIcon,
-  RotateCcw,
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import { invalidatePublicClassesCacheAfterMutation } from '@/lib/public-classes-cache-invalidation.js';
@@ -38,6 +37,12 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DataTableFilterPanel } from "@/components/data-table/data-table-filter-panel";
+import {
+  DATA_TABLE_FILTER_FIELD_CLASS_NAME,
+  DATA_TABLE_LAYOUT_CLASS_NAME,
+  DataTableFilters,
+  DataTableToolbar,
+} from "@/components/data-table/data-table-surface";
 import {
   WorkspaceTabs,
   WorkspaceTabsList,
@@ -517,7 +522,7 @@ function OperationalTimetableWorkspace({view, setView, refreshRef}: {refreshRef:
     <WorkspaceTabs
       value={view}
       onValueChange={(value) => setView(value as TimetableView)}
-      className={`${styles.scope} flex flex-col gap-4 px-4 pb-6 sm:px-5 lg:px-6`}
+      className={`${styles.scope} flex flex-col gap-3 px-4 pb-6 sm:px-5 lg:px-6`}
     >
       {error ? (
         <Alert variant="destructive">
@@ -543,8 +548,8 @@ function OperationalTimetableWorkspace({view, setView, refreshRef}: {refreshRef:
         </Alert>
       ) : null}
 
-      <div className="overflow-hidden rounded-[var(--radius-surface)] border border-border/80 bg-card shadow-[var(--shadow-surface)]">
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-b border-border/70 p-3 sm:px-4">
+      <div className={DATA_TABLE_LAYOUT_CLASS_NAME}>
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 p-3 sm:px-4">
           <WorkspaceTabsList
             aria-label="시간표 보기"
             className="grid grid-cols-2 md:flex md:w-auto"
@@ -598,8 +603,8 @@ function OperationalTimetableWorkspace({view, setView, refreshRef}: {refreshRef:
             </div>
           </div>
         </div>
-        <div className="p-3 sm:px-4">
-          <DataTableFilterPanel
+        <DataTableToolbar className="border-b-0" aria-label="시간표 조회 도구">
+          <DataTableFilterPanel stableHeight
             label="시간표 조건"
             activeFilters={[
               { label: "수업 상태", value: status },
@@ -620,11 +625,8 @@ function OperationalTimetableWorkspace({view, setView, refreshRef}: {refreshRef:
               axisSelectedTargets.length > 0
             }
           >
-            <div
-              data-slot="data-table-filters"
-              className="grid grid-cols-1 items-end gap-3 md:grid-cols-[9rem_9rem_minmax(10rem,18rem)_auto]"
-            >
-              <div className="grid gap-1.5">
+            <DataTableFilters aria-label="시간표 검색 조건">
+              <div className={DATA_TABLE_FILTER_FIELD_CLASS_NAME}>
                 <Label htmlFor="timetable-status" className="text-xs font-medium text-muted-foreground">수업 상태</Label>
                 <Select value={status} onValueChange={setStatus}>
                   <SelectTrigger id="timetable-status" className="w-full">
@@ -639,7 +641,7 @@ function OperationalTimetableWorkspace({view, setView, refreshRef}: {refreshRef:
                   </SelectContent>
                 </Select>
               </div>
-              <div className="grid gap-1.5">
+              <div className={DATA_TABLE_FILTER_FIELD_CLASS_NAME}>
                 <Label htmlFor="timetable-subject" className="text-xs font-medium text-muted-foreground">과목</Label>
                 <Select
                   value={subject || "all"}
@@ -659,40 +661,42 @@ function OperationalTimetableWorkspace({view, setView, refreshRef}: {refreshRef:
                   </SelectContent>
                 </Select>
               </div>
-              <TimetableTargetFilter
-                key={activeSubFilterLabel}
-                label={activeSubFilterLabel}
-                options={
-                  view === "teacher-weekly"
-                    ? workspace.teacherOptions
-                    : view === "classroom-weekly"
-                      ? workspace.classroomOptions
-                      : workspace.dayOptions
-                }
-                selected={axisSelectedTargets}
-                onChange={
-                  view === "teacher-weekly"
-                    ? setSelectedTeachers
-                    : view === "classroom-weekly"
-                      ? setSelectedClassrooms
-                      : setSelectedDays
-                }
-              />
+              <div className="min-w-0 sm:w-56">
+                <TimetableTargetFilter
+                  key={activeSubFilterLabel}
+                  label={activeSubFilterLabel}
+                  options={
+                    view === "teacher-weekly"
+                      ? workspace.teacherOptions
+                      : view === "classroom-weekly"
+                        ? workspace.classroomOptions
+                        : workspace.dayOptions
+                  }
+                  selected={axisSelectedTargets}
+                  onChange={
+                    view === "teacher-weekly"
+                      ? setSelectedTeachers
+                      : view === "classroom-weekly"
+                        ? setSelectedClassrooms
+                        : setSelectedDays
+                  }
+                />
+              </div>
               <Button
                 type="button"
                 variant="ghost"
-                className="hidden justify-self-end md:inline-flex"
+                size="form"
+                className="hidden md:inline-flex"
                 onClick={resetFilters}
                 disabled={
                   status === "수강" && !subject && !axisSelectedTargets.length
                 }
               >
-                <RotateCcw aria-hidden="true" />
-                초기화
+                조건 초기화
               </Button>
-            </div>
+            </DataTableFilters>
           </DataTableFilterPanel>
-        </div>
+        </DataTableToolbar>
       </div>
 
       <WorkspaceTabsPanel
