@@ -2823,7 +2823,7 @@ function MakeupRequestWorkspaceContent({ actorScope }: { actorScope: string }) {
 
 
   return (
-    <WorkspaceTabs ref={workspaceRef} value={view} onValueChange={(value) => setView(value as MakeupRequestView)} className="flex flex-col gap-4 px-4 pb-6 sm:px-5 lg:px-6">
+    <WorkspaceTabs ref={workspaceRef} value={view} onValueChange={(value) => setView(value as MakeupRequestView)} className="flex flex-col gap-4 lg:gap-2 px-4 pb-6 sm:px-5 lg:px-6">
       <div className="grid min-w-0 gap-2">
         <div className="flex min-w-0 flex-col gap-2 lg:flex-row lg:items-start lg:justify-between">
           <WorkspaceTabsList aria-label="휴보강 흐름" className="lg:w-auto">
