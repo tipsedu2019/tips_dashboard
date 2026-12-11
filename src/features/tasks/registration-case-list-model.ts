@@ -202,6 +202,17 @@ export function getRegistrationCaseMatchedTracks(
     : track.viewKey === view)
 }
 
+export function getRegistrationInlineEditorViewKey(
+  item: RegistrationCaseListViewItem,
+  trackId: string | null,
+): RegistrationWorkflowViewKey {
+  if (item.viewKey !== "completed" || !trackId) return item.viewKey
+  const selectedView = item.matchingTracks.find((track) => track.trackId === trackId)?.viewKey
+  return selectedView === "registered" || selectedView === "not_registered" || selectedView === "inquiry_only"
+    ? selectedView
+    : item.viewKey
+}
+
 export function getRegistrationCaseTabCounts(
   items: readonly RegistrationCaseListItem[],
 ): Record<RegistrationWorkflowViewKey, number> {

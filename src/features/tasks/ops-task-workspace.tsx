@@ -234,6 +234,7 @@ import {
   buildRegistrationCaseListItems,
   canDeleteRegistrationCase,
   filterRegistrationCaseListItems,
+  getRegistrationInlineEditorViewKey,
   getRegistrationCaseTabCounts,
   type RegistrationCaseListViewItem,
 } from "./registration-case-list-model"
@@ -12623,7 +12624,9 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   const registrationApplicationEditor = registrationApplicationHost.kind === "detail"
     && registrationCaseDetail && selectedTaskFresh?.type === "registration" ? (
       <RegistrationApplication
-        inlineView={inlineRegistrationActive ? inlineRegistrationItem?.viewKey : undefined}
+        inlineView={inlineRegistrationActive && inlineRegistrationItem
+          ? getRegistrationInlineEditorViewKey(inlineRegistrationItem, registrationApplicationHost.focusTrackId)
+          : undefined}
         task={selectedTaskFresh}
         detail={registrationCaseDetail}
         focusTrackId={registrationApplicationHost.focusTrackId}
