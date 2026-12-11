@@ -1099,6 +1099,11 @@
       "fileName": "20261209163001_validate_registration_consultation_progress.sql",
       "status": "final",
       "sha256": "412ec4531c2df84e1c5becf8591908cefa160c8412b5acee5530ff9e9fa38d27"
+    },
+    {
+      "fileName": "20261210014500_registration_split_list_views.sql",
+      "status": "final",
+      "sha256": "aafde0a2c219f417058cfb25a3722bd0207922675940558fb9f8f088cbd23599"
     }
   ]
 }
