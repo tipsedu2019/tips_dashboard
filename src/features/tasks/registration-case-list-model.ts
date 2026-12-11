@@ -1,7 +1,10 @@
 import type { OpsTask } from "./ops-task-service"
 import {
   getRegistrationWorkflowStatusFromLegacyTrack,
-  getRegistrationWorkflowViewKey,
+  getRegistrationWorkflowTabKey,
+  getRegistrationListLayoutView,
+  REGISTRATION_WORKFLOW_VIEWS,
+  type RegistrationWorkflowViewKey,
 } from "./registration-workflow-status.js"
 import type {
   OpsRegistrationTrackStatus,
@@ -10,16 +13,7 @@ import type {
   RegistrationSubject,
 } from "./registration-track-service"
 
-export type RegistrationWorkflowViewKey =
-  | "inquiry"
-  | "level_test"
-  | "consultation_requested"
-  | "consultation_completed"
-  | "waiting"
-  | "observation"
-  | "enrollment"
-  | "payment"
-  | "completed"
+export type { RegistrationWorkflowViewKey } from "./registration-workflow-status.js"
 
 export type RegistrationCaseListTrackItem = {
   key: string
@@ -76,15 +70,7 @@ export type RegistrationCaseListFilterOptions = {
 }
 
 const REGISTRATION_TRACK_VIEW_KEYS: RegistrationWorkflowViewKey[] = [
-  "inquiry",
-  "level_test",
-  "consultation_requested",
-  "consultation_completed",
-  "waiting",
-  "observation",
-  "enrollment",
-  "payment",
-  "completed",
+  ...REGISTRATION_WORKFLOW_VIEWS.map(([key]) => key), "waiting", "completed",
 ]
 
 const DELETABLE_WORKFLOW_STATUSES = new Set<string>(["inquiry"])
@@ -128,7 +114,7 @@ export function buildRegistrationCaseListItems(
       workflowStatus: track.workflowStatus || getRegistrationWorkflowStatusFromLegacyTrack(track),
       workflowRevision: track.workflowRevision || 1,
       workflowStatusEnteredAt: track.workflowStatusEnteredAt || track.stageEnteredAt,
-      viewKey: getRegistrationWorkflowViewKey(track.workflowStatus || getRegistrationWorkflowStatusFromLegacyTrack(track)) as RegistrationWorkflowViewKey,
+      viewKey: getRegistrationWorkflowTabKey(track.workflowStatus || getRegistrationWorkflowStatusFromLegacyTrack(track)) as RegistrationWorkflowViewKey,
       directorProfileId: track.directorProfileId,
       directorName: track.directorName,
       waitingKind: track.waitingKind,
@@ -210,7 +196,10 @@ export function getRegistrationCaseMatchedTracks(
   item: RegistrationCaseListItem,
   viewKey: RegistrationWorkflowViewKey,
 ): RegistrationCaseListTrackItem[] {
-  return item.tracks.filter((track) => track.viewKey === normalizeRegistrationWorkflowViewKey(viewKey))
+  const view = normalizeRegistrationWorkflowViewKey(viewKey)
+  return item.tracks.filter((track) => view === "waiting" || view === "completed"
+    ? getRegistrationListLayoutView(track.viewKey) === view
+    : track.viewKey === view)
 }
 
 export function getRegistrationCaseTabCounts(

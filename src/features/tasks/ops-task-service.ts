@@ -22,7 +22,7 @@ import {
   parseRegistrationSubjects,
   shouldEnsureRegistrationStudent,
 } from "./registration-workflow"
-import { getRegistrationWorkflowStatusFromLegacyTrack } from "./registration-workflow-status.js"
+import { getRegistrationWorkflowStatusFromLegacyTrack, isRegistrationWorkflowListView, type RegistrationWorkflowViewKey } from "./registration-workflow-status.js"
 import {
   clearRegistrationTrackServiceCaches,
   loadOpsRegistrationWorkspaceOptionData as loadRegistrationWorkspaceOptionData,
@@ -335,7 +335,7 @@ export type OpsTaskPageFilters =
       taskType: "registration"
       search: string
       statuses: string[]
-      view: "inquiry" | "level_test" | "consultation_requested" | "consultation_completed" | "waiting" | "observation" | "enrollment" | "payment" | "completed"
+      view: RegistrationWorkflowViewKey
       consultationOwnerId: string | null
     }
   | {
@@ -789,7 +789,7 @@ export function assertOpsTaskPageFilters(filters: OpsTaskPageFilters) {
   )) throw new Error("ops_task_filters_invalid")
   if (filters.taskType === "registration" && (
     !nullableString(filters.consultationOwnerId)
-    || !["inquiry", "level_test", "consultation_requested", "consultation_completed", "waiting", "observation", "enrollment", "payment", "completed"].includes(filters.view)
+    || !isRegistrationWorkflowListView(filters.view)
   )) throw new Error("ops_task_filters_invalid")
 
   const withdrawalColumns = new Set<unknown>(["status", "subject", "teacher", "className", "student", "withdrawalDate", "withdrawalSession", "completedLessonHours", "fourWeekLessonHours", "progress", "customerReason", "teacherOpinion", "undistributedTextbooks", "operationsChecklist"])

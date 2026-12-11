@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { access, readFile } from "node:fs/promises";
 import * as registrationNotificationModel from "../src/features/tasks/registration-consultation-notification.js";
 
+import { REGISTRATION_WORKFLOW_VIEWS } from "../src/features/tasks/registration-workflow-status.js";
+
 const root = new URL("../", import.meta.url);
 
 const ko = {
@@ -639,7 +641,8 @@ test("common registration host owns one shell close while other forms keep dialo
   );
   assert.match(registrationHostSource, /showCloseButton=\{false\}/);
   assert.match(registrationHostSource, /closeAction=\{\([\s\S]*?requestRegistrationApplicationClose/);
-  assert.match(registrationHostSource, /registrationApplicationHost\.kind === "detail"[\s\S]*?closeAction=\{registrationDetailCloseAction\}/);
+  assert.match(registrationHostSource, /registrationApplicationHost\.kind === "detail"[\s\S]*?\{registrationApplicationEditor\}/);
+  assert.match(workspaceSource, /const registrationApplicationEditor = registrationApplicationHost\.kind === "detail"[\s\S]*?closeAction=\{registrationDetailCloseAction\}/);
 
   assert.doesNotMatch(formDialogSource, /\bshowCloseButtonText\b/);
   assert.doesNotMatch(workspaceSource, /function blurActiveElementBeforeDialog/);
@@ -816,7 +819,7 @@ test("registration workspace replaces Notion registration management with one ap
   );
 
   assertIncludesAll(combined, [
-    'type RegistrationViewKey = "inquiry" | "level_test" | "consultation_requested" | "consultation_completed" | "waiting" | "enrollment" | "payment" | "completed"',
+    'const REGISTRATION_VIEW_TABS = REGISTRATION_WORKFLOW_VIEWS.map',
     "REGISTRATION_VIEW_TABS",
     "STATUS_TO_VIEW",
     "getRegistrationTrackViewKey",
@@ -836,14 +839,6 @@ test("registration workspace replaces Notion registration management with one ap
   ]);
 
   assertIncludesAll(workspaceSource, [
-    '{ key: "inquiry", label: "문의" }',
-    '{ key: "level_test", label: "레벨테스트 신청" }',
-    '{ key: "consultation_requested", label: "상담 신청" }',
-    '{ key: "consultation_completed", label: "상담 완료" }',
-    '{ key: "waiting", label: "대기" }',
-    '{ key: "enrollment", label: "등록" }',
-    '{ key: "payment", label: "입학 진행" }',
-    '{ key: "completed", label: "완료" }',
     'isRegistrationWorkspace ? registrationMode === "calendar" ? "등록 예약 종류" : "등록 흐름"',
     "const workspaceSurfaceClassName = isWithdrawalWorkspace || isTransferWorkspace || isRegistrationWorkspace",
     "registrationCounts",
@@ -1031,32 +1026,15 @@ test("registration keeps the observation tab in its fixed position before runtim
     readSource("src/features/tasks/registration-case-list.tsx"),
     readSource("src/features/tasks/registration-track-model.js"),
   ]);
-  const tabsSource = workspaceSource.slice(
-    workspaceSource.indexOf("const REGISTRATION_VIEW_TABS"),
-    workspaceSource.indexOf("const REGISTRATION_GRADE_OPTIONS"),
-  );
-
-  const expectedTabs = [
-    '{ key: "inquiry", label: "문의" }',
-    '{ key: "level_test", label: "레벨테스트 신청" }',
-    '{ key: "consultation_requested", label: "상담 신청" }',
-    '{ key: "consultation_completed", label: "상담 완료" }',
-    '{ key: "waiting", label: "대기" }',
-    '{ key: "observation", label: "청강" }',
-    '{ key: "enrollment", label: "등록" }',
-    '{ key: "payment", label: "입학 진행" }',
-    '{ key: "completed", label: "완료" }',
-  ];
-  const declaredTabs = tabsSource
-    .slice(tabsSource.indexOf("[", tabsSource.indexOf("REGISTRATION_VIEW_TABS")) + 1, tabsSource.indexOf("\n]"))
-    .split("\n")
-    .map((line) => {
-      const trimmed = line.trim();
-      return trimmed.endsWith(",") ? trimmed.slice(0, -1) : trimmed;
-    })
-    .filter((line) => line.startsWith("{ key:"));
-
-  assert.deepEqual(declaredTabs, expectedTabs, "the fixed nine-tab order must not change after a runtime probe");
+  assert.deepEqual(REGISTRATION_WORKFLOW_VIEWS, [
+    ["inquiry", "문의"], ["level_test", "레벨테스트"],
+    ["consultation_requested", "상담 신청"], ["consultation_completed", "상담 완료"],
+    ["waiting_opening", "개강반 대기"], ["waiting_current_class", "현재반 대기"],
+    ["observation", "청강"], ["enrollment", "등록 신청"],
+    ["payment", "등록 진행 중"], ["registered", "등록 완료"],
+    ["not_registered", "미등록"], ["inquiry_only", "문의만"],
+  ]);
+  assert.match(workspaceSource, /const registrationViewTabs = useMemo\(\(\) => REGISTRATION_VIEW_TABS, \[\]\)/);
   assert.ok(!workspaceSource.includes('tab.key !== "observation" || registrationObservationRuntime.available'));
   assert.ok(workspaceSource.includes(": registrationViewTabs.map((tab) => {"));
   assertIncludesAll(trackModelSource, [
@@ -1438,12 +1416,12 @@ test("registration tabs render compact application rows without the retired pare
 
   assertIncludesAll(workspaceSource, [
     "key={registrationView}",
-    "items={displayedRegistrationCaseItems}",
+    "items={inlineRegistrationRows}",
     "viewerRole={registrationViewerRole}",
   ]);
   assertIncludesAll(tableSource, [
     'aria-label="등록 신청 목록"',
-    'aria-label="등록 신청 모바일 목록"',
+    'data-testid="registration-case-mobile-list"',
     'aria-label="등록 신청 데이터테이블"',
     "items.map((item)",
     "RegistrationCaseListRow",
@@ -1461,7 +1439,7 @@ test("registration rows expose process-specific columns and safe deletion", asyn
   assertIncludesAll(tableSource, [
     "REGISTRATION_CASE_VIEW_COLUMNS",
     'inquiry: ["학생", "과목 · 진행상태", "연락처", "문의 일시", "요청 사항"]',
-    'level_test: ["학생", "과목 · 진행상태", "예약 일시", "장소", "레벨테스트 결과"]',
+    'level_test: ["학생", "과목 · 진행상태", "예약 · 완료 일시", "장소", "레벨테스트 결과"]',
     'consultation_requested: ["학생", "과목 · 진행상태", "상담 방식", "책임자", "예약 일시 · 장소"]',
     'consultation_completed: ["학생", "과목 · 진행상태", "책임자", "완료 일시"]',
     'waiting: ["학생", "과목 · 진행상태", "책임자", "대기 유형 · 수업", "진입 일시"]',
@@ -1473,7 +1451,7 @@ test("registration rows expose process-specific columns and safe deletion", asyn
   ]);
   assertIncludesAll(workspaceSource, [
     "canDelete={(item) => canDeleteTask(item.task)}",
-    "onDelete={(item) => requestRemoveTask(item.task)}",
+    "onDelete={(item) => guardInlineRegistrationNavigation(() => requestRemoveTask(item.task))}",
   ]);
 });
 
@@ -1562,9 +1540,9 @@ test("registration alone uses the application list while neighboring operation t
   assert.match(workspaceSource, /isRegistrationWorkspace \? \([\s\S]*?<RegistrationCaseList/);
   assert.match(workspaceSource, /isWithdrawalWorkspace \? \([\s\S]*?<WithdrawalDataTable/);
   assert.match(workspaceSource, /isTransferWorkspace \? \([\s\S]*?<TransferDataTable/);
-  assert.match(workspaceSource, /onOpen=\{\(taskId, trackId\) => void openRegistrationTrack\(taskId, trackId\)\}/);
-  assert.match(workspaceSource, /onEdit=\{\(taskId, trackId\) => void editRegistrationTrack\(taskId, trackId\)\}/);
-  assert.match(workspaceSource, /onStatusChange=\{\(track, workflowStatus\) => void handleRegistrationWorkflowStatusChange\(track, workflowStatus\)\}/);
+  assert.match(workspaceSource, /onOpen=\{\(taskId, trackId\) => guardInlineRegistrationNavigation\(\(\) => void openRegistrationTrack\(taskId, trackId\)\)\}/);
+  assert.match(workspaceSource, /onEdit=\{\(taskId, trackId\) => guardInlineRegistrationNavigation\(\(\) => void editRegistrationTrack\(taskId, trackId\)\)\}/);
+  assert.match(workspaceSource, /onStatusChange=\{\(track, workflowStatus\) => guardInlineRegistrationNavigation\(\(\) => void handleRegistrationWorkflowStatusChange\(track, workflowStatus\)\)\}/);
   assert.doesNotMatch(workspaceSource, /handleRegistrationTrackAction|RegistrationCaseListAction/);
 });
 

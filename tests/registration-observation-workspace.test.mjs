@@ -411,7 +411,7 @@ test("historical attempt status outranks a receipt retained by the same track ed
   }), "예약 필요")
 })
 
-test("application shell places observation between waiting and registration", async () => {
+test("application shell places observation after waiting and immediately before registration", async () => {
   const source = await readSource("src/features/tasks/registration-application-shell.tsx")
   const match = source.match(/const SECTION_ORDER = \[([\s\S]*?)\] as const/)
 
@@ -858,7 +858,7 @@ test("observation UI errors normalize domain, timeout, network, and prerequisite
     },
     {
       error: { message: "registration_observation_session_invalid" },
-      want: "청강 예약에 필요한 정보를 확인할 수 없습니다. 반과 회차를 다시 선택해 주세요.",
+      want: "청강 예약에 필요한 정보를 확인할 수 없습니다. 수업과 회차를 다시 선택해 주세요.",
     },
     {
       error: { message: "registration_observation_session_time_ambiguous" },
@@ -946,11 +946,10 @@ test("booking editor preserves one read-only historic slot and excludes confirma
   assert.match(source, /committedCanonicalKey/)
   assert.match(source, /저장됐지만 최신 청강 정보를 불러오지 못했습니다\./)
   assert.doesNotMatch(source, /setWithdrawValueTouched\(true\)/)
-  assert.equal(
-    (caseListSource.match(/const entryAvailable = !disabled && canOpenRegistrationCaseListItem\(item\)/g) || []).length,
-    2,
-    "mobile and desktop entries must both remove interaction when disabled or concealed",
-  )
+  assert.match(caseListSource, /const canOpenItem = \(item: RegistrationCaseListViewItem\) => !disabled\s*&& canOpenRegistrationCaseListItem\(item\)/)
+  assert.match(caseListSource, /const entryAvailable = canOpenItem\(item\)/)
+  assert.match(caseListSource, /onKeyDown=\{entryAvailable \?/)
+  assert.match(caseListSource, /disabled=\{!entryAvailable\}/)
   assert.match(caseListSource, /tabIndex=\{entryAvailable \? 0 : undefined\}/)
   assert.match(caseListSource, /onClick=\{entryAvailable \? \(\) => openRegistrationCase\(item\) : undefined\}/)
 })

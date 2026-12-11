@@ -1,9 +1,19 @@
 import { ACADEMIC_SUBJECTS } from "../../lib/academic-subject-registry.ts"
 
-export type RegistrationClassChoice = { id: string; label: string; grade?: string }
+export type RegistrationClassChoice = { id: string; label: string; grade?: string; status?: string }
 export const UNASSIGNED_CLASS_GRADE = "__unassigned_grade__"
 const grades: readonly string[] = ACADEMIC_SUBJECTS[0].grades
 const collator = new Intl.Collator("ko", { numeric: true, sensitivity: "base" })
+
+export function registrationClassStatusLabel(value?: string) {
+  const status = value?.trim().toLowerCase().replace(/\s+/g, "") || ""
+  if (["수강", "개강", "active"].includes(status)) return "개강"
+  if (["개강준비", "planned", "preparing"].includes(status)) return "개강 준비"
+  if (["종강", "ended", "closed"].includes(status)) return "종강"
+  return "상태 확인"
+}
+
+const statusRank = (value?: string) => ["개강", "개강 준비", "상태 확인", "종강"].indexOf(registrationClassStatusLabel(value))
 
 // Class grade is stored as text; preserve unfamiliar values rather than infer from names.
 export function registrationClassGrades(grade = ""): string[] {
@@ -28,7 +38,7 @@ export function registrationClassOptions(classes: readonly RegistrationClassChoi
   }).sort((left, right) => {
     const firstGrade = (item: RegistrationClassChoice) => registrationClassGrades(item.grade).sort(compareGrades)[0] || "\uffff"
     return (grade ? 0 : compareGrades(firstGrade(left), firstGrade(right)))
-      || collator.compare(left.label, right.label) || collator.compare(left.id, right.id)
+      || collator.compare(left.label, right.label) || statusRank(left.status) - statusRank(right.status) || collator.compare(left.id, right.id)
   })
 }
 

@@ -63,6 +63,7 @@ import {
 export { getRegistrationIdentityEditLock } from "./registration-track-model.js"
 import { getRegistrationPersistenceErrorMessage } from "./registration-workflow.js"
 import { RegistrationSelect } from "./registration-select"
+import { RegistrationClassSelect } from "./registration-class-select"
 import { RegistrationSaveButton } from "./registration-save-button"
 import type { RegistrationCustomerMessageTarget } from "./registration-customer-message-contract"
 
@@ -578,15 +579,10 @@ function SubjectClassSelect({
 }) {
   const matchingClasses = classOptions.filter((option) => option.subject === subject)
   return (
-    <RegistrationSelect
-      aria-label={`${subject} 수업 선택`}
-      className="h-9 w-full min-w-0"
+    <RegistrationClassSelect
+      label={`${subject} 수업 선택`}
       value={value}
-      placeholder="수업 선택"
-      options={[
-        { value: "", label: "수업 선택" },
-        ...matchingClasses.map((option) => ({ value: option.id, label: option.label })),
-      ]}
+      classes={matchingClasses}
       onValueChange={onChange}
       disabled={disabled}
     />

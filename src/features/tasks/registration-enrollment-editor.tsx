@@ -1081,15 +1081,12 @@ export function RegistrationEnrollmentEditor({
                 onValueChange={(value) => { setCancellationValidationError(""); setCancelWaitingKind(value as RegistrationWaitingKind) }}
               />
               {cancelWaitingKind === "current_class" ? (
-                <RegistrationSelect
-                  aria-label={`${track.subject} 수강 취소 대기 수업`}
+                <RegistrationClassSelect
+                  label={`${track.subject} 수강 취소 대기 수업`}
                   value={cancelClassId}
-                  placeholder="대기 수업 선택"
-                  options={[
-                    { value: "", label: "대기 수업 선택" },
-                    ...subjectClasses.map((classItem) => ({ value: classItem.id, label: classItem.label })),
-                  ]}
+                  classes={subjectClasses}
                   onValueChange={(value) => { setCancellationValidationError(""); setCancelClassId(value) }}
+                  disabled={saving}
                 />
               ) : null}
             </div>

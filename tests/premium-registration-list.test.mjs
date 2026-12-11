@@ -30,12 +30,12 @@ test("three subject columns share subgrid rows and retain missing time placehold
   const doc = new JSDOM(html).window.document
   const desktop = doc.querySelector('[data-testid="registration-case-desktop-list"]')
   const row = desktop.querySelector('[data-registration-case-row]')
-  assert.equal(row.style.gridTemplateRows, "repeat(3, minmax(2rem, auto))")
+  assert.equal(row.style.getPropertyValue("--registration-rows"), "repeat(3, minmax(2rem, auto))")
   const cells = [...row.querySelectorAll('[role="cell"]')]
   assert.equal(cells.length, 5)
   for (const cell of cells) {
-    assert.equal(cell.style.gridRow, "span 3")
-    assert.ok(cell.classList.contains("grid-rows-subgrid"))
+    assert.equal(cell.style.getPropertyValue("--registration-track-count"), "3")
+    assert.ok(cell.classList.contains("lg:grid-rows-subgrid"))
   }
   for (const cell of cells.slice(1)) {
     assert.deepEqual([...cell.querySelectorAll('[data-registration-track-line]')].map((line) => line.dataset.registrationTrackLine), ["track-0", "track-1", "track-2"])

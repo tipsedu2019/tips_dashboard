@@ -16,6 +16,7 @@ const EMPTY_VALUE_SENTINEL = "__registration_empty_value__"
 export type RegistrationSelectOption = {
   value: string
   label: ReactNode
+  textValue?: string
   disabled?: boolean
 }
 
@@ -64,6 +65,7 @@ export function RegistrationSelect({
             <SelectItem
               key={optionValue}
               value={optionValue}
+              textValue={option.textValue}
               disabled={option.disabled}
             >
               {option.label}

@@ -3,7 +3,7 @@ import test from "node:test"
 import { JSDOM } from "jsdom"
 import { act, createElement as h } from "react"
 import { loadNotificationComponent } from "./helpers/notification-component-loader.mjs"
-import { registrationClassOptions, registrationClassGradeOptions, registrationDefaultTextbookIds, UNASSIGNED_CLASS_GRADE } from "../src/features/tasks/registration-class-options.ts"
+import { registrationClassOptions, registrationClassGradeOptions, registrationClassStatusLabel, registrationDefaultTextbookIds, UNASSIGNED_CLASS_GRADE } from "../src/features/tasks/registration-class-options.ts"
 import { applyRegistrationEnrollmentClassSelection } from "../src/features/tasks/registration-track-model.js"
 
 const classes = [
@@ -25,6 +25,20 @@ test("grade options preserve multi-grade and missing-grade classes, with school 
   assert.deepEqual(registrationClassOptions([]), [])
   assert.equal(registrationClassOptions(classes, "중1 특강").length, 0)
   assert.equal(classes[0].id, "a10", "never mutate shared catalog order")
+})
+
+test("opening badges use persisted status and only break ties within the same course name", () => {
+  const mixed = [
+    { id:"prep", label:"예비고1 A+1", grade:"예비고1", status:"개강 준비" },
+    { id:"live", label:"예비고1 A+1", grade:"예비고1", status:"수강" },
+    { id:"unknown", label:"개강 준비라는 단어가 있는 이름", grade:"중2" },
+    { id:"archived", label:"과거 수업", grade:"중2", status:"종강" },
+  ]
+  assert.equal(registrationClassStatusLabel(mixed[0].status), "개강 준비")
+  assert.equal(registrationClassStatusLabel(mixed[1].status), "개강")
+  assert.equal(registrationClassStatusLabel(mixed[2].status), "상태 확인")
+  assert.equal(registrationClassStatusLabel(mixed[3].status), "종강")
+  assert.deepEqual(registrationClassOptions(mixed, "예비고1").map(item => item.id), ["live","prep"])
 })
 
 test("all current active textbooks default once each, with inclusive usage dates and no inferred books", () => {

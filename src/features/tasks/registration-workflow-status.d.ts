@@ -23,7 +23,7 @@ export type RegistrationObservationTrackWorkflowStatus =
   | RegistrationObservationWorkflowStatus
   | "observation_booking_pending"
 
-export type RegistrationWorkflowViewKey =
+export type RegistrationWorkflowStageViewKey =
   | "inquiry"
   | "level_test"
   | "consultation_requested"
@@ -33,6 +33,9 @@ export type RegistrationWorkflowViewKey =
   | "enrollment"
   | "payment"
   | "completed"
+
+export type RegistrationWorkflowViewKey = RegistrationWorkflowStageViewKey
+  | "waiting_opening" | "waiting_current_class" | "registered" | "not_registered" | "inquiry_only"
 
 export type RegistrationWorkflowStatusOption = {
   value: RegistrationWorkflowStatus
@@ -50,7 +53,11 @@ export const REGISTRATION_OBSERVATION_WORKFLOW_STATUSES: readonly RegistrationOb
 export const REGISTRATION_OBSERVATION_TRACK_WORKFLOW_STATUSES: readonly RegistrationObservationTrackWorkflowStatus[]
 export const REGISTRATION_WORKFLOW_STATUS_LABELS: Readonly<Record<RegistrationObservationTrackWorkflowStatus, string>>
 
-export function getRegistrationWorkflowViewKey(status?: string | null): RegistrationWorkflowViewKey
+export function getRegistrationWorkflowViewKey(status?: string | null): RegistrationWorkflowStageViewKey
+export function getRegistrationWorkflowTabKey(status?: string | null): RegistrationWorkflowViewKey
+export function getRegistrationWorkflowTabLabel(status?: string | null): string
+export function isRegistrationWorkflowListView(value: unknown): value is RegistrationWorkflowViewKey
+export function getRegistrationListLayoutView(value: RegistrationWorkflowViewKey): RegistrationWorkflowStageViewKey
 export function isRegistrationObservationWorkflowStatus(
   status?: string | null,
 ): status is RegistrationObservationWorkflowStatus

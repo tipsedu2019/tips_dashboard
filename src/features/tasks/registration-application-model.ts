@@ -2,7 +2,7 @@ import {
   getAllowedRegistrationTrackActions,
   type RegistrationTrackAction,
 } from "./registration-track-model.js"
-import { getRegistrationWorkflowStatusFromLegacyTrack, REGISTRATION_STAGE_LABELS } from "./registration-workflow-status.js"
+import { getRegistrationWorkflowStatusFromLegacyTrack, getRegistrationWorkflowTabLabel } from "./registration-workflow-status.js"
 import type { RegistrationInitialWorkflowDraft } from "./registration-intake-workflow"
 import type {
   OpsRegistrationAdmissionBatch,
@@ -338,7 +338,11 @@ export type RegistrationApplicationProgressStep = {
   state: RegistrationApplicationProgressState
 }
 
-const REGISTRATION_APPLICATION_PROGRESS_LABELS = REGISTRATION_STAGE_LABELS
+// Preserve the business-state calculation order below; only the visible
+// navigation follows the order of the registration list.
+const REGISTRATION_APPLICATION_VISUAL_ORDER: RegistrationApplicationProgressKey[] = [
+  "inquiry", "level_test", "consultation", "waiting", "observation", "registration", "admission",
+]
 
 const WORKFLOW_STATUS_PROGRESS_SECTION: Record<
   OpsRegistrationObservationTrackSummary["workflowStatus"],
@@ -394,14 +398,28 @@ export function getRegistrationApplicationProgress(
   status: OpsRegistrationObservationTrackSummary["status"],
   waitingKind: OpsRegistrationObservationTrackSummary["waitingKind"] = "",
   workflowStatus?: OpsRegistrationObservationTrackSummary["workflowStatus"],
+  consultationCompleted = false,
 ): RegistrationApplicationProgressStep[] {
   const hasWorkflowStatus = isKnownWorkflowStatus(workflowStatus)
   const isRegistered = hasWorkflowStatus ? workflowStatus === "registered" : status === "registered"
+  const effective = hasWorkflowStatus ? workflowStatus : getRegistrationWorkflowStatusFromLegacyTrack({ status, waitingKind })
+  const labels: Record<RegistrationApplicationProgressKey, string> = {
+    inquiry: getRegistrationWorkflowTabLabel(effective === "inquiry_only" ? effective : "inquiry"),
+    level_test: getRegistrationWorkflowTabLabel("level_test_requested"),
+    consultation: getRegistrationWorkflowTabLabel(effective === "consultation_completed"
+      || (effective !== "consultation_requested" && consultationCompleted) ? "consultation_completed" : "consultation_requested"),
+    observation: getRegistrationWorkflowTabLabel("observation_requested"),
+    waiting: getRegistrationWorkflowTabLabel(effective === "waiting_current_class"
+      || (!["waiting_new_class", "waiting_next_opening"].includes(effective) && waitingKind === "current_class")
+      ? "waiting_current_class" : "waiting_new_class"),
+    registration: getRegistrationWorkflowTabLabel(effective === "not_registered" ? effective : "enrollment_requested"),
+    admission: getRegistrationWorkflowTabLabel(effective === "registered" ? effective : "payment_in_progress"),
+  }
 
   if (isRegistered) {
-    return REGISTRATION_APPLICATION_PROGRESS_ORDER.map((key) => ({
+    return REGISTRATION_APPLICATION_VISUAL_ORDER.map((key) => ({
       key,
-      label: REGISTRATION_APPLICATION_PROGRESS_LABELS[key],
+      label: labels[key],
       state: (key === "waiting" && !waitingKind) || key === "observation" ? "skipped" : "complete",
     }))
   }
@@ -423,16 +441,19 @@ export function getRegistrationApplicationProgress(
     : status === "not_registered" || status === "inquiry_closed"
   const inObservation = hasWorkflowStatus && workflowStatus.startsWith("observation_")
 
-  return REGISTRATION_APPLICATION_PROGRESS_ORDER.map((key, index) => ({
-    key,
-    label: REGISTRATION_APPLICATION_PROGRESS_LABELS[key],
-    state: (key === "waiting" && index < currentIndex && !waitingKind)
-      || (key === "observation" && index < currentIndex && !inObservation)
-      ? "skipped"
-      : index === currentIndex
-        ? terminal ? "terminal" : "current"
-        : index < currentIndex ? "reached" : "upcoming",
-  }))
+  return REGISTRATION_APPLICATION_VISUAL_ORDER.map((key) => {
+    const index = REGISTRATION_APPLICATION_PROGRESS_ORDER.indexOf(key)
+    return {
+      key,
+      label: labels[key],
+      state: (key === "waiting" && index < currentIndex && !waitingKind)
+        || (key === "observation" && index < currentIndex && !inObservation)
+        ? "skipped"
+        : index === currentIndex
+          ? terminal ? "terminal" : "current"
+          : index < currentIndex ? "reached" : "upcoming",
+    }
+  })
 }
 
 function getActionSection(

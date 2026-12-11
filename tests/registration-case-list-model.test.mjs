@@ -261,6 +261,7 @@ test("same-view subject tracks remain in one case row and counts increment once"
     enrollment: 0,
     payment: 0,
     completed: 0,
+    waiting_current_class: 0, waiting_opening: 0, registered: 0, not_registered: 0, inquiry_only: 0,
   })
 })
 
@@ -451,4 +452,24 @@ test("case track time values prefer active canonical consultation dates without 
   assert.equal(getRegistrationCaseTrackTimeValue({ status: "visit_consultation_scheduled", stageEnteredAt: "stage", phoneReadyAt: null, visitScheduledAt: "visit" }), "visit")
   assert.equal(getRegistrationCaseTrackTimeValue({ status: "waiting", stageEnteredAt: "stage", phoneReadyAt: null, visitScheduledAt: "visit" }), "visit")
   assert.equal(getRegistrationCaseTrackTimeValue({ status: "waiting", stageEnteredAt: "stage", phoneReadyAt: null, visitScheduledAt: "" }), "")
+})
+
+test("split views show only their own tracks and count each case once", () => {
+  const cases = buildRegistrationCaseListItems([registrationCase({ id: "joint", registrationTracks: [
+    track({id:"open-new",workflowStatus:"waiting_new_class"}),
+    track({id:"open-next",workflowStatus:"waiting_next_opening"}),
+    track({id:"current",workflowStatus:"waiting_current_class"}),
+    track({id:"registered",workflowStatus:"registered"}),
+    track({id:"not-registered",workflowStatus:"not_registered"}),
+    track({id:"inquiry-only",workflowStatus:"inquiry_only"}),
+  ]})])
+  for(const [view,ids] of [
+    ["waiting_opening",["open-new","open-next"]],["waiting_current_class",["current"]],
+    ["registered",["registered"]],["not_registered",["not-registered"]],["inquiry_only",["inquiry-only"]],
+    ["waiting",["open-new","open-next","current"]],["completed",["registered","not-registered","inquiry-only"]],
+  ]){
+    const [row]=filterRegistrationCaseListItems(cases,view)
+    assert.deepEqual(row.matchingTracks.map(t=>t.trackId),ids)
+    assert.equal(getRegistrationCaseTabCounts(cases)[view],1)
+  }
 })

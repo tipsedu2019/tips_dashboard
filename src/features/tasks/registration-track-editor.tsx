@@ -43,6 +43,7 @@ import { RegistrationApplicationPlacementSection } from "./registration-applicat
 import { RegistrationApplicationHistoryAction } from "./registration-application-history-action"
 import { RegistrationApplicationProgressStepper } from "./registration-application-progress-stepper"
 import { RegistrationApplicationShell, type RegistrationApplicationShellProps } from "./registration-application-shell"
+import type { RegistrationApplicationUiSectionKey } from "./registration-application-shell"
 import { RegistrationApplicationSubjectTabs } from "./registration-application-subject-tabs"
 import {
   RegistrationObservationEditor,
@@ -58,7 +59,6 @@ import {
   shouldMountRegistrationObservationFeedbackOnly,
 } from "./registration-observation-feedback-panel"
 import {
-  REGISTRATION_TRACK_STATUS_LABELS,
   RegistrationConsultationOutcomeEditor,
   RegistrationEnrollmentTrackEditor,
   RegistrationMigrationConflictNotice,
@@ -133,9 +133,10 @@ import {
   getRegistrationManagementNotificationReadiness,
 } from "./registration-consultation-notification.js"
 import {
-  REGISTRATION_WORKFLOW_STATUS_LABELS,
   getRegistrationWorkflowViewKey,
   getRegistrationWorkflowStatusOptions,
+  getRegistrationInlineWorkflowStatusOptions,
+  getRegistrationWorkflowTabLabel,
   isRegistrationObservationWorkflowStatus,
 } from "./registration-workflow-status.js"
 
@@ -152,7 +153,25 @@ const registrationObservationActions: RegistrationObservationActions = {
 }
 export type RegistrationTrackViewerRole = "admin" | "staff" | "assistant" | "teacher" | null
 
+const INLINE_SECTION_BY_VIEW = {
+  inquiry: "inquiry",
+  level_test: "level_test",
+  consultation_requested: "consultation",
+  consultation_completed: "consultation",
+  observation: "observation",
+  waiting_opening: "waiting",
+  waiting_current_class: "waiting",
+  waiting: "waiting",
+  enrollment: "registration",
+  payment: "admission",
+  registered: "admission",
+  not_registered: "registration",
+  inquiry_only: "inquiry",
+  completed: "admission",
+} as const satisfies Record<import("./registration-workflow-status.js").RegistrationWorkflowViewKey, RegistrationApplicationUiSectionKey>
+
 export type RegistrationApplicationProps = {
+  inlineView?: keyof typeof INLINE_SECTION_BY_VIEW
   task: OpsTask
   detail: OpsRegistrationObservationCaseDetail
   focusTrackId: string | null
@@ -291,6 +310,7 @@ function RegistrationTrackSectionFrame({
 }
 
 export function RegistrationApplication({
+  inlineView,
   task,
   detail,
   focusTrackId,
@@ -1009,7 +1029,7 @@ export function RegistrationApplication({
     } catch (error) {
       const diagnostic = error && typeof error === "object" && "message" in error ? String(error.message) : ""
       onWarning(diagnostic.includes("registration_observation_booking_required")
-        ? "청강 반과 회차를 선택해 예약을 저장한 뒤 청강 신청으로 변경하세요."
+        ? "청강 수업과 회차를 선택해 예약을 저장한 뒤 청강 신청으로 변경하세요."
         : errorMessage(error, "진행상태를 변경하지 못했습니다. 최신 정보를 확인해 주세요."))
     } finally {
       setWorkflowStatusSaving(false)
@@ -1523,6 +1543,14 @@ export function RegistrationApplication({
     : workflowView === "enrollment" ? "registration"
     : workflowView === "payment" || workflowView === "completed" ? "admission"
     : "inquiry"
+  const progressSteps = activeGenericTrack
+    ? getRegistrationApplicationProgress(
+      activeGenericTrack.status,
+      activeTrack?.waitingDetailKind || activeGenericTrack.waitingKind,
+      activeGenericTrack.workflowStatus,
+      focusedContext?.latestConsultation?.status === "completed",
+    )
+    : []
   const sectionActions: RegistrationApplicationShellProps["sectionActions"] = {
     [managementNotificationSection]: managementNotificationActions,
     consultation: canManageCase ? (
@@ -1541,6 +1569,7 @@ export function RegistrationApplication({
     <>
     <RegistrationApplicationShell
       rootRef={outcomeNavigationRoot}
+      inlineSection={inlineView ? INLINE_SECTION_BY_VIEW[inlineView] : undefined}
       mode="detail"
       studentName={detail.task.studentName || detail.task.title}
       closeAction={closeAction}
@@ -1557,7 +1586,7 @@ export function RegistrationApplication({
               tracks={orderedTracks.map((track) => ({
                 id: track.id,
                 subject: track.subject,
-                statusLabel: REGISTRATION_WORKFLOW_STATUS_LABELS[track.workflowStatus] || REGISTRATION_TRACK_STATUS_LABELS[track.status],
+                statusLabel: getRegistrationWorkflowTabLabel(track.workflowStatus),
                 viewKey: getRegistrationWorkflowViewKey(track.workflowStatus),
               }))}
               value={activeTrackId}
@@ -1576,10 +1605,7 @@ export function RegistrationApplication({
                     onValueChange={(value) => void changeWorkflowStatus(value)}
                     placeholder="진행상태 선택"
                     className="w-full data-[size=default]:h-11 sm:w-44 sm:data-[size=default]:h-9"
-                    options={[
-                      { value: activeTrack.workflowStatus, label: REGISTRATION_WORKFLOW_STATUS_LABELS[activeTrack.workflowStatus] },
-                      ...workflowStatusOptions.filter((option) => option.value !== activeTrack.workflowStatus),
-                    ]}
+                    options={getRegistrationInlineWorkflowStatusOptions({ currentStatus: activeTrack.workflowStatus, viewerRole })}
                   />
                 </div>
               </>
@@ -1592,10 +1618,11 @@ export function RegistrationApplication({
           ) : null}
         </div>
       )}
+      progressLabels={Object.fromEntries(progressSteps.map(({key,label}) => [key,label]))}
       progress={activeGenericTrack ? (
         <RegistrationApplicationProgressStepper
           subjectLabel={activeTrack?.subject}
-          steps={getRegistrationApplicationProgress(activeGenericTrack.status, activeGenericTrack.waitingKind, activeGenericTrack.workflowStatus)}
+          steps={progressSteps}
         />
       ) : null}
       sectionStates={openSectionStates}
@@ -1765,10 +1792,10 @@ export function RegistrationApplication({
       registrationState={registrationState}
       sectionNotices={{
         observation: activeWorkflowStatus === "observation_booking_pending"
-          ? <p className="text-sm text-muted-foreground">청강할 반과 회차를 골라 예약을 저장해 주세요. 아직 예약되지 않았어요.</p>
+          ? <p className="text-sm text-muted-foreground">청강할 수업과 회차를 골라 예약을 저장해 주세요. 아직 예약되지 않았어요.</p>
           : undefined,
         registration: activeWorkflowStatus === "enrollment_requested"
-          ? <p className="text-sm text-muted-foreground">등록할 반과 수업 시작일을 확인해 저장해 주세요. 등록 완료는 별도입니다.</p>
+          ? <p className="text-sm text-muted-foreground">등록할 수업과 시작일을 확인해 저장해 주세요. 등록 완료는 별도입니다.</p>
           : undefined,
       }}
       waiting={(

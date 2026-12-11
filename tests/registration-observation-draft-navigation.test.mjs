@@ -113,21 +113,21 @@ async function mount(t) {
 test("booking: actual child reports its draft and cancelled navigation preserves the selected class", async (t) => {
   const ui = await mount(t)
   assert.equal(ui.dirty(), "false")
-  await ui.change("class-a", "청강 반")
+  await ui.change("class-a", "청강 수업")
   assert.equal(ui.dirty(), "true")
   await ui.app()
   assert.ok(ui.confirmation())
   assert.equal(ui.routes.length, 0)
   await ui.flush(() => ui.button("계속 편집").click())
-  assert.equal(ui.selectProps("청강 반").value, "class-a")
+  assert.equal(ui.selectProps("청강 수업").value, "class-a")
   assert.equal(ui.dirty(), "true")
-  await ui.change("", "청강 반")
+  await ui.change("", "청강 수업")
   assert.equal(ui.dirty(), "false")
 })
 
 test("booking: failed save retains class and session, accepted retry clears only its draft ownership", async (t) => {
   const ui = await mount(t)
-  await ui.change("class-a", "청강 반")
+  await ui.change("class-a", "청강 수업")
   await ui.change("normalized:session-a", "청강 회차")
   await ui.submit()
   assert.equal(ui.writes.length, 1)
@@ -138,7 +138,7 @@ test("booking: failed save retains class and session, accepted retry clears only
   assert.equal(failureAlert.closest('[aria-hidden="true"]'), null, "the failure must be exposed to assistive technology")
   assert.match(failureAlert.textContent, /청강 정보를 저장하지 못했습니다/)
   assert.equal(document.querySelectorAll('[role="alert"]').length, 1, "failure feedback has one visible owner")
-  assert.equal(ui.selectProps("청강 반").value, "class-a")
+  assert.equal(ui.selectProps("청강 수업").value, "class-a")
   assert.equal(ui.selectProps("청강 회차").value, "normalized:session-a")
   assert.equal(ui.dirty(), "true")
   await ui.app()
@@ -154,24 +154,24 @@ test("booking: failed save retains class and session, accepted retry clears only
 
 test("booking: a former child's response cannot clear the next child's draft", async (t) => {
   const ui = await mount(t)
-  await ui.change("class-a", "청강 반")
+  await ui.change("class-a", "청강 수업")
   await ui.change("normalized:session-a", "청강 회차")
   await ui.submit()
   assert.equal(ui.writes.length, 1)
   await ui.render({}, true)
   assert.equal(ui.dirty(), "false")
-  await ui.change("class-a", "청강 반")
+  await ui.change("class-a", "청강 수업")
   assert.equal(ui.dirty(), "true")
   await ui.flush(() => ui.writes[0].resolve({ changed: true, observation: null, appointment: null }))
   assert.equal(ui.dirty(), "true")
-  assert.equal(ui.selectProps("청강 반").value, "class-a")
+  assert.equal(ui.selectProps("청강 수업").value, "class-a")
   await ui.app()
   assert.ok(ui.confirmation())
 })
 
 test("booking: two immediate confirmation clicks submit one booking write", async (t) => {
   const ui = await mount(t)
-  await ui.change("class-a", "청강 반")
+  await ui.change("class-a", "청강 수업")
   await ui.change("normalized:session-a", "청강 회차")
   await ui.flush(() => ui.button("청강 예약 저장").click())
   const confirm = ui.button("청강 예약 저장", true)
@@ -187,7 +187,7 @@ test("booking: two immediate confirmation clicks submit one booking write", asyn
 
 test("booking: repeated missing-session submissions expose an input error, preserve the class, and write nothing", async (t) => {
   const ui = await mount(t)
-  await ui.change("class-a", "청강 반")
+  await ui.change("class-a", "청강 수업")
   assert.equal(ui.selectProps("청강 회차").value, "")
   for (let attempt = 0; attempt < 2; attempt += 1) {
     await ui.flush(() => ui.button("청강 예약 저장").click())
@@ -196,7 +196,7 @@ test("booking: repeated missing-session submissions expose an input error, prese
     const invalidSession = document.querySelector('[aria-label="청강 회차"][aria-invalid="true"]')
     const fieldAlert = [...document.querySelectorAll('[role="alert"]')].find((node) => /회차[^.\n]*선택/.test(node.textContent))
     assert.ok(invalidSession || fieldAlert, "the missing session error must be attached to the control or announced")
-    assert.equal(ui.selectProps("청강 반").value, "class-a")
+    assert.equal(ui.selectProps("청강 수업").value, "class-a")
     assert.equal(ui.selectProps("청강 회차").value, "")
     assert.equal(ui.dirty(), "true")
   }
@@ -204,7 +204,7 @@ test("booking: repeated missing-session submissions expose an input error, prese
   assert.ok(ui.confirmation())
   assert.equal(ui.routes.length, 0)
   await ui.flush(() => ui.button("계속 편집").click())
-  assert.equal(ui.selectProps("청강 반").value, "class-a")
+  assert.equal(ui.selectProps("청강 수업").value, "class-a")
   await ui.change("normalized:session-a", "청강 회차")
   await ui.submit()
   assert.equal(ui.writes.length, 1, "correcting the field permits one booking write")
@@ -214,7 +214,7 @@ test("booking: repeated missing-session submissions expose an input error, prese
 
 test("booking: a failed session refresh and explicit retry preserve the owned class and session draft", async (t) => {
   const ui = await mount(t)
-  await ui.change("class-a", "청강 반")
+  await ui.change("class-a", "청강 수업")
   await ui.change("normalized:session-a", "청강 회차")
   let reads = 0
   await ui.render({
@@ -228,7 +228,7 @@ test("booking: a failed session refresh and explicit retry preserve the owned cl
     },
   })
   assert.equal(reads, 1)
-  assert.equal(ui.selectProps("청강 반").value, "class-a")
+  assert.equal(ui.selectProps("청강 수업").value, "class-a")
   assert.equal(ui.selectProps("청강 회차").value, "normalized:session-a")
   assert.equal(ui.dirty(), "true")
   assert.equal(ui.writes.length, 0)
@@ -237,7 +237,7 @@ test("booking: a failed session refresh and explicit retry preserve the owned cl
   assert.equal(ui.writes.length, 0, "a failed schedule read cannot authorize a booking write")
   await ui.flush(() => ui.button("회차 다시 불러오기").click())
   assert.equal(reads, 2)
-  assert.equal(ui.selectProps("청강 반").value, "class-a")
+  assert.equal(ui.selectProps("청강 수업").value, "class-a")
   assert.equal(ui.selectProps("청강 회차").value, "normalized:session-a")
   assert.equal(ui.dirty(), "true")
   assert.equal(ui.writes.length, 0, "retrying a read never writes the draft")
@@ -264,7 +264,7 @@ test("booking: pending consultation blocks stale detail and writes only with a m
       currentObservation: null, attempts: [], classes: [{ id: "class-a", name: "합성 수업" }] },
   })
   await ui.render(pending(7, 7), true)
-  await ui.change("class-a", "청강 반")
+  await ui.change("class-a", "청강 수업")
   await ui.change("normalized:session-a", "청강 회차")
   await ui.flush(() => ui.button("청강 예약 저장").click())
 
@@ -278,7 +278,7 @@ test("booking: pending consultation blocks stale detail and writes only with a m
   assert.equal(ui.writes.length, 0, "stale detail must not submit a legacy or strict write")
 
   await ui.render(pending(8, 8))
-  assert.equal(ui.selectProps("청강 반").value, "class-a")
+  assert.equal(ui.selectProps("청강 수업").value, "class-a")
   assert.equal(ui.selectProps("청강 회차").value, "normalized:session-a")
   await ui.flush(() => ui.button("청강 예약 저장", true).click())
   assert.equal(ui.writes.length, 1)

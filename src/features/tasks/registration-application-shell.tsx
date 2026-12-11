@@ -1,10 +1,9 @@
 "use client"
 
-import { REGISTRATION_STAGE_LABELS } from "./registration-workflow-status.js"
-
 import { useEffect, useRef, type ReactNode, type RefObject } from "react"
 
 import {
+  getRegistrationApplicationProgress,
   isRegistrationApplicationSectionContentDisabled,
   type RegistrationApplicationSectionKey,
   type RegistrationApplicationSectionState,
@@ -13,11 +12,13 @@ import {
 export type RegistrationApplicationShellProps = {
   rootRef?: RefObject<HTMLDivElement | null>
   mode: "create" | "detail"
+  inlineSection?: RegistrationApplicationUiSectionKey
   studentName: string
   closeAction: ReactNode
   historyAction?: ReactNode
   subjectNavigation?: ReactNode
   progress?: ReactNode
+  progressLabels?: Partial<Record<RegistrationApplicationUiSectionKey, string>>
   sectionStates: Record<
     RegistrationApplicationSectionKey,
     RegistrationApplicationSectionState
@@ -52,13 +53,14 @@ const APPLICATION_UI_SECTION_ORDER = SECTION_ORDER.map((section) => (
   section === "levelTest" ? "level_test" : section
 )) as readonly (keyof typeof SECTION_CONTENT_KEY)[]
 const CREATE_UI_SECTION_ORDER = ["inquiry"] as const
-type RegistrationApplicationUiSectionKey = typeof APPLICATION_UI_SECTION_ORDER[number]
+export type RegistrationApplicationUiSectionKey = typeof APPLICATION_UI_SECTION_ORDER[number]
 
-const SECTION_TITLES = REGISTRATION_STAGE_LABELS
+const SECTION_TITLES = Object.fromEntries(getRegistrationApplicationProgress("inquiry").map(({ key, label }) => [key, label]))
 
 function RegistrationApplicationSection({
   mode,
   section,
+  title,
   state,
   notice,
   actions,
@@ -66,6 +68,7 @@ function RegistrationApplicationSection({
 }: {
   mode: "create" | "detail"
   section: RegistrationApplicationUiSectionKey
+  title: string
   state: RegistrationApplicationSectionState
   notice?: ReactNode
   actions?: ReactNode
@@ -78,10 +81,10 @@ function RegistrationApplicationSection({
     editable: state.editable,
   })
   const stateLabel = contentDisabled
-    ? `${SECTION_TITLES[section]}: ${state.lockReason || "입력 잠김"}`
+    ? `${title}: ${state.lockReason || "입력 잠김"}`
     : state.current
-      ? `${SECTION_TITLES[section]}: 현재 진행 단계`
-      : `${SECTION_TITLES[section]}: 사용 가능`
+      ? `${title}: 현재 진행 단계`
+      : `${title}: 사용 가능`
   const visibleLockReason = state.lockReason === "현재 진행 단계가 아닙니다"
     ? ""
     : state.lockReason
@@ -98,12 +101,11 @@ function RegistrationApplicationSection({
         <h3
           data-registration-section-heading
           tabIndex={-1}
-          className={`inline-flex items-center gap-1.5 rounded-sm text-xs font-semibold tracking-tight outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 ${
+          className={`inline-flex items-center rounded-sm text-xs font-semibold tracking-tight outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 ${
             contentDisabled ? "text-muted-foreground/75" : state.current ? "text-primary" : "text-muted-foreground"
           }`}
         >
-          {state.current && !contentDisabled ? <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary" /> : null}
-          {SECTION_TITLES[section]}
+          {title}
         </h3>
       </header>
       <div
@@ -111,7 +113,7 @@ function RegistrationApplicationSection({
           contentDisabled
             ? "border-border/60 bg-muted/20 opacity-70"
             : state.current
-              ? "border-primary/35 bg-primary/5 ring-1 ring-primary/15"
+              ? "border-primary/35 bg-primary/5"
               : "border-border/75 bg-card/60"
         }`}
       >
@@ -139,10 +141,22 @@ export function RegistrationApplicationShell(props: RegistrationApplicationShell
   const defaultShellRef = useRef<HTMLDivElement>(null)
   const shellRef = props.rootRef ?? defaultShellRef
   const headerRef = useRef<HTMLElement>(null)
+  const inlineSection = props.inlineSection
+  useEffect(() => {
+    if (!inlineSection || !shellRef.current) return
+    const frame = window.requestAnimationFrame(() => {
+      const shell = shellRef.current
+      const heading = shell?.querySelector<HTMLElement>(`[data-registration-application-section="${inlineSection}"] [data-registration-section-heading]`)
+      const active = document.activeElement
+      if (active !== document.body && !active?.matches('[aria-controls^="registration-inline-"]')) return
+      heading?.focus()
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [inlineSection, shellRef])
   useEffect(() => {
     const header = headerRef.current
     const shell = shellRef.current
-    if (!header || !shell) return
+    if (!header || !shell || inlineSection) return
     const updateMargin = () => {
       // A mobile keyboard can leave less room than the sticky header needs.
       const compactViewport = (window.visualViewport?.height ?? window.innerHeight) < 600
@@ -159,14 +173,19 @@ export function RegistrationApplicationShell(props: RegistrationApplicationShell
       window.visualViewport?.removeEventListener("resize", updateMargin)
       window.removeEventListener("resize", updateMargin)
     }
-  }, [shellRef])
+  }, [inlineSection, shellRef])
   const sections = props.mode === "create"
     ? CREATE_UI_SECTION_ORDER
     : APPLICATION_UI_SECTION_ORDER.filter((section) => section !== "observation" || props.observation !== undefined)
 
+  const shownSections = inlineSection && sections.some((section) => section === inlineSection)
+    ? [inlineSection, ...sections.filter((section) => section !== inlineSection)] : sections
+
   return (
-    <div ref={shellRef} data-registration-application-mode={props.mode} className="group/registration-shell min-w-0 [&_select:disabled]:border-muted-foreground/20 [&_select:disabled]:bg-muted [&_select:disabled]:text-muted-foreground [&_select:disabled]:opacity-100">
-      <header ref={headerRef} className="sticky -top-6 z-20 group-data-[registration-compact-viewport=true]/registration-shell:static -mx-6 -mt-6 border-b border-border/80 bg-background/95 backdrop-blur-sm dark:bg-card/95 px-6 pb-3 pt-4">
+    <div ref={shellRef} data-registration-application-mode={props.mode} data-registration-inline-stage={inlineSection} className="group/registration-shell min-w-0 [&_select:disabled]:border-muted-foreground/20 [&_select:disabled]:bg-muted [&_select:disabled]:text-muted-foreground [&_select:disabled]:opacity-100">
+      <header ref={headerRef} className={inlineSection
+        ? "border-b border-border/80 pb-3"
+        : "sticky -top-6 z-20 group-data-[registration-compact-viewport=true]/registration-shell:static -mx-6 -mt-6 border-b border-border/80 bg-background/95 backdrop-blur-sm dark:bg-card/95 px-6 pb-3 pt-4"}>
         <div className="flex min-w-0 items-center justify-between gap-3">
           <h2 className="min-w-0 break-words text-lg font-semibold tracking-tight [overflow-wrap:anywhere]">{props.studentName}</h2>
           <div className="flex items-center justify-end gap-1.5">
@@ -179,7 +198,7 @@ export function RegistrationApplicationShell(props: RegistrationApplicationShell
       </header>
 
       <div className="pb-4">
-        {sections.map((section) => {
+        {shownSections.map((section) => {
           const contentKey = SECTION_CONTENT_KEY[section]
           const sectionState = section === "waiting"
             ? props.waitingState || props.sectionStates.placement
@@ -191,6 +210,7 @@ export function RegistrationApplicationShell(props: RegistrationApplicationShell
               key={section}
               mode={props.mode}
               section={section}
+              title={props.progressLabels?.[section] || SECTION_TITLES[section]}
               state={sectionState}
               actions={props.sectionActions?.[section]}
               notice={props.sectionNotices?.[section]}

@@ -287,7 +287,7 @@ import {
   loadRegistrationObservationManagerAttempt,
   type RegistrationObservationClient,
 } from "./registration-observation-service"
-import { isRegistrationObservationWorkflowStatus } from "./registration-workflow-status.js"
+import { getRegistrationListLayoutView, isRegistrationObservationWorkflowStatus, REGISTRATION_WORKFLOW_VIEWS, type RegistrationWorkflowViewKey } from "./registration-workflow-status.js"
 const RegistrationApplicationCreate = dynamic(() => import("./registration-application-create").then((module) => module.RegistrationApplicationCreate), {
   loading: () => <div role="status" className="p-4 text-sm text-muted-foreground">불러오는 중…</div>,
 })
@@ -357,8 +357,7 @@ type TodoSortKey = "status" | "priority" | "due"
 type TodoDueFilterKey = "all" | "overdue" | "today" | "upcoming" | "unscheduled"
 type TodoSelectFilterKey = "all" | string
 type WithdrawalViewKey = "applicant" | "operations" | "closed"
-type RegistrationViewKey = "inquiry" | "level_test" | "consultation_requested" | "consultation_completed" | "waiting" | "enrollment" | "payment" | "completed"
-type RegistrationWorkspaceViewKey = RegistrationViewKey | "observation"
+type RegistrationWorkspaceViewKey = RegistrationWorkflowViewKey
 type RegistrationWorkspaceMode = "list" | "calendar"
 type WithdrawalPeriodFilter = "all" | "today" | "week" | "month" | "custom"
 type WordRetestMode = "assistant" | "teacher"
@@ -797,17 +796,7 @@ const WITHDRAWAL_VIEW_TABS: Array<{ key: WithdrawalViewKey; label: string }> = [
   { key: "closed", label: "완료" },
 ]
 
-const REGISTRATION_VIEW_TABS: Array<{ key: RegistrationWorkspaceViewKey; label: string }> = [
-  { key: "inquiry", label: "문의" },
-  { key: "level_test", label: "레벨테스트 신청" },
-  { key: "consultation_requested", label: "상담 신청" },
-  { key: "consultation_completed", label: "상담 완료" },
-  { key: "waiting", label: "대기" },
-  { key: "observation", label: "청강" },
-  { key: "enrollment", label: "등록" },
-  { key: "payment", label: "입학 진행" },
-  { key: "completed", label: "완료" },
-]
+const REGISTRATION_VIEW_TABS = REGISTRATION_WORKFLOW_VIEWS.map(([key, label]) => ({ key, label }))
 
 const REGISTRATION_VIEWS_REQUIRING_LINKED_LABELS = new Set<RegistrationWorkspaceViewKey>([
   "waiting",
@@ -1007,7 +996,7 @@ function RegistrationFormSection({
       data-registration-current={active ? "true" : "false"}
       className={[
         "grid min-w-0 gap-3 border-t py-4 first:border-t-0 first:pt-0",
-        active ? "-mx-3 border-l-2 border-l-primary bg-primary/5 px-3" : "",
+        active ? "-mx-3 bg-primary/5 px-3" : "",
       ].join(" ")}
     >
       <div className="flex min-w-0 items-center gap-2">
@@ -1023,7 +1012,6 @@ function RegistrationFormSection({
       </div>
       <fieldset disabled={!enabled} className={[
         "grid min-w-0 gap-3",
-        active ? "[&_button[aria-haspopup]]:border-primary/45 [&_input]:border-primary/45 [&_select]:border-primary/45" : "",
         !enabled ? "cursor-not-allowed opacity-45" : "",
       ].join(" ")}>
         <legend className="sr-only">{title}</legend>
@@ -2974,7 +2962,8 @@ function isRegistrationViewKey(value: string): value is RegistrationWorkspaceVie
 function normalizeRegistrationViewKey(value: string): RegistrationWorkspaceViewKey | null {
   if (isRegistrationViewKey(value)) return value
   if (value === "consulting") return "consultation_requested"
-  if (value === "closed") return "completed"
+  if (value === "waiting") return "waiting"
+  if (value === "closed" || value === "completed") return "completed"
   return null
 }
 
@@ -8074,6 +8063,8 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   const expectedRetestDateTriggerRef = useRef<HTMLButtonElement>(null)
   const [detailOpen, setDetailOpen] = useState(false)
   const [registrationApplicationHost, setRegistrationApplicationHost] = useState<RegistrationApplicationHostState>({ kind: "closed" })
+  const [inlineRegistrationItem, setInlineRegistrationItem] = useState<RegistrationCaseListViewItem | null>(null)
+  const inlineRegistrationTriggerRef = useRef<HTMLElement | null>(null)
   const [editingTask, setEditingTask] = useState<OpsTask | null>(null)
   const [selectedTask, setSelectedTask] = useState<OpsTask | null>(null)
   const [generalTaskDetailRead, setGeneralTaskDetailRead] = useState<GeneralTaskDetailReadState>({ kind: "closed" })
@@ -8713,14 +8704,14 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     if (
       !isRegistrationWorkspace
       || registrationMode !== "list"
-      || !REGISTRATION_VIEWS_REQUIRING_LINKED_LABELS.has(registrationView)
-      || (registrationView === "completed" && !registrationFixtureRequested)
+      || !REGISTRATION_VIEWS_REQUIRING_LINKED_LABELS.has(getRegistrationListLayoutView(registrationView))
+      || (getRegistrationListLayoutView(registrationView) === "completed" && !registrationFixtureRequested)
     ) return
     void ensureRegistrationOptions()
   }, [ensureRegistrationOptions, isRegistrationWorkspace, registrationFixtureRequested, registrationMode, registrationView])
 
   const useCompletedClassLabels = isRegistrationWorkspace && !registrationFixtureRequested
-    && registrationMode === "list" && registrationView === "completed"
+    && registrationMode === "list" && getRegistrationListLayoutView(registrationView) === "completed"
     && !formOpen && !detailOpen && registrationApplicationHost.kind === "closed"
   const readCompletedClassLabels = useCallback(async (force = false) => {
     const generation = ++registrationCompletedClassesGenerationRef.current
@@ -8850,9 +8841,12 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   }
 
   const clearRegistrationWorkspaceSelection = () => {
+    setInlineRegistrationItem(null)
+    inlineRegistrationTriggerRef.current = null
     registrationObservationLoadOwnershipRef.current.invalidate()
     setDetailOpen(false)
     setRegistrationApplicationHost({ kind: "closed" })
+    setRegistrationApplicationDirty(false)
     setSelectedRegistrationTrackId(null)
     setSelectedRegistrationAppointmentId(null)
     setRegistrationDeepLinkedAttempt(null)
@@ -9388,7 +9382,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       : current
   }, [consultationOwnerId, numberedPage.scope, numberedServerPage, registrationView])
   const displayCompletedClassLabels = isRegistrationWorkspace && !registrationFixtureRequested
-    && displayedRegistrationFilters.view === "completed"
+    && getRegistrationListLayoutView(displayedRegistrationFilters.view) === "completed"
   const visibleRegistrationCaseItems = useMemo(
     () => numberedServerPage
       ? registrationCaseItems.flatMap((item) => filterRegistrationCaseListItems(
@@ -9692,13 +9686,15 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     : isFilteredEmpty
       ? "조건에 맞는 항목 없음"
       : `${workspaceLabel} 없음`
+  const registrationLegacyViewLabel = registrationView === "waiting" ? "기존 대기 전체"
+    : registrationView === "completed" ? "기존 완료 전체" : null
   const registrationEmptyLabel = hasQuery
     ? "현재 단계에서 검색 결과가 없습니다."
     : isRegistrationConsultationViewKey(registrationView) && registrationConsultationOwnerScope === "mine"
       ? registrationView === "consultation_requested"
         ? "내 담당 상담 신청이 없습니다."
         : "내 담당 상담 완료가 없습니다."
-      : `${REGISTRATION_VIEW_TABS.find((tab) => tab.key === registrationView)?.label || "현재"} 단계에 등록 업무가 없습니다.`
+      : `${registrationLegacyViewLabel || REGISTRATION_VIEW_TABS.find((tab) => tab.key === registrationView)?.label || "현재"} 단계에 등록 업무가 없습니다.`
   const emptyCalendarLabel = isFilteredEmpty ? "조건에 맞는 일정 없음" : "일정 없음"
   const shouldHideEmptySurface = !loading && visibleWorkspaceItemCount === 0 && (hasLoadBlocker || Boolean(message && !formOpen && !detailOpen))
 	  const formDetailTabs = useMemo(() => getFormDetailTabs(form.type), [form.type])
@@ -10205,7 +10201,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   const openRegistrationTrack = useCallback(async (
     taskId: string,
     trackId: string,
-    options: { allowDirectLoad?: boolean } = {},
+    options: { allowDirectLoad?: boolean; inlineItem?: RegistrationCaseListViewItem } = {},
   ) => {
     registrationObservationLoadOwnershipRef.current.invalidate()
     const task = taskById.get(taskId)
@@ -10226,6 +10222,8 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
 
     if (operationalReadOnly) return openCommonRegistrationDetail(taskId)
 
+    if (!options.inlineItem) inlineRegistrationTriggerRef.current = null
+    setInlineRegistrationItem(options.inlineItem || null)
     const selectionKey = `${taskId}:${trackId}`
     registrationTrackSelectionRef.current = selectionKey
     registrationObservationDeepLinkTargetRef.current = null
@@ -10304,7 +10302,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
 
   const openRegistrationCase = useCallback(async (
     taskId: string,
-    options: { allowDirectLoad?: boolean } = {},
+    options: { allowDirectLoad?: boolean; inlineItem?: RegistrationCaseListViewItem } = {},
   ) => {
     registrationObservationLoadOwnershipRef.current.invalidate()
     const task = taskById.get(taskId)
@@ -10315,6 +10313,8 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
 
     if (operationalReadOnly) return openCommonRegistrationDetail(taskId)
 
+    if (!options.inlineItem) inlineRegistrationTriggerRef.current = null
+    setInlineRegistrationItem(options.inlineItem || null)
     const selectionKey = `case:${taskId}`
     registrationTrackSelectionRef.current = selectionKey
     registrationObservationDeepLinkTargetRef.current = null
@@ -10406,6 +10406,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
 
     if (operationalReadOnly) return openCommonRegistrationDetail(taskId)
 
+    setInlineRegistrationItem(null)
     const selectionKey = `appointment:${taskId}:${appointmentId}`
     registrationTrackSelectionRef.current = selectionKey
     registrationObservationDeepLinkTargetRef.current = null
@@ -10486,6 +10487,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   const openRegistrationObservation = useCallback(async (
     target: RegistrationObservationDirectTarget,
   ) => {
+    setInlineRegistrationItem(null)
     if (operationalReadOnly) { await openCommonRegistrationDetail(target.taskId); return null }
     if (registrationObservationRuntime.runtimeVersion !== 1) return null
     const task = taskById.get(target.taskId)
@@ -10959,6 +10961,15 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   }, [canManageRegistrationWorkflow, notificationSessionToken, reload, saving])
 
   const closeRegistrationApplicationHost = useCallback((syncLocation = true) => {
+    const inlineTrigger = inlineRegistrationTriggerRef.current
+    const restoreInlineFocus = inlineTrigger
+      && (document.activeElement === document.body || Boolean(document.activeElement?.closest("[data-registration-inline-editor]")))
+    inlineRegistrationTriggerRef.current = null
+    setInlineRegistrationItem(null)
+    if (restoreInlineFocus) window.requestAnimationFrame(() => {
+      if (inlineTrigger.isConnected) inlineTrigger.focus()
+      else taskSearchInputRef.current?.focus()
+    })
     registrationObservationLoadOwnershipRef.current.invalidate()
     setRegistrationApplicationHost({ kind: "closed" })
     setFormOpen(false)
@@ -12595,6 +12606,102 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       <X className="size-4" />
     </Button>
   )
+  const inlineRegistrationActive = Boolean(inlineRegistrationItem
+    && !operationalReadOnly
+    && registrationMode === "list"
+    && registrationView === inlineRegistrationItem.viewKey
+    && workspaceDataBelongsToCurrentViewer
+    && "taskId" in registrationApplicationHost
+    && registrationApplicationHost.taskId === inlineRegistrationItem.taskId)
+  // Keep the expanded row alive during a filtered read or after its status
+  // changes. Unmounting it would otherwise discard an in-progress draft.
+  const inlineRegistrationPinned = inlineRegistrationActive && inlineRegistrationItem
+    && !displayedRegistrationCaseItems.some((item) => item.taskId === inlineRegistrationItem.taskId)
+  const inlineRegistrationRows = inlineRegistrationPinned && inlineRegistrationItem
+    ? [inlineRegistrationItem, ...displayedRegistrationCaseItems]
+    : displayedRegistrationCaseItems
+  const registrationApplicationEditor = registrationApplicationHost.kind === "detail"
+    && registrationCaseDetail && selectedTaskFresh?.type === "registration" ? (
+      <RegistrationApplication
+        inlineView={inlineRegistrationActive ? inlineRegistrationItem?.viewKey : undefined}
+        task={selectedTaskFresh}
+        detail={registrationCaseDetail}
+        focusTrackId={registrationApplicationHost.focusTrackId}
+        initialAppointmentId={registrationApplicationHost.appointmentId}
+        viewerId={registrationViewerId}
+        viewerRole={registrationViewerRole}
+        observationRuntime={registrationObservationRuntime}
+        observationUnavailableMessage={registrationFixtureEnabled ? "이 미리보기에서는 청강 예약을 지원하지 않습니다." : undefined}
+        deepLinkedAttempt={registrationDeepLinkedAttempt}
+        onFocusTrack={handleSelectRegistrationTrack}
+        onRequestLocalNavigation={requestRegistrationLocalNavigation}
+        onAppointmentOpenChange={handleRegistrationAppointmentOpenChange}
+        onAppointmentSaved={() => setRegistrationCalendarRefreshToken((current) => current + 1)}
+        onReload={reloadRegistrationCaseDetail}
+        onWarning={setMessage}
+        onDirtyChange={setRegistrationApplicationDirty}
+        notificationToken={registrationNotificationSessionToken}
+        profiles={data?.profiles || EMPTY_PROFILE_OPTIONS}
+        directorOptions={data?.profiles || EMPTY_PROFILE_OPTIONS}
+        teacherOptions={data?.teachers || EMPTY_TEACHER_OPTIONS}
+        directorCatalogStatus={registrationOptionsLoading ? "loading" : registrationOptionsDataRef.current?.directorCatalogStatus || (registrationOptionsError ? "error" : "loading")}
+        subjectCapabilities={registrationSubjectCapabilities}
+        onRetryDirectorCatalog={retryRegistrationOptions}
+        schools={registrationOptionsDataRef.current?.schools || []}
+        schoolCatalogStatus={registrationOptionsLoading
+          ? "loading"
+          : registrationOptionsDataRef.current?.schoolCatalogStatus
+            || (registrationOptionsError ? "error" : "loading")}
+        schoolCatalogError={registrationOptionsDataRef.current?.schoolCatalogError || registrationOptionsError}
+        onRetrySchools={() => void retryRegistrationOptions()}
+        classOptions={data?.classes || EMPTY_CLASS_OPTIONS}
+        textbookOptions={data?.textbooks || EMPTY_TEXTBOOK_OPTIONS}
+        closeAction={registrationDetailCloseAction}
+        customerMessageClient={registrationFixtureEnabled
+          ? registrationFixtureCustomerMessageClientRef.current || registrationCustomerMessageClient
+          : registrationCustomerMessageClient}
+      />
+    ) : null
+  const inlineRegistrationEditor = inlineRegistrationActive ? (
+    <div data-registration-application-dirty={registrationApplicationDirty ? "true" : "false"}
+      className="grid gap-3">
+      {inlineRegistrationPinned ? <p className="text-xs text-muted-foreground">현재 조회 조건에 없는 신청입니다. 입력 내용을 유지하기 위해 이 행을 표시합니다.</p> : null}
+      {notice ? <p role="status" className="text-sm text-primary">{notice}</p> : null}
+      {message ? <p role="alert" className="whitespace-pre-line text-sm text-destructive">{message}</p> : null}
+      {registrationApplicationHost.kind === "loading_detail" ? (
+        <div role="status" aria-busy="true" className="grid gap-3 py-4">
+          <span className="sr-only">등록 신청서 불러오는 중</span>
+          <div aria-hidden="true" className="h-4 w-36 rounded bg-muted" />
+          <div aria-hidden="true" className="h-10 w-full rounded bg-muted" />
+          <div aria-hidden="true" className="h-10 w-full rounded bg-muted" />
+        </div>
+      ) : registrationApplicationHost.kind === "refresh_failed" ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <p role="alert" className="text-sm text-destructive">{registrationApplicationHost.message}</p>
+          <Button type="button" variant="outline" size="sm" onClick={() => void retryCommittedRegistrationCaseRefresh()}>
+            최신 내용 다시 불러오기
+          </Button>
+          {registrationDetailCloseAction}
+        </div>
+      ) : registrationApplicationEditor}
+    </div>
+  ) : null
+  const guardInlineRegistrationNavigation = (intent: () => void) => {
+    if (inlineRegistrationActive) requestRegistrationLocalNavigation(intent)
+    else intent()
+  }
+  const openInlineRegistrationRow = (item: RegistrationCaseListViewItem, trackId: string | null, trigger: HTMLElement) => {
+    if (inlineRegistrationActive && inlineRegistrationItem?.taskId === item.taskId
+      && "focusTrackId" in registrationApplicationHost && (item.parentOnlyInquiry || registrationApplicationHost.focusTrackId === trackId)) {
+      requestRegistrationApplicationClose()
+      return
+    }
+    guardInlineRegistrationNavigation(() => {
+      inlineRegistrationTriggerRef.current = trigger
+      if (trackId) void openRegistrationTrack(item.taskId, trackId, { inlineItem: item })
+      else void openRegistrationCase(item.taskId, { inlineItem: item })
+    })
+  }
   const deleteTargetRemovesCompletedOperation = deleteTarget ? deleteTarget.type !== "general" && isClosedOpsTask(deleteTarget) : false
   const nextAction = selectedTaskFresh && !isCanonicalRegistrationTrackDetail ? getNextTaskStatusAction(selectedTaskFresh) : null
   const selectedRegistrationAction = selectedTaskFresh && !isCanonicalRegistrationTrackDetail ? getNextRegistrationPipelineAction(selectedTaskFresh) : null
@@ -12690,7 +12797,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     if (isWordRetestWorkspace) syncWordRetestMode(nextView as WordRetestMode)
     else if (isRegistrationWorkspace) {
       if (registrationMode === "calendar") syncRegistrationCalendarKind(nextView as RegistrationAppointmentCalendarKindFilter)
-      else syncRegistrationView(nextView as RegistrationWorkspaceViewKey)
+      else guardInlineRegistrationNavigation(() => syncRegistrationView(nextView as RegistrationWorkspaceViewKey))
     } else if (isWithdrawalWorkspace || isTransferWorkspace) syncWithdrawalView(nextView as WithdrawalViewKey)
     else if (isTodoWorkspace) syncTodoView(nextView as TodoViewKey)
     else syncView(nextView as ViewKey)
@@ -12861,7 +12968,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
             <button
               type="button"
               aria-pressed={registrationMode === "list"}
-              onClick={() => syncRegistrationMode("list")}
+              onClick={() => guardInlineRegistrationNavigation(() => syncRegistrationMode("list"))}
               className={[
                 "inline-flex h-11 items-center gap-1.5 rounded-md px-3 text-sm font-medium outline-none transition-[background-color,color,box-shadow] duration-[var(--motion-duration-control)] motion-reduce:transition-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-9",
                 registrationMode === "list" ? "bg-background text-foreground shadow-[0_1px_2px_oklch(0.2_0.015_260/0.08),0_0_0_1px_oklch(0.2_0.015_260/0.05)] dark:bg-card dark:ring-1 dark:ring-white/[0.09]" : "text-muted-foreground hover:bg-background/60 hover:text-foreground",
@@ -12873,7 +12980,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
             <button
               type="button"
               aria-pressed={registrationMode === "calendar"}
-              onClick={() => syncRegistrationMode("calendar")}
+              onClick={() => guardInlineRegistrationNavigation(() => syncRegistrationMode("calendar"))}
               className={[
                 "inline-flex h-11 items-center gap-1.5 rounded-md px-3 text-sm font-medium outline-none transition-[background-color,color,box-shadow] duration-[var(--motion-duration-control)] motion-reduce:transition-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-9",
                 registrationMode === "calendar" ? "bg-background text-foreground shadow-[0_1px_2px_oklch(0.2_0.015_260/0.08),0_0_0_1px_oklch(0.2_0.015_260/0.05)] dark:bg-card dark:ring-1 dark:ring-white/[0.09]" : "text-muted-foreground hover:bg-background/60 hover:text-foreground",
@@ -13011,12 +13118,17 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
           </div>
         </div>
         <WorkspaceTabsPanel className={isRegistrationList || isWordRetestWorkspace ? DATA_TABLE_LAYOUT_CLASS_NAME : "flex flex-col gap-2"}>
+        {isRegistrationList && registrationLegacyViewLabel ? (
+          <p role="status" data-registration-legacy-view={registrationView} className="px-4 pt-2 text-sm text-muted-foreground">
+            <strong className="font-medium text-foreground">{registrationLegacyViewLabel}</strong> · 이전 링크의 전체 기록입니다. 위 상태 탭에서 나눠 볼 수 있어요.
+          </p>
+        ) : null}
         {isRegistrationList ? (
           <RegistrationListToolbar
             search={workspaceSearchControl}
             feedback={listReadFeedback}
             actions={showToolbarCreate ? (
-              <Button type="button" size="sm" onClick={() => openCreate(scopedTaskType)} disabled={createActionDisabled}>
+              <Button type="button" size="sm" onClick={() => guardInlineRegistrationNavigation(() => openCreate(scopedTaskType))} disabled={createActionDisabled}>
                 <Plus className="size-4" />
                 {getWorkspaceCreateActionLabel(workspace, workspaceLabel)}
               </Button>
@@ -13024,7 +13136,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
             consultationScope={isRegistrationConsultationViewKey(registrationView) ? {
               value: registrationConsultationOwnerScope,
               counts: registrationConsultationScopeCounts,
-              onChange: syncRegistrationConsultationOwnerScope,
+              onChange: (scope) => guardInlineRegistrationNavigation(() => syncRegistrationConsultationOwnerScope(scope)),
             } : undefined}
           />
         ) : null}
@@ -13187,7 +13299,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
           }}>다시 조회</Button>
         </div> : null}
 
-	        {loading && !isWithdrawalWorkspace && !isTransferWorkspace ? (
+	        {loading && !inlineRegistrationActive && !isWithdrawalWorkspace && !isTransferWorkspace ? (
           isRegistrationWorkspace ? (
             <div role="status" aria-live="polite" className="grid min-h-32 place-items-center rounded-md border bg-background px-4 py-10 text-sm text-muted-foreground">
               등록 업무를 불러오는 중입니다.
@@ -13195,7 +13307,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
           ) : (
             <TaskListSkeleton showType={!isTodoWorkspace} />
           )
-	        ) : (shouldHideEmptySurface || hideUnconfirmedRegistrationEmpty) && !isTransferWorkspace && !isWithdrawalWorkspace ? null : isRegistrationWorkspace ? (
+	        ) : (shouldHideEmptySurface || hideUnconfirmedRegistrationEmpty) && !isTransferWorkspace && !isWithdrawalWorkspace && !inlineRegistrationActive ? null : isRegistrationWorkspace ? (
             registrationMode === "calendar" ? (
               <RegistrationAppointmentCalendar
                 refreshToken={`${registrationFixtureRevision}:${registrationCalendarRefreshToken}`}
@@ -13208,19 +13320,24 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
 	            <RegistrationCaseList
                 embedded
 	              key={registrationView}
-	              items={displayedRegistrationCaseItems}
+	              items={inlineRegistrationRows}
+                activeView={inlineRegistrationRows[0]?.viewKey ?? registrationView}
+                inlineItemId={inlineRegistrationActive ? inlineRegistrationItem?.taskId : undefined}
+                inlineTrackId={"focusTrackId" in registrationApplicationHost ? registrationApplicationHost.focusTrackId : null}
+                inlineEditor={inlineRegistrationEditor}
+                onOpenInline={operationalReadOnly ? undefined : openInlineRegistrationRow}
 	              viewerId={registrationViewerId}
 	              viewerRole={registrationViewerRole}
 	              classes={displayCompletedClassLabels ? registrationCompletedClasses : classes}
 	              textbooks={textbooks}
-	              loading={loading}
+	              loading={loading && inlineRegistrationRows.length === 0}
 	              disabled={saving}
-	              onOpen={(taskId, trackId) => void openRegistrationTrack(taskId, trackId)}
-                onOpenCase={(taskId) => void openRegistrationCase(taskId)}
-	              onEdit={(taskId, trackId) => void editRegistrationTrack(taskId, trackId)}
-	              onStatusChange={(track, workflowStatus) => void handleRegistrationWorkflowStatusChange(track, workflowStatus)}
+	              onOpen={(taskId, trackId) => guardInlineRegistrationNavigation(() => void openRegistrationTrack(taskId, trackId))}
+                onOpenCase={(taskId) => guardInlineRegistrationNavigation(() => void openRegistrationCase(taskId))}
+	              onEdit={(taskId, trackId) => guardInlineRegistrationNavigation(() => void editRegistrationTrack(taskId, trackId))}
+	              onStatusChange={(track, workflowStatus) => guardInlineRegistrationNavigation(() => void handleRegistrationWorkflowStatusChange(track, workflowStatus))}
 	              canDelete={(item) => canDeleteTask(item.task)}
-	              onDelete={(item) => requestRemoveTask(item.task)}
+	              onDelete={(item) => guardInlineRegistrationNavigation(() => requestRemoveTask(item.task))}
                 onPreload={handlePreloadRegistrationApplication}
 	              emptyLabel={registrationEmptyLabel}
                 emptyAction={isRegistrationConsultationViewKey(registrationView)
@@ -14249,7 +14366,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       ) : null}
 
       <Dialog
-        open={workspaceDataBelongsToCurrentViewer && registrationApplicationHost.kind !== "closed"}
+        open={workspaceDataBelongsToCurrentViewer && registrationApplicationHost.kind !== "closed" && !inlineRegistrationActive}
         onOpenChange={(nextOpen) => {
           if (!nextOpen) requestRegistrationApplicationClose()
         }}
@@ -14401,44 +14518,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
                   {message}
                 </div>
               ) : null}
-              <RegistrationApplication
-                task={selectedTaskFresh}
-                detail={registrationCaseDetail}
-                focusTrackId={registrationApplicationHost.focusTrackId}
-                initialAppointmentId={registrationApplicationHost.appointmentId}
-                viewerId={registrationViewerId}
-                viewerRole={registrationViewerRole}
-                observationRuntime={registrationObservationRuntime}
-                observationUnavailableMessage={registrationFixtureEnabled ? "이 미리보기에서는 청강 예약을 지원하지 않습니다." : undefined}
-                deepLinkedAttempt={registrationDeepLinkedAttempt}
-                onFocusTrack={handleSelectRegistrationTrack}
-                      onRequestLocalNavigation={requestRegistrationLocalNavigation}
-                onAppointmentOpenChange={handleRegistrationAppointmentOpenChange}
-                onAppointmentSaved={() => setRegistrationCalendarRefreshToken((current) => current + 1)}
-                onReload={reloadRegistrationCaseDetail}
-                onWarning={setMessage}
-                onDirtyChange={setRegistrationApplicationDirty}
-                notificationToken={registrationNotificationSessionToken}
-                profiles={data?.profiles || EMPTY_PROFILE_OPTIONS}
-                directorOptions={data?.profiles || EMPTY_PROFILE_OPTIONS}
-                teacherOptions={data?.teachers || EMPTY_TEACHER_OPTIONS}
-                directorCatalogStatus={registrationOptionsLoading ? "loading" : registrationOptionsDataRef.current?.directorCatalogStatus || (registrationOptionsError ? "error" : "loading")}
-                subjectCapabilities={registrationSubjectCapabilities}
-                onRetryDirectorCatalog={retryRegistrationOptions}
-                schools={registrationOptionsDataRef.current?.schools || []}
-                schoolCatalogStatus={registrationOptionsLoading
-                  ? "loading"
-                  : registrationOptionsDataRef.current?.schoolCatalogStatus
-                    || (registrationOptionsError ? "error" : "loading")}
-                schoolCatalogError={registrationOptionsDataRef.current?.schoolCatalogError || registrationOptionsError}
-                onRetrySchools={() => void retryRegistrationOptions()}
-                classOptions={data?.classes || EMPTY_CLASS_OPTIONS}
-                textbookOptions={data?.textbooks || EMPTY_TEXTBOOK_OPTIONS}
-                closeAction={registrationDetailCloseAction}
-                customerMessageClient={registrationFixtureEnabled
-                  ? registrationFixtureCustomerMessageClientRef.current || registrationCustomerMessageClient
-                  : registrationCustomerMessageClient}
-              />
+              {registrationApplicationEditor}
             </div>
           ) : null}
         </DialogContent>
