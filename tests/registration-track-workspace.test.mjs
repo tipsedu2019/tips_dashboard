@@ -1730,7 +1730,7 @@ test("workspace derives tab counts from application cases before filtering the s
   assert.match(source, /emptyLabel=\{registrationEmptyLabel\}/);
   assert.match(
     source,
-    /showRegistrationListSkeleton = isRegistrationList && listReadPending && displayedRegistrationCaseItems\.length === 0[\s\S]*?showRegistrationListSkeleton \? <RegistrationListLoading \/>/,
+    /registrationListReadPending = isRegistrationList\s*&& \(registrationScopeUnaccepted \? !registrationListReadError : listReadPending\)[\s\S]*?showRegistrationListSkeleton = registrationListReadPending && displayedRegistrationCaseItems\.length === 0[\s\S]*?showRegistrationListSkeleton \? <RegistrationListLoading \/>/,
   );
 });
 
