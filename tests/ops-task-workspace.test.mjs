@@ -1439,7 +1439,7 @@ test("registration rows expose process-specific columns and safe deletion", asyn
   assertIncludesAll(tableSource, [
     "REGISTRATION_CASE_VIEW_COLUMNS",
     'inquiry: ["학생", "과목 · 진행상태", "연락처", "문의 일시", "요청 사항"]',
-    'level_test: ["학생", "과목 · 진행상태", "예약 일시", "장소", "레벨테스트 결과"]',
+    'level_test: ["학생", "과목 · 진행상태", "예약 · 완료 일시", "장소", "레벨테스트 결과"]',
     'consultation_requested: ["학생", "과목 · 진행상태", "상담 방식", "책임자", "예약 일시 · 장소"]',
     'consultation_completed: ["학생", "과목 · 진행상태", "책임자", "완료 일시"]',
     'waiting: ["학생", "과목 · 진행상태", "책임자", "대기 유형 · 수업", "진입 일시"]',
@@ -1542,7 +1542,7 @@ test("registration alone uses the application list while neighboring operation t
   assert.match(workspaceSource, /isTransferWorkspace \? \([\s\S]*?<TransferDataTable/);
   assert.match(workspaceSource, /onOpen=\{\(taskId, trackId\) => guardInlineRegistrationNavigation\(\(\) => void openRegistrationTrack\(taskId, trackId\)\)\}/);
   assert.match(workspaceSource, /onEdit=\{\(taskId, trackId\) => guardInlineRegistrationNavigation\(\(\) => void editRegistrationTrack\(taskId, trackId\)\)\}/);
-  assert.match(workspaceSource, /onStatusChange=\{\(track, workflowStatus\) => void handleRegistrationWorkflowStatusChange\(track, workflowStatus\)\}/);
+  assert.match(workspaceSource, /onStatusChange=\{\(track, workflowStatus\) => guardInlineRegistrationNavigation\(\(\) => void handleRegistrationWorkflowStatusChange\(track, workflowStatus\)\)\}/);
   assert.doesNotMatch(workspaceSource, /handleRegistrationTrackAction|RegistrationCaseListAction/);
 });
 

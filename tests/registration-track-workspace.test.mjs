@@ -1718,7 +1718,9 @@ test("workspace derives tab counts from application cases before filtering the s
     /filterRegistrationCaseListItems\(\s*registrationCaseItems,\s*registrationView,\s*deferredQuery,\s*\{ consultationOwnerId \},\s*\)/,
   );
   assert.match(source, /<RegistrationCaseList/);
-  assert.match(source, /items=\{displayedRegistrationCaseItems\}/);
+  assert.match(source, /items=\{inlineRegistrationRows\}/);
+  assert.match(source, /const inlineRegistrationPinned = inlineRegistrationActive && inlineRegistrationItem\s*&& !displayedRegistrationCaseItems.some/);
+  assert.match(source, /\? \[inlineRegistrationItem, \.\.\.displayedRegistrationCaseItems\]\s*: displayedRegistrationCaseItems/);
   assert.match(source, /viewerId=\{registrationViewerId\}/);
   assert.match(source, /viewerRole=\{registrationViewerRole\}/);
   assert.doesNotMatch(source, /\bregistrationPipeline\b/);
@@ -1730,7 +1732,7 @@ test("workspace derives tab counts from application cases before filtering the s
   assert.match(source, /emptyLabel=\{registrationEmptyLabel\}/);
   assert.match(
     source,
-    /loading && !isWithdrawalWorkspace && !isTransferWorkspace \? \(\s*isRegistrationWorkspace \? \([\s\S]*?등록 업무를 불러오는 중입니다\./,
+    /loading && !inlineRegistrationActive && !isWithdrawalWorkspace && !isTransferWorkspace \? \(\s*isRegistrationWorkspace \? \([\s\S]*?등록 업무를 불러오는 중입니다\./,
   );
 });
 
