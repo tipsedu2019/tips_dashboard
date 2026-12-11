@@ -2177,8 +2177,16 @@ test('registration late list failure retains an open create draft and restores f
   assert.equal(page.tableRequests.some(request => request.filters.some(([method]) => ['insert', 'update', 'delete', 'upsert'].includes(method))), false);
 });
 
+for (const [bookmark, aggregate] of [['waiting', 'waiting'], ['completed', 'completed'], ['closed', 'completed']]) {
+  test('registration legacy bookmark retains aggregate ' + bookmark, async t => {
+    const page = await workspace(t, { workspace: 'registration', search: '?flow=' + bookmark });
+    assert.equal(registrationReads(page).at(-1).args.p_filters.view, aggregate);
+    assert.ok(document.querySelector('[data-registration-legacy-view="' + aggregate + '"]'));
+    assert.equal(document.querySelector('[data-registration-view-tab="' + aggregate + '"]'), null);
+  });
+}
 for (const order of ['stats-first', 'page-first']) test('registration completed count conflict is explicit and manual retry reloads both reads: ' + order, async t => {
-  const page = await workspace(t, { workspace: 'registration', search: '?flow=completed' });
+  const page = await workspace(t, { workspace: 'registration', search: '?flow=registered' });
   supportRegistrationRetryFocus();
   const finishPage = () => page.finish(page.requests.indexOf(registrationReads(page)[0]), 0);
   if (order === 'stats-first') {
@@ -2224,7 +2232,7 @@ for (const outcome of ['pending', 'failed']) test('registration empty previous s
 });
 
 for (const scope of ['empty', 'search', 'mine']) test('registration legitimate empty scope remains explained: ' + scope, async t => {
-  const page = await workspace(t, { workspace: 'registration', search: scope === 'mine' ? '?flow=consultation_requested' : '?flow=completed' });
+  const page = await workspace(t, { workspace: 'registration', search: scope === 'mine' ? '?flow=consultation_requested' : '?flow=registered' });
   if (scope === 'search') {
     const input = document.querySelector('input[type="search"]');
     await act(async () => input[Object.keys(input).find(key => key.startsWith('__reactProps'))].onChange({ target: { value: '일치없음' } }));
@@ -2238,7 +2246,7 @@ for (const scope of ['empty', 'search', 'mine']) test('registration legitimate e
 });
 
 for (const tracks of ['missing', 'wrong-stage']) test('registration nonempty page with no presentable completed track reports conflict: ' + tracks, async t => {
-  const page = await workspace(t, { workspace: 'registration', search: '?flow=completed' });
+  const page = await workspace(t, { workspace: 'registration', search: '?flow=registered' });
   const patch = registrationPatch(1, '합성 범위 불일치');
   if (tracks === 'missing') patch.registrationTracks = [];
   await act(async () => page.finish(page.requests.indexOf(registrationReads(page)[0]), 1, [patch]));
@@ -2248,7 +2256,7 @@ for (const tracks of ['missing', 'wrong-stage']) test('registration nonempty pag
 });
 
 test('registration late previous stats and rejected page cannot create a count conflict for a valid empty scope', async t => {
-  const page = await workspace(t, { workspace: 'registration', search: '?flow=completed' });
+  const page = await workspace(t, { workspace: 'registration', search: '?flow=registered' });
   const oldPage = registrationReads(page)[0];
   const oldStats = registrationReads(page, 'get_ops_task_list_stats_v1')[0];
   await act(async () => clickTab([...document.querySelectorAll('[role="tab"]')].find(tab => tab.textContent === '등록 신청')));
@@ -2291,7 +2299,7 @@ test('registration registered 44 parents paginate 15 rows without including term
 });
 
 test('registration count conflict retry can confirm a genuinely empty completed scope', async t => {
-  const page = await workspace(t, { workspace: 'registration', search: '?flow=completed' });
+  const page = await workspace(t, { workspace: 'registration', search: '?flow=registered' });
   supportRegistrationRetryFocus();
   await act(async () => finishRegistrationStats(page, 44));
   await act(async () => page.finish(page.requests.indexOf(registrationReads(page)[0]), 0));
@@ -2305,7 +2313,7 @@ test('registration count conflict retry can confirm a genuinely empty completed 
 });
 
 test('registration first-read permission failure remains an error despite completed stats', async t => {
-  const page = await workspace(t, { workspace: 'registration', search: '?flow=completed', viewerRole: 'teacher' });
+  const page = await workspace(t, { workspace: 'registration', search: '?flow=registered', viewerRole: 'teacher' });
   await act(async () => finishRegistrationStats(page, 44));
   await act(async () => registrationReads(page)[0].resolve({ data: null, error: { code: '42501', message: 'private denied' } }));
   assert.match(document.querySelector('[role="alert"]')?.textContent || '', /목록을 불러오지 못했습니다/);
@@ -2323,7 +2331,7 @@ const completedLabelRows = {
   academic_schools: [{ id: id(903), name: '합성 학교', category: 'middle', sort_order: 1 }],
 };
 async function completedLabelPage(t, options = {}) {
-  const page = await workspace(t, { workspace: 'registration', search: '?flow=completed', deferTables: true, pendingRpcNames: ['registration_subject_tracks_runtime_version'], ...options });
+  const page = await workspace(t, { workspace: 'registration', search: '?flow=registered', deferTables: true, pendingRpcNames: ['registration_subject_tracks_runtime_version'], ...options });
   supportRegistrationRetryFocus();
   const patch = registrationPatch(1, '합성 완료 학생');
   patch.registrationTracks = [{ ...patch.registrationTracks[0], status: 'registered', workflowStatus: 'registered', directorName: '기록된 책임자', enrollmentDetailRows: [{

@@ -2962,8 +2962,8 @@ function isRegistrationViewKey(value: string): value is RegistrationWorkspaceVie
 function normalizeRegistrationViewKey(value: string): RegistrationWorkspaceViewKey | null {
   if (isRegistrationViewKey(value)) return value
   if (value === "consulting") return "consultation_requested"
-  if (value === "waiting") return "waiting_opening"
-  if (value === "closed" || value === "completed") return "registered"
+  if (value === "waiting") return "waiting"
+  if (value === "closed" || value === "completed") return "completed"
   return null
 }
 
@@ -8893,12 +8893,12 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       && !hasObservationDetail
     ) return
 
-    const nextView = registrationView === "observation" ? "waiting_opening" : registrationView
+    const nextView = registrationView === "observation" ? "waiting" : registrationView
     const nextMode = registrationView === "observation" || hasObservationDetail ? "list" : registrationMode
     setRegistrationMode(nextMode)
     setRegistrationView(nextView)
     setRegistrationCalendarKind("all")
-    if (nextView === "waiting_opening") setRegistrationConsultationOwnerScope("mine")
+    if (nextView === "waiting") setRegistrationConsultationOwnerScope("mine")
     setTaskFocus("none")
     setDetailOpen(false)
     setRegistrationApplicationHost({ kind: "closed" })
@@ -9686,13 +9686,15 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     : isFilteredEmpty
       ? "조건에 맞는 항목 없음"
       : `${workspaceLabel} 없음`
+  const registrationLegacyViewLabel = registrationView === "waiting" ? "기존 대기 전체"
+    : registrationView === "completed" ? "기존 완료 전체" : null
   const registrationEmptyLabel = hasQuery
     ? "현재 단계에서 검색 결과가 없습니다."
     : isRegistrationConsultationViewKey(registrationView) && registrationConsultationOwnerScope === "mine"
       ? registrationView === "consultation_requested"
         ? "내 담당 상담 신청이 없습니다."
         : "내 담당 상담 완료가 없습니다."
-      : `${REGISTRATION_VIEW_TABS.find((tab) => tab.key === registrationView)?.label || "현재"} 단계에 등록 업무가 없습니다.`
+      : `${registrationLegacyViewLabel || REGISTRATION_VIEW_TABS.find((tab) => tab.key === registrationView)?.label || "현재"} 단계에 등록 업무가 없습니다.`
   const emptyCalendarLabel = isFilteredEmpty ? "조건에 맞는 일정 없음" : "일정 없음"
   const shouldHideEmptySurface = !loading && visibleWorkspaceItemCount === 0 && (hasLoadBlocker || Boolean(message && !formOpen && !detailOpen))
 	  const formDetailTabs = useMemo(() => getFormDetailTabs(form.type), [form.type])
@@ -13116,6 +13118,11 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
           </div>
         </div>
         <WorkspaceTabsPanel className={isRegistrationList || isWordRetestWorkspace ? DATA_TABLE_LAYOUT_CLASS_NAME : "flex flex-col gap-2"}>
+        {isRegistrationList && registrationLegacyViewLabel ? (
+          <p role="status" data-registration-legacy-view={registrationView} className="px-4 pt-2 text-sm text-muted-foreground">
+            <strong className="font-medium text-foreground">{registrationLegacyViewLabel}</strong> · 이전 링크의 전체 기록입니다. 위 상태 탭에서 나눠 볼 수 있어요.
+          </p>
+        ) : null}
         {isRegistrationList ? (
           <RegistrationListToolbar
             search={workspaceSearchControl}

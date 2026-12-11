@@ -946,11 +946,10 @@ test("booking editor preserves one read-only historic slot and excludes confirma
   assert.match(source, /committedCanonicalKey/)
   assert.match(source, /저장됐지만 최신 청강 정보를 불러오지 못했습니다\./)
   assert.doesNotMatch(source, /setWithdrawValueTouched\(true\)/)
-  assert.equal(
-    (caseListSource.match(/const entryAvailable = !disabled && canOpenRegistrationCaseListItem\(item\)/g) || []).length,
-    2,
-    "mobile and desktop entries must both remove interaction when disabled or concealed",
-  )
+  assert.match(caseListSource, /const canOpenItem = \(item: RegistrationCaseListViewItem\) => !disabled\s*&& canOpenRegistrationCaseListItem\(item\)/)
+  assert.match(caseListSource, /const entryAvailable = canOpenItem\(item\)/)
+  assert.match(caseListSource, /onKeyDown=\{entryAvailable \?/)
+  assert.match(caseListSource, /disabled=\{!entryAvailable\}/)
   assert.match(caseListSource, /tabIndex=\{entryAvailable \? 0 : undefined\}/)
   assert.match(caseListSource, /onClick=\{entryAvailable \? \(\) => openRegistrationCase\(item\) : undefined\}/)
 })
