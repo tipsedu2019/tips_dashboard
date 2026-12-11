@@ -2528,7 +2528,11 @@ for (const kind of ['transfer', 'withdrawal']) test(`ops auxiliary stats recover
   const initialStatsCount = generalStatsReads(page).length;
   await failOperationStats(failedStats);
   assert.equal(operationApplicantTab().getAttribute('aria-label'), '신청 건수 확인 불가');
-  const labels = () => [...document.querySelector(`[aria-label="${kind === 'transfer' ? '전반' : '퇴원'} 누가 필터"]`).querySelectorAll('[role="combobox"]')].map(node => node.textContent);
+  const labels = () => ['과목 필터', '선생님 필터'].map(label => {
+    const control = document.querySelector(`[role="combobox"][aria-label="${label}"]`);
+    assert.ok(control, `real ${label} control remains available`);
+    return control.textContent;
+  });
   assert.deepEqual(labels(), ['수학', '합성 담당'], 'unavailable facets must not relabel selected values as all');
   const retry = operationStatsRetry();
   retry.focus();
