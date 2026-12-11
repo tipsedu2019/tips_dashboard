@@ -73,7 +73,7 @@ try {
       await tab.click()
       try { await page.waitForFunction(view => new URL(location.href).searchParams.get("flow") === view, view, { timeout: 3000 }) }
       catch (e) {
-        if (view === "observation" && new URL(page.url()).searchParams.get("flow") === "waiting_opening") continue
+        if (view === "observation" && new URL(page.url()).searchParams.get("flow") === "waiting") continue
         throw new Error(`tab ${view}: ${page.url()}`, { cause: e })
       }
       const anyInline = page.getByRole("button", { name: /행에서 보기 · 입력/ }).first()
@@ -90,6 +90,7 @@ try {
       await edit.waitFor({ state: "detached" })
     }
     assert.ok(checkedStages.includes("enrollment") && checkedStages.includes("consultation_requested"), checkedStages.join(","))
+    if (process.env.QA_REQUIRE_ALL_REGISTRATION_STAGES === "1") assert.deepEqual(checkedStages, Object.keys(stages))
     assert.deepEqual(errors, [])
     assert.deepEqual(blocked, [])
     console.log("PASS", width, checkedStages.join(","), "save, cancel/discard, no main modal, viewport change, local fixture only")
