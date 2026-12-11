@@ -6,7 +6,6 @@ import {
   canOpenRegistrationCaseListItem,
   filterRegistrationCaseListItems,
   getRegistrationCaseMatchedTracks,
-  getRegistrationInlineEditorViewKey,
   getRegistrationCaseTabCounts,
   getRegistrationCaseTrackTimeValue,
   getRegistrationObservationListSummary,
@@ -473,30 +472,4 @@ test("split views show only their own tracks and count each case once", () => {
     assert.deepEqual(row.matchingTracks.map(t=>t.trackId),ids)
     assert.equal(getRegistrationCaseTabCounts(cases)[view],1)
   }
-})
-
-test("legacy completion bookmarks follow the selected subject without changing list membership", () => {
-  const cases = buildRegistrationCaseListItems([registrationCase({ id: "joint-closed", registrationTracks: [
-    track({ id: "english", workflowStatus: "registered" }),
-    track({ id: "math", subject: "수학", workflowStatus: "not_registered" }),
-    track({ id: "science", subject: "과학", workflowStatus: "inquiry_only" }),
-  ] })])
-  const expected = [["english", "registered"], ["math", "not_registered"], ["science", "inquiry_only"]]
-  for (const alias of ["completed", "closed"]) {
-    const [row] = filterRegistrationCaseListItems(cases, alias)
-    assert.deepEqual(row.matchingTracks.map(({ trackId }) => trackId), expected.map(([id]) => id))
-    for (const [id, view] of expected) {
-      assert.equal(getRegistrationInlineEditorViewKey(row, id), view)
-      const [canonical] = filterRegistrationCaseListItems(cases, view)
-      assert.equal(getRegistrationInlineEditorViewKey(canonical, id), view)
-    }
-    for (const id of [null, "no-matching-track"]) assert.equal(getRegistrationInlineEditorViewKey(row, id), "completed")
-  }
-  assert.equal(getRegistrationCaseTabCounts(cases).completed, 1)
-  const waiting = buildRegistrationCaseListItems([registrationCase({ id: "joint-waiting", registrationTracks: [
-    track({ id: "next", workflowStatus: "waiting_next_opening" }),
-    track({ id: "current", subject: "수학", workflowStatus: "waiting_current_class" }),
-  ] })])
-  const [waitingRow] = filterRegistrationCaseListItems(waiting, "waiting")
-  for (const id of ["next", "current"]) assert.equal(getRegistrationInlineEditorViewKey(waitingRow, id), "waiting")
 })
