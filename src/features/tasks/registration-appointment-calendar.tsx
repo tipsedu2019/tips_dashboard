@@ -1,10 +1,13 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { CalendarDays, ChevronLeft, ChevronRight, List, RefreshCw } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
+
+import { OpsListLoadingCards } from "./ops-list-loading"
 
 import type {
   RegistrationAppointmentCalendarItem,
@@ -17,6 +20,7 @@ import {
   filterRegistrationAppointmentCalendarItems,
   getRegistrationAppointmentCalendarKindCounts,
   getRegistrationAppointmentCalendarRange,
+  getRegistrationCalendarLocation,
   getSeoulRegistrationDateKey,
 } from "./registration-appointment-calendar-model"
 import { loadRegistrationAppointmentCalendar } from "./registration-track-service"
@@ -77,7 +81,7 @@ const SEOUL_TIME_FORMATTER = new Intl.DateTimeFormat("ko-KR", {
   timeZone: SEOUL_TIME_ZONE,
   hour: "2-digit",
   minute: "2-digit",
-  hour12: true,
+  hourCycle: "h23",
 })
 const UTC_YEAR_MONTH_FORMATTER = new Intl.DateTimeFormat("ko-KR", {
   year: "numeric",
@@ -121,15 +125,38 @@ function calendarDays(range: RegistrationAppointmentCalendarRange, view: Calenda
   return days
 }
 
+const KIND_BADGE_STYLE = {
+  level_test: "border-sky-300/60 bg-sky-50 text-sky-900 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-100",
+  visit_consultation: "border-violet-300/60 bg-violet-50 text-violet-900 dark:border-violet-800 dark:bg-violet-950/60 dark:text-violet-100",
+  observation: "border-teal-300/60 bg-teal-50 text-teal-900 dark:border-teal-800 dark:bg-teal-950/60 dark:text-teal-100",
+} as const
+const FACT_BADGE = "h-auto min-w-0 max-w-full rounded-md px-1.5 py-0.5 text-left text-[11px] leading-tight whitespace-normal [overflow-wrap:anywhere]"
+
 function appointmentCard(
   item: RegistrationAppointmentCalendarItem,
   dateKey: string,
   onOpenAppointment: (item: RegistrationAppointmentCalendarItem) => void,
-  compact = false,
 ) {
-  const timeLabel = item.kind === "observation"
-    ? `${formatSeoulTime(item.scheduledAt)}–${formatSeoulTime(item.observationEndsAt)}`
-    : formatSeoulTime(item.scheduledAt)
+  const startTime = formatSeoulTime(item.scheduledAt)
+  const endAt = item.kind === "observation" ? item.observationEndsAt : null
+  const endDateKey = endAt ? getSeoulRegistrationDateKey(endAt) : null
+  const endTime = endAt && endDateKey ? (endDateKey !== dateKey
+    ? `${formatDateKeyWith(endDateKey, UTC_MONTH_LONG_DAY_FORMATTER)} ${formatSeoulTime(endAt)}`
+    : formatSeoulTime(endAt)) : null
+  const locations = getRegistrationCalendarLocation(item.place, item.observationClassroomName || "")
+  const observationDetails = item.kind === "observation"
+    ? [item.observationClassName, item.observationTeacherName].filter(Boolean)
+    : []
+  const detailLabel = [
+    item.studentName,
+    formatDateKeyWith(dateKey, UTC_MONTH_LONG_DAY_WEEKDAY_FORMATTER),
+    endTime ? `${startTime}–${endTime}` : startTime,
+    ...locations,
+    ...item.subjects,
+    KIND_LABELS[item.kind],
+    STATUS_LABELS[item.status],
+    ...observationDetails,
+  ].join(" · ")
   return (
     <button
       key={item.id}
@@ -139,32 +166,32 @@ function appointmentCard(
       data-registration-calendar-appointment-id={item.appointmentId}
       data-registration-calendar-task-id={item.taskId}
       onClick={() => onOpenAppointment(item)}
-      aria-label={`${formatDateKeyWith(dateKey, UTC_MONTH_LONG_DAY_WEEKDAY_FORMATTER)} ${item.studentName} ${KIND_LABELS[item.kind]} ${timeLabel} ${STATUS_LABELS[item.status]} 상세`}
-      className="grid w-full min-w-0 gap-1 rounded-md border bg-background px-2 py-2 text-left shadow-sm transition-colors hover:border-primary/45 hover:bg-muted/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      aria-label={detailLabel + " 상세"}
+      title={detailLabel}
+      className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-1 rounded-md border bg-background px-1.5 py-2 text-left shadow-sm transition-colors hover:border-primary/45 hover:bg-muted/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <span className="flex min-w-0 items-center justify-between gap-2">
-        <span className="truncate text-xs font-semibold">{timeLabel} · {item.studentName}</span>
-        <Badge variant="outline" className={`shrink-0 ${compact ? "px-1.5 text-[9px]" : "text-[10px]"}`}>
-          {STATUS_LABELS[item.status]}
+      <span data-calendar-fact="student" className="min-w-0 text-xs leading-snug font-semibold [overflow-wrap:anywhere]">{item.studentName}</span>
+      <span data-calendar-fact="time" className="flex min-w-0 flex-wrap gap-1">
+        <Badge variant="secondary" className={FACT_BADGE + " flex-wrap justify-start gap-x-0.5 gap-y-0 tabular-nums"}>
+          <time dateTime={item.scheduledAt}>{startTime}</time>
+          {endTime && endAt ? <><span aria-hidden="true">–</span><time dateTime={endAt}>{endTime}</time></> : null}
         </Badge>
       </span>
-      {item.kind === "observation" ? (
-        <>
-          <span className="truncate text-[11px] text-muted-foreground">
-            {KIND_LABELS[item.kind]} · {item.subjects[0]} · {item.observationClassName}
-          </span>
-          <span className="truncate text-[11px] text-muted-foreground">
-            {item.observationTeacherName} · {item.observationClassroomName || item.place}
-          </span>
-        </>
-      ) : (
-        <span className="truncate text-[11px] text-muted-foreground">{KIND_LABELS[item.kind]} · {item.place || "장소 미정"}</span>
-      )}
-      <span className="flex flex-wrap gap-1">
-        {item.subjects.map((subject) => (
-          <Badge key={`${item.id}:${subject}`} variant="secondary" className="px-1.5 py-0 text-[10px]">{subject}</Badge>
-        ))}
+      <span data-calendar-fact="place" className="flex min-w-0 flex-wrap gap-1">
+        {locations.map((location) => <Badge key={location} variant="outline" className={FACT_BADGE}>{location}</Badge>)}
       </span>
+      <span data-calendar-fact="subject" className="flex min-w-0 flex-wrap gap-1">
+        {item.subjects.map((subject) => <Badge key={subject} variant="secondary" className={FACT_BADGE}>{subject}</Badge>)}
+      </span>
+      <span data-calendar-fact="kind" className="flex min-w-0 flex-wrap gap-1">
+        <Badge variant="outline" className={FACT_BADGE + " " + KIND_BADGE_STYLE[item.kind]}>{KIND_LABELS[item.kind]}</Badge>
+        <Badge variant="outline" className={FACT_BADGE + " text-muted-foreground"}>{STATUS_LABELS[item.status]}</Badge>
+      </span>
+      {observationDetails.length > 0 ? (
+        <span data-appointment-observation-details="" className="min-w-0 text-[11px] leading-snug text-muted-foreground [overflow-wrap:anywhere]">
+          {observationDetails.join(" · ")}
+        </span>
+      ) : null}
     </button>
   )
 }
@@ -179,19 +206,34 @@ export function RegistrationAppointmentCalendar({
   const [view, setView] = useState<CalendarView>("month")
   const [anchorDateKey, setAnchorDateKey] = useState(() => getSeoulRegistrationDateKey())
   const [statuses, setStatuses] = useState<RegistrationAppointmentCalendarStatus[]>(["scheduled"])
-  const [items, setItems] = useState<RegistrationAppointmentCalendarItem[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState("")
+  const [acceptedCalendar, setAcceptedCalendar] = useState<{
+    scope: string
+    items: RegistrationAppointmentCalendarItem[]
+  } | null>(null)
+  const [requestPending, setRequestPending] = useState(true)
+  const [failedScope, setFailedScope] = useState<string | null>(null)
   const [retryToken, setRetryToken] = useState(0)
   const loadGenerationRef = useRef(0)
   const range = useMemo(() => getRegistrationAppointmentCalendarRange(view, anchorDateKey), [anchorDateKey, view])
+  // Never expose actionable cards or counts from a different filter scope, even
+  // before the next effect starts. Kind is an independent client-side filter.
+  const scope = JSON.stringify([range.rangeStart, range.rangeEnd, statuses])
+  const hasAcceptedScope = acceptedCalendar?.scope === scope
+  const error = failedScope === scope ? "등록 예약을 불러오지 못했습니다. 다시 시도하세요." : ""
+  const showCalendarSkeleton = statuses.length > 0 && !hasAcceptedScope && !error
+  const loading = statuses.length > 0 && (requestPending || showCalendarSkeleton)
   const days = useMemo(() => calendarDays(range, view), [range, view])
   const todayDateKey = getSeoulRegistrationDateKey()
   const runtimeSafeItems = useMemo(
-    () => observationRuntimeVersion === 0
-      ? items.filter((item) => item.kind !== "observation")
-      : items,
-    [items, observationRuntimeVersion],
+    () => {
+      if (acceptedCalendar?.scope !== scope || statuses.length === 0) return []
+      return acceptedCalendar.items.filter((item) => {
+        if (observationRuntimeVersion === 0 && item.kind === "observation") return false
+        const dateKey = getSeoulRegistrationDateKey(item.scheduledAt)
+        return statuses.includes(item.status) && dateKey >= range.startDateKey && dateKey < range.endDateKey
+      })
+    },
+    [acceptedCalendar, observationRuntimeVersion, range.endDateKey, range.startDateKey, scope, statuses],
   )
   const visibleItems = useMemo(
     () => filterRegistrationAppointmentCalendarItems(runtimeSafeItems, kindFilter),
@@ -219,13 +261,12 @@ export function RegistrationAppointmentCalendar({
   const load = useCallback(async () => {
     const generation = ++loadGenerationRef.current
     if (statuses.length === 0) {
-      setItems([])
-      setLoading(false)
-      setError("")
+      setRequestPending(false)
+      setFailedScope(null)
       return
     }
-    setLoading(true)
-    setError("")
+    setRequestPending(true)
+    setFailedScope(null)
     try {
       const nextItems = await loadRegistrationAppointmentCalendar({
         rangeStart: range.rangeStart,
@@ -234,21 +275,23 @@ export function RegistrationAppointmentCalendar({
         observationRuntimeVersion,
       })
       if (loadGenerationRef.current !== generation) return
-      setItems(nextItems)
+      setAcceptedCalendar({ scope, items: nextItems })
     } catch {
       if (loadGenerationRef.current !== generation) return
-      setItems([])
-      setError("등록 예약을 불러오지 못했습니다. 다시 시도하세요.")
+      // A settled read error may mean access was revoked. Do not leave private
+      // cached cards actionable; transports do not always preserve HTTP status.
+      setAcceptedCalendar(null)
+      setFailedScope(scope)
     } finally {
-      if (loadGenerationRef.current === generation) setLoading(false)
+      if (loadGenerationRef.current === generation) setRequestPending(false)
     }
-  }, [observationRuntimeVersion, range.rangeEnd, range.rangeStart, statuses])
+  }, [observationRuntimeVersion, range.rangeEnd, range.rangeStart, scope, statuses])
 
   useEffect(() => {
     void load()
   }, [load, refreshToken, retryToken])
 
-  useEffect(() => onKindCountsChange?.(kindCounts), [kindCounts, onKindCountsChange])
+  useLayoutEffect(() => onKindCountsChange?.(kindCounts), [kindCounts, onKindCountsChange])
 
   function toggleStatus(status: RegistrationAppointmentCalendarStatus) {
     setStatuses((current) => current.includes(status)
@@ -322,7 +365,8 @@ export function RegistrationAppointmentCalendar({
         </div>
       ) : null}
 
-      <div className="hidden min-w-0 overflow-hidden rounded-md border md:block">
+      <span role="status" className="sr-only" data-appointment-read-status="">{loading ? "등록 예약을 확인하고 있습니다." : ""}</span>
+      <div className="hidden min-w-0 overflow-hidden rounded-md border md:block" aria-busy={loading}>
         {view === "month" ? (
           <div data-testid="registration-appointment-month" className="grid grid-cols-7">
             {WEEKDAY_LABELS.map((label) => (
@@ -344,7 +388,7 @@ export function RegistrationAppointmentCalendar({
                     </span>
                     {dayItems.length > 0 ? <span className="text-[10px] text-muted-foreground">{dayItems.length}건</span> : null}
                   </div>
-                  <div className="grid gap-1">{dayItems.map((item) => appointmentCard(item, dateKey, onOpenAppointment, true))}</div>
+                  <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1">{showCalendarSkeleton && index < 7 ? <Skeleton data-appointment-skeleton="" aria-hidden="true" className="h-11 min-w-0" /> : null}{dayItems.map((item) => appointmentCard(item, dateKey, onOpenAppointment))}</div>
                 </div>
               )
             })}
@@ -362,15 +406,15 @@ export function RegistrationAppointmentCalendar({
                   <span className="text-muted-foreground">{WEEKDAY_LABELS[index]}</span>
                   <span className={`ml-1 inline-flex size-6 items-center justify-center rounded-full ${dateKey === todayDateKey ? "bg-primary text-primary-foreground" : ""}`}>{Number(dateKey.slice(-2))}</span>
                 </div>
-                <div className="grid gap-1.5">{(itemsByDate.get(dateKey) || []).map((item) => appointmentCard(item, dateKey, onOpenAppointment))}</div>
+                <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5">{showCalendarSkeleton ? <Skeleton data-appointment-skeleton="" aria-hidden="true" className="h-11 min-w-0" /> : null}{(itemsByDate.get(dateKey) || []).map((item) => appointmentCard(item, dateKey, onOpenAppointment))}</div>
               </div>
             ))}
           </div>
         )}
       </div>
 
-      <div data-testid="registration-appointment-mobile-agenda" className="grid gap-3 md:hidden">
-        {days.map((dateKey, index) => {
+      <div data-testid="registration-appointment-mobile-agenda" className="grid gap-3 md:hidden" aria-busy={loading}>
+        {showCalendarSkeleton ? <OpsListLoadingCards /> : days.map((dateKey, index) => {
           const dayItems = itemsByDate.get(dateKey) || []
           if (dayItems.length === 0) return null
           return (
@@ -382,14 +426,9 @@ export function RegistrationAppointmentCalendar({
         })}
       </div>
 
-      {!loading && !error && visibleItems.length === 0 ? (
-        <div className="rounded-md border border-dashed px-4 py-12 text-center text-sm text-muted-foreground">
+      {!showCalendarSkeleton && !error && visibleItems.length === 0 ? (
+        <div aria-hidden={loading || undefined} className={`rounded-md border border-dashed px-4 py-12 text-center text-sm text-muted-foreground${loading ? " invisible" : ""}`}>
           선택한 기간과 상태에 해당하는 등록 예약이 없습니다.
-        </div>
-      ) : null}
-      {loading ? (
-        <div role="status" aria-live="polite" className="rounded-md border px-4 py-12 text-center text-sm text-muted-foreground">
-          등록 예약을 불러오는 중입니다.
         </div>
       ) : null}
     </section>

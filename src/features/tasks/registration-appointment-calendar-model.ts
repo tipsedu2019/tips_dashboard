@@ -295,6 +295,23 @@ export function buildRegistrationAppointmentHref(
   return `/admin/registration?${query.toString()}`
 }
 
+// A room number alone cannot identify a campus. Keep conflicting source labels visible.
+export function getRegistrationCalendarLocation(place: string, classroom = ""): string[] {
+  const explicit = (label: string) => {
+    const value = label.trim().replace(/\s+/g, " ")
+    const campus = /^(본관|별관)(?=$|[\s·:,/\d-])/.exec(value)?.[1] || ""
+    return { value, campus, room: value.slice(campus.length).replace(/^[\s·:,/-]+/, "") }
+  }
+  const appointment = explicit(place)
+  const snapshot = explicit(classroom)
+  if (appointment.campus && snapshot.campus && appointment.campus !== snapshot.campus) {
+    return [...new Set([appointment.value, snapshot.value])]
+  }
+  const campus = snapshot.campus || appointment.campus
+  const room = snapshot.room || appointment.room
+  return campus || room ? [campus, room].filter(Boolean) : ["장소 미정"]
+}
+
 export function getSeoulRegistrationDateKey(value: string | Date = new Date()) {
   const date = value instanceof Date ? value : new Date(value)
   const ms = date.getTime()

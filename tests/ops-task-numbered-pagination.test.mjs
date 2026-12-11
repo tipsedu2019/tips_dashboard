@@ -500,15 +500,8 @@ for (const role of ['admin', 'staff', 'teacher']) test('parent-only inquiry open
   assert.deepEqual(opened, Array(3).fill(id(1)));
   assert.deepEqual(unexpected, []);
   assert.deepEqual(parent.registrationTracks, []);
-  const inlineOpened = []
-  await act(async () => root.render(createElement(RegistrationCaseList, {
-    ...props, onOpenInline: (item, trackId) => inlineOpened.push([item.taskId, trackId]),
-  })));
-  const inline = document.querySelector('[data-registration-case-row] [aria-expanded]');
-  assert.ok(inline);
-  await act(async () => inline.click());
-  assert.deepEqual(inlineOpened, [[id(1), null]], 'parent-only inline opens just the saved case');
-  assert.equal(opened.length, 3, 'inline action must not also open the modal');
+  assert.equal(document.querySelector('[data-registration-inline-editor]'), null,
+    'parent-only inquiries open only the canonical modal, not a second editor')
   await act(async () => root.render(createElement(RegistrationCaseList, { ...props, disabled: true })));
   for (const row of document.querySelectorAll('[data-registration-case-row]')) {
     assert.equal(row.hasAttribute('tabindex'), false);
@@ -3187,4 +3180,33 @@ for (const type of ['withdrawal', 'transfer']) test(`${type} old active bookmark
   assert.equal(operationApplicantTab().getAttribute('aria-label'), '신청', 'a narrowed history query must not give an active badge a misleading number');
   await act(async () => page.finish(page.requests.indexOf(list()), 0));
   assert.equal(document.querySelector('[data-ops-period-buttons] [aria-pressed="true"]').textContent.trim(), '이번주');
+});
+
+for (const kind of ['registration', 'transfer', 'withdrawal']) test(`ops loading stays in the ${kind} table on delayed reads`, async t => {
+  const page = await workspace(t, { workspace: kind });
+  const skeleton = () => document.querySelector('[data-ops-list-skeleton]');
+  const status = () => document.querySelector('[data-ops-list-read-status]');
+  assert.ok(skeleton(), 'initial pending read uses in-place skeleton rows');
+  const first = generalPageReads(page)[0];
+  assert.ok(first);
+  const name = '합성 갱신 유지 학생';
+  const patch = kind === 'registration' ? registrationPatch(1, name) : operationPatch(kind, name);
+  const defer = kind === 'registration' ? '대기' : '신청';
+  const before = [...document.querySelectorAll('[role="tab"]')].find(tab => tab.getAttribute('aria-selected') === 'false' && tab.textContent.includes(defer))
+    || [...document.querySelectorAll('[role="tab"]')].find(tab => tab.getAttribute('aria-selected') === 'false');
+  await act(async () => page.finish(page.requests.indexOf(first), 1, [patch]));
+  assert.match(document.body.textContent, new RegExp(name));
+  assert.equal(skeleton(), null);
+  assert.ok(before);
+  await act(async () => clickTab(before));
+  const next = generalPageReads(page).at(-1);
+  assert.notEqual(next, first);
+  assert.match(document.body.textContent, new RegExp(name), 'accepted rows remain present');
+  assert.equal(skeleton(), null, 'background reads must not replace accepted rows');
+  assert.ok(status()?.classList.contains('sr-only'), 'background progress cannot move rows');
+  assert.doesNotMatch(document.body.textContent, /목록을 갱신하는 중입니다\./);
+  await act(async () => next.reject(new Error('synthetic outage')));
+  assert.match(document.body.textContent, /목록을 불러오지 못했습니다/);
+  assert.match(document.body.textContent, new RegExp(name));
+  assert.equal(skeleton(), null);
 });
