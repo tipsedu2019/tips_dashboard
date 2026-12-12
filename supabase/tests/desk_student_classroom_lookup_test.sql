@@ -209,6 +209,58 @@ set local role authenticated;
 select is(pg_temp.on_day(0,'첫날학생')->>'status','cancelled','first day: the second booking is cancelled, do not send to first room');
 select is(pg_temp.on_day(0,'첫날기존')->>'status','check','first day: missing authored legacy ID never falls back to the class');
 reset role;
+-- Descending source order; no time-sensitive expectation about a current row.
+create function pg_temp.busy(d int,n int) returns jsonb language sql stable as $$
+ select jsonb_agg(jsonb_build_object('date',pg_temp.day(d),'id','busy-'||d||'-'||i,'scheduleState','active',
+   'teacherCatalogId',pg_temp.d(13),'classroomCatalogId',pg_temp.d(10),
+   'startTime',to_char(time '00:00'+i*interval '10 minutes','HH24:MI'),
+   'endTime',to_char(time '00:00'+(i+1)*interval '10 minutes','HH24:MI')) order by i desc)
+ from generate_series(0,n-1) i
+$$;
+set local session_replication_role=replica;
+update public.classes set schedule_plan=jsonb_build_object('sessions',pg_temp.busy(1,56)||
+  (select jsonb_agg(jsonb_build_object('date',pg_temp.day(-i),'id','past-'||i)) from generate_series(1,2444) i))
+  where id=pg_temp.d(54);
+update public.classes set schedule_plan=jsonb_build_object('sessions',pg_temp.busy(1,57)||(schedule_plan->'sessions'))
+  where id=pg_temp.d(56);
+update public.ops_registration_enrollments set class_start_session_key='legacy:bound' where student_id=pg_temp.d(34);
+-- Cancel the elapsed first row only; the later same-day room remains live.
+update public.makeup_requests set original_lesson_session_id=pg_temp.d(121) where id=pg_temp.d(124);
+set local session_replication_role=origin;
+select is(dashboard_private.desk_class_occurrence_v1(c,pg_temp.day(0),pg_temp.day(1),
+    pg_temp.day(0)+time '23:59','본관',jsonb_build_object('id',pg_temp.d(121),'key',pg_temp.day(0)::text||':1'))->>'status',
+  'cancelled','authoritative cancellation wins even after the first room elapsed with another slot')
+from public.classes c where c.id=pg_temp.d(55);
+set local role authenticated;
+select is(pg_temp.lookup('기존학생')#>>'{classes,0,startTime}','00:00',
+  '2500 legacy records with 56 in range: resolve the full window, not the first physical row');
+select is(pg_temp.lookup('첫날기존')#>>'{classes,0,room}','당일변경방',
+  'later overflow cannot hide the earlier authored first-day booking');
+select is(pg_temp.on_day(1,'첫날기존'),jsonb_build_object('status','check','date',pg_temp.day(1),
+  'className','첫날기존수업','room',null,'site',null,'startTime',null),'57 rows in a requested day: never truncate then guess a room');
+reset role;
+set local session_replication_role=replica;
+update public.classes set schedule_plan=jsonb_build_object('sessions',pg_temp.busy(2,1)||pg_temp.busy(1,57)) where id=pg_temp.d(54);
+set local session_replication_role=origin;
+set local role authenticated;
+select is(pg_temp.lookup('기존학생')#>'{classes,0}',jsonb_build_object('status','check','date',pg_temp.day(1),
+  'className','기존수업','room',null,'site',null,'startTime',null),'overflow cannot skip to a later day');
+reset role;
+set local session_replication_role=replica;
+insert into public.makeup_requests(id,status,subject,approval_group,class_id,request_kind,cancel_date,approved_at)
+ values(pg_temp.d(126),'completed','수학','math_high',pg_temp.d(54),'cancel_only',pg_temp.day(1),now());
+set local session_replication_role=origin;
+set local role authenticated;
+select is(pg_temp.lookup('기존학생')#>>'{classes,0,status}','cancelled',
+  'an approved whole-day cancellation of regular lessons survives an overflowing day');
+reset role;
+set local session_replication_role=replica;
+update public.classes set schedule_plan=jsonb_set(schedule_plan,'{sessions,57,scheduleState}','"makeup"') where id=pg_temp.d(54);
+set local session_replication_role=origin;
+set local role authenticated;
+select is(pg_temp.lookup('기존학생')#>>'{classes,0,status}','check',
+  'a possible makeup outside any truncated prefix prevents a blanket cancellation');
+reset role;
 update dashboard_private.desk_lookup_sessions set class_ids=array[pg_temp.d(51)] where staff_session_id=pg_temp.d(2);
 set local role authenticated;
 select throws_ok($$select pg_temp.lookup('연습학생')$$,'42501','desk_access_denied','no intersection is not all classes');

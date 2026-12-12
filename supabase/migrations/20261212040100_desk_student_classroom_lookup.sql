@@ -27,6 +27,8 @@ declare
   plan jsonb := c.schedule_plan;
   sessions jsonb;
   ctx jsonb;
+  overflow_day date;
+  resolve_through date:=p_to;
   chosen record;
   result_status text := 'check';
   result_date date;
@@ -43,9 +45,16 @@ begin
         where dashboard_private.makeup_effective_date_key_v1(item->>'date') is null) then
       sessions:='[]'::jsonb;
     end if;
-    if exists(select from jsonb_array_elements(sessions) item
-        where item->>'date' between p_from::text and p_to::text) then
-      ctx:=dashboard_private.legacy_effective_context_for_dates_v1(c,null,p_from,p_to);
+    -- A resource budget, not a domain limit: at most 56 expensive resolutions
+    -- per class (four per day on average across the 14-day horizon). Inspect
+    -- only date headers to find the 57th row. Do not partially resolve its day.
+    select (item->>'date')::date into overflow_day from jsonb_array_elements(sessions) item
+    where item->>'date' between p_from::text and p_to::text
+    order by item->>'date' offset 56 limit 1;
+    if overflow_day is not null then resolve_through:=overflow_day-1; end if;
+    if resolve_through>=p_from and exists(select from jsonb_array_elements(sessions) item
+        where item->>'date' between p_from::text and resolve_through::text) then
+      ctx:=dashboard_private.legacy_effective_context_for_dates_v1(c,null,p_from,resolve_through);
     end if;
   end if;
 
@@ -54,7 +63,7 @@ begin
   with legacy as materialized (
     select item, ident, count(*) over(partition by ident)::int ident_count,
       count(*) over(partition by item->>'date')::int on_date
-    from jsonb_array_elements(sessions) item
+    from jsonb_array_elements(case when ctx is not null then sessions else '[]'::jsonb end) item
     cross join lateral (select coalesce(
       case when jsonb_typeof(item->'id')='string' then nullif(btrim(item->>'id'),'') end,
       case when jsonb_typeof(item->'session_id')='string' then nullif(btrim(item->>'session_id'),'') end,
@@ -68,7 +77,7 @@ begin
       end) as booked,
       dashboard_private.resolve_legacy_effective_schedule_v1(
       dashboard_private.legacy_effective_input_v1(plan,item,ctx,ident_count,on_date)) as value
-    from legacy where item->>'date' between p_from::text and p_to::text
+    from legacy where item->>'date' between p_from::text and resolve_through::text
     and ctx is not null
   ), occurrences as materialized (
     select s.id, s.session_date as day, s.schedule_state as state, s.start_time as starts,
@@ -113,11 +122,24 @@ begin
     -- A missing, conflicting or repeated booking may not silently fall through
     -- to the class-wide first room or the next day.
     select null::uuid,p_from,'tbd',null::time,null::time,null::uuid,false,'check'
-    where p_first is not null and (select count(*) from occurrences where day=p_from and booked)<>1
+    where p_first is not null and overflow_day is distinct from p_from
+      and (select count(*) from occurrences where day=p_from and booked)<>1
+    union all
+    -- Keep a dated blocker instead of silently skipping a dense day. Only a
+    -- confirmed whole-day cancellation can supersede it, and not if even one
+    -- raw record may be a separate makeup, unknown or unresolved occurrence.
+    select null::uuid,overflow_day,'tbd',null::time,null::time,null::uuid,false,
+      case when exists(select from approved_cancellations m where m.day=overflow_day and m.lesson_id is null)
+        and not exists(select from jsonb_array_elements(sessions) item
+          where item->>'date'=overflow_day::text
+            and coalesce(nullif(item->>'scheduleState',''),nullif(item->>'state',''),'active')
+              not in ('active','exception','skipped'))
+        then 'cancelled' else 'check' end
+    where overflow_day is not null and (nullif(btrim(c.end_date),'') is null or overflow_day::text<=c.end_date)
     union all
     select null::uuid,m.day,'skipped',null::time,null::time,null::uuid,true,'cancelled'
     from approved_cancellations m
-    where not exists(select from occurrences o where o.day=m.day)
+    where m.day is distinct from overflow_day and not exists(select from occurrences o where o.day=m.day)
       and (nullif(btrim(c.end_date),'') is null or m.day::text<=c.end_date)
   ), relevant as (
     select t.*, count(*) over(partition by day,starts) as simultaneous
