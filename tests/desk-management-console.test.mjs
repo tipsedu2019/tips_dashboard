@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { test } from 'node:test';
+import { loadDeskInbox, acknowledgeDeskVisit } from '../src/features/desk-console/inbox-contract.mjs';
+
+const id = 'a1295da3-7866-4608-b8d1-7dd1f8fb106d';
+const item = { id, name: '합성방문자', purpose: 'consultation', createdAt: '2026-12-12T05:00:00Z' };
+test('asks for only the chosen site and projects an exact response', async () => {
+  const calls = [];
+  const result = await loadDeskInbox(async (...args) => {
+    calls.push(args);
+    return { data: { items: [item], hasMore: false }, error: null };
+  }, '본관');
+  assert.equal(result.kind, 'ready');
+  assert.deepEqual(result.items, [item]);
+  assert.deepEqual(calls, [['desk_management_inbox_v1', { p_site: '본관', p_ack: null }]]);
+});
+test('rejects unknown site without making a DB request', async () => {
+  const result = await loadDeskInbox(() => assert.fail('read attempted'), '전체');
+  assert.equal(result.kind, 'unavailable');
+});
+test('fails closed for malformed, nested, extra or unbounded data', async () => {
+  const bad = [
+    { items: [{ ...item, phone: 'synthetic' }], hasMore: false },
+    { items: [{ ...item, createdAt: '2026-02-30T01:00:00Z' }], hasMore: false },
+    { items: [item, item], hasMore: false },
+    { items: Array(21).fill(item), hasMore: true },
+    { items: [item], hasMore: false, allSites: true },
+  ];
+  for (const data of bad) {
+    assert.deepEqual(await loadDeskInbox(async () => ({ data, error: null }), '별관'), { kind: 'unavailable' });
+  }
+});
+test('unavailable queue is not a successful empty inbox', async () => {
+  assert.deepEqual(await loadDeskInbox(async () => ({ data: null, error: { code: '42501' } }), '별관'), { kind: 'unavailable' });
+  assert.deepEqual(await loadDeskInbox(async () => ({ data: { items: [], hasMore: false }, error: null }), '별관'), { kind: 'ready', items: [], hasMore: false });
+});
+test('acknowledgement requires an exact site and receipt; unknown is not acknowledged', async () => {
+  const calls = [];
+  const success = await acknowledgeDeskVisit(async (...args) => {
+    calls.push(args);
+    return { data: { status: 'acknowledged' }, error: null };
+  }, '본관', id);
+  assert.equal(success.kind, 'acknowledged');
+  assert.deepEqual(calls, [['desk_management_inbox_v1', { p_site: '본관', p_ack: id }]]);
+  assert.equal((await acknowledgeDeskVisit(async () => ({ data: null, error: {} }), '본관', id)).kind, 'unavailable');
+  assert.equal((await acknowledgeDeskVisit(async () => ({ data: { status: 'acknowledged', name: '합성방문자' } }), '본관', id)).kind, 'unavailable');
+  assert.equal((await acknowledgeDeskVisit(() => assert.fail('ack attempted'), '본관', 'invalid')).kind, 'unavailable');
+});
+test('staff-only surface does not preload, poll, or persist requests', async () => {
+  const source = await readFile(new URL('../src/features/desk-console/management-inbox.tsx', import.meta.url), 'utf8');
+  assert.match(source, /onSubmit=/);
+  assert.match(source, /visibilitychange/);
+  assert.doesNotMatch(source, /setInterval|localStorage|sessionStorage|pushState|console\./);
+  assert.doesNotMatch(source, /fetch\(/);
+});
