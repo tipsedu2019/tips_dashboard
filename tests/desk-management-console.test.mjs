@@ -62,3 +62,16 @@ test('both private desk pages hide unusable controls from non-staff dashboard ro
   const gate = await readFile(new URL('../src/features/desk-console/staff-desk-gate.tsx', import.meta.url), 'utf8');
   assert.match(gate, /role !== "staff"/);
 });
+test('desk staff pages cannot access the production project from Preview', async () => {
+  const { deskUiCompatible } = await import('../src/features/desk-console/ui-environment.mjs');
+  const production = 'https://slnjqlzzhewblvttiidk.supabase.co';
+  const isolated = 'https://a1234567890123456789.supabase.co';
+  assert.equal(deskUiCompatible({ VERCEL_ENV:'preview', NEXT_PUBLIC_SUPABASE_URL:production, TIPS_DESK_PREVIEW_SUPABASE_URL:production }), false);
+  assert.equal(deskUiCompatible({ VERCEL_ENV:'preview', NEXT_PUBLIC_SUPABASE_URL:isolated }), false);
+  assert.equal(deskUiCompatible({ VERCEL_ENV:'preview', NEXT_PUBLIC_SUPABASE_URL:isolated, TIPS_DESK_PREVIEW_SUPABASE_URL:isolated+'/' }), true);
+  assert.equal(deskUiCompatible({ VERCEL_ENV:'preview', NEXT_PUBLIC_SUPABASE_URL:'http://localhost:3333', TIPS_DESK_PREVIEW_SUPABASE_URL:'http://localhost:3333' }), false);
+  assert.equal(deskUiCompatible({ NEXT_PUBLIC_SUPABASE_URL:'http://127.0.0.1:3333', TIPS_DESK_PREVIEW_SUPABASE_URL:'http://127.0.0.1:3333' }), true);
+  assert.equal(deskUiCompatible({ VERCEL_ENV:'production', NEXT_PUBLIC_SUPABASE_URL:production }), true);
+  assert.equal(deskUiCompatible({ VERCEL_ENV:'production', NEXT_PUBLIC_SUPABASE_URL:isolated }), false);
+  assert.equal(deskUiCompatible({ NEXT_PUBLIC_SUPABASE_URL:'http://127.0.0.1:3333', TIPS_DESK_PREVIEW_SUPABASE_URL:'http://127.0.0.1:4444' }), false);
+});
