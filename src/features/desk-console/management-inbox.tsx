@@ -22,9 +22,12 @@ export function ManagementDeskInbox() {
   const reloadButton = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
-    const forget = () => {
+    const invalidate = () => {
       generation.current++
       inFlight.current = false
+    }
+    const forget = () => {
+      invalidate()
       setInbox(null)
       setMessage("")
       setBusy(false)
@@ -38,7 +41,7 @@ export function ManagementDeskInbox() {
       if (event === "SIGNED_OUT" || event === "SIGNED_IN" || event === "USER_UPDATED") forget()
     })
     return () => {
-      generation.current++
+      invalidate()
       document.removeEventListener("visibilitychange", onVisibility)
       window.removeEventListener("pagehide", forget)
       window.removeEventListener("pageshow", onPageShow)
