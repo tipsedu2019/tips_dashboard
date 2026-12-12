@@ -279,7 +279,7 @@ export const REGISTRATION_CONSULTATION_PROGRESS_MIGRATIONS=Object.freeze([
 export const REGISTRATION_SPLIT_LIST_VIEWS_MIGRATION=Object.freeze({fileName:'20261210014500_registration_split_list_views.sql',status:'final',sha256:'aafde0a2c219f417058cfb25a3722bd0207922675940558fb9f8f088cbd23599'});
 export const DESK_V2_MIGRATIONS=Object.freeze([
  Object.freeze({fileName:'20261212040000_desk_devices.sql',status:'final',sha256:'2055407bbfab11152b05e9d46e0fb7d4009467172ddfbf3cbab9f82f706cd1fb'}),
- Object.freeze({fileName:'20261212040001_desk_handoffs.sql',status:'final',sha256:'ca28c227be6e84a99edf489fe2e235b7ef951c382df93be4b409d2eff9d991ff'}),
+ Object.freeze({fileName:'20261212040001_desk_handoffs.sql',status:'final',sha256:'85b2720a74df0e8887d5853d64f1f963bd7b0a0d748180dcb13f9e826a110cf7'}),
  Object.freeze({fileName:'20261212040100_desk_student_classroom_lookup.sql',status:'final',sha256:'8792343a245eb617c827d264576a4c0b847536188f9f78db91c4622fb7926166'}),
 ]);
 export const OPS_STATS_REUSE_MIGRATION=Object.freeze({"fileName":"20261207160000_ops_transfer_withdrawal_stats_reuse.sql","status":"final","sha256":"9669ad1dd382e257e381232c0afcd4e42effda1a3ef40693eecc085a49a4f369"});

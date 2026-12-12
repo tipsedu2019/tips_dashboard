@@ -1113,7 +1113,7 @@
     {
       "fileName": "20261212040001_desk_handoffs.sql",
       "status": "final",
-      "sha256": "ca28c227be6e84a99edf489fe2e235b7ef951c382df93be4b409d2eff9d991ff"
+      "sha256": "85b2720a74df0e8887d5853d64f1f963bd7b0a0d748180dcb13f9e826a110cf7"
     },
     {
       "fileName": "20261212040100_desk_student_classroom_lookup.sql",
