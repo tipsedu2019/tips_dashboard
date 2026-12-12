@@ -223,6 +223,8 @@ import {
   probeRegistrationSubjectCapabilities,
   type RegistrationSubjectCapability,
 } from "./registration-subject-capability-probe"
+import { createRegistrationRowFocus } from "./registration-row-focus"
+
 const RegistrationCaseList = dynamic(
   () => import("./registration-case-list").then((module) => module.RegistrationCaseList),
   { loading: RegistrationListLoading },
@@ -8098,6 +8100,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   const taskFormId = useId()
   const formOpenerRef = useRef<{ element: HTMLElement; pathname: string } | null>(null)
   const taskSearchInputRef = useRef<HTMLInputElement>(null)
+  const [registrationRowFocus] = useState(createRegistrationRowFocus)
   const [saving, setSaving] = useState(false)
   const mutationLockRef = useRef<Set<string>>(new Set())
   const runWithMutationLock = async <T,>(key: string, action: () => Promise<T>): Promise<T | undefined> => {
@@ -10170,6 +10173,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     try {
       const task = await loadOperationalCommonTaskById(taskId)
       if (!ownsRead() || !task) return null
+      registrationRowFocus.handoff(taskId)
       openDetail(task, null, { skipCommonRefresh: true })
       return { task, track: task.registrationTracks?.[0] || null, detail: null }
     } catch (error) {
@@ -10179,7 +10183,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       }
       return null
     }
-  }, [commonReadDenied, currentUserId, invalidateCommonPagePermission, openDetail, syncTaskDeepLink])
+  }, [commonReadDenied, currentUserId, invalidateCommonPagePermission, openDetail, registrationRowFocus, syncTaskDeepLink])
 
   const openWordRetestEditor = useCallback((
     task: OpsTask,
@@ -11190,6 +11194,16 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     setDetailOpen(true)
     if (deepLinkedTask.type === "general") void readGeneralTaskDetail(deepLinkedTask.id)
   }, [data, deleteTarget, isRegistrationWorkspace, operationalReadOnly, detailOpen, closeRegistrationApplicationHost, invalidateGeneralTaskDetailRead, openRegistrationAppointment, openRegistrationCase, openRegistrationObservation, openRegistrationTrack, openWordRetestEditor, readGeneralTaskDetail, registrationApplicationDirty, registrationApplicationHost, registrationCaseDetail?.task.id, registrationDeepLinkedAttempt?.observationId, registrationObservationRuntime.runtimeVersion, registrationViewerId, requestRegistrationApplicationClose, searchParams, selectedRegistrationAppointmentId, selectedRegistrationTrackId, selectedTask, syncTaskDeepLink, taskById, taskHistoryRevision, workspaceDataBelongsToCurrentViewer])
+
+  function restoreRegistrationRowFocus(event: Event, source: "application" | "detail") {
+    if (!isRegistrationWorkspace || !operationalReadOnly) return
+    registrationRowFocus.restore({
+      event, source,
+      scope: { pathname: window.location.pathname, viewerId: latestWorkspaceViewerIdRef.current },
+      taskId: source === "detail" ? selectedTask?.id : undefined,
+      fallback: taskSearchInputRef.current,
+    })
+  }
 
   function handleDetailOpenChange(nextOpen: boolean) {
     setDetailOpen(nextOpen)
@@ -12935,7 +12949,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
               aria-pressed={registrationMode === "list"}
               onClick={() => syncRegistrationMode("list")}
               className={[
-                "inline-flex h-11 items-center gap-1.5 rounded-md px-3 text-sm font-medium outline-none transition-[background-color,color,box-shadow] duration-[var(--motion-duration-control)] motion-reduce:transition-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-9",
+                "inline-flex h-11 items-center gap-1.5 rounded-md px-3 text-sm font-medium outline-none transition-[background-color,color,box-shadow] duration-[var(--motion-duration-control)] motion-reduce:transition-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-9 [@media(any-pointer:coarse)]:min-h-12 [@media(any-pointer:coarse)]:min-w-12",
                 registrationMode === "list" ? "bg-background text-foreground shadow-[0_1px_2px_oklch(0.2_0.015_260/0.08),0_0_0_1px_oklch(0.2_0.015_260/0.05)] dark:bg-card dark:ring-1 dark:ring-white/[0.09]" : "text-muted-foreground hover:bg-background/60 hover:text-foreground",
               ].join(" ")}
             >
@@ -12947,7 +12961,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
               aria-pressed={registrationMode === "calendar"}
               onClick={() => syncRegistrationMode("calendar")}
               className={[
-                "inline-flex h-11 items-center gap-1.5 rounded-md px-3 text-sm font-medium outline-none transition-[background-color,color,box-shadow] duration-[var(--motion-duration-control)] motion-reduce:transition-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-9",
+                "inline-flex h-11 items-center gap-1.5 rounded-md px-3 text-sm font-medium outline-none transition-[background-color,color,box-shadow] duration-[var(--motion-duration-control)] motion-reduce:transition-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-9 [@media(any-pointer:coarse)]:min-h-12 [@media(any-pointer:coarse)]:min-w-12",
                 registrationMode === "calendar" ? "bg-background text-foreground shadow-[0_1px_2px_oklch(0.2_0.015_260/0.08),0_0_0_1px_oklch(0.2_0.015_260/0.05)] dark:bg-card dark:ring-1 dark:ring-white/[0.09]" : "text-muted-foreground hover:bg-background/60 hover:text-foreground",
               ].join(" ")}
             >
@@ -12985,6 +12999,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
 	                      <WorkspaceTabsTrigger
 	                        key={tab.key}
 	                        value={tab.key}
+	                        className="[@media(any-pointer:coarse)]:min-h-12 [@media(any-pointer:coarse)]:min-w-12"
 	                        data-registration-calendar-kind-tab={tab.key}
 	                        aria-label={registrationCount > 0 ? `${tab.label} ${registrationCount}건` : tab.label}
 	                      >
@@ -13000,7 +13015,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
 	                      <WorkspaceTabsTrigger
 	                        key={tab.key}
 	                        value={tab.key}
-	                        className="lg:px-2"
+	                        className="lg:px-2 [@media(any-pointer:coarse)]:min-h-12 [@media(any-pointer:coarse)]:min-w-12"
 	                        data-registration-view-tab={tab.key}
 	                        aria-label={registrationCount > 0 ? `${tab.label} ${registrationCount}건` : tab.label}
 	                      >
@@ -13296,6 +13311,11 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
 	              disabled={saving}
 	              onOpen={(taskId, trackId) => void openRegistrationTrack(taskId, trackId)}
                 onOpenCase={(taskId) => void openRegistrationCase(taskId)}
+                onRememberRow={operationalReadOnly ? (taskId, row) => {
+                  registrationRowFocus.remember(taskId, row, {
+                    pathname: window.location.pathname, viewerId: currentUserId,
+                  })
+                } : undefined}
 	              onEdit={(taskId, trackId) => void editRegistrationTrack(taskId, trackId)}
 	              onStatusChange={(track, workflowStatus) => void handleRegistrationWorkflowStatusChange(track, workflowStatus)}
 	              canDelete={(item) => canDeleteTask(item.task)}
@@ -13987,6 +14007,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       <Dialog open={workspaceDataBelongsToCurrentViewer && detailOpen} onOpenChange={handleDetailOpenChange}>
         <DialogContent
           restoreFocusToOpener={isTodoWorkspace || isWordRetestWorkspace}
+          onCloseAutoFocus={(event) => restoreRegistrationRowFocus(event, "detail")}
           restoreFocusFallbackRef={taskSearchInputRef}
           showCloseButton={!canonicalRegistrationApplicationRendered}
           closeButtonLabel="닫기"
@@ -14337,6 +14358,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       >
         <DialogContent
           data-registration-application-host=""
+          onCloseAutoFocus={(event) => restoreRegistrationRowFocus(event, "application")}
           restoreFocusToOpener
           restoreFocusFallbackRef={taskSearchInputRef}
           data-registration-application-mode={registrationApplicationHost.kind}

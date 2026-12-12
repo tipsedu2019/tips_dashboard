@@ -101,7 +101,7 @@ function RegistrationApplicationSection({
           data-registration-section-heading
           tabIndex={-1}
           className={`inline-flex items-center rounded-sm text-xs font-semibold tracking-tight outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 ${
-            contentDisabled ? "text-muted-foreground/75" : state.current ? "text-primary" : "text-muted-foreground"
+            contentDisabled ? "text-muted-foreground" : state.current ? "text-primary" : "text-muted-foreground"
           }`}
         >
           {title}
