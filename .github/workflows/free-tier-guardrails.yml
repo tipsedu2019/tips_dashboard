@@ -44,7 +44,7 @@ jobs:
             tests/management-student-detail-selects.test.mjs \
             tests/management-student-lifecycle-history.test.mjs
       - name: Verify dialog and sidebar focus restoration
-        run: node --test --experimental-strip-types tests/dialog-opener-focus.test.mjs tests/sidebar-focus-return.test.mjs tests/command-search-navigation.test.mjs
+        run: node --test --experimental-strip-types tests/dialog-opener-focus.test.mjs tests/registration-detail-row-focus.test.mjs tests/sidebar-focus-return.test.mjs tests/command-search-navigation.test.mjs
       - name: Verify dashboard workload reads and refresh isolation
         run: node --test --experimental-strip-types tests/dashboard-workload.test.mjs tests/dashboard-workload-interaction.test.mjs
       - name: Verify timetable scoped occupancy and collaboration

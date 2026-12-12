@@ -223,6 +223,8 @@ import {
   probeRegistrationSubjectCapabilities,
   type RegistrationSubjectCapability,
 } from "./registration-subject-capability-probe"
+import { createRegistrationRowFocus } from "./registration-row-focus"
+
 const RegistrationCaseList = dynamic(
   () => import("./registration-case-list").then((module) => module.RegistrationCaseList),
   { loading: RegistrationListLoading },
@@ -8098,6 +8100,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   const taskFormId = useId()
   const formOpenerRef = useRef<{ element: HTMLElement; pathname: string } | null>(null)
   const taskSearchInputRef = useRef<HTMLInputElement>(null)
+  const [registrationRowFocus] = useState(createRegistrationRowFocus)
   const [saving, setSaving] = useState(false)
   const mutationLockRef = useRef<Set<string>>(new Set())
   const runWithMutationLock = async <T,>(key: string, action: () => Promise<T>): Promise<T | undefined> => {
@@ -10170,6 +10173,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     try {
       const task = await loadOperationalCommonTaskById(taskId)
       if (!ownsRead() || !task) return null
+      registrationRowFocus.handoff(taskId)
       openDetail(task, null, { skipCommonRefresh: true })
       return { task, track: task.registrationTracks?.[0] || null, detail: null }
     } catch (error) {
@@ -10179,7 +10183,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       }
       return null
     }
-  }, [commonReadDenied, currentUserId, invalidateCommonPagePermission, openDetail, syncTaskDeepLink])
+  }, [commonReadDenied, currentUserId, invalidateCommonPagePermission, openDetail, registrationRowFocus, syncTaskDeepLink])
 
   const openWordRetestEditor = useCallback((
     task: OpsTask,
@@ -11190,6 +11194,16 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     setDetailOpen(true)
     if (deepLinkedTask.type === "general") void readGeneralTaskDetail(deepLinkedTask.id)
   }, [data, deleteTarget, isRegistrationWorkspace, operationalReadOnly, detailOpen, closeRegistrationApplicationHost, invalidateGeneralTaskDetailRead, openRegistrationAppointment, openRegistrationCase, openRegistrationObservation, openRegistrationTrack, openWordRetestEditor, readGeneralTaskDetail, registrationApplicationDirty, registrationApplicationHost, registrationCaseDetail?.task.id, registrationDeepLinkedAttempt?.observationId, registrationObservationRuntime.runtimeVersion, registrationViewerId, requestRegistrationApplicationClose, searchParams, selectedRegistrationAppointmentId, selectedRegistrationTrackId, selectedTask, syncTaskDeepLink, taskById, taskHistoryRevision, workspaceDataBelongsToCurrentViewer])
+
+  function restoreRegistrationRowFocus(event: Event, source: "application" | "detail") {
+    if (!isRegistrationWorkspace || !operationalReadOnly) return
+    registrationRowFocus.restore({
+      event, source,
+      scope: { pathname: window.location.pathname, viewerId: latestWorkspaceViewerIdRef.current },
+      taskId: source === "detail" ? selectedTask?.id : undefined,
+      fallback: taskSearchInputRef.current,
+    })
+  }
 
   function handleDetailOpenChange(nextOpen: boolean) {
     setDetailOpen(nextOpen)
@@ -13297,6 +13311,11 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
 	              disabled={saving}
 	              onOpen={(taskId, trackId) => void openRegistrationTrack(taskId, trackId)}
                 onOpenCase={(taskId) => void openRegistrationCase(taskId)}
+                onRememberRow={operationalReadOnly ? (taskId, row) => {
+                  registrationRowFocus.remember(taskId, row, {
+                    pathname: window.location.pathname, viewerId: currentUserId,
+                  })
+                } : undefined}
 	              onEdit={(taskId, trackId) => void editRegistrationTrack(taskId, trackId)}
 	              onStatusChange={(track, workflowStatus) => void handleRegistrationWorkflowStatusChange(track, workflowStatus)}
 	              canDelete={(item) => canDeleteTask(item.task)}
@@ -13988,6 +14007,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       <Dialog open={workspaceDataBelongsToCurrentViewer && detailOpen} onOpenChange={handleDetailOpenChange}>
         <DialogContent
           restoreFocusToOpener={isTodoWorkspace || isWordRetestWorkspace}
+          onCloseAutoFocus={(event) => restoreRegistrationRowFocus(event, "detail")}
           restoreFocusFallbackRef={taskSearchInputRef}
           showCloseButton={!canonicalRegistrationApplicationRendered}
           closeButtonLabel="닫기"
@@ -14338,6 +14358,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       >
         <DialogContent
           data-registration-application-host=""
+          onCloseAutoFocus={(event) => restoreRegistrationRowFocus(event, "application")}
           restoreFocusToOpener
           restoreFocusFallbackRef={taskSearchInputRef}
           data-registration-application-mode={registrationApplicationHost.kind}
