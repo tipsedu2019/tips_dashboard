@@ -1,5 +1,6 @@
 const unavailable = Object.freeze({ outcome: 'unavailable' });
 const invalid = Object.freeze({ outcome: 'invalid' });
+const denied = Object.freeze({ outcome: 'denied' });
 const statuses = new Set(['confirmed', 'makeup', 'cancelled', 'check']);
 const sites = new Set(['본관', '별관']);
 
@@ -17,7 +18,9 @@ function validDate(value) {
 function isSchedule(row) {
   if (!exact(row, ['className','status','date','startTime','site','room']) || !bounded(row.className, 160)
     || !statuses.has(row.status) || (row.date !== null && !validDate(row.date))) return false;
-  if (row.status === 'cancelled' || row.status === 'check') return row.startTime === null && row.site === null && row.room === null;
+  if (row.status === 'cancelled' || row.status === 'check') {
+    return (row.status !== 'cancelled' || validDate(row.date)) && row.startTime === null && row.site === null && row.room === null;
+  }
   return validDate(row.date) && typeof row.startTime === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/u.test(row.startTime)
     && sites.has(row.site) && bounded(row.room, 80);
 }
@@ -42,7 +45,11 @@ export async function requestPrivateDeskLookup(network, staffToken, values, sign
       headers: { 'content-type': 'application/json', authorization: `Bearer ${staffToken}` },
       body: JSON.stringify({ name, ...(school ? { school } : {}), ...(grade ? { grade } : {}) }),
     });
-    if (!response.ok) return response.status === 400 ? invalid : unavailable;
+    if (!response.ok) {
+      if (response.status === 400) return invalid;
+      if (response.status === 401 || response.status === 403) return denied;
+      return unavailable;
+    }
     return project(await response.json());
   } catch {
     return unavailable;

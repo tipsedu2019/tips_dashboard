@@ -31,6 +31,7 @@ test('matched output rejects extra personal fields, row excess, canceled room an
     {...base, student:{...base.student,phone:'example'}},
     {...base, classes:Array(11).fill(base.classes[0])},
     {...base, classes:[{...base.classes[0],status:'cancelled'}]},
+    {...base, classes:[{...base.classes[0],status:'cancelled',date:null,startTime:null,site:null,room:null}]},
     {...base, classes:[{...base.classes[0],startTime:'29:88'}]},
     {...base, classes:[{...base.classes[0],date:'2026-02-30'}]},
     {outcome:'confirm',student:{name:'합성학생'}},
@@ -49,4 +50,11 @@ test('student inputs are inert in prerendered HTML and previous session content 
   assert.match(source, /pageshow/);
   assert.match(source, /form\.current\?\.reset\(\)/);
   assert.doesNotMatch(source, /setInterval|localStorage|sessionStorage|speechSynthesis|console\./);
+});
+
+test('permission denial and a transient lookup failure are distinct', async () => {
+  for (const [status, outcome] of [[403,'denied'], [503,'unavailable']]) {
+    const result = await requestPrivateDeskLookup(() => new Response(null,{status}), 'staff',{name:'합성학생'});
+    assert.equal(result.outcome, outcome);
+  }
 });

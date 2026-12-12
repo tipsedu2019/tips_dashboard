@@ -69,7 +69,8 @@ export function PrivateDeskLookup() {
 
   const message = pending ? "확인 중…" : result?.outcome === "confirm" ? "확정할 수 없어요. 학교를 확인하고 다시 조회해 주세요."
     : result?.outcome === "invalid" ? "이름과 학교·학년 입력을 확인해 주세요."
-    : result?.outcome === "unavailable" ? "조회할 수 없어요. 별도로 승인된 직원 세션이 필요해요." : ""
+    : result?.outcome === "denied" ? "조회할 수 없어요. 별도로 승인된 직원 세션이 필요해요."
+    : result?.outcome === "unavailable" ? "조회 결과를 확인할 수 없어요. 잠시 후 다시 조회해 주세요." : ""
 
   return (
     <section aria-labelledby="desk-private-title" className="mx-auto w-full max-w-4xl space-y-4 px-4 py-6 md:px-6">

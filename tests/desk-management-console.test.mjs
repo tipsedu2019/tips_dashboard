@@ -54,3 +54,11 @@ test('staff-only surface does not preload, poll, or persist requests', async () 
   assert.doesNotMatch(source, /setInterval|localStorage|sessionStorage|pushState|console\./);
   assert.doesNotMatch(source, /fetch\(/);
 });
+test('both private desk pages hide unusable controls from non-staff dashboard roles', async () => {
+  for (const slug of ['desk','desk/lookup']) {
+    const source = await readFile(new URL(`../src/app/admin/${slug}/page.tsx`, import.meta.url), 'utf8');
+    assert.match(source, /<StaffDeskGate>/);
+  }
+  const gate = await readFile(new URL('../src/features/desk-console/staff-desk-gate.tsx', import.meta.url), 'utf8');
+  assert.match(gate, /role !== "staff"/);
+});

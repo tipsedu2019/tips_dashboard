@@ -18,13 +18,14 @@ export function ManagementDeskInbox() {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState("")
   const generation = useRef(0)
-  const inFlight = useRef(false)
+  const inFlight = useRef<AbortController | null>(null)
   const reloadButton = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     const invalidate = () => {
       generation.current++
-      inFlight.current = false
+      inFlight.current?.abort()
+      inFlight.current = null
     }
     const forget = () => {
       invalidate()
@@ -55,14 +56,16 @@ export function ManagementDeskInbox() {
     const client = supabase
     if (!client) { setMessage("접수함에 연결할 수 없어요."); return }
     const current = ++generation.current
-    inFlight.current = true
+    const controller = new AbortController()
+    inFlight.current = controller
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)])
     setBusy(true)
     setMessage("")
     if (!receipt) setInbox(null)
 
     try {
       if (receipt) {
-        const result = await acknowledgeDeskVisit((name, args) => client.rpc(name, args), site, receipt)
+        const result = await acknowledgeDeskVisit((name, args) => client.rpc(name, args).abortSignal(signal), site, receipt)
         if (generation.current !== current) return
         if (result.kind !== "acknowledged") {
           setInbox(null)
@@ -72,14 +75,14 @@ export function ManagementDeskInbox() {
           setMessage("방문 요청을 확인했어요.")
         }
       } else {
-        const result = await loadDeskInbox((name, args) => client.rpc(name, args), site)
+        const result = await loadDeskInbox((name, args) => client.rpc(name, args).abortSignal(signal), site)
         if (generation.current !== current) return
         if (result.kind === "ready") setInbox(result)
         else setMessage("접수함을 열 수 없어요. 이 지점의 관리팀 계정인지 확인해 주세요.")
       }
     } finally {
       if (generation.current === current) {
-        inFlight.current = false
+        inFlight.current = null
         setBusy(false)
         if (receipt) requestAnimationFrame(() => {
           if (generation.current === current) reloadButton.current?.focus()
@@ -102,7 +105,8 @@ export function ManagementDeskInbox() {
               <NativeSelect value={site} required onChange={event => {
                 const newSite = event.currentTarget.value
                 generation.current++
-                inFlight.current = false
+                inFlight.current?.abort()
+                inFlight.current = null
                 setSite(newSite === "본관" || newSite === "별관" ? newSite : "")
                 setInbox(null)
                 setBusy(false)
