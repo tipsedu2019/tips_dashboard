@@ -21,7 +21,7 @@ revoke all on dashboard_private.desk_lookup_sessions from public,anon,authentica
 -- Resolve only an already scoped class. Dated rows, not stale summaries or
 -- class.room, are authoritative. No personal data is exposed by this helper.
 create function dashboard_private.desk_class_occurrence_v1(
-  c public.classes, p_from date, p_to date, p_clock timestamp, p_site text
+  c public.classes, p_from date, p_to date, p_clock timestamp, p_site text, p_first jsonb
 ) returns jsonb language plpgsql stable security invoker set search_path='' as $body$
 declare
   plan jsonb := c.schedule_plan;
@@ -49,24 +49,37 @@ begin
     end if;
   end if;
 
+  -- The registration key is an authored legacy identity or a date:number,
+  -- never the ordinal of a row in the plan. Count identities across ALL dates.
   with legacy as materialized (
-    select item, count(*) over(partition by coalesce(nullif(item->>'id',''),item->>'sessionKey'))::int ident_count,
+    select item, ident, count(*) over(partition by ident)::int ident_count,
       count(*) over(partition by item->>'date')::int on_date
     from jsonb_array_elements(sessions) item
+    cross join lateral (select coalesce(
+      case when jsonb_typeof(item->'id')='string' then nullif(btrim(item->>'id'),'') end,
+      case when jsonb_typeof(item->'session_id')='string' then nullif(btrim(item->>'session_id'),'') end,
+      case when jsonb_typeof(item->'sessionKey')='string' then nullif(btrim(item->>'sessionKey'),'') end,
+      case when jsonb_typeof(item->'session_key')='string' then nullif(btrim(item->>'session_key'),'') end
+    ) as ident) identity_key
   ), resolved as materialized (
-    select dashboard_private.resolve_legacy_effective_schedule_v1(
+    select (p_first->>'id' is null and case when left(p_first->>'key',7)='legacy:'
+        then ident_count=1 and 'legacy:'||ident=p_first->>'key'
+        else (item->>'date')||':'||coalesce(nullif(btrim(item->>'sessionNumber'),''),btrim(item->>'session_number'))=p_first->>'key'
+      end) as booked,
+      dashboard_private.resolve_legacy_effective_schedule_v1(
       dashboard_private.legacy_effective_input_v1(plan,item,ctx,ident_count,on_date)) as value
     from legacy where item->>'date' between p_from::text and p_to::text
     and ctx is not null
   ), occurrences as materialized (
     select s.id, s.session_date as day, s.schedule_state as state, s.start_time as starts,
-      s.end_time as ends, s.classroom_catalog_id as room, true as valid
+      s.end_time as ends, s.classroom_catalog_id as room, true as valid,
+      s.id::text=p_first->>'id' and s.session_key=p_first->>'key' as booked
     from public.class_lesson_sessions s
     where c.schedule_storage_mode='normalized' and s.class_id=c.id and s.session_date between p_from and p_to
     union all
     select null::uuid, (value->>'date')::date, value->>'state',
       (value#>>'{values,startTime}')::time, (value#>>'{values,endTime}')::time,
-      (value#>>'{values,classroomCatalogId}')::uuid, value->>'kind' in ('resolved','cancelled')
+      (value#>>'{values,classroomCatalogId}')::uuid, value->>'kind' in ('resolved','cancelled'), booked
     from resolved
   ), approved_cancellations as materialized (
     select m.original_lesson_session_id as lesson_id, m.cancel_date as day
@@ -75,7 +88,7 @@ begin
       and m.status in ('makeup_pending','completed') and m.approved_at is not null
       and m.canceled_at is null and m.request_kind in ('cancel_only','cancel_makeup')
   ), classified as materialized (
-    select o.*, case
+    select o.id,o.day,o.state,o.starts,o.ends,o.room,o.valid, case
       when not o.valid or o.state='tbd' then 'check'
       when o.state='skipped' or (o.state='exception' and o.id is null)
         or exists (select from approved_cancellations m
@@ -89,6 +102,12 @@ begin
     from occurrences o
     where (nullif(btrim(c.start_date),'') is null or o.day::text>=c.start_date)
       and (nullif(btrim(c.end_date),'') is null or o.day::text<=c.end_date)
+      and (p_first is null or o.day<>p_from or o.booked)
+    union all
+    -- A missing, conflicting or repeated booking may not silently fall through
+    -- to the class-wide first room or the next day.
+    select null::uuid,p_from,'tbd',null::time,null::time,null::uuid,false,'check'
+    where p_first is not null and (select count(*) from occurrences where day=p_from and booked)<>1
     union all
     select null::uuid,m.day,'skipped',null::time,null::time,null::uuid,true,'cancelled'
     from approved_cancellations m
@@ -119,7 +138,7 @@ begin
   return jsonb_build_object('className',c.name,'status',result_status,'date',result_date,
     'startTime',start_label,'site',view_site,'room',room_label);
 end $body$;
-revoke all on function dashboard_private.desk_class_occurrence_v1(public.classes,date,date,timestamp,text)
+revoke all on function dashboard_private.desk_class_occurrence_v1(public.classes,date,date,timestamp,text,jsonb)
   from public,anon,authenticated,service_role;
 
 -- PostgREST validates the private staff JWT. A user-controlled body, a shared
@@ -179,18 +198,23 @@ begin
       limit 1
     ) c
   ), candidates as materialized (
-    select s.id,s.name,s.grade,s.school,a.rows
+    select s.id,s.name,s.grade,s.school,a.rows,a.first_lessons
     from public.students s
     cross join lateral (
       with enrollment as materialized (
-        select x.class_id, bool_or(x.status='enrolled' and x.roster_active and x.class_start_date<=kst::date) as enrolled
+        -- The unique active student/class claim supplies the exact first
+        -- occurrence. Reuse this scoped read rather than a second student lookup.
+        select x.class_id, bool_or(x.status='enrolled' and x.roster_active and x.class_start_date<=kst::date) as enrolled,
+          (jsonb_agg(jsonb_build_object('id',x.class_start_lesson_session_id,'key',x.class_start_session_key))
+            filter (where x.status='enrolled' and x.roster_active and x.class_start_date=first_day))->0 as first_lesson
         from public.ops_registration_enrollments x
         where x.student_id=s.id and x.class_id=any(allowed)
         group by x.class_id
       )
-      select array_agg(case when claim.accepted then claim.id end) as rows
+      select array_agg(case when claim.accepted then claim.id end) as rows,
+        jsonb_object_agg(claim.id::text,claim.first_lesson) filter (where claim.first_lesson is not null) as first_lessons
       from (
-        select c.id,
+        select c.id,e.first_lesson,
           not is_waiting and ((direct_link and reverse_link and e.class_id is null)
             or (e.enrolled and direct_link=reverse_link)) as accepted
         from scope c
@@ -214,7 +238,7 @@ begin
       and (not (p_input?'grade') or q.grade=p_input->>'grade' or p_input?'school')
   ), answers as materialized (
     select s.name,s.school,s.grade,
-      dashboard_private.desk_class_occurrence_v1(c,first_day,last_day,kst,branch) as lesson
+      dashboard_private.desk_class_occurrence_v1(c,first_day,last_day,kst,branch,s.first_lessons->c.id::text) as lesson
     from selected s cross join lateral unnest(s.rows) cid
     join public.classes c on c.id=cid
   )

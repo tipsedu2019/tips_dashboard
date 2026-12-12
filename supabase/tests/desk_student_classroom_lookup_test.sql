@@ -9,7 +9,7 @@ select ok(not has_function_privilege('anon','public.desk_student_classroom_looku
   'neither anonymous callers nor the device gateway can read students');
 select ok(not has_table_privilege('authenticated','dashboard_private.desk_lookup_sessions','select')
   and not has_table_privilege('authenticated','dashboard_private.desk_lookup_sessions','insert')
-  and not has_function_privilege('authenticated','dashboard_private.desk_class_occurrence_v1(public.classes,date,date,timestamp,text)','execute'),
+  and not has_function_privilege('authenticated','dashboard_private.desk_class_occurrence_v1(public.classes,date,date,timestamp,text,jsonb)','execute'),
   'staff cannot supply their own scope or call the occurrence helper');
 select ok(p.provolatile='s' and p.prosecdef and p.proconfig::text like '%search_path=%',
  'read function is stable and search path pinned') from pg_proc p where p.oid='public.desk_student_classroom_lookup_v1(jsonb)'::regprocedure;
@@ -141,6 +141,62 @@ set local session_replication_role=origin;
 set local role authenticated;
 select is(pg_temp.lookup('연습학생')#>>'{classes,0,status}','cancelled','same-day cancellation replaces room results immediately');
 reset role;
+-- On the first KST date, the student's second booking is not the class's
+-- first occurrence. Non-overlapping rooms expose a wrong-but-plausible result.
+set local session_replication_role=replica;
+insert into public.students(id,name,school,grade,status,class_ids,waitlist_class_ids) values
+  (pg_temp.d(33),'첫날학생','가상고','고2','재원','[]','[]'),
+  (pg_temp.d(34),'첫날기존','가상고','고2','재원','[]','[]');
+insert into public.classes(id,name,subject,status,schedule_storage_mode,student_ids,schedule_plan) values
+  (pg_temp.d(55),'첫날수업','수학','수강','normalized','[]','{}'),
+  (pg_temp.d(56),'첫날기존수업','수학','수강','legacy','[]',jsonb_build_object('sessions',jsonb_build_array(
+    jsonb_build_object('date',pg_temp.day(0),'id','early','sessionNumber',1,'scheduleState','active',
+      'startTime','00:00','endTime','23:59','classroomCatalogId',pg_temp.d(10),'teacherCatalogId',pg_temp.d(13)),
+    jsonb_build_object('date',pg_temp.day(0),'id','bound','sessionNumber',2,'scheduleState','active',
+      'startTime','23:59','endTime','24:00','classroomCatalogId',pg_temp.d(11),'teacherCatalogId',pg_temp.d(13)))));
+insert into public.class_lesson_sessions(id,class_id,session_key,session_date,schedule_state,start_time,end_time,classroom_catalog_id,teacher_catalog_id,origin) values
+  (pg_temp.d(121),pg_temp.d(55),pg_temp.day(0)::text||':1',pg_temp.day(0),'active','00:00','23:59',pg_temp.d(10),pg_temp.d(13),'manual'),
+  (pg_temp.d(122),pg_temp.d(55),pg_temp.day(0)::text||':2',pg_temp.day(0),'active','23:59','24:00',pg_temp.d(11),pg_temp.d(13),'manual'),
+  (pg_temp.d(123),pg_temp.d(55),pg_temp.day(1)::text||':1',pg_temp.day(1),'active','14:00','15:00',pg_temp.d(10),pg_temp.d(13),'manual');
+insert into public.ops_registration_enrollments(track_id,student_id,admission_batch_id,class_id,status,
+  class_start_date,class_start_session_key,class_start_lesson_session_id,class_start_session,roster_active) values
+  (pg_temp.d(44),pg_temp.d(33),pg_temp.d(45),pg_temp.d(55),'enrolled',pg_temp.day(0),pg_temp.day(0)::text||':2',pg_temp.d(122),'2회차',true),
+  (pg_temp.d(46),pg_temp.d(34),pg_temp.d(47),pg_temp.d(56),'enrolled',pg_temp.day(0),'legacy:bound',null,'2회차',true);
+set local session_replication_role=origin;
+set local role authenticated;
+select is(pg_temp.lookup('첫날학생')#>>'{classes,0,room}','당일변경방','first day: normalized ID, key, class and date choose the second room');
+select is(pg_temp.on_day(0,'첫날학생')->>'startTime','23:59','first day: normalized second start time');
+select is(pg_temp.on_day(1,'첫날학생')->>'room','연습방','the first-day binding does not filter subsequent days');
+select is(pg_temp.on_day(0,'첫날기존')->>'room','당일변경방','first day: legacy authored ID chooses the second room');
+reset role;
+set local session_replication_role=replica;
+update public.ops_registration_enrollments set class_start_session_key=pg_temp.day(0)::text||':1' where student_id=pg_temp.d(33);
+update public.ops_registration_enrollments set class_start_session_key=pg_temp.day(0)::text||':2' where student_id=pg_temp.d(34);
+set local session_replication_role=origin;
+set local role authenticated;
+select is(pg_temp.lookup('첫날학생')#>'{classes,0}',jsonb_build_object('status','check','date',pg_temp.day(0),
+  'className','첫날수업','room',null,'site',null,'startTime',null),'stale normalized key never falls through to another room or date');
+select is(pg_temp.lookup('첫날기존')#>>'{classes,0,room}','당일변경방','first day: unique legacy number chooses the second room');
+reset role;
+set local session_replication_role=replica;
+update public.ops_registration_enrollments set class_start_lesson_session_id=null where student_id=pg_temp.d(33);
+update public.classes set schedule_plan=jsonb_set(schedule_plan,'{sessions,0,sessionNumber}','2') where id=pg_temp.d(56);
+set local session_replication_role=origin;
+set local role authenticated;
+select is(pg_temp.on_day(0,'첫날학생')->>'status','check','first day: missing normalized session ID is not a booking');
+select is(pg_temp.on_day(0,'첫날기존')->>'status','check','first day: repeated legacy number is not a unique booking');
+reset role;
+set local session_replication_role=replica;
+update public.ops_registration_enrollments set class_start_lesson_session_id=pg_temp.d(122),
+  class_start_session_key=pg_temp.day(0)::text||':2' where student_id=pg_temp.d(33);
+insert into public.makeup_requests(id,status,subject,approval_group,class_id,request_kind,cancel_date,approved_at,original_lesson_session_id)
+ values(pg_temp.d(124),'completed','수학','math_high',pg_temp.d(55),'cancel_only',pg_temp.day(0),now(),pg_temp.d(122));
+update public.ops_registration_enrollments set class_start_session_key='legacy:missing' where student_id=pg_temp.d(34);
+set local session_replication_role=origin;
+set local role authenticated;
+select is(pg_temp.on_day(0,'첫날학생')->>'status','cancelled','first day: the second booking is cancelled, do not send to first room');
+select is(pg_temp.on_day(0,'첫날기존')->>'status','check','first day: missing authored legacy ID never falls back to the class');
+reset role;
 update dashboard_private.desk_lookup_sessions set class_ids=array[pg_temp.d(51)] where staff_session_id=pg_temp.d(2);
 set local role authenticated;
 select throws_ok($$select pg_temp.lookup('연습학생')$$,'42501','desk_access_denied','no intersection is not all classes');
@@ -160,7 +216,13 @@ select throws_ok($$select pg_temp.lookup('연습학생')$$,'42501','desk_access_
 reset role;
 update dashboard_private.desk_lookup_sessions set expires_at=now()+interval '10 minutes' where staff_session_id=pg_temp.d(2);
 set local session_replication_role=replica;
-update public.profiles set role='admin' where id=pg_temp.d(1);
+update public.profiles set must_change_password=true where id=pg_temp.d(1);
+set local session_replication_role=origin;
+set local role authenticated;
+select throws_ok($$select pg_temp.lookup('연습학생')$$,'42501','desk_access_denied','pending password change blocks the private desk');
+reset role;
+set local session_replication_role=replica;
+update public.profiles set must_change_password=false, role='admin' where id=pg_temp.d(1);
 set local session_replication_role=origin;
 set local role authenticated;
 select throws_ok($$select pg_temp.lookup('연습학생')$$,'42501','desk_access_denied','administrator credentials are not used to impersonate Muse');
