@@ -23,11 +23,12 @@ export function DataTableDetailButton({ label, children, onClick }: {
   );
 }
 
-export function DataTableRowActions({ label, primaryAction, disabled = false, menuLayer = "default", children }: {
+export function DataTableRowActions({ label, primaryAction, disabled = false, menuLayer = "default", triggerClassName, children }: {
   label: string;
   primaryAction?: ReactNode;
   disabled?: boolean;
   menuLayer?: "default" | "dialog";
+  triggerClassName?: string;
   children: ReactNode;
 }) {
   return (
@@ -35,7 +36,7 @@ export function DataTableRowActions({ label, primaryAction, disabled = false, me
       {primaryAction}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button type="button" variant="ghost" size="icon" aria-label={label} disabled={disabled}>
+          <Button type="button" variant="ghost" size="icon" className={triggerClassName} aria-label={label} disabled={disabled}>
             <MoreHorizontal className="size-4" aria-hidden="true" />
           </Button>
         </DropdownMenuTrigger>

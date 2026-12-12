@@ -43,8 +43,8 @@ const PROGRESS_STATE_PRESENTATION = {
   skipped: {
     label: "건너뜀",
     Icon: Minus,
-    iconClassName: "text-muted-foreground/45",
-    className: "border-transparent bg-transparent text-muted-foreground/50 hover:bg-muted/35",
+    iconClassName: "text-muted-foreground",
+    className: "border-transparent bg-transparent text-muted-foreground hover:bg-muted/35",
   },
 } as const satisfies Record<
   RegistrationApplicationProgressState,
@@ -108,7 +108,7 @@ export function RegistrationApplicationProgressStepper({
                 type="button"
                 aria-label={enabled ? `${step.label} 섹션으로 이동` : `${step.label}: 저장 후 사용 가능`}
                 aria-controls={`registration-application-${step.key}`}
-                className={`flex min-h-[var(--touch-target-height)] items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-left transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-[32px] ${presentation.className}`}
+                className={`flex min-h-[var(--touch-target-height)] items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-left transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-[32px] [@media(any-pointer:coarse)]:min-h-12 [@media(any-pointer:coarse)]:min-w-12 ${presentation.className}`}
                 disabled={!enabled}
                 onClick={enabled ? () => moveToSection(step.key) : undefined}
               >

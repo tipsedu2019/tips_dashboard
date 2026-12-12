@@ -12935,7 +12935,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
               aria-pressed={registrationMode === "list"}
               onClick={() => syncRegistrationMode("list")}
               className={[
-                "inline-flex h-11 items-center gap-1.5 rounded-md px-3 text-sm font-medium outline-none transition-[background-color,color,box-shadow] duration-[var(--motion-duration-control)] motion-reduce:transition-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-9",
+                "inline-flex h-11 items-center gap-1.5 rounded-md px-3 text-sm font-medium outline-none transition-[background-color,color,box-shadow] duration-[var(--motion-duration-control)] motion-reduce:transition-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-9 [@media(any-pointer:coarse)]:min-h-12 [@media(any-pointer:coarse)]:min-w-12",
                 registrationMode === "list" ? "bg-background text-foreground shadow-[0_1px_2px_oklch(0.2_0.015_260/0.08),0_0_0_1px_oklch(0.2_0.015_260/0.05)] dark:bg-card dark:ring-1 dark:ring-white/[0.09]" : "text-muted-foreground hover:bg-background/60 hover:text-foreground",
               ].join(" ")}
             >
@@ -12947,7 +12947,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
               aria-pressed={registrationMode === "calendar"}
               onClick={() => syncRegistrationMode("calendar")}
               className={[
-                "inline-flex h-11 items-center gap-1.5 rounded-md px-3 text-sm font-medium outline-none transition-[background-color,color,box-shadow] duration-[var(--motion-duration-control)] motion-reduce:transition-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-9",
+                "inline-flex h-11 items-center gap-1.5 rounded-md px-3 text-sm font-medium outline-none transition-[background-color,color,box-shadow] duration-[var(--motion-duration-control)] motion-reduce:transition-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-9 [@media(any-pointer:coarse)]:min-h-12 [@media(any-pointer:coarse)]:min-w-12",
                 registrationMode === "calendar" ? "bg-background text-foreground shadow-[0_1px_2px_oklch(0.2_0.015_260/0.08),0_0_0_1px_oklch(0.2_0.015_260/0.05)] dark:bg-card dark:ring-1 dark:ring-white/[0.09]" : "text-muted-foreground hover:bg-background/60 hover:text-foreground",
               ].join(" ")}
             >
@@ -12985,6 +12985,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
 	                      <WorkspaceTabsTrigger
 	                        key={tab.key}
 	                        value={tab.key}
+	                        className="[@media(any-pointer:coarse)]:min-h-12 [@media(any-pointer:coarse)]:min-w-12"
 	                        data-registration-calendar-kind-tab={tab.key}
 	                        aria-label={registrationCount > 0 ? `${tab.label} ${registrationCount}건` : tab.label}
 	                      >
@@ -13000,7 +13001,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
 	                      <WorkspaceTabsTrigger
 	                        key={tab.key}
 	                        value={tab.key}
-	                        className="lg:px-2"
+	                        className="lg:px-2 [@media(any-pointer:coarse)]:min-h-12 [@media(any-pointer:coarse)]:min-w-12"
 	                        data-registration-view-tab={tab.key}
 	                        aria-label={registrationCount > 0 ? `${tab.label} ${registrationCount}건` : tab.label}
 	                      >
