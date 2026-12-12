@@ -1,5 +1,9 @@
 -- Synthetic-only regression; no operating payloads or credentials.
-begin;
+-- These cases compare one controlled input at a time. Keep the snapshot stable
+-- across the validator and remember calls even if an unrelated fixture worker
+-- commits. The required probe-timetable-close-proof-phases.mjs still exercises
+-- the real READ COMMITTED gateway both with and without a concurrent commit.
+begin isolation level repeatable read;
 select no_plan();
 -- Execute the exact reviewed forward/recovery artifacts for lifecycle coverage.
 create function pg_temp.weekly_arrays_migration_sql(direction text) returns text
