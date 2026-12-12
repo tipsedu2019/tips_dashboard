@@ -1641,6 +1641,26 @@ test("required workflows reject mutable GitHub action references", async () => {
   }
 })
 
+test("design-token check is permitted only at the pinned path and bytes", async () => {
+  const code = await readFile(join(repoRoot, ".github", "workflows", "design-token-contract.yml"), "utf8")
+  assert.deepEqual(validateIsolatedCiWorkflow(code, "design-token-contract"), [])
+  assertIncludesErrorCode(validateIsolatedCiWorkflow(code, "other"), "db_push_workflow_wrapper_invocation_present")
+  assertIncludesErrorCode(validateIsolatedCiWorkflow(
+    code.replace("node scripts/verify-design-tokens.mjs", "node scripts/verify-design-tokens.mjs --write"),
+    "design-token-contract",
+  ), "db_push_workflow_wrapper_invocation_present")
+  const fixtureRoot = await createRepoFixture()
+  try {
+    assert.deepEqual(await validateSupabaseMigrationLayout({ repoRoot: fixtureRoot }), [])
+    const file = join(fixtureRoot, ".github", "workflows", "design-token-contract.yml")
+    await appendFile(file, "\n# unreviewed workflow mutation\n")
+    assertIncludesErrorForFile(await validateSupabaseMigrationLayout({ repoRoot: fixtureRoot }),
+      "allowed_workflow_hash_mismatch", "design-token-contract.yml")
+  } finally {
+    await removeRepoFixture(fixtureRoot)
+  }
+})
+
 test("required DB push workflow의 실파일, exact command, 순서를 강제한다", async () => {
   const missingRootFixture = await createRepoFixture()
   await rm(join(missingRootFixture, ".github", "workflows"), { recursive: true })
