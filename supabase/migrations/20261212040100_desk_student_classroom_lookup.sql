@@ -37,13 +37,20 @@ declare
   view_site text;
 begin
   if c.schedule_storage_mode in ('legacy','shadow') then
-    sessions:=plan->'sessions';
-    if (case when jsonb_typeof(sessions)='array' then jsonb_array_length(sessions)>2500 else true end) then
-      sessions:='[]'::jsonb;
-    end if;
-    if exists(select from jsonb_array_elements(sessions) item
-        where dashboard_private.makeup_effective_date_key_v1(item->>'date') is null) then
-      sessions:='[]'::jsonb;
+    -- A weekly plan may have no materialized sessions. Rejected evidence is
+    -- different: an unmatched approval for a later day must not stand in for
+    -- an unusable plan. Abort only this class and preserve a verified sibling.
+    sessions:=coalesce(plan->'sessions','[]'::jsonb);
+    if (case
+      when (plan is not null and jsonb_typeof(plan)<>'object')
+        or (plan?'session_list' and not (plan?'sessions'))
+        or jsonb_typeof(sessions)<>'array' then true
+      when jsonb_array_length(sessions)>2500 then true
+      else exists(select from jsonb_array_elements(sessions) item
+        where dashboard_private.makeup_effective_date_key_v1(item->>'date') is null)
+    end) then
+      return jsonb_build_object('className',c.name,'status','check','date',null,
+        'startTime',null,'site',null,'room',null);
     end if;
     -- A resource budget, not a domain limit: at most 56 expensive resolutions
     -- per class (four per day on average across the 14-day horizon). Inspect
