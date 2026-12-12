@@ -83,18 +83,21 @@ export function PrivateDeskLookup() {
           <form ref={form} method="post" onSubmit={event => void submit(event)} autoComplete="off"
             className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.55fr)_auto]">
             <label className="min-w-0 space-y-1"><span className="block text-sm font-medium">학생 이름</span>
-              <Input name="name" disabled={!interactive} required minLength={2} maxLength={80} />
+              <Input className="min-h-12" name="name" disabled={!interactive} required minLength={2} maxLength={80} />
             </label>
             <label className="min-w-0 space-y-1"><span className="block text-sm font-medium">학교</span>
-              <Input name="school" disabled={!interactive} maxLength={120} />
+              <Input className="min-h-12" name="school" disabled={!interactive} maxLength={120} />
             </label>
             <label className="min-w-0 space-y-1"><span className="block text-sm font-medium">학년</span>
-              <Input name="grade" disabled={!interactive} maxLength={16} />
+              <Input className="min-h-12" name="grade" disabled={!interactive} maxLength={16} />
             </label>
-            <Button type="submit" size="form" disabled={!interactive || pending}>수업 확인</Button>
+            <Button type="submit" size="form" className="min-h-12 min-w-12" disabled={!interactive || pending}>수업 확인</Button>
           </form>
         </DataTableToolbar>
-        {message && <p role="status" className="px-4 py-3 text-sm text-muted-foreground">{message}</p>}
+        {/* Keep the live region mounted and omit student details from announcements. */}
+        <p role="status" className={message ? "px-4 py-3 text-sm text-muted-foreground" : "sr-only"}>
+          {message || (result?.outcome === "matched" ? "조회 결과를 표시했어요." : "")}
+        </p>
         {result?.outcome === "matched" && <div className="space-y-3 px-4 py-3">
           <h2 tabIndex={-1} className="font-medium">{result.student.name} {[result.student.school, result.student.grade].filter(Boolean).join(" · ")}</h2>
           {result.student.gradeMismatch && <p className="text-sm text-muted-foreground">입력한 학년과 기록의 학년이 달라요.</p>}
