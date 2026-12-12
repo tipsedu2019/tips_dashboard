@@ -500,15 +500,8 @@ for (const role of ['admin', 'staff', 'teacher']) test('parent-only inquiry open
   assert.deepEqual(opened, Array(3).fill(id(1)));
   assert.deepEqual(unexpected, []);
   assert.deepEqual(parent.registrationTracks, []);
-  const inlineOpened = []
-  await act(async () => root.render(createElement(RegistrationCaseList, {
-    ...props, onOpenInline: (item, trackId) => inlineOpened.push([item.taskId, trackId]),
-  })));
-  const inline = document.querySelector('[data-registration-case-row] [aria-expanded]');
-  assert.ok(inline);
-  await act(async () => inline.click());
-  assert.deepEqual(inlineOpened, [[id(1), null]], 'parent-only inline opens just the saved case');
-  assert.equal(opened.length, 3, 'inline action must not also open the modal');
+  assert.equal(document.querySelector('[data-registration-inline-editor]'), null,
+    'parent-only inquiries open only the canonical modal, not a second editor')
   await act(async () => root.render(createElement(RegistrationCaseList, { ...props, disabled: true })));
   for (const row of document.querySelectorAll('[data-registration-case-row]')) {
     assert.equal(row.hasAttribute('tabindex'), false);
@@ -1424,21 +1417,25 @@ test('registration numbered DTO traverses real case models as one parent with tw
   assert.ok(document.body.textContent.includes('1건 · 1–1번째'));
 });
 
-test('registration tab pending and failure retain the accepted parent and matching tracks with its pager', async (t) => {
+test('registration tab pending and failure hide the unrelated parent and matching tracks with its pager', async (t) => {
   const page = await workspace(t, { workspace: 'registration' });
   const first = page.requests.find((request) => request.name === 'list_ops_task_numbered_page_v1');
   await act(async () => page.finish(page.requests.indexOf(first), 1, [registrationPatch(1, '유지 학생')]));
   const list = () => document.querySelector('[data-testid="registration-case-desktop-list"]');
-  const accepted = list().textContent;
+  assert.match(list().textContent, /유지 학생/);
+  assert.ok(document.body.textContent.includes('1건 · 1–1번째'));
   const nextTab = [...document.querySelectorAll('[role="tab"]')].find((tab) => tab.getAttribute('aria-selected') === 'false' && /대기/.test(tab.textContent));
   assert.ok(nextTab);
   await act(async () => clickTab(nextTab));
   const pending = page.requests.filter((request) => request.name === 'list_ops_task_numbered_page_v1').at(-1);
   assert.notEqual(pending, first);
-  assert.equal(list()?.textContent, accepted, 'pending tab must not reshape accepted tracks');
+  assert.equal(list(), null, 'pending tab must not expose prior tracks');
+  assert.ok(document.querySelector('[data-ops-list-skeleton]'));
+  assert.doesNotMatch(document.body.textContent, /유지 학생|1건 · 1–1번째/);
   await act(async () => pending.reject(new Error('tab offline')));
-  assert.equal(list()?.textContent, accepted, 'failed tab must retain accepted tracks');
-  assert.ok(document.body.textContent.includes('1건 · 1–1번째'));
+  assert.equal(list(), null, 'failed tab must not expose prior tracks');
+  assert.match(document.body.textContent, /목록을 불러오지 못했습니다/);
+  assert.doesNotMatch(document.body.textContent, /유지 학생|1건 · 1–1번째/);
 });
 for (const kind of ['normalized', 'canonical']) test(`registration enrollment tab accepts ${kind} textbookIds and retains its page after refresh failure`, async (t) => {
   const page = await workspace(t, { workspace: 'registration', search: '?flow=enrollment' });
@@ -1493,20 +1490,32 @@ for (const view of ['consultation_requested', 'consultation_completed']) for (co
     const all = [...document.querySelectorAll('[aria-label="상담 목록 범위"] button')].find((button) => button.textContent.startsWith('전체'));
     await act(async () => all.click());
     assert.equal(numbered()[1].args.p_filters.consultationOwnerId, null, 'wire null means all');
-    if (transition === 'failed') await act(async () => numbered()[1].reject(new Error('owner scope offline')));
-    if (transition === 'all') await act(async () => page.finish(page.requests.indexOf(numbered()[1]), 2, [patch, second]));
+    if (transition !== 'all') {
+      assert.equal(document.querySelector('[data-registration-case-row]'), null);
+      assert.equal(document.querySelector('[aria-label="페이지당 행 수"]'), null);
+      assert.ok(document.querySelector('[data-ops-list-skeleton]'));
+      assert.doesNotMatch(document.body.textContent, /MATCHED PARENT|2건 · 1–2번째/);
+    }
+    if (transition === 'failed') {
+      await act(async () => numbered()[1].reject(new Error('owner scope offline')));
+      assert.match(document.body.textContent, /목록을 불러오지 못했습니다/);
+      assert.equal(document.querySelector('[data-registration-case-row]'), null);
+      assert.equal(document.querySelector('[aria-label="페이지당 행 수"]'), null);
+      await act(async () => document.querySelector('button[aria-label="목록 다시 불러오기"]').click());
+    }
+    await act(async () => page.finish(page.requests.indexOf(numbered().at(-1)), 2, [patch, second]));
   }
   const item = currentComponentProps('RegistrationCaseList').items[0];
   assert.equal(item.viewKey, view);
   assert.deepEqual(item.task.registrationTracks.map((track) => track.directorProfileId), [id(800), id(801)], 'all authorized siblings stay on detail DTO');
-  const owners = transition === 'all' ? (view === 'consultation_requested' ? [id(801), id(800)] : [id(800), id(801)]) : [id(800)];
+  const owners = transition !== 'mine' ? (view === 'consultation_requested' ? [id(801), id(800)] : [id(800), id(801)]) : [id(800)];
   assert.deepEqual(item.matchingTracks.map((track) => track.directorProfileId), owners);
-  const representative = transition === 'all' && view === 'consultation_requested' ? id(1003) : id(1002);
+  const representative = transition !== 'mine' && view === 'consultation_requested' ? id(1003) : id(1002);
   assert.equal(item.representativeTrack.trackId, representative);
   for (const mirror of ['desktop', 'mobile']) {
     const list = document.querySelector(`[data-testid="registration-case-${mirror}-list"]`);
     assert.ok(list.textContent.includes('OWN DIRECTOR'));
-    assert.equal(list.textContent.includes('OTHER DIRECTOR'), transition === 'all');
+    assert.equal(list.textContent.includes('OTHER DIRECTOR'), transition !== 'mine');
     assert.ok(list.textContent.indexOf('MATCHED PARENT') < list.textContent.indexOf('SECOND PARENT'));
   }
   assert.ok(document.body.textContent.includes('2건 · 1–2번째'));
@@ -1980,6 +1989,8 @@ const assertNoRegistrationFalseEmpty = () => assert.doesNotMatch(document.body.t
 
 for (const order of ['stats-first', 'page-first']) test('registration server-selected inquiry without active subjects remains visible: ' + order, async t => {
   const page = await workspace(t, { workspace: 'registration', search: '?taskPage=1&taskPageType=registration' });
+  assert.equal(document.querySelector('[aria-label="페이지당 행 수"]'), null);
+  await act(async () => page.finish(page.requests.indexOf(registrationReads(page)[0]), 0));
   await act(async () => currentComponentProps('DataTablePagination').onPageSizeChange(15));
   const read = registrationReads(page).at(-1);
   assert.equal(read.args.p_page, 1);
@@ -2104,7 +2115,7 @@ test('registration shared search preserves deferred page resets and guards compo
   assert.ok(page.requests.every(request => /^(list_|get_|read_)|_runtime_version$/.test(request.name)), 'search only issues existing read RPCs');
 });
 
-test('registration command feedback preserves consultation scope, accepted rows and the create trigger through retry', async t => {
+test('registration changed search hides previous rows and keeps consultation scope and create trigger through retry', async t => {
   const page = await workspace(t, { workspace: 'registration', viewerId: id(800), search: '?flow=consultation_requested&owner=mine' });
   supportRegistrationRetryFocus();
   const patch = registrationPatch(1, '합성 상담 학생');
@@ -2114,16 +2125,22 @@ test('registration command feedback preserves consultation scope, accepted rows 
   const command = input.closest('[data-slot="data-table-command-row"]');
   const create = [...command.querySelectorAll('button')].find(button => button.textContent.includes('등록 추가'));
   const list = document.querySelector('[data-testid="registration-case-desktop-list"]');
-  const accepted = list.textContent;
+  assert.match(list.textContent, /합성 상담 학생/);
+  assert.ok(document.querySelector('[aria-label="페이지당 행 수"]'));
   await act(async () => input[Object.keys(input).find(key => key.startsWith('__reactProps'))].onChange({ target: { value: '새 합성 조건' } }));
   const failed = registrationReads(page).at(-1);
   assert.equal(failed.args.p_filters.consultationOwnerId, id(800));
   assert.ok(command.querySelector('[role="status"]'));
+  assert.ok(document.querySelector('[data-ops-list-skeleton]'));
+  assert.equal(document.querySelector('[data-registration-case-row]'), null);
+  assert.equal(document.querySelector('[aria-label="페이지당 행 수"]'), null);
   await act(async () => failed.reject(new Error('synthetic unavailable')));
   const feedback = command.querySelector('[role="alert"]');
-  assert.match(feedback.textContent, /목록을 불러오지 못했습니다.*이전 조회 결과/);
+  assert.match(feedback.textContent, /목록을 불러오지 못했습니다/);
+  assert.doesNotMatch(feedback.textContent, /이전 조회 결과/);
   assert.equal(document.querySelectorAll('[role="alert"]').length, 1, 'there is one main read failure, not an extra row or count-conflict alert');
-  assert.equal(list.textContent, accepted);
+  assert.equal(document.querySelector('[data-registration-case-row]'), null);
+  assert.equal(document.querySelector('[aria-label="페이지당 행 수"]'), null);
   assert.ok([...command.querySelectorAll('button')].find(button => button.textContent.includes('등록 추가')) === create);
   assert.ok(document.querySelector('[aria-label="상담 목록 범위"]'));
   await act(async () => command.querySelector('button[aria-label="목록 다시 불러오기"]').click());
@@ -2232,7 +2249,7 @@ for (const outcome of ['pending', 'failed']) test('registration empty previous s
   assertNoRegistrationFalseEmpty();
   assert.equal(document.body.textContent.includes('synthetic private timeout'), false);
   const feedback = document.querySelector('[data-slot="data-table-command-row"]');
-  assert.match(feedback.textContent, outcome === 'pending' ? /목록 갱신 중/ : /불러오지 못했습니다/);
+  assert.match(feedback.textContent, outcome === 'pending' ? /목록을 불러오고/ : /불러오지 못했습니다/);
 });
 
 for (const scope of ['empty', 'search', 'mine']) test('registration legitimate empty scope remains explained: ' + scope, async t => {
@@ -2281,6 +2298,8 @@ test('registration registered 44 parents paginate 15 rows without including term
   await act(async () => page.finish(page.requests.indexOf(registrationReads(page)[0]), 0));
   await act(async () => finishRegistrationStats(page, 0, 'enrollment'));
   await act(async () => clickTab([...document.querySelectorAll('[role="tab"]')].find(tab => tab.textContent.includes('등록 완료44'))));
+  assert.equal(document.querySelector('[aria-label="페이지당 행 수"]'), null);
+  await act(async () => page.finish(page.requests.indexOf(registrationReads(page).at(-1)), 0));
   await act(async () => currentComponentProps('DataTablePagination').onPageSizeChange(15));
   const read = registrationReads(page).at(-1);
   assert.equal(read.args.p_page, 1); assert.equal(read.args.p_page_size, 15);
@@ -2427,13 +2446,20 @@ for (const outcome of ['success', 'failure']) for (const actorChange of [{ viewe
 });
 
 
-for (const outcome of ['pending', 'failure']) test(`008 accepted completed labels survive a requested enrollment page ${outcome}`, async t => {
+for (const outcome of ['pending', 'failure']) test(`008 completed class labels remain cached without exposing rows under enrollment ${outcome}`, async t => {
   const page = await completedLabelPage(t);
   await act(async () => page.tableRequests[0].resolve({ data: completedLabelRows.classes, error: null }));
   assertCompletedClassLabel('합성 완료 수업 A');
   await act(async () => clickTab(document.querySelector('[data-registration-view-tab="enrollment"]')));
   if (outcome === 'failure') await act(async () => page.requests.findLast(r => r.name === 'list_ops_task_numbered_page_v1').resolve({ data: null, error: new Error('next page unavailable') }));
+  assert.equal(document.querySelector('[data-registration-case-row]'), null);
+  assert.doesNotMatch(document.body.textContent, /합성 완료 수업 A/);
+  assert.equal(Boolean(document.querySelector('[data-ops-list-skeleton]')), outcome === 'pending');
+  await act(async () => clickTab(document.querySelector('[data-registration-view-tab="registered"]')));
+  const read = registrationReads(page).at(-1);
+  await act(async () => page.finish(page.requests.indexOf(read), 1, [page.completedPatch]));
   assertCompletedClassLabel('합성 완료 수업 A');
+  assert.ok(page.tableRequests.filter(r => r.table === 'classes').length >= 2, 'return retains its accepted label while class reads refresh');
 });
 
 test('008 same-view refresh retains loaded class catalog through failure then retries', async t => {
@@ -3187,4 +3213,75 @@ for (const type of ['withdrawal', 'transfer']) test(`${type} old active bookmark
   assert.equal(operationApplicantTab().getAttribute('aria-label'), '신청', 'a narrowed history query must not give an active badge a misleading number');
   await act(async () => page.finish(page.requests.indexOf(list()), 0));
   assert.equal(document.querySelector('[data-ops-period-buttons] [aria-pressed="true"]').textContent.trim(), '이번주');
+});
+
+for (const kind of ['transfer', 'withdrawal']) test(`ops loading stays in the ${kind} table on delayed reads`, async t => {
+  const page = await workspace(t, { workspace: kind });
+  const skeleton = () => document.querySelector('[data-ops-list-skeleton]');
+  const status = () => document.querySelector('[data-ops-list-read-status]');
+  assert.ok(skeleton(), 'initial pending read uses in-place skeleton rows');
+  const first = generalPageReads(page)[0];
+  assert.ok(first);
+  const name = '합성 갱신 유지 학생';
+  const patch = kind === 'registration' ? registrationPatch(1, name) : operationPatch(kind, name);
+  const defer = kind === 'registration' ? '대기' : '신청';
+  const before = [...document.querySelectorAll('[role="tab"]')].find(tab => tab.getAttribute('aria-selected') === 'false' && tab.textContent.includes(defer))
+    || [...document.querySelectorAll('[role="tab"]')].find(tab => tab.getAttribute('aria-selected') === 'false');
+  await act(async () => page.finish(page.requests.indexOf(first), 1, [patch]));
+  assert.match(document.body.textContent, new RegExp(name));
+  assert.equal(skeleton(), null);
+  assert.ok(before);
+  await act(async () => clickTab(before));
+  const next = generalPageReads(page).at(-1);
+  assert.notEqual(next, first);
+  assert.match(document.body.textContent, new RegExp(name), 'accepted rows remain present');
+  assert.equal(skeleton(), null, 'background reads must not replace accepted rows');
+  assert.ok(status()?.classList.contains('sr-only'), 'background progress cannot move rows');
+  assert.doesNotMatch(document.body.textContent, /목록을 갱신하는 중입니다\./);
+  await act(async () => next.reject(new Error('synthetic outage')));
+  assert.match(document.body.textContent, /목록을 불러오지 못했습니다/);
+  assert.match(document.body.textContent, new RegExp(name));
+  assert.equal(skeleton(), null);
+});
+
+test('registration held same-scope pagination retains acceptance; a different status hides it until freshly accepted', async t => {
+  const page = await workspace(t, { workspace: 'registration' });
+  supportRegistrationRetryFocus();
+  const skeleton = () => document.querySelector('[data-ops-list-skeleton]');
+  const row = () => document.querySelector('[data-registration-case-row]');
+  const pager = () => document.querySelector('[aria-label="다음 페이지"]');
+  assert.ok(skeleton());
+  const first = registrationReads(page)[0];
+  await act(async () => page.finish(page.requests.indexOf(first), 20, Array.from({ length: 10 }, (_, i) => registrationPatch(i + 1, `합성 이전학생${i + 1}`))));
+  await act(async () => finishRegistrationStats(page, 20, first.args.p_filters.view, { inquiry: 20, registered: 44 }));
+  assert.ok(row());
+  assert.ok(pager());
+  const accepted = row();
+  await act(async () => pager().click());
+  const sameScope = registrationReads(page).at(-1);
+  assert.equal(sameScope.args.p_page, 2);
+  assert.equal(row(), accepted, 'true same-scope refresh retains the original mounted row');
+  assert.equal(skeleton(), null);
+  assert.ok(document.querySelector('[data-ops-list-read-status]').classList.contains('sr-only'));
+  const completed = [...document.querySelectorAll('[role="tab"]')].find(tab => tab.textContent.includes('등록 완료44'));
+  assert.ok(completed, 'accepted stats were visible before selection');
+  await act(async () => clickTab(completed));
+  const changed = registrationReads(page).at(-1);
+  assert.equal(changed.args.p_page, 1);
+  assert.equal(changed.args.p_filters.view, 'registered');
+  assert.equal(row(), null);
+  assert.equal(pager(), null);
+  assert.ok(skeleton());
+  assert.doesNotMatch(completed.textContent, /44/, 'prior stats disappear before the new scope is accepted');
+  await act(async () => changed.reject(new Error('synthetic changed-scope failure')));
+  assert.match(document.body.textContent, /목록을 불러오지 못했습니다/);
+  assert.equal(row(), null);
+  assert.equal(pager(), null);
+  await act(async () => document.querySelector('button[aria-label="목록 다시 불러오기"]').click());
+  assert.ok(skeleton());
+  const retry = registrationReads(page).at(-1);
+  await act(async () => page.finish(page.requests.indexOf(retry), 1, [completedPatch(1)]));
+  assert.ok(row(), 'fresh accepted scope makes its own actions visible');
+  assert.doesNotMatch(document.body.textContent, /합성 이전학생/);
+  assert.equal(skeleton(), null);
 });

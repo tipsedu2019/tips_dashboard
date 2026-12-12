@@ -31,7 +31,7 @@ export function useOpsTaskNumberedPage({ viewerId, viewerRole, filters, enabled,
   const actor = viewerId && viewerRole ? JSON.stringify([viewerId, viewerRole]) : ""
   const route = typeof window === "undefined" ? "" : window.location.pathname
   const scope = JSON.stringify({ actor, route, filters, pageSize: preference.pageSize })
-  const [display, setDisplay] = useState<{ actor: string; snapshot: NumberedPageSnapshot<OpsTask> }>({ actor: "", snapshot: EMPTY })
+  const [display, setDisplay] = useState<{ actor: string; snapshot: NumberedPageSnapshot<OpsTask>; readScope: string | null }>({ actor: "", snapshot: EMPTY, readScope: null })
   const controllerRef = useRef<ReturnType<typeof createNumberedPageController<OpsTask>> | null>(null)
   const activeScope = useRef("")
   const scopeRef = useRef(scope)
@@ -70,7 +70,7 @@ export function useOpsTaskNumberedPage({ viewerId, viewerRole, filters, enabled,
           return
         }
         resumeRequired.current = false
-        setDisplay({ actor, snapshot })
+        setDisplay({ actor, snapshot, readScope: activeScope.current })
         if (!snapshot.loading && !snapshot.error && snapshot.scope === scopeRef.current) {
           onPageCommitRef.current?.({ scope: snapshot.scope, page: snapshot.page, pageSize: snapshot.pageSize })
         }
@@ -112,6 +112,6 @@ export function useOpsTaskNumberedPage({ viewerId, viewerRole, filters, enabled,
     return goToPage(snapshot.scope === scope ? snapshot.page : 1)
   }, [actor, enabled, goToPage, preference.ready, retry, scope, snapshot.page, snapshot.scope])
   const setPageSizePreference = preference.setPreference
-  return { ...snapshot, loading: Boolean(actor) && (!preference.ready || snapshot.loading || (snapshot.scope === null && !snapshot.error)),
+  return { ...snapshot, requestedScope: scope, currentScopeError: display.readScope === scope ? snapshot.error : null, loading: Boolean(actor) && (!preference.ready || snapshot.loading || (snapshot.scope === null && !snapshot.error)),
     goToPage, retry, refresh, invalidatePermission, setPageSizePreference }
 }

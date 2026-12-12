@@ -24,6 +24,7 @@ import { ArrowDown, ArrowUp, CalendarDays, Check, ChevronDown, ChevronLeft, Chev
 import { Badge } from "@/components/ui/badge"
 import { DataTablePagination } from "@/components/data-table/data-table-pagination"
 import { getCompleteOpsTaskFixturePage, useOpsTaskNumberedPage } from "./use-ops-task-numbered-page"
+import { OpsListLoadingCards, OpsListLoadingRows, RegistrationCalendarLoading, RegistrationListLoading } from "./ops-list-loading"
 import { getOpsTaskPeriodDraftError, useOpsTaskPeriodFilters } from "./use-ops-task-period-filters"
 import { useDataTablePageSize } from "@/hooks/use-data-table-page-size"
 import { readOpsTaskListNavigation, writeOpsTaskListNavigation } from "./ops-task-list-navigation"
@@ -224,7 +225,7 @@ import {
 } from "./registration-subject-capability-probe"
 const RegistrationCaseList = dynamic(
   () => import("./registration-case-list").then((module) => module.RegistrationCaseList),
-  { loading: () => <Skeleton className="h-64 w-full" /> },
+  { loading: RegistrationListLoading },
 )
 const RegistrationListToolbar = dynamic(
   () => import("./registration-list-toolbar").then((module) => module.RegistrationListToolbar),
@@ -238,7 +239,7 @@ import {
   type RegistrationCaseListViewItem,
 } from "./registration-case-list-model"
 const RegistrationAppointmentCalendar = dynamic(() => import("./registration-appointment-calendar").then((module) => module.RegistrationAppointmentCalendar), {
-  loading: () => <div role="status" className="p-4 text-sm text-muted-foreground">불러오는 중…</div>,
+  loading: RegistrationCalendarLoading,
 })
 import type {
   RegistrationAppointmentCalendarItem,
@@ -6410,7 +6411,7 @@ function WithdrawalDataTable({
       />
       <div data-testid="withdrawal-mobile-task-list" className="grid gap-2 p-3 md:hidden" aria-label="퇴원 모바일 목록">
         {loading ? (
-          <div className="px-3 py-10 text-center text-sm text-muted-foreground">불러오는 중입니다.</div>
+          <OpsListLoadingCards />
         ) : readError && tasks.length === 0 ? null : visibleWithdrawalTasks.length === 0 ? (
           <div className="grid gap-3 px-3 py-10 text-center text-sm text-muted-foreground">
             <span>{showHistoryPeriod && withdrawalPeriodFilter !== "all" ? "조회 조건에 맞는 신청이 없어요. 이전 신청은 전체 기간에서 확인할 수 있어요." : tasks.length === 0 ? emptyLabel : "표시할 퇴원 신청이 없습니다."}</span>
@@ -6551,7 +6552,7 @@ function WithdrawalDataTable({
           ))}
         </div>
         {loading ? (
-          <div className="px-4 py-12 text-center text-sm text-muted-foreground">불러오는 중입니다.</div>
+          <OpsListLoadingRows columnCount={visibleColumns.length} style={gridTemplateStyle} rowClassName="min-w-full [grid-template-columns:var(--withdrawal-grid-template)]" />
         ) : readError && tasks.length === 0 ? null : visibleWithdrawalTasks.length === 0 ? (
           <div className="grid gap-3 px-4 py-12 text-center text-sm text-muted-foreground">
             <span>{showHistoryPeriod && withdrawalPeriodFilter !== "all" ? "조회 조건에 맞는 신청이 없어요. 이전 신청은 전체 기간에서 확인할 수 있어요." : tasks.length === 0 ? emptyLabel : "표시할 퇴원 신청이 없습니다."}</span>
@@ -6883,7 +6884,7 @@ function TransferDataTable({
       />
       <div data-testid="transfer-mobile-task-list" className="grid gap-2 p-3 md:hidden" aria-label="전반 모바일 목록">
         {loading ? (
-          <div className="px-3 py-10 text-center text-sm text-muted-foreground">불러오는 중입니다.</div>
+          <OpsListLoadingCards />
         ) : readError && tasks.length === 0 ? null : visibleTransferTasks.length === 0 ? (
           <div className="grid gap-3 px-3 py-10 text-center text-sm text-muted-foreground">
             <span>{showHistoryPeriod && transferPeriodFilter !== "all" ? "조회 조건에 맞는 신청이 없어요. 이전 신청은 전체 기간에서 확인할 수 있어요." : tasks.length === 0 ? emptyLabel : "표시할 전반 신청이 없습니다."}</span>
@@ -7024,7 +7025,7 @@ function TransferDataTable({
           ))}
         </div>
         {loading ? (
-          <div className="px-4 py-12 text-center text-sm text-muted-foreground">불러오는 중입니다.</div>
+          <OpsListLoadingRows columnCount={visibleColumns.length} style={gridTemplateStyle} rowClassName="min-w-full [grid-template-columns:var(--transfer-grid-template)]" />
         ) : readError && tasks.length === 0 ? null : visibleTransferTasks.length === 0 ? (
           <div className="grid gap-3 px-4 py-12 text-center text-sm text-muted-foreground">
             <span>{showHistoryPeriod && transferPeriodFilter !== "all" ? "조회 조건에 맞는 신청이 없어요. 이전 신청은 전체 기간에서 확인할 수 있어요." : tasks.length === 0 ? emptyLabel : "표시할 전반 신청이 없습니다."}</span>
@@ -8425,6 +8426,11 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     restorationKey: String(navigationRestore.key),
     onPageCommit: commitListPage,
   })
+  // The read controller retains its last accepted page for same-scope refresh.
+  // New committed filter scopes must never expose that page's row actions.
+  const registrationScopeUnaccepted = isRegistrationWorkspace && numberedServerPage
+    && (!numberedScopeReady || numberedPage.scope !== numberedPage.requestedScope)
+  const registrationListReadError = numberedScopeReady ? numberedPage.currentScopeError : null
   const commonReadDenied = operationalReadOnly && isNumberedPagePermissionError(numberedPage.error)
   useEffect(() => {
     if (!commonReadDenied) return
@@ -9302,7 +9308,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     () => numberedServerPage ? tasks : tasks.filter((task) => task.type === scopedTaskType),
     [numberedServerPage, scopedTaskType, tasks],
   )
-  const authoritativeTaskStats = recoverOperationStats && taskStatsFilterScope !== taskStatsRequestScope ? undefined : data?.stats
+  const authoritativeTaskStats = (recoverOperationStats || isRegistrationWorkspace) && taskStatsFilterScope !== taskStatsRequestScope ? undefined : data?.stats
   const operationStatsStatus = operationStatsState.scope === taskStatsRequestScope ? operationStatsState.status : "loading"
   const operationStatsUnknown = recoverOperationStats && numberedServerPage && !authoritativeTaskStats
   // Production never treats a selected page as a complete catalog/count source.
@@ -9394,17 +9400,17 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   }, [numberedPage.scope, numberedPage.page])
   const displayedRegistrationFilters = useMemo(() => {
     const current = { view: registrationView, consultationOwnerId }
-    if (!numberedServerPage || !numberedPage.scope) return current
+    if (!numberedServerPage || !numberedPage.scope || registrationScopeUnaccepted) return current
     const { filters } = JSON.parse(numberedPage.scope) as { filters: OpsTaskPageFilters }
     // Wire null means all owners; the presentation model uses undefined for all.
     return filters.taskType === "registration"
       ? { view: filters.view, consultationOwnerId: filters.consultationOwnerId ?? undefined }
       : current
-  }, [consultationOwnerId, numberedPage.scope, numberedServerPage, registrationView])
+  }, [consultationOwnerId, numberedPage.scope, numberedServerPage, registrationScopeUnaccepted, registrationView])
   const displayCompletedClassLabels = isRegistrationWorkspace && !registrationFixtureRequested
     && getRegistrationListLayoutView(displayedRegistrationFilters.view) === "completed"
   const visibleRegistrationCaseItems = useMemo(
-    () => numberedServerPage
+    () => registrationScopeUnaccepted ? [] : numberedServerPage
       ? registrationCaseItems.flatMap((item) => filterRegistrationCaseListItems(
         [item], displayedRegistrationFilters.view, "", {
           consultationOwnerId: displayedRegistrationFilters.consultationOwnerId,
@@ -9417,7 +9423,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
         deferredQuery,
         { consultationOwnerId },
       ),
-    [consultationOwnerId, numberedPage.scope, numberedServerPage, deferredQuery, displayedRegistrationFilters, registrationCaseItems, registrationView],
+    [consultationOwnerId, numberedPage.scope, numberedServerPage, deferredQuery, displayedRegistrationFilters, registrationCaseItems, registrationScopeUnaccepted, registrationView],
   )
   const registrationConsultationScopeCounts = useMemo(() => hasAuthoritativeTaskStats ? ({
     mine: authoritativeTaskStats?.metrics.consultationMine || 0,
@@ -9600,7 +9606,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   const displayedRegistrationCaseItems = completeFixtureRegistrationPage?.rows || visibleRegistrationCaseItems
   // Counts and rows are separate reads. Only compare accepted matching scopes;
   // a legitimate empty owner/search scope must not inherit another tab's count.
-  const registrationListCountMismatch = isRegistrationWorkspace && numberedServerPage
+  const registrationListCountMismatch = isRegistrationWorkspace && numberedServerPage && !registrationScopeUnaccepted
     && !numberedPage.loading && !numberedPage.error && numberedPage.scope !== null
     && displayedRegistrationCaseItems.length === 0
     && (Number(numberedPage.totalCount) > 0 || (
@@ -9610,7 +9616,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     ))
   const hideUnconfirmedRegistrationEmpty = isRegistrationWorkspace && registrationMode === "list"
     && numberedServerPage && displayedRegistrationCaseItems.length === 0
-    && (numberedPage.loading || Boolean(numberedPage.error) || registrationListCountMismatch)
+    && (registrationScopeUnaccepted || numberedPage.loading || Boolean(registrationListReadError) || registrationListCountMismatch)
   const fixtureNumberedPage = isRegistrationWorkspace ? completeFixtureRegistrationPage : completeFixtureTaskPage
   const listNumberedPage = fixtureNumberedPage || (staleOperationQueue ? { ...numberedPage, totalCount: null } : numberedPage)
 
@@ -12754,6 +12760,11 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   }
 
   const isRegistrationList = isRegistrationWorkspace && registrationMode === "list"
+  const usesStableListLoading = isRegistrationList || isWithdrawalWorkspace || isTransferWorkspace
+  const listReadPending = usesStableListLoading && (loading || numberedPage.loading)
+  const registrationListReadPending = isRegistrationList
+    && (registrationScopeUnaccepted ? !registrationListReadError : listReadPending)
+  const showRegistrationListSkeleton = registrationListReadPending && displayedRegistrationCaseItems.length === 0
   const workspaceSearchControl = isWordRetestWorkspace || isRegistrationList ? (
     <DataTableSearchField ref={taskSearchInputRef} value={query} onValueChange={setQuery}
       label={`${workspaceLabel} 검색`} clearLabel="검색 지우기" placeholder={WORKSPACE_SEARCH_PLACEHOLDERS[workspace]} />
@@ -12808,10 +12819,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
         }}
       />
     ) : (
-      <span role="status" className="min-w-0 truncate text-xs text-muted-foreground">
-        {authoritativeTaskStats ? "이전 집계 · 확인 중" : "집계 확인 중"}
-        <span className="sr-only">건수와 필터 선택 정보를 불러오는 중입니다.{authoritativeTaskStats ? " 이전 집계를 표시합니다." : ""}</span>
-      </span>
+      <span role="status" className="sr-only">건수와 필터 선택 정보를 불러오는 중입니다.{authoritativeTaskStats ? " 이전 집계를 표시합니다." : ""}</span>
     )
   ) : undefined
 
@@ -12873,11 +12881,15 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       </DataTableFilters>
     </DataTableFilterPanel>
   ) : null
-  const listReadFeedback = numberedPage.error ? (
+  const listReadFeedback = (isRegistrationList ? registrationListReadError : numberedPage.error) ? (
     <DataTableReadFeedback label="목록 조회 실패"
-      message={`목록을 불러오지 못했습니다.${numberedPage.totalCount !== null ? ` 이전 조회 결과: ${acceptedCriteriaLabel}` : ""}`}
+      message={`목록을 불러오지 못했습니다.${numberedPage.totalCount !== null && !(isRegistrationList && registrationScopeUnaccepted) ? ` 이전 조회 결과: ${acceptedCriteriaLabel}` : ""}`}
       retryLabel="목록 다시 불러오기" returnFocusRef={taskSearchInputRef} onRetry={() => numberedPage.retry()} />
-  ) : numberedPage.loading && numberedPage.totalCount !== null ? (
+  ) : isRegistrationList ? (
+    <span role="status" className="sr-only" data-ops-list-read-status="">
+      {registrationListReadPending ? numberedPage.totalCount !== null && !registrationScopeUnaccepted ? `목록 갱신 중 · 이전 조회 결과: ${acceptedCriteriaLabel}` : "목록을 불러오고 있습니다." : ""}
+    </span>
+  ) : !usesStableListLoading && numberedPage.loading && numberedPage.totalCount !== null ? (
     <span role="status" className="min-w-0 truncate text-xs text-muted-foreground" title={`이전 조회 결과: ${acceptedCriteriaLabel}`}>
       목록 갱신 중<span className="sr-only"> · 이전 조회 결과: {acceptedCriteriaLabel}</span>
     </span>
@@ -13241,7 +13253,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
         {!isWordRetestWorkspace && !isRegistrationList && numberedPage.error ? <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
           목록을 불러오지 못했습니다.{numberedPage.totalCount !== null && !staleOperationQueue ? ` 이전 조회 결과: ${acceptedCriteriaLabel}` : ""}
           <Button variant="outline" size="sm" disabled={numberedPage.loading} onClick={() => { workspaceRef.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus(); void numberedPage.retry() }}>다시 시도</Button>
-        </div> : !isWordRetestWorkspace && !isRegistrationList && numberedPage.loading && numberedPage.totalCount !== null && !staleOperationQueue ? <div role="status" className="text-sm text-muted-foreground">목록을 갱신하는 중입니다. 이전 조회 결과: {acceptedCriteriaLabel}</div> : registrationListCountMismatch && registrationMode === "list" ? <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+        </div> : !isWordRetestWorkspace && !usesStableListLoading && numberedPage.loading && numberedPage.totalCount !== null && !staleOperationQueue ? <div role="status" className="text-sm text-muted-foreground">목록을 갱신하는 중입니다. 이전 조회 결과: {acceptedCriteriaLabel}</div> : registrationListCountMismatch && registrationMode === "list" ? <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
           목록과 집계 건수가 일치하지 않습니다. 다시 조회해 주세요.
           <Button variant="outline" size="form" onClick={() => {
             workspaceRef.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus()
@@ -13250,14 +13262,13 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
           }}>다시 조회</Button>
         </div> : null}
 
-	        {loading && !isWithdrawalWorkspace && !isTransferWorkspace ? (
-          isRegistrationWorkspace ? (
-            <div role="status" aria-live="polite" className="grid min-h-32 place-items-center rounded-md border bg-background px-4 py-10 text-sm text-muted-foreground">
-              등록 업무를 불러오는 중입니다.
-            </div>
-          ) : (
+        {(isWithdrawalWorkspace || isTransferWorkspace) && <span role="status" className="sr-only" data-ops-list-read-status="">
+          {listReadPending ? numberedPage.totalCount !== null && !staleOperationQueue
+            ? `목록을 불러오고 있습니다. 이전 조회 결과: ${acceptedCriteriaLabel}`
+            : "목록을 불러오고 있습니다." : ""}
+        </span>}
+	        {showRegistrationListSkeleton ? <RegistrationListLoading /> : loading && !isRegistrationWorkspace && !isWithdrawalWorkspace && !isTransferWorkspace ? (
             <TaskListSkeleton showType={!isTodoWorkspace} />
-          )
 	        ) : (shouldHideEmptySurface || hideUnconfirmedRegistrationEmpty) && !isTransferWorkspace && !isWithdrawalWorkspace ? null : isRegistrationWorkspace ? (
             registrationMode === "calendar" ? (
               <RegistrationAppointmentCalendar
@@ -13450,7 +13461,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
             completionBlockersByTaskId={visibleCompletionBlockersByTaskId}
           />
         )}
-        {!(isRegistrationWorkspace && registrationMode === "calendar") ? (
+        {!(isRegistrationWorkspace && registrationMode === "calendar") && !(isRegistrationList && registrationScopeUnaccepted) ? (
           <div className={isRegistrationList ? cn(DATA_TABLE_PAGER_CLASS_NAME, "sm:flex-col sm:items-stretch") : "grid gap-2 border-t pt-3"}>
 
             <DataTablePagination

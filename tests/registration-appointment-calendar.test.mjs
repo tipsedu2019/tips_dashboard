@@ -80,6 +80,7 @@ function createCalendarHookHarness() {
     react: {
       useCallback: (callback, dependencies) => memoHook(() => callback, dependencies),
       useEffect,
+      useLayoutEffect: useEffect,
       useMemo: memoHook,
       useRef,
       useState,
@@ -157,6 +158,8 @@ async function loadMountedCalendar({ hookHarness, loadCalendar }) {
     }],
     ["@/components/ui/badge", { Badge }],
     ["@/components/ui/button", { Button }],
+    ["@/components/ui/skeleton", { Skeleton: ({ ...props }) => createElement("div", props) }],
+    ["./ops-list-loading", { OpsListLoadingCards: () => createElement("div", { "data-ops-list-skeleton": "" }) }],
     ["./registration-appointment-calendar-model", model],
     ["./registration-track-service", { loadRegistrationAppointmentCalendar: loadCalendar }],
   ]);
@@ -197,6 +200,17 @@ function calendarRow(overrides = {}) {
     ...overrides,
   };
 }
+
+test("calendar location uses explicit campus and classroom only, without inferring a campus from a room", async () => {
+  const { getRegistrationCalendarLocation } = await loadModel();
+  assert.deepEqual(getRegistrationCalendarLocation("별관", "별관 4강"), ["별관", "4강"]);
+  assert.deepEqual(getRegistrationCalendarLocation("별관4강", "별관 4강"), ["별관", "4강"]);
+  assert.deepEqual(getRegistrationCalendarLocation("별관 4강", "4강"), ["별관", "4강"]);
+  assert.deepEqual(getRegistrationCalendarLocation("본관", "별관 4강"), ["본관", "별관 4강"]);
+  assert.deepEqual(getRegistrationCalendarLocation("301호", "301호"), ["301호"]);
+  assert.deepEqual(getRegistrationCalendarLocation("본관"), ["본관"]);
+  assert.deepEqual(getRegistrationCalendarLocation(""), ["장소 미정"]);
+});
 
 test("공유 예약을 정확한 시각과 과목 순서를 보존하는 하나의 안정된 항목으로 만든다", async () => {
   const { buildRegistrationAppointmentCalendarItems } = await loadModel();
@@ -367,13 +381,18 @@ test("mounted runtime downgrade hides stale observation cards and counts before 
   };
   const runtimeOneLoad = controlledCalendarPromise();
   const runtimeZeroLoad = controlledCalendarPromise();
+  const followupReads = [];
   const loadCalls = [];
   const hookHarness = createCalendarHookHarness();
   const Calendar = await loadMountedCalendar({
     hookHarness,
     loadCalendar: (input) => {
       loadCalls.push(input.observationRuntimeVersion);
-      return input.observationRuntimeVersion === 1 ? runtimeOneLoad.promise : runtimeZeroLoad.promise;
+      if (loadCalls.length === 1) return runtimeOneLoad.promise;
+      if (loadCalls.length === 2) return runtimeZeroLoad.promise;
+      const pending = controlledCalendarPromise();
+      followupReads.push({ input, pending });
+      return pending.promise;
     },
   });
   const opened = [];
@@ -388,7 +407,8 @@ test("mounted runtime downgrade hides stale observation cards and counts before 
       observationRuntimeVersion: 1,
       kindFilter: "all",
     };
-    hookHarness.render(Calendar, runtimeOneProps);
+    const initial = hookHarness.render(Calendar, runtimeOneProps);
+    assert.equal(findCalendarElements(initial, (node) => node.props["data-appointment-skeleton"] === "").length, 7);
     hookHarness.flushEffects();
     runtimeOneLoad.resolve([levelTest, observation]);
     await flushCalendarWork();
@@ -396,6 +416,17 @@ test("mounted runtime downgrade hides stale observation cards and counts before 
     hookHarness.flushEffects();
     let cards = findCalendarElements(view, (node) => node.props["data-registration-calendar-item"] === "");
     assert.equal(cards.filter((node) => node.props["data-registration-calendar-kind"] === "observation").length, 2);
+    for (const card of cards.filter((node) => node.props["data-registration-calendar-kind"] === "observation")) {
+      const order = findCalendarElements(card, (node) => Boolean(node.props["data-calendar-fact"]));
+      assert.deepEqual(order.map((node) => node.props["data-calendar-fact"]), ["student", "time", "place", "subject", "kind"]);
+      assert.equal(order[0].props.children, "청강학생");
+      assert.doesNotMatch(order[0].props.className, /truncate/);
+      assert.match(card.props["aria-label"], /청강학생.+13:00.+14:30.+301호.+수학.+청강.+예약/);
+      assert.match(card.props.title, /청강.+예약.+수학 심화반.+김선생/);
+      assert.equal(card.props["aria-label"], card.props.title + " 상세");
+      const [details] = findCalendarElements(card, (node) => node.props["data-appointment-observation-details"] === "");
+      assert.equal(details.props.children, "수학 심화반 · 김선생");
+    }
 
     const runtimeZeroProps = { ...runtimeOneProps, observationRuntimeVersion: 0 };
     view = hookHarness.render(Calendar, runtimeZeroProps);
@@ -409,6 +440,10 @@ test("mounted runtime downgrade hides stale observation cards and counts before 
 
     hookHarness.flushEffects();
     assert.deepEqual(loadCalls, [1, 0]);
+    const reloading = hookHarness.render(Calendar, runtimeZeroProps);
+    assert.equal(findCalendarElements(reloading, (node) => node.props["data-appointment-skeleton"] === "").length, 0);
+    const [refreshStatus] = findCalendarElements(reloading, (node) => node.props["data-appointment-read-status"] === "");
+    assert.equal(refreshStatus.props.className, "sr-only");
     assert.deepEqual(counts.at(-1), {
       all: 1,
       level_test: 1,
@@ -419,6 +454,58 @@ test("mounted runtime downgrade hides stale observation cards and counts before 
     assert.deepEqual(opened, ["level_test"]);
     runtimeZeroLoad.resolve([levelTest]);
     await flushCalendarWork();
+
+    let refreshToken = "";
+    const renderCards = () => {
+      view = hookHarness.render(Calendar, { ...runtimeZeroProps, refreshToken });
+      const currentCards = findCalendarElements(view, (node) => node.props["data-registration-calendar-item"] === "");
+      hookHarness.flushEffects();
+      return currentCards;
+    };
+    const pressStatus = (label) => {
+      const [button] = findCalendarElements(view, (node) => node.props["aria-pressed"] !== undefined && node.props.children === label);
+      button.props.onClick();
+    };
+    assert.equal(renderCards().length, 2);
+    pressStatus("완료");
+    assert.equal(renderCards().length, 0, "adding a status must not show partially accepted counts/cards");
+    assert.equal(counts.at(-1).all, 0);
+    pressStatus("예약");
+    assert.equal(renderCards().length, 0, "removed status must not expose the prior actionable card");
+    const completed = { ...levelTest, id: "completed-id", appointmentId: "completed-id", status: "completed" };
+    followupReads[1].pending.resolve([levelTest, completed]);
+    await flushCalendarWork();
+    assert.equal(renderCards().length, 2);
+    assert.equal(counts.at(-1).all, 1);
+    followupReads[0].pending.reject({ status: 403 });
+    await flushCalendarWork();
+    assert.equal(renderCards().length, 2, "obsolete permission failures cannot clear newly accepted cards");
+    assert.equal(counts.at(-1).all, 1);
+    const [next] = findCalendarElements(view, (node) => node.props["aria-label"] === "다음 기간");
+    next.props.onClick();
+    assert.equal(renderCards().length, 0);
+    assert.equal(counts.at(-1).all, 0, "counts cannot retain the previous month");
+    const { input, pending } = followupReads[2];
+    const nextCompleted = { ...completed, id: "next-id", appointmentId: "next-id", scheduledAt: input.rangeStart };
+    pending.resolve([completed, nextCompleted]);
+    await flushCalendarWork();
+    assert.deepEqual(renderCards().map((node) => node.props["data-registration-calendar-appointment-id"]), ["next-id", "next-id"]);
+    assert.equal(counts.at(-1).all, 1, "count uses the same visible status and date range as the cards");
+    refreshToken += 1;
+    assert.equal(renderCards().length, 2, "accepted cards remain actionable only while same-scope refresh is pending");
+    followupReads[3].pending.reject({ code: "42501" });
+    await flushCalendarWork();
+    assert.equal(renderCards().length, 0, "confirmed access failure must remove private click targets");
+    assert.equal(counts.at(-1).all, 0);
+    assert.equal(findCalendarElements(view, (node) => node.props.role === "alert").length, 1);
+    const [retry] = findCalendarElements(view, (node) => typeof node.props.onClick === "function" && Array.isArray(node.props.children) && node.props.children.some((child) => typeof child === "string" && child.includes("다시 시도")));
+    retry.props.onClick();
+    assert.equal(renderCards().length, 0, "retry cannot resurrect denied cache");
+    followupReads[4].pending.resolve([nextCompleted]);
+    await flushCalendarWork();
+    assert.equal(renderCards().length, 2, "successful retry restores only newly accepted data");
+    assert.equal(counts.at(-1).all, 1);
+
   } finally {
     hookHarness.cleanup();
   }
