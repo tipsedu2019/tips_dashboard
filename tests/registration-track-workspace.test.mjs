@@ -1300,7 +1300,7 @@ test("case list makes the whole visible row a keyboard-accessible entry point", 
   )
   assert.equal((source.match(/tabIndex=\{entryAvailable \? 0 : undefined\}/g) || []).length, 1)
   assert.equal(
-    (source.match(/onClick=\{entryAvailable \? \(\) => openRegistrationCase\(item\) : undefined\}/g) || []).length,
+    (source.match(/onClick=\{entryAvailable \? \(event\) => openRegistrationCase\(item, event\.currentTarget\) : undefined\}/g) || []).length,
     1,
   )
   assert.equal(
