@@ -251,8 +251,46 @@ insert into public.makeup_requests(id,status,subject,approval_group,class_id,req
  values(pg_temp.d(126),'completed','수학','math_high',pg_temp.d(54),'cancel_only',pg_temp.day(1),now());
 set local session_replication_role=origin;
 set local role authenticated;
-select is(pg_temp.lookup('기존학생')#>>'{classes,0,status}','cancelled',
-  'an approved whole-day cancellation of regular lessons survives an overflowing day');
+select is(pg_temp.on_day(1,'기존학생'),jsonb_build_object('status','check','date',pg_temp.day(1),
+  'className','기존수업','room',null,'site',null,'startTime',null),
+  'approved null-ID cancellation does not prove whole-day scope for 57 active legacy lessons');
+reset role;
+set local session_replication_role=replica;
+-- Keep only the snake-case state on one row. Both aliases are found in old
+-- data, so defaulting an unrecognized or absent camel-case field to active
+-- cannot establish that there are no separate makeups.
+update public.classes set schedule_plan=jsonb_set(schedule_plan,'{sessions,57}',
+  (schedule_plan#>'{sessions,57}')-'scheduleState'||'{"schedule_state":"makeup"}'::jsonb)
+  where id=pg_temp.d(54);
+set local session_replication_role=origin;
+set local role authenticated;
+select is(pg_temp.on_day(1,'기존학생'),jsonb_build_object('status','check','date',pg_temp.day(1),
+  'className','기존수업','room',null,'site',null,'startTime',null),
+  'snake-case makeup is not silently counted as a cancelled regular lesson');
+reset role;
+set local session_replication_role=replica;
+update public.classes set schedule_plan=jsonb_set(schedule_plan,'{sessions,57,schedule_state}','"unrecognized"')
+  where id=pg_temp.d(54);
+set local session_replication_role=origin;
+set local role authenticated;
+select is(pg_temp.on_day(1,'기존학생')->>'status','check',
+  'unknown legacy state and null-ID request cannot certify an overflowing day');
+reset role;
+set local session_replication_role=replica;
+-- The canonical date marker mirrors the single-occurrence legacy approval.
+-- It still cannot account for active siblings added since the approval.
+update public.classes set schedule_plan=
+  jsonb_set(
+    jsonb_set(schedule_plan,'{sessions,57}',
+      ((schedule_plan#>'{sessions,57}')-'schedule_state')||jsonb_build_object(
+        'state','exception','scheduleState','exception','makeupRequestId',pg_temp.d(126),'makeupRequestRole','cancel')),
+    '{sessionStates}',jsonb_build_object(pg_temp.day(1),jsonb_build_object('state','exception')))
+  where id=pg_temp.d(54);
+set local session_replication_role=origin;
+set local role authenticated;
+select is(pg_temp.lookup('기존학생')#>'{classes,0}',jsonb_build_object('status','check','date',pg_temp.day(1),
+  'className','기존수업','room',null,'site',null,'startTime',null),
+  'a legacy request-tagged exception plus date map proves no blanket cancellation of siblings');
 reset role;
 set local session_replication_role=replica;
 update public.classes set schedule_plan=jsonb_set(schedule_plan,'{sessions,57,scheduleState}','"makeup"') where id=pg_temp.d(54);

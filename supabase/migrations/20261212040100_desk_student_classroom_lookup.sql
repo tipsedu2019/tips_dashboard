@@ -125,16 +125,11 @@ begin
     where p_first is not null and overflow_day is distinct from p_from
       and (select count(*) from occurrences where day=p_from and booked)<>1
     union all
-    -- Keep a dated blocker instead of silently skipping a dense day. Only a
-    -- confirmed whole-day cancellation can supersede it, and not if even one
-    -- raw record may be a separate makeup, unknown or unresolved occurrence.
-    select null::uuid,overflow_day,'tbd',null::time,null::time,null::uuid,false,
-      case when exists(select from approved_cancellations m where m.day=overflow_day and m.lesson_id is null)
-        and not exists(select from jsonb_array_elements(sessions) item
-          where item->>'date'=overflow_day::text
-            and coalesce(nullif(item->>'scheduleState',''),nullif(item->>'state',''),'active')
-              not in ('active','exception','skipped'))
-        then 'cancelled' else 'check' end
+    -- Keep a dated blocker instead of partially resolving a dense day. The
+    -- legacy makeup approval writer certifies one source occurrence, not every
+    -- lesson on a date. A null normalized ID or raw legacy state (in either
+    -- spelling) cannot prove whole-day cancellation or rule out a makeup.
+    select null::uuid,overflow_day,'tbd',null::time,null::time,null::uuid,false,'check'
     where overflow_day is not null and (nullif(btrim(c.end_date),'') is null or overflow_day::text<=c.end_date)
     union all
     select null::uuid,m.day,'skipped',null::time,null::time,null::uuid,true,'cancelled'
