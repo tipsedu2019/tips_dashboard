@@ -228,7 +228,7 @@ test('registration final is explicitly pinned in the closure without changing th
  assert.equal(current.closure.find(row=>row.path===path)?.sha256,registrationPin.sha256);
  assert.deepEqual(current.migrations,CURRENT_AI_MIGRATIONS);
  const manifest=JSON.parse(await readFile('supabase/test-baselines/dashboard-free-tier-v1.manifest.json'));
- assert.equal(manifest.orderedNewMigrations.length,220);
+ assert.equal(manifest.orderedNewMigrations.length,221);
  assert.deepEqual(manifest.orderedNewMigrations.find(row=>row.fileName===registrationPin.fileName),registrationPin);
 });
 test('registration final rejects missing, duplicate, reordered, hash, status and coordinated source drift',async()=>{
@@ -412,7 +412,7 @@ test('optional classroom final pin preserves all earlier migrations and rejects 
   }
   const manifestPath=join(root,'supabase/test-baselines/dashboard-free-tier-v1.manifest.json');
   const original=JSON.parse(await readFile(manifestPath));
-  assert.equal(original.orderedNewMigrations.length,220);
+  assert.equal(original.orderedNewMigrations.length,221);
   assert.deepEqual(original.orderedNewMigrations[176],pin);
   assert.equal(hash(JSON.stringify(original.orderedNewMigrations.slice(0,176))),'0e6ea185605f5e3b060459f5c334988d8643b3c42a3b5e59d5a5e067af246b4f');
   for(const mutate of [
@@ -453,7 +453,7 @@ test('class lesson input policy extends the exact final inventory and preserves 
   }
   const manifestPath=join(root,'supabase/test-baselines/dashboard-free-tier-v1.manifest.json');
   const original=JSON.parse(await readFile(manifestPath));
-  assert.equal(original.orderedNewMigrations.length,220);
+  assert.equal(original.orderedNewMigrations.length,221);
   assert.deepEqual(original.orderedNewMigrations[177],pin);
   assert.equal(hash(JSON.stringify(original.orderedNewMigrations.slice(0,177))),'95487023ee3748b68239fd40371a150c56fafc6b5dc20311aa79f4e0dd496d1a');
   for(const [label,mutate] of [
@@ -503,7 +503,7 @@ test('class basic info input policy extends the exact final inventory and preser
   }
   const manifestPath=join(root,'supabase/test-baselines/dashboard-free-tier-v1.manifest.json');
   const original=JSON.parse(await readFile(manifestPath));
-  assert.equal(original.orderedNewMigrations.length,220);
+  assert.equal(original.orderedNewMigrations.length,221);
   assert.deepEqual(original.orderedNewMigrations[178],pin);
   assert.equal(hash(JSON.stringify(original.orderedNewMigrations.slice(0,178))),'63b94d551b020f0118c3612f04acf34bae9057d9979537016479be3ea1b4af90');
   for(const [label,mutate] of [
@@ -549,7 +549,7 @@ test('preset owned placements extend the exact inventory and preserve all earlie
   }
   const manifestPath=join(root,'supabase/test-baselines/dashboard-free-tier-v1.manifest.json');
   const original=JSON.parse(await readFile(manifestPath));
-  assert.equal(original.orderedNewMigrations.length,220);
+  assert.equal(original.orderedNewMigrations.length,221);
   assert.deepEqual(original.orderedNewMigrations[179],pin);
   assert.equal(hash(JSON.stringify(original.orderedNewMigrations.slice(0,179))),'82c0482b0a86781a43a6f64c591e2f452295e7db29f112f8291fa872ef4a1622');
   for(const [label,mutate] of [
@@ -708,7 +708,7 @@ test('atomic calendar move adds one exact final source pin without changing the 
  assert.deepEqual(source.migrations,CURRENT_AI_MIGRATIONS);
  assert.equal(CURRENT_AI_MIGRATIONS.length,11);
  const manifest=JSON.parse(await readFile('supabase/test-baselines/dashboard-free-tier-v1.manifest.json'));
- assert.equal(manifest.orderedNewMigrations.length,220);
+ assert.equal(manifest.orderedNewMigrations.length,221);
  assert.deepEqual(manifest.orderedNewMigrations[174],calendarMovePin);
 });
 test('atomic calendar move pin rejects missing, duplicate, reordered, unapproved and coordinated source drift',async()=>{
@@ -760,7 +760,7 @@ test('completed failed word-retest retry adds one exact final pin and preserves 
  assert.deepEqual(source.migrations,CURRENT_AI_MIGRATIONS);
  assert.equal(CURRENT_AI_MIGRATIONS.length,11);
  const manifest=JSON.parse(await readFile('supabase/test-baselines/dashboard-free-tier-v1.manifest.json'));
- assert.equal(manifest.orderedNewMigrations.length,220);
+ assert.equal(manifest.orderedNewMigrations.length,221);
  assert.deepEqual(manifest.orderedNewMigrations[175],completedFailedRetestPin);
  assert.equal(hash(JSON.stringify(manifest.orderedNewMigrations.slice(0,175))),'2a20cc18682c7a8c55b9750dee44191adcce33327a64b61d0ebaaecf11fd9cad');
 });
@@ -893,8 +893,8 @@ test('current migration identity preserves the six accepted pins and rejects can
   }
   const manifestPath=join(root,'supabase/test-baselines/dashboard-free-tier-v1.manifest.json');
   const original=JSON.parse(await readFile(manifestPath));
-  assert.equal(original.orderedNewMigrations.length,220);
-  const reviewedLegacy=original.orderedNewMigrations.filter(m=>!CURRENT_WITHDRAWAL_MIGRATIONS.some(pin=>pin.fileName===m.fileName) && ![...CURRENT_PR126_MIGRATIONS,...TIMETABLE_CLOSE_MIGRATIONS].some(pin=>pin.fileName===m.fileName) && m.fileName!==THREAD_REPLY_MIGRATION.fileName && m.fileName!==NONEXPIRING_CHAT_MIGRATION.fileName && m.fileName!==TIMETABLE_VALIDATION_MIGRATION.fileName && m.fileName!==registrationPin.fileName && m.fileName!==TIMETABLE_BATCH_SAVE_MIGRATION.fileName && m.fileName!==calendarMovePin.fileName && m.fileName!==completedFailedRetestPin.fileName && m.fileName!==receiptProtocol.OPTIONAL_CLASSROOM_MIGRATION.fileName && m.fileName!==receiptProtocol.CLASS_LESSON_INPUT_MIGRATION.fileName && m.fileName!==receiptProtocol.CLASS_BASIC_INFO_INPUT_MIGRATION.fileName && m.fileName!==receiptProtocol.TIMETABLE_PRESET_OWNED_MIGRATION.fileName && m.fileName!==receiptProtocol.CLASS_PUBLIC_MEMO_MIGRATION.fileName && m.fileName!==receiptProtocol.MANAGEMENT_CLASS_OWNERSHIP_MIGRATION.fileName && m.fileName!==receiptProtocol.DASHBOARD_ROLE_SCOPE_MIGRATION.fileName && m.fileName!==receiptProtocol.MAKEUP_RENDER_BRIDGE_MIGRATION.fileName && m.fileName!==receiptProtocol.TEACHER_OWN_REQUEST_MIGRATION.fileName && m.fileName!==receiptProtocol.MAKEUP_SUBJECT_DIRECTOR_MIGRATION.fileName && m.fileName!==receiptProtocol.CLASS_MONTH_SUMMARY_MIGRATION.fileName && m.fileName!==receiptProtocol.CLASS_CLOSE_OCCUPANCY_MIGRATION.fileName && m.fileName!==receiptProtocol.MAKEUP_SEOUL_TIME_MIGRATION.fileName && m.fileName!==receiptProtocol.TIMETABLE_PER_DATE_INPUTS_MIGRATION.fileName && m.fileName!==receiptProtocol.AUDIT_PREDECESSOR_LOOKUP_MIGRATION.fileName && m.fileName!==receiptProtocol.TIMETABLE_DATED_DIFF_PROJECTION_MIGRATION.fileName && m.fileName!==receiptProtocol.MAKEUP_LEGACY_PAIR_ADOPTION_MIGRATION.fileName && m.fileName!==receiptProtocol.TIMETABLE_DATE_OVERRIDE_NATIVE_READER_MIGRATION.fileName && m.fileName!==receiptProtocol.LEGACY_CONTEXT_ADOPTION_REUSE_MIGRATION.fileName && m.fileName!==receiptProtocol.LEGACY_ADOPTION_PAIR_REUSE_MIGRATION.fileName && m.fileName!==receiptProtocol.TIMETABLE_CLOSE_VALIDATION_PROOF_MIGRATION.fileName && m.fileName!==receiptProtocol.MAKEUP_SNAPSHOT_OWNERSHIP_MIGRATION.fileName && m.fileName!==receiptProtocol.TIMETABLE_READER_WEEKLY_ARRAYS_MIGRATION.fileName && ![receiptProtocol.TEXTBOOK_PURCHASE_SUMMARY_SINGLE_SOURCE_MIGRATION,...receiptProtocol.CURRENT_WARNING_RELEASE_MIGRATIONS,...receiptProtocol.MAKEUP_APPROVAL_RELEASE_MIGRATIONS,receiptProtocol.CLASS_CLOSE_REMOVE_ONLY_MIGRATION,...receiptProtocol.TEXTBOOK_API_RELEASE_MIGRATIONS,receiptProtocol.TEXTBOOK_DYNAMIC_ROSTER_MIGRATION,receiptProtocol.SKIP_EMPTY_LEGACY_MAKEUP_CONTEXT_MIGRATION,receiptProtocol.TEXTBOOK_CLASS_CLASSIFICATION_MIGRATION,receiptProtocol.TEXTBOOK_RECONCILIATION_STUDENT_UID_MIGRATION,receiptProtocol.PUBLIC_CLASSES_SUMMARY_SCALAR_MIGRATION,receiptProtocol.INDEPENDENT_APP_SESSION_BRIDGE_MIGRATION,receiptProtocol.RETEST_CENTRAL_COHORT_MIGRATION,receiptProtocol.OPS_STATS_REUSE_MIGRATION,...receiptProtocol.REGISTRATION_CONSULTATION_PROGRESS_MIGRATIONS,receiptProtocol.REGISTRATION_SPLIT_LIST_VIEWS_MIGRATION].some(pin=>pin.fileName===m.fileName));
+  assert.equal(original.orderedNewMigrations.length,221);
+  const reviewedLegacy=original.orderedNewMigrations.filter(m=>!CURRENT_WITHDRAWAL_MIGRATIONS.some(pin=>pin.fileName===m.fileName) && ![...CURRENT_PR126_MIGRATIONS,...TIMETABLE_CLOSE_MIGRATIONS].some(pin=>pin.fileName===m.fileName) && m.fileName!==THREAD_REPLY_MIGRATION.fileName && m.fileName!==NONEXPIRING_CHAT_MIGRATION.fileName && m.fileName!==TIMETABLE_VALIDATION_MIGRATION.fileName && m.fileName!==registrationPin.fileName && m.fileName!==TIMETABLE_BATCH_SAVE_MIGRATION.fileName && m.fileName!==calendarMovePin.fileName && m.fileName!==completedFailedRetestPin.fileName && m.fileName!==receiptProtocol.OPTIONAL_CLASSROOM_MIGRATION.fileName && m.fileName!==receiptProtocol.CLASS_LESSON_INPUT_MIGRATION.fileName && m.fileName!==receiptProtocol.CLASS_BASIC_INFO_INPUT_MIGRATION.fileName && m.fileName!==receiptProtocol.TIMETABLE_PRESET_OWNED_MIGRATION.fileName && m.fileName!==receiptProtocol.CLASS_PUBLIC_MEMO_MIGRATION.fileName && m.fileName!==receiptProtocol.MANAGEMENT_CLASS_OWNERSHIP_MIGRATION.fileName && m.fileName!==receiptProtocol.DASHBOARD_ROLE_SCOPE_MIGRATION.fileName && m.fileName!==receiptProtocol.MAKEUP_RENDER_BRIDGE_MIGRATION.fileName && m.fileName!==receiptProtocol.TEACHER_OWN_REQUEST_MIGRATION.fileName && m.fileName!==receiptProtocol.MAKEUP_SUBJECT_DIRECTOR_MIGRATION.fileName && m.fileName!==receiptProtocol.CLASS_MONTH_SUMMARY_MIGRATION.fileName && m.fileName!==receiptProtocol.CLASS_CLOSE_OCCUPANCY_MIGRATION.fileName && m.fileName!==receiptProtocol.MAKEUP_SEOUL_TIME_MIGRATION.fileName && m.fileName!==receiptProtocol.TIMETABLE_PER_DATE_INPUTS_MIGRATION.fileName && m.fileName!==receiptProtocol.AUDIT_PREDECESSOR_LOOKUP_MIGRATION.fileName && m.fileName!==receiptProtocol.TIMETABLE_DATED_DIFF_PROJECTION_MIGRATION.fileName && m.fileName!==receiptProtocol.MAKEUP_LEGACY_PAIR_ADOPTION_MIGRATION.fileName && m.fileName!==receiptProtocol.TIMETABLE_DATE_OVERRIDE_NATIVE_READER_MIGRATION.fileName && m.fileName!==receiptProtocol.LEGACY_CONTEXT_ADOPTION_REUSE_MIGRATION.fileName && m.fileName!==receiptProtocol.LEGACY_ADOPTION_PAIR_REUSE_MIGRATION.fileName && m.fileName!==receiptProtocol.TIMETABLE_CLOSE_VALIDATION_PROOF_MIGRATION.fileName && m.fileName!==receiptProtocol.MAKEUP_SNAPSHOT_OWNERSHIP_MIGRATION.fileName && m.fileName!==receiptProtocol.TIMETABLE_READER_WEEKLY_ARRAYS_MIGRATION.fileName && ![receiptProtocol.TEXTBOOK_PURCHASE_SUMMARY_SINGLE_SOURCE_MIGRATION,...receiptProtocol.CURRENT_WARNING_RELEASE_MIGRATIONS,...receiptProtocol.MAKEUP_APPROVAL_RELEASE_MIGRATIONS,receiptProtocol.CLASS_CLOSE_REMOVE_ONLY_MIGRATION,...receiptProtocol.TEXTBOOK_API_RELEASE_MIGRATIONS,receiptProtocol.TEXTBOOK_DYNAMIC_ROSTER_MIGRATION,receiptProtocol.SKIP_EMPTY_LEGACY_MAKEUP_CONTEXT_MIGRATION,receiptProtocol.TEXTBOOK_CLASS_CLASSIFICATION_MIGRATION,receiptProtocol.TEXTBOOK_RECONCILIATION_STUDENT_UID_MIGRATION,receiptProtocol.PUBLIC_CLASSES_SUMMARY_SCALAR_MIGRATION,receiptProtocol.INDEPENDENT_APP_SESSION_BRIDGE_MIGRATION,receiptProtocol.RETEST_CENTRAL_COHORT_MIGRATION,receiptProtocol.OPS_STATS_REUSE_MIGRATION,...receiptProtocol.REGISTRATION_CONSULTATION_PROGRESS_MIGRATIONS,receiptProtocol.REGISTRATION_SPLIT_LIST_VIEWS_MIGRATION,receiptProtocol.REGISTRATION_CONSULTATION_DECLINE_MIGRATION].some(pin=>pin.fileName===m.fileName));
   assert.equal(reviewedLegacy.length,156);
   const mainFileName='20261007135140_textbook_latest_count_read_aggregation.sql';
   assert.equal(reviewedLegacy.at(-1).fileName,mainFileName);
@@ -1220,7 +1220,7 @@ test('makeup render bridge adds one exact final pin while retaining all183 previ
  assert.deepEqual(source.migrations,CURRENT_AI_MIGRATIONS);
  assert.equal(CURRENT_AI_MIGRATIONS.length,11);
  const manifest=JSON.parse(await readFile('supabase/test-baselines/dashboard-free-tier-v1.manifest.json'));
- assert.equal(manifest.orderedNewMigrations.length,220);
+ assert.equal(manifest.orderedNewMigrations.length,221);
  assert.deepEqual(manifest.orderedNewMigrations[183],pin);
  assert.equal(hash(JSON.stringify(manifest.orderedNewMigrations.slice(0,183))),'38cde4a5f817140fc19ac7156d70b7eb5dbb5be0b3bdbf2c62a068c628b69ceb');
 });
@@ -1276,7 +1276,7 @@ test('teacher own request pin appends exactly one entry and rejects coordinated 
    await mkdir(join(root,file,'..'),{recursive:true});await writeFile(join(root,file),await readFile(file));
   }
   const manifestPath=join(root,'supabase/test-baselines/dashboard-free-tier-v1.manifest.json'),original=JSON.parse(await readFile(manifestPath));
-  assert.equal(original.orderedNewMigrations.length,220);assert.deepEqual(original.orderedNewMigrations[184],pin);
+  assert.equal(original.orderedNewMigrations.length,221);assert.deepEqual(original.orderedNewMigrations[184],pin);
   assert.equal(hash(JSON.stringify(original.orderedNewMigrations.slice(0,184))),'3081116375a7b1f69e8d475415c83d772e4f62391e4720c23589a5894fca87ec');
   for(const [label,mutate] of [
    ['missing',rows=>rows.splice(184,1)],['duplicate',rows=>rows.push({...pin})],
@@ -1301,7 +1301,7 @@ test('subject director pin appends exactly one entry and rejects coordinated man
    await mkdir(join(root,file,'..'),{recursive:true});await writeFile(join(root,file),await readFile(file));
   }
   const manifestPath=join(root,'supabase/test-baselines/dashboard-free-tier-v1.manifest.json'),original=JSON.parse(await readFile(manifestPath));
-  assert.equal(original.orderedNewMigrations.length,220);assert.deepEqual(original.orderedNewMigrations[185],pin);
+  assert.equal(original.orderedNewMigrations.length,221);assert.deepEqual(original.orderedNewMigrations[185],pin);
   // Prefix184 is unchanged; entry184 now pins the reviewed bigint/history CHECK
   // cleanup of the companion unpublished migration. Keep an independent hash.
   assert.equal(hash(JSON.stringify(original.orderedNewMigrations.slice(0,185))),'5ed9c588fcf68f214bda90c4b9550480449ceb88f6dd2b3deb8b78857af4aee8');
@@ -1329,7 +1329,7 @@ test('class month summary exact pin rejects removal, reordering, duplication and
   }
   const manifestPath=join(root,'supabase/test-baselines/dashboard-free-tier-v1.manifest.json');
   const original=JSON.parse(await readFile(manifestPath));
-  assert.equal(original.orderedNewMigrations.length,220);
+  assert.equal(original.orderedNewMigrations.length,221);
   assert.deepEqual(original.orderedNewMigrations[186],pin);
   assert.equal(hash(JSON.stringify(original.orderedNewMigrations.slice(0,186))),'ab04f6eeca206a57573ea149193706a04d6b1d223c18253de53acbd348b7e7c5');
   for(const mutate of [rows=>rows.splice(186,1),rows=>rows.push({...pin}),rows=>rows[186].status='candidate',rows=>rows[186].sha256='0'.repeat(64),rows=>{[rows[185],rows[186]]=[rows[186],rows[185]];}]){
@@ -1359,7 +1359,7 @@ test('class close occupancy exact pin admits the approved source and preserves a
  assert.deepEqual(source.migrations,CURRENT_AI_MIGRATIONS);
  assert.equal(CURRENT_AI_MIGRATIONS.length,11,'the AI receipt migration protocol is unchanged');
  const manifest=JSON.parse(await readFile('supabase/test-baselines/dashboard-free-tier-v1.manifest.json'));
- assert.equal(manifest.orderedNewMigrations.length,220);
+ assert.equal(manifest.orderedNewMigrations.length,221);
  assert.deepEqual(manifest.orderedNewMigrations[187],pin);
  assert.equal(hash(JSON.stringify(manifest.orderedNewMigrations.slice(0,187))),'5b23210043baa0bc71d6ce9aec955cc8b452a52305ff4390015601d38419924e');
 });
@@ -1422,7 +1422,7 @@ test('makeup Seoul time exact pin admits the approved source and preserves all18
  assert.deepEqual(source.migrations,CURRENT_AI_MIGRATIONS);
  assert.equal(CURRENT_AI_MIGRATIONS.length,11,'the AI receipt migration protocol is unchanged');
  const manifest=JSON.parse(await readFile('supabase/test-baselines/dashboard-free-tier-v1.manifest.json'));
- assert.equal(manifest.orderedNewMigrations.length,220);
+ assert.equal(manifest.orderedNewMigrations.length,221);
  assert.deepEqual(manifest.orderedNewMigrations[188],pin);
  assert.equal(hash(JSON.stringify(manifest.orderedNewMigrations.slice(0,188))),'fc43ac24bd166be6ffae6efce42265175a9b81d525e495d31bb4b268950983ae');
 });
@@ -1485,7 +1485,7 @@ test('timetable per-date inputs exact pin admits the approved source and preserv
  assert.deepEqual(source.migrations,CURRENT_AI_MIGRATIONS);
  assert.equal(CURRENT_AI_MIGRATIONS.length,11,'the AI receipt migration protocol is unchanged');
  const manifest=JSON.parse(await readFile('supabase/test-baselines/dashboard-free-tier-v1.manifest.json'));
- assert.equal(manifest.orderedNewMigrations.length,220);
+ assert.equal(manifest.orderedNewMigrations.length,221);
  assert.deepEqual(manifest.orderedNewMigrations[189],pin);
  assert.equal(hash(JSON.stringify(manifest.orderedNewMigrations.slice(0,188))),'fc43ac24bd166be6ffae6efce42265175a9b81d525e495d31bb4b268950983ae');
  assert.equal(hash(JSON.stringify(manifest.orderedNewMigrations.slice(0,189))),'986d87749fc5f9e97cee8dff5f834677af18485a656d4947b6a817bbef363d86');
@@ -1549,7 +1549,7 @@ test('audit predecessor lookup exact pin admits the approved source and preserve
  assert.deepEqual(source.migrations,CURRENT_AI_MIGRATIONS);
  assert.equal(CURRENT_AI_MIGRATIONS.length,11,'the AI receipt migration protocol is unchanged');
  const manifest=JSON.parse(await readFile('supabase/test-baselines/dashboard-free-tier-v1.manifest.json'));
- assert.equal(manifest.orderedNewMigrations.length,220);
+ assert.equal(manifest.orderedNewMigrations.length,221);
  assert.deepEqual(manifest.orderedNewMigrations[190],pin);
  assert.equal(hash(JSON.stringify(manifest.orderedNewMigrations.slice(0,190))),'0540427a10c9506981fa03b49ea6a092585fe790c61b14bc5c205591b8e0f74b');
 });
@@ -1610,7 +1610,7 @@ test('dated diff projection exact pin preserves the 191 prior migrations and rej
  assert.equal(receiptProtocol.AI_SOURCE_CLOSURE.filter(path=>path===sqlPath).length,1);
  assert.equal(current.closure.find(row=>row.path===sqlPath)?.sha256,pin.sha256);
  const manifest=JSON.parse(await readFile('supabase/test-baselines/dashboard-free-tier-v1.manifest.json'));
- assert.equal(manifest.orderedNewMigrations.length,220);
+ assert.equal(manifest.orderedNewMigrations.length,221);
  assert.deepEqual(manifest.orderedNewMigrations[191],pin);
  assert.equal(hash(JSON.stringify(manifest.orderedNewMigrations.slice(0,191))),'ddd04f013ef7f67687decbe57e43a903df29514971e46593f0ccf29f83407b41');
  const parent=join(repositoryRoot,'.codex-temp');await mkdir(parent,{recursive:true});
@@ -1647,7 +1647,7 @@ test('legacy pair adoption exact final pin preserves all 192 prior entries and r
  assert.equal(current.closure.find(row=>row.path===sqlPath)?.sha256,pin.sha256);
  assert.deepEqual(current.migrations,CURRENT_AI_MIGRATIONS);assert.equal(CURRENT_AI_MIGRATIONS.length,11);
  const manifest=JSON.parse(await readFile('supabase/test-baselines/dashboard-free-tier-v1.manifest.json'));
- assert.equal(manifest.orderedNewMigrations.length,220);assert.deepEqual(manifest.orderedNewMigrations[192],pin);
+ assert.equal(manifest.orderedNewMigrations.length,221);assert.deepEqual(manifest.orderedNewMigrations[192],pin);
  assert.equal(hash(JSON.stringify(manifest.orderedNewMigrations.slice(0,192))),'fe467a9f5bbc6785529e2f9e6e97dfd07b5d019250008610879916152432c772');
  const parent=join(repositoryRoot,'.codex-temp');await mkdir(parent,{recursive:true});
  const root=await mkdtemp(join(parent,'ai-receipt-legacy-pair-'));
@@ -1694,7 +1694,7 @@ test('date override native reader exact final pin preserves all 193 prior entrie
  assert.equal(current.closure.find(row=>row.path===sqlPath)?.sha256,pin.sha256);
  assert.deepEqual(current.migrations,CURRENT_AI_MIGRATIONS);assert.equal(CURRENT_AI_MIGRATIONS.length,11);
  const manifest=JSON.parse(await readFile('supabase/test-baselines/dashboard-free-tier-v1.manifest.json'));
- assert.equal(manifest.orderedNewMigrations.length,220);assert.deepEqual(manifest.orderedNewMigrations[193],pin);
+ assert.equal(manifest.orderedNewMigrations.length,221);assert.deepEqual(manifest.orderedNewMigrations[193],pin);
  assert.equal(hash(JSON.stringify(manifest.orderedNewMigrations.slice(0,193))),'01d5b8a522c2dc84b5f6d16d7c6ca314e1dd6b7cbc58b8b75cca4acd3549b24c');
  const parent=join(repositoryRoot,'.codex-temp');await mkdir(parent,{recursive:true});
  const root=await mkdtemp(join(parent,'ai-receipt-date-override-native-reader-'));
@@ -1778,7 +1778,7 @@ test('legacy context adoption reuse exact final pin preserves all 194 prior entr
  assert.equal(current.closure.find(row=>row.path===sqlPath)?.sha256,pin.sha256);
  assert.deepEqual(current.migrations,CURRENT_AI_MIGRATIONS);assert.equal(CURRENT_AI_MIGRATIONS.length,11);
  const manifest=JSON.parse(await readFile('supabase/test-baselines/dashboard-free-tier-v1.manifest.json'));
- assert.equal(manifest.orderedNewMigrations.length,220);assert.deepEqual(manifest.orderedNewMigrations[194],pin);
+ assert.equal(manifest.orderedNewMigrations.length,221);assert.deepEqual(manifest.orderedNewMigrations[194],pin);
  assert.equal(hash(JSON.stringify(manifest.orderedNewMigrations.slice(0,194))),'1fcd7cc631ab371e7de7a9a5eb2bd875c81a3555ada3f95eb1aecbff069f4491');
  const parent=join(repositoryRoot,'.codex-temp');await mkdir(parent,{recursive:true});
  const root=await mkdtemp(join(parent,'ai-receipt-legacy-context-adoption-'));
@@ -1882,7 +1882,7 @@ test('legacy adoption pair reuse exact final pin preserves all 195 prior entries
  assert.equal(current.closure.find(row=>row.path===sqlPath)?.sha256,pin.sha256);
  assert.deepEqual(current.migrations,CURRENT_AI_MIGRATIONS);assert.equal(CURRENT_AI_MIGRATIONS.length,11);
  const manifest=JSON.parse(await readFile('supabase/test-baselines/dashboard-free-tier-v1.manifest.json'));
- assert.equal(manifest.orderedNewMigrations.length,220);assert.deepEqual(manifest.orderedNewMigrations[195],pin);
+ assert.equal(manifest.orderedNewMigrations.length,221);assert.deepEqual(manifest.orderedNewMigrations[195],pin);
  assert.equal(hash(JSON.stringify(manifest.orderedNewMigrations.slice(0,195))),'2f8f56a09eb7ddcaf0f1eb4c16bb287802e25a42df4186de7acdec325c434949');
  const parent=join(repositoryRoot,'.codex-temp');await mkdir(parent,{recursive:true});
  const root=await mkdtemp(join(parent,'ai-receipt-legacy-adoption-pair-'));
@@ -1923,7 +1923,7 @@ test('close validation proof pins its migration and exact executed lifecycle art
  assert.deepEqual(pin,{fileName:'20261110071000_timetable_close_validation_proof.sql',status:'final',sha256:'124aae9782ae3434724f354209ab520d8990e756a3496298cc90cdfbb8d3fc1e'});
  assert.ok(Object.isFrozen(pin));
  const manifest=JSON.parse(await readFile('supabase/test-baselines/dashboard-free-tier-v1.manifest.json'));
- assert.equal(manifest.orderedNewMigrations.length,220);assert.deepEqual(manifest.orderedNewMigrations[196],pin);
+ assert.equal(manifest.orderedNewMigrations.length,221);assert.deepEqual(manifest.orderedNewMigrations[196],pin);
  assert.equal(hash(JSON.stringify(manifest.orderedNewMigrations.slice(0,196))),'5317a84c8aa670e11d2ecbc3549dc4c0bb1cb78de8c73a8e67dd22f79d2c710e');
  const regression=await readFile('supabase/tests/timetable_close_validation_proof_test.sql','utf8');
  for(const [directory,delimiter] of [['migrations','$proof_forward$'],['rollbacks','$proof_rollback$']]){
@@ -1940,7 +1940,7 @@ test('weekly arrays pin historical artifacts, dependency rebind and exact lifecy
  const source=await snapshotAiSource(),pin=receiptProtocol.TIMETABLE_READER_WEEKLY_ARRAYS_MIGRATION;
  assert.deepEqual(pin,{"fileName":"20261110140429_timetable_reader_weekly_arrays.sql","status":"final","sha256":"615db840b31c7653182893d159374b4d91a550940472a1fe1c152fd3c6c1ecac"});
  const manifest=JSON.parse(await readFile('supabase/test-baselines/dashboard-free-tier-v1.manifest.json'));
- assert.equal(manifest.orderedNewMigrations.length,220);assert.deepEqual(manifest.orderedNewMigrations[198],pin);
+ assert.equal(manifest.orderedNewMigrations.length,221);assert.deepEqual(manifest.orderedNewMigrations[198],pin);
  assert.equal(hash(JSON.stringify(manifest.orderedNewMigrations.slice(0,198))),'6c0fec00f766e8e5ab40fae1bb07673ad09cf2645c4efb3dce660fa58a89e5ed');
  const tests=['timetable_reader_weekly_arrays_test.sql','timetable_date_override_native_reader_test.sql','timetable_close_validation_proof_test.sql'];
  for(const [directory,delimiter]of[['migrations','$weekly_arrays_forward$'],['rollbacks','$weekly_arrays_recovery$']]){
@@ -2132,7 +2132,7 @@ test('registration split list views appends one exact hash without altering the 
  const file='supabase/migrations/'+pin.fileName;
  const manifestFile='supabase/test-baselines/dashboard-free-tier-v1.manifest.json';
  const manifest=JSON.parse(await readFile(manifestFile));
- assert.deepEqual(manifest.orderedNewMigrations.slice(219),[pin]);
+ assert.deepEqual(manifest.orderedNewMigrations.slice(219,220),[pin]);
  assert.deepEqual(manifest.orderedNewMigrations.slice(217,219),receiptProtocol.REGISTRATION_CONSULTATION_PROGRESS_MIGRATIONS);
  assert.equal(hash(await readFile(file)),pin.sha256);
  const snapshot=await snapshotAiSource();
@@ -2152,4 +2152,18 @@ test('registration split list views appends one exact hash without altering the 
   await writeFile(join(root,manifestFile),JSON.stringify(unpinned));
   await assert.rejects(snapshotAiSource(root),/current migration manifest drift/);
  }finally{await rm(root,{recursive:true,force:true});}
+});
+
+
+test('consultation decline pins only the appended migration while preserving the accepted prefix',async()=>{
+ const pin=receiptProtocol.REGISTRATION_CONSULTATION_DECLINE_MIGRATION;
+ const file='supabase/migrations/'+pin.fileName;
+ const manifest=JSON.parse(await readFile('supabase/test-baselines/dashboard-free-tier-v1.manifest.json'));
+ assert.deepEqual(pin,{fileName:'20261212104000_registration_consultation_decline_progress.sql',status:'final',sha256:'eee58712117fa32a1905505da27b93e03cf95c0fc7d9277b7c3f89b4ad03b156'});
+ assert.equal(manifest.orderedNewMigrations.length,221);
+ assert.deepEqual(manifest.orderedNewMigrations[220],pin);
+ assert.equal(hash(await readFile(file)),pin.sha256);
+ const snapshot=await snapshotAiSource();
+ assert.equal(snapshot.closure.filter(row=>row.path===file && row.sha256===pin.sha256).length,1);
+ assert.deepEqual(snapshot.migrations,CURRENT_AI_MIGRATIONS);
 });
