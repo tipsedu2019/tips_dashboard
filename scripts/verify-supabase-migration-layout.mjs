@@ -31,6 +31,8 @@ const ISOLATED_SQL_TESTS = Object.freeze([
   "supabase/tests/agent_api_scoped_schedule_test.sql",
   "supabase/tests/agent_api_class_changes_test.sql",
   "supabase/tests/agent_management_calendar_test.sql",
+  "supabase/tests/desk_handoffs_test.sql",
+  "supabase/tests/desk_student_classroom_lookup_test.sql",
   "supabase/tests/student_enrollment_status_test.sql",
   "supabase/tests/management_numbered_pages_test.sql",
   "supabase/tests/management_page_reads_test.sql",
@@ -220,9 +222,9 @@ const AI_STATIC_TESTS = Object.freeze([
 
 // Pin the complete workflow so aliases, multiline expressions, indirection, and
 // step reordering cannot expand the isolated CI execution boundary.
-const REQUIRED_DB_PUSH_WORKFLOW_SHA256 = "c95097088cd7ed9337f9993f07707dc752ff70a56cc84dc5f040bde73126f49a"
+const REQUIRED_DB_PUSH_WORKFLOW_SHA256 = "409c21e302c90725861efa4a40cf7c1322534fc2a91ef1e7a9fe2b018e7a1435"
 const REQUIRED_SQL_REVIEW_WORKFLOW_SHA256 =
-  "0a1c6b011d3fd0fdcce5d7927aab600521ea0d1a4c84f6d2bd62ef1369208ac1"
+  "f4e8c8138949c46261ced72582a44576034bef44b8a4d08e2e0a8d49f1e8b650"
 const REQUIRED_SQUAWK_CONFIG_SHA256 =
   "faca6a64c8daa98c8ffed72e0cf41c723756cc518e09ff753d754dcc846c4803"
 // This separately reviewed, owner-approved manual release is not isolated CI.
@@ -234,7 +236,7 @@ const APPROVED_INHERITANCE_PRODUCTION_WORKFLOW = "approved-inheritance-hotfix-pr
 const APPROVED_INHERITANCE_PRODUCTION_WORKFLOW_SHA256 =
   "7405183339ea4f8de97e7c7660ad0a9a5552820b32da2bae88217f20fe852f5f"
 const ALLOWED_WORKFLOW_HASHES = Object.freeze([
-  ["free-tier-guardrails.yml", "a2fa9d1c1d95d52a8bcdfa69aafc65606e4e783f56d190f669ce6b32b93b6a9c"],
+  ["free-tier-guardrails.yml", "6bf9d90186c1b72ac2efbd762e4518d8f83ba60b807f2d38608f23e9b206b09a"],
   [REQUIRED_DB_PUSH_WORKFLOW, REQUIRED_DB_PUSH_WORKFLOW_SHA256],
   [REQUIRED_SQL_REVIEW_WORKFLOW, REQUIRED_SQL_REVIEW_WORKFLOW_SHA256],
   [APPROVED_MANUAL_PRODUCTION_WORKFLOW, APPROVED_MANUAL_PRODUCTION_WORKFLOW_SHA256],

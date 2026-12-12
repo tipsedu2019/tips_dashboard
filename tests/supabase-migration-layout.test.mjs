@@ -33,7 +33,7 @@ const activeDir = join(repoRoot, "supabase", "migrations")
 const quarantineDir = join(repoRoot, "supabase", "pending-migrations", "notification-cutover")
 const requiredWorkflowPath = join(repoRoot, ".github", "workflows", "supabase-db-push.yml")
 const fixtureRoots = new Set()
-const REQUIRED_DB_PUSH_WORKFLOW_SHA256 = "c95097088cd7ed9337f9993f07707dc752ff70a56cc84dc5f040bde73126f49a"
+const REQUIRED_DB_PUSH_WORKFLOW_SHA256 = "409c21e302c90725861efa4a40cf7c1322534fc2a91ef1e7a9fe2b018e7a1435"
 const APPROVED_MANUAL_PRODUCTION_WORKFLOW = "approved-ai-agent-production-install.yml"
 const APPROVED_MANUAL_PRODUCTION_WORKFLOW_SHA256 =
   "2cedf3b78913b374b345f00ca77cb5306392df193fe31b51ddc6d63c1a313fb6"
@@ -54,6 +54,8 @@ const EXPECTED_CI_SQL_TESTS = Object.freeze([
   "supabase/tests/agent_api_scoped_schedule_test.sql",
   "supabase/tests/agent_api_class_changes_test.sql",
   "supabase/tests/agent_management_calendar_test.sql",
+  "supabase/tests/desk_handoffs_test.sql",
+  "supabase/tests/desk_student_classroom_lookup_test.sql",
   "supabase/tests/student_enrollment_status_test.sql",
   "supabase/tests/management_numbered_pages_test.sql",
   "supabase/tests/management_page_reads_test.sql",
@@ -1473,9 +1475,9 @@ test("required PR workflows keep draft-open, synchronize and reopen checks witho
 test("approved manual production workflow requires its exact path and complete reviewed bytes", async () => {
   const workflowDir = join(repoRoot, ".github", "workflows")
   for (const [name, expectedHash] of [
-    ["free-tier-guardrails.yml", "a2fa9d1c1d95d52a8bcdfa69aafc65606e4e783f56d190f669ce6b32b93b6a9c"],
+    ["free-tier-guardrails.yml", "6bf9d90186c1b72ac2efbd762e4518d8f83ba60b807f2d38608f23e9b206b09a"],
     ["supabase-db-push.yml", REQUIRED_DB_PUSH_WORKFLOW_SHA256],
-    ["supabase-sql-review.yml", "0a1c6b011d3fd0fdcce5d7927aab600521ea0d1a4c84f6d2bd62ef1369208ac1"],
+    ["supabase-sql-review.yml", "f4e8c8138949c46261ced72582a44576034bef44b8a4d08e2e0a8d49f1e8b650"],
     [APPROVED_MANUAL_PRODUCTION_WORKFLOW, APPROVED_MANUAL_PRODUCTION_WORKFLOW_SHA256],
     [APPROVED_INHERITANCE_PRODUCTION_WORKFLOW, APPROVED_INHERITANCE_PRODUCTION_WORKFLOW_SHA256],
   ]) {
@@ -2436,7 +2438,7 @@ async function assertPinnedPostdeployPredicates(source, requiredPredicates) {
   assert.deepEqual(await validateSupabaseMigrationLayout({ repoRoot: fixtureRoot }), [])
 }
 
-test("isolated main·PR는 기존 SQL 108개·probe 27개와 PR audit·legacy adoption 회귀를 정확히 보존한다", async () => {
+test("isolated main·PR는 기존 회귀와 데스크 SQL 2개를 정확히 포함한다 (main 110개·27 probe, PR 124개·29 probe)", async () => {
   const main = await readFile(requiredWorkflowPath, "utf8")
   const pr = await readFile(join(repoRoot, ".github/workflows/supabase-sql-review.yml"), "utf8")
   for (const [workflow, kind] of [[main, "main"], [pr, "pr"]]) {

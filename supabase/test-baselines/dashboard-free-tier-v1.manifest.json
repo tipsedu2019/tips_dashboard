@@ -1104,6 +1104,21 @@
       "fileName": "20261210014500_registration_split_list_views.sql",
       "status": "final",
       "sha256": "aafde0a2c219f417058cfb25a3722bd0207922675940558fb9f8f088cbd23599"
+    },
+    {
+      "fileName": "20261212040000_desk_devices.sql",
+      "status": "final",
+      "sha256": "2055407bbfab11152b05e9d46e0fb7d4009467172ddfbf3cbab9f82f706cd1fb"
+    },
+    {
+      "fileName": "20261212040001_desk_handoffs.sql",
+      "status": "final",
+      "sha256": "85b2720a74df0e8887d5853d64f1f963bd7b0a0d748180dcb13f9e826a110cf7"
+    },
+    {
+      "fileName": "20261212040100_desk_student_classroom_lookup.sql",
+      "status": "final",
+      "sha256": "b58efe6ac16c1350136ae77ff1d6445cbb9f66bfa6b2227db7d4274db10dbf8c"
     }
   ]
 }
