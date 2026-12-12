@@ -23,6 +23,7 @@ export function getRegistrationConsultationProgressPlan({ outcome, waitingKind }
   }
   if (outcome === "observation") return { status: "observation_booking_pending", section: "observation" }
   if (outcome === "enrollment") return { status: "enrollment_requested", section: "registration" }
+  if (outcome === "not_registered") return { status: "not_registered", section: null }
   return null
 }
 

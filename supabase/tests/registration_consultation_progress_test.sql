@@ -260,6 +260,9 @@ set local role authenticated;
 select throws_ok(
   $$select pg_temp.consultation_progress_save('waiting', 'unsafe', 'current_class', 7, 'progress-legacy-booked-conflict')$$,
   '55000', 'registration_observation_transition_requires_action', 'a conflicting result also protects legacy scheduled facts');
+select throws_ok(
+  $$select pg_temp.consultation_progress_save('not_registered', 'unsafe', null, 7, 'progress-decline-booked-conflict')$$,
+  '55000', 'registration_observation_transition_requires_action', 'declining does not silently discard an actual observation booking');
 select is(pg_temp.consultation_progress_save('observation', 'found booking', null, 7, 'progress-legacy-booked')
   ->> 'workflow_status', 'observation_requested', 'legacy booking may be matched to the observation result without creating another');
 
@@ -281,6 +284,9 @@ set local role authenticated;
 select throws_ok(
   $$select pg_temp.consultation_progress_save('undecided', 'unsafe', null, 8, 'progress-payment-conflict')$$,
   '55000', 'registration_consultation_progress_locked', 'a changed result cannot silently regress existing payment');
+select throws_ok(
+  $$select pg_temp.consultation_progress_save('not_registered', 'unsafe', null, 8, 'progress-decline-payment-conflict')$$,
+  '55000', 'registration_consultation_progress_locked', 'declining does not silently regress a payment-stage case');
 select is(pg_temp.consultation_progress_save('waiting', 'correct note', null, 8, 'progress-payment-note', false)
   ->> 'workflow_status', 'payment_in_progress', 'editing an existing note does not regress existing payment');
 insert into saved_progress_tokens
@@ -414,6 +420,38 @@ select is((select count(*) from dashboard_private.registration_observation_domai
   join public.ops_registration_appointments appointment on appointment.id = event.appointment_id
   where appointment.task_id = '99420000-0000-4000-8000-000000000011'), 0::bigint,
   'stale pending submission leaves no scheduled booking event');
+
+-- Explicit decline is an atomic workflow change; an old fact-only mismatch
+-- stays intact on note edits but can be repaired by reselecting the outcome.
+set local role authenticated;
+select is(pg_temp.consultation_progress_save('not_registered','기존 방식',null,3,'progress-decline-legacy',false,
+  '99420000-0000-4000-8000-000000000031')->>'workflow_status','enrollment_requested',
+  'legacy fact-only declines remain compatible');
+select is(pg_temp.consultation_progress_save('not_registered','메모만 수정',null,3,'progress-decline-note',false,
+  '99420000-0000-4000-8000-000000000031')->>'workflow_status','enrollment_requested',
+  'editing the note of a previously saved decline never advances the workflow');
+select is(pg_temp.consultation_progress_save('not_registered','다시 선택',null,3,'progress-decline-correct',true,
+  '99420000-0000-4000-8000-000000000031')->>'workflow_status','not_registered',
+  'reselecting an old fact-only decline repairs the workflow in one save');
+select is(pg_temp.consultation_progress_save('not_registered','다시 선택',null,3,'progress-decline-correct',true,
+  '99420000-0000-4000-8000-000000000031')->>'workflow_revision','4',
+  'exact retry returns the one committed workflow revision');
+select is((select outcome from public.ops_registration_consultations
+  where id='99420000-0000-4000-8000-000000000031'), 'not_registered',
+  'the consultation outcome was committed with the progress');
+select throws_ok($$select pg_temp.consultation_progress_save('not_registered','오래된 화면',null,3,
+  'progress-decline-stale',true,'99420000-0000-4000-8000-000000000031')$$,
+  '23514','registration_workflow_status_refresh_required','a stale explicit decline cannot overwrite either result');
+select is((select note from public.ops_registration_consultations
+  where id='99420000-0000-4000-8000-000000000031'), '다시 선택',
+  'stale decline does not overwrite the committed consultation note');
+select is(pg_temp.consultation_progress_save('not_registered','새로운 미등록',null,2,'progress-decline-first',true,
+  '99420000-0000-4000-8000-000000000034')->>'workflow_status','not_registered',
+  'a first-time decline immediately advances the consultation workflow');
+select is((select workflow_status from public.ops_registration_subject_tracks
+  where id='99420000-0000-4000-8000-000000000021'), 'not_registered',
+  'other subject remains in its independently saved stage');
+reset role;
 
 select * from finish();
 rollback;
