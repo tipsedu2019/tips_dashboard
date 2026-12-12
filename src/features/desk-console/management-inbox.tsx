@@ -31,7 +31,9 @@ export function ManagementDeskInbox() {
     }
     const onVisibility = () => { if (document.hidden) forget() }
     document.addEventListener("visibilitychange", onVisibility)
+    const onPageShow = (event: PageTransitionEvent) => { if (event.persisted) forget() }
     window.addEventListener("pagehide", forget)
+    window.addEventListener("pageshow", onPageShow)
     const state = supabase?.auth.onAuthStateChange((event) => {
       if (event === "SIGNED_OUT" || event === "SIGNED_IN" || event === "USER_UPDATED") forget()
     })
@@ -39,6 +41,7 @@ export function ManagementDeskInbox() {
       generation.current++
       document.removeEventListener("visibilitychange", onVisibility)
       window.removeEventListener("pagehide", forget)
+      window.removeEventListener("pageshow", onPageShow)
       state?.data.subscription.unsubscribe()
     }
   }, [])
