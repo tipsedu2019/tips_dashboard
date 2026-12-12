@@ -591,7 +591,7 @@ export function RegistrationCaseList({
           ))}
         </div>
       ) : isEmpty ? (
-        <div className="px-4 py-12 text-center text-sm text-muted-foreground" role="status" aria-live="polite">
+        <div className={embedded ? "px-4 py-6 text-center text-sm text-muted-foreground" : "px-4 py-12 text-center text-sm text-muted-foreground"} role="status" aria-live="polite">
           {emptyLabel}
           {emptyAction ? <div className="mt-3">{emptyAction}</div> : null}
         </div>

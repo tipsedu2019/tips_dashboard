@@ -12924,7 +12924,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       )}
 
       <div className={workspaceSurfaceClassName}>
-        <div className={isTodoWorkspace ? "flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start" : isWordRetestWorkspace ? "flex min-w-0 items-center justify-between gap-2" : isRegistrationWorkspace ? "flex min-w-0 flex-col gap-2 xl:flex-row xl:items-center xl:gap-2.5" : "flex flex-col gap-2 lg:flex-row lg:items-start lg:justify-between"}>
+        <div className={isTodoWorkspace ? "flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start" : isWordRetestWorkspace ? "flex min-w-0 items-center justify-between gap-2" : isRegistrationWorkspace ? `flex min-w-0 flex-col gap-2${isRegistrationList ? "" : " xl:flex-row xl:items-center xl:gap-2.5"}` : "flex flex-col gap-2 lg:flex-row lg:items-start lg:justify-between"}>
         {isRegistrationWorkspace ? (
           <div role="group" aria-label="등록 화면 보기" className="inline-flex w-fit shrink-0 rounded-[10px] bg-secondary/85 p-1 ring-1 ring-inset ring-border/50 dark:bg-muted/85 dark:ring-white/[0.06]">
             <button
@@ -12953,7 +12953,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
             </button>
           </div>
         ) : null}
-          <WorkspaceTabsList className="w-fit max-w-full" aria-label={isTodoWorkspace ? "할 일 목록" : isWordRetestWorkspace ? "단어 재시험 역할" : isRegistrationWorkspace ? registrationMode === "calendar" ? "등록 예약 종류" : "등록 흐름" : isWithdrawalWorkspace ? "퇴원 흐름" : isTransferWorkspace ? "전반 흐름" : `${workspaceLabel} 보기`}>
+          <WorkspaceTabsList className="w-fit max-w-full" wrapOnDesktop={isRegistrationList} aria-label={isTodoWorkspace ? "할 일 목록" : isWordRetestWorkspace ? "단어 재시험 역할" : isRegistrationWorkspace ? registrationMode === "calendar" ? "등록 예약 종류" : "등록 흐름" : isWithdrawalWorkspace ? "퇴원 흐름" : isTransferWorkspace ? "전반 흐름" : `${workspaceLabel} 보기`}>
 	            {isWordRetestWorkspace
 	              ? wordRetestRoleTabs.map((tab) => {
 	                const roleCount = wordRetestRoleCounts[tab.key]
@@ -12997,6 +12997,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
 	                      <WorkspaceTabsTrigger
 	                        key={tab.key}
 	                        value={tab.key}
+	                        className="lg:px-2"
 	                        data-registration-view-tab={tab.key}
 	                        aria-label={registrationCount > 0 ? `${tab.label} ${registrationCount}건` : tab.label}
 	                      >
