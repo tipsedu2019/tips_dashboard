@@ -1,0 +1,181 @@
+-- Savepoint only; these are fabricated records, never send a notification.
+begin;
+set local search_path=extensions,public;
+select no_plan();
+select ok(to_regprocedure('public.desk_student_classroom_lookup_v1(jsonb)') is not null,
+ 'a dedicated single read exists without changing the class-first API');
+select ok(not has_function_privilege('anon','public.desk_student_classroom_lookup_v1(jsonb)','execute')
+  and not has_function_privilege('service_role','public.desk_student_classroom_lookup_v1(jsonb)','execute'),
+  'neither anonymous callers nor the device gateway can read students');
+select ok(not has_table_privilege('authenticated','dashboard_private.desk_lookup_sessions','select')
+  and not has_table_privilege('authenticated','dashboard_private.desk_lookup_sessions','insert')
+  and not has_function_privilege('authenticated','dashboard_private.desk_class_occurrence_v1(public.classes,date,date,timestamp,text)','execute'),
+  'staff cannot supply their own scope or call the occurrence helper');
+select ok(p.provolatile='s' and p.prosecdef and p.proconfig::text like '%search_path=%',
+ 'read function is stable and search path pinned') from pg_proc p where p.oid='public.desk_student_classroom_lookup_v1(jsonb)'::regprocedure;
+select ok(exists(select from pg_class where oid='dashboard_private.desk_lookup_sessions'::regclass and relrowsecurity),
+ 'staff/device binding has row-level security');
+create function pg_temp.d(n int) returns uuid language sql immutable as $$
+ select ('de5c0000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid
+$$;
+create function pg_temp.day(n int) returns date language sql stable as $$
+ select (statement_timestamp() at time zone 'Asia/Seoul')::date+n
+$$;
+
+-- Only synthetic fixture construction; restore the real actor and guards before every lookup.
+set local session_replication_role=replica;
+insert into auth.users(id,email) values (pg_temp.d(1),'desk-local@example.invalid');
+insert into public.profiles(id,role,name,must_change_password) values(pg_temp.d(1),'staff','연습직원',false);
+insert into auth.sessions(id,user_id) values(pg_temp.d(2),pg_temp.d(1)),(pg_temp.d(3),pg_temp.d(1));
+insert into auth.refresh_tokens(instance_id,user_id,token,session_id,revoked)
+  select pg_temp.d(4),pg_temp.d(1)::text,'local-desk-refresh-'||i,pg_temp.d(i),false from generate_series(2,3) i;
+insert into public.classroom_catalogs(id,name,campus,subjects) values
+  (pg_temp.d(10),'연습방','본관',array['수학']),(pg_temp.d(11),'당일변경방','본관',array['수학']),
+  (pg_temp.d(12),'범위밖방','별관',array['수학']);
+insert into public.teacher_catalogs(id,name,subjects) values (pg_temp.d(13),'연습교사',array['수학']);
+insert into public.students(id,name,school,grade,status,class_ids,waitlist_class_ids) values
+  (pg_temp.d(20),'연습학생','가상고','고2','재원',jsonb_build_array(pg_temp.d(50)),'[]'),
+  (pg_temp.d(21),'범위밖학생','비공개고','고2','재원',jsonb_build_array(pg_temp.d(51)),'[]'),
+  (pg_temp.d(22),'퇴원학생','가상고','고1','퇴원',jsonb_build_array(pg_temp.d(50)),'[]'),
+  (pg_temp.d(23),'대기학생','가상고','고2','재원','[]',jsonb_build_array(pg_temp.d(50))),
+  (pg_temp.d(24),'동명이인','학교가','고1','재원',jsonb_build_array(pg_temp.d(50)),'[]'),
+  (pg_temp.d(25),'동명이인','학교나','고2','재원',jsonb_build_array(pg_temp.d(50)),'[]'),
+  (pg_temp.d(26),'종강학생','가상고','고2','재원',jsonb_build_array(pg_temp.d(52)),'[]'),
+  (pg_temp.d(27),'불일치학생','가상고','고2','재원',jsonb_build_array(pg_temp.d(50)),'[]'),
+  (pg_temp.d(28),'다른관학생','가상고','고2','재원',jsonb_build_array(pg_temp.d(53)),'[]'),
+  (pg_temp.d(29),'기존학생','가상고','고2','재원',jsonb_build_array(pg_temp.d(54)),'[]'),
+  (pg_temp.d(30),'등록학생','가상고','고2','재원','[]','[]'),
+  (pg_temp.d(31),'종료이력','가상고','고2','재원',jsonb_build_array(pg_temp.d(50)),'[]'),
+  (pg_temp.d(32),'과다수업','가상고','고2','재원',(select jsonb_agg(pg_temp.d(n)) from generate_series(60,70) n),'[]');
+insert into public.classes(id,name,subject,status,schedule_storage_mode,student_ids,room,schedule_plan) values
+  (pg_temp.d(50),'확인수업','수학','수강','normalized',jsonb_build_array(pg_temp.d(20),pg_temp.d(22),pg_temp.d(24),pg_temp.d(25),pg_temp.d(31)),'옛교실','{}'),
+  (pg_temp.d(51),'범위밖수업','수학','수강','normalized',jsonb_build_array(pg_temp.d(21)),'','{}'),
+  (pg_temp.d(52),'종강수업','수학','종강','normalized',jsonb_build_array(pg_temp.d(26)),'','{}'),
+  (pg_temp.d(53),'다른지점','수학','수강','normalized',jsonb_build_array(pg_temp.d(28)),'','{}'),
+  (pg_temp.d(54),'기존수업','수학','수강','legacy',jsonb_build_array(pg_temp.d(29)),'옛교실',
+    jsonb_build_object('sessions',jsonb_build_array(
+      jsonb_build_object('date',pg_temp.day(1),'id','abc','scheduleState','active'),
+      jsonb_build_object('date',pg_temp.day(2),'id','xyz','scheduleState','exception')),
+      'sessionSchedules',jsonb_build_object(pg_temp.day(1)::text,jsonb_build_object(
+        'classroomCatalogId',pg_temp.d(11),'teacherCatalogId',pg_temp.d(13),'startTime','18:30','endTime','20:00'))));
+insert into public.classes(id,name,status,subject,student_ids)
+  select pg_temp.d(n),'다수'||n,'수강','수학',jsonb_build_array(pg_temp.d(32)) from generate_series(60,70) n;
+insert into public.ops_registration_enrollments(track_id,student_id,admission_batch_id,class_id,status,
+  class_start_date,class_start_session_key,class_start_session,roster_active,roster_released_at,roster_release_kind,roster_release_reason)
+  values(pg_temp.d(40),pg_temp.d(30),pg_temp.d(41),pg_temp.d(50),'enrolled',pg_temp.day(-1),pg_temp.day(-1)::text||':1','1회차',true,null,null,null),
+        (pg_temp.d(42),pg_temp.d(31),pg_temp.d(43),pg_temp.d(50),'enrolled',pg_temp.day(-1),pg_temp.day(-1)::text||':1','1회차',false,now(),'class_close','수강종료');
+insert into public.class_lesson_sessions(id,class_id,session_key,session_date,schedule_state,start_time,end_time,classroom_catalog_id,teacher_catalog_id,origin) values
+  (pg_temp.d(100),pg_temp.d(50),'first',pg_temp.day(1),'active','16:00','17:00',pg_temp.d(10),pg_temp.d(13),'manual'),
+  (pg_temp.d(101),pg_temp.d(50),'cancel',pg_temp.day(2),'exception','16:00','17:00',pg_temp.d(10),pg_temp.d(13),'manual'),
+  (pg_temp.d(102),pg_temp.d(50),'makeup',pg_temp.day(3),'makeup','17:00','18:00',pg_temp.d(11),pg_temp.d(13),'manual'),
+  (pg_temp.d(103),pg_temp.d(50),'missing',pg_temp.day(4),'tbd',null,null,null,pg_temp.d(13),'manual'),
+  (pg_temp.d(104),pg_temp.d(53),'other',pg_temp.day(1),'active','15:00','16:00',pg_temp.d(12),pg_temp.d(13),'manual'),
+  (pg_temp.d(105),pg_temp.d(50),'stale',pg_temp.day(5),'active','16:00','17:00',pg_temp.d(10),pg_temp.d(13),'manual'),
+  (pg_temp.d(106),pg_temp.d(50),'conflict',pg_temp.day(6),'active','16:00','17:00',pg_temp.d(10),pg_temp.d(13),'manual'),
+  (pg_temp.d(107),pg_temp.d(50),'conflict2',pg_temp.day(6),'active','16:00','17:00',pg_temp.d(11),pg_temp.d(13),'manual');
+insert into public.makeup_requests(id,status,subject,approval_group,class_id,request_kind,cancel_date,approved_at,original_lesson_session_id)
+  values(pg_temp.d(108),'completed','수학','math_high',pg_temp.d(50),'cancel_only',pg_temp.day(2),now(),pg_temp.d(101)),
+    (pg_temp.d(109),'completed','수학','math_high',pg_temp.d(50),'cancel_only',pg_temp.day(5),now(),pg_temp.d(105)),
+    (pg_temp.d(111),'makeup_pending','수학','math_high',pg_temp.d(50),'cancel_only',pg_temp.day(8),now(),null);
+insert into dashboard_private.desk_devices(id,token_hash,muse_subject_hash,site,active,class_ids,expires_at)
+  values(pg_temp.d(7),repeat('a',64),repeat('b',64),'본관',true,
+    array(select pg_temp.d(n) from generate_series(50,70) n where n<>51),now()+interval '1 hour');
+insert into dashboard_private.desk_lookup_sessions(staff_session_id,staff_id,device_id,active,class_ids,expires_at)
+  values(pg_temp.d(2),pg_temp.d(1),pg_temp.d(7),true,array(select pg_temp.d(n) from generate_series(50,70) n),now()+interval '1 hour');
+set local session_replication_role=origin;
+create function pg_temp.lookup(n text,extra jsonb default '{}') returns jsonb language sql as $$
+ select public.desk_student_classroom_lookup_v1(jsonb_build_object('name',n)||extra)
+$$;
+create function pg_temp.on_day(n int,name text default '연습학생') returns jsonb language sql as $$
+ select pg_temp.lookup(name,jsonb_build_object('date',pg_temp.day(n)))#>'{classes,0}'
+$$;
+
+set local role authenticated;
+select throws_ok($$select pg_temp.lookup('연습학생')$$,'42501','desk_access_denied','missing private session');
+select set_config('request.jwt.claims',jsonb_build_object('sub',pg_temp.d(1),'session_id',pg_temp.d(3),'role','authenticated')::text,true);
+select throws_ok($$select pg_temp.lookup('연습학생')$$,'42501','desk_access_denied','other session of the same staff is not an approved recipient');
+select set_config('request.jwt.claims',jsonb_build_object('sub',pg_temp.d(1),'session_id',pg_temp.d(2),'role','authenticated')::text,true);
+select throws_ok($$select pg_temp.lookup('연습학생','{"role":"staff"}')$$,'22023','desk_invalid','scope fields rejected');
+select throws_ok($$select pg_temp.lookup('연습학생',jsonb_build_object('date',pg_temp.day(14)))$$,'22023','desk_invalid','14-day horizon is hard');
+select throws_ok($$select pg_temp.lookup('%학생')$$,'22023','desk_invalid','no wildcard');
+select is(pg_temp.lookup('연습학생','{"school":"가상고","grade":"고1"}'),jsonb_build_object(
+  'outcome','matched','student',jsonb_build_object('name','연습학생','school','가상고','grade','고2','gradeMismatch',true),
+  'classes',jsonb_build_array(jsonb_build_object('className','확인수업','date',pg_temp.day(1),'status','confirmed',
+     'startTime','16:00','site','본관','room','연습방'))), 'first valid lesson + true grade; no other fields');
+select is(pg_temp.lookup(n),'{"outcome":"confirm"}'::jsonb,n||' has no disclosing hint')
+  from unnest(array['없는학생','범위밖학생','퇴원학생','대기학생','동명이인','종강학생','불일치학생','다른관학생','종료이력','과다수업']) n;
+select is(pg_temp.lookup('동명이인','{"school":"학교가"}')#>>'{student,grade}','고1','exact school resolves a unique in-scope student');
+select is(pg_temp.lookup('동명이인','{"grade":"고1"}'),'{"outcome":"confirm"}'::jsonb,'grade alone does not disambiguate names');
+select is(pg_temp.lookup('연습학생','{"school":"다른고"}'),'{"outcome":"confirm"}'::jsonb,'wrong school does not reveal the actual school');
+select is(pg_temp.lookup('등록학생')#>>'{classes,0,room}','연습방','active registration without reciprocal legacy arrays');
+select is(pg_temp.on_day(2),jsonb_build_object('status','cancelled','date',pg_temp.day(2),'className','확인수업','room',null,'site',null,'startTime',null),'confirmed cancellation never returns old room or time');
+select is(pg_temp.on_day(3)->>'status','makeup','makeup is distinguished');
+select is(pg_temp.on_day(4)->>'status','check','unresolved timing is not a class assignment');
+select is(pg_temp.on_day(5)->>'status','cancelled','current approval trumps stale active lesson');
+select is(pg_temp.on_day(6)->>'status','check','colliding rooms cannot be guessed');
+select is(pg_temp.on_day(7)->>'status','check','no day-specific proof never falls back to weekly slot');
+select is(pg_temp.on_day(8)->>'status','cancelled','a confirmed cancellation survives a missing day row');
+select is(pg_temp.lookup('연습학생','{"className":"미확인수업"}'),'{"outcome":"confirm"}'::jsonb,'unmatched class hint stays private');
+select is(pg_temp.on_day(1,'기존학생')->>'room','당일변경방','legacy dated override is resolved from current plan');
+select is(pg_temp.on_day(2,'기존학생')->>'status','cancelled','legacy plan cancellation');
+reset role;
+set local session_replication_role=replica;
+update public.class_lesson_sessions set classroom_catalog_id=pg_temp.d(11) where id=pg_temp.d(100);
+insert into public.class_lesson_sessions(id,class_id,session_key,session_date,schedule_state,start_time,end_time,classroom_catalog_id,teacher_catalog_id,origin)
+  values(pg_temp.d(110),pg_temp.d(50),'today',pg_temp.day(0),'active','00:00','24:00',pg_temp.d(10),pg_temp.d(13),'manual');
+set local session_replication_role=origin;
+set local role authenticated;
+select is(pg_temp.on_day(1)->>'room','당일변경방','re-read reflects new room without waiting for a cache window');
+select is(pg_temp.lookup('연습학생')#>>'{classes,0,room}','연습방','current day beats next day');
+reset role;
+set local session_replication_role=replica;
+update public.class_lesson_sessions set classroom_catalog_id=pg_temp.d(11) where id=pg_temp.d(110);
+set local session_replication_role=origin;
+set local role authenticated;
+select is(pg_temp.lookup('연습학생')#>>'{classes,0,room}','당일변경방','same-day override is immediately visible');
+reset role;
+set local session_replication_role=replica;
+insert into public.makeup_requests(id,status,subject,approval_group,class_id,request_kind,cancel_date,approved_at,original_lesson_session_id)
+ values(pg_temp.d(112),'completed','수학','math_high',pg_temp.d(50),'cancel_only',pg_temp.day(0),now(),pg_temp.d(110));
+set local session_replication_role=origin;
+set local role authenticated;
+select is(pg_temp.lookup('연습학생')#>>'{classes,0,status}','cancelled','same-day cancellation replaces room results immediately');
+reset role;
+update dashboard_private.desk_lookup_sessions set class_ids=array[pg_temp.d(51)] where staff_session_id=pg_temp.d(2);
+set local role authenticated;
+select throws_ok($$select pg_temp.lookup('연습학생')$$,'42501','desk_access_denied','no intersection is not all classes');
+reset role;
+update dashboard_private.desk_lookup_sessions set class_ids=array[pg_temp.d(50)] where staff_session_id=pg_temp.d(2);
+set local role authenticated;
+select is(pg_temp.lookup('기존학생'),'{"outcome":"confirm"}'::jsonb,'employee restriction narrows a wider device');
+reset role;
+update dashboard_private.desk_devices set active=false where id=pg_temp.d(7);
+set local role authenticated;
+select throws_ok($$select pg_temp.lookup('연습학생')$$,'42501','desk_access_denied','revocation takes effect now');
+reset role;
+update dashboard_private.desk_devices set active=true where id=pg_temp.d(7);
+update dashboard_private.desk_lookup_sessions set expires_at=now()-interval '1 minute' where staff_session_id=pg_temp.d(2);
+set local role authenticated;
+select throws_ok($$select pg_temp.lookup('연습학생')$$,'42501','desk_access_denied','expired pairing denied');
+reset role;
+update dashboard_private.desk_lookup_sessions set expires_at=now()+interval '10 minutes' where staff_session_id=pg_temp.d(2);
+set local session_replication_role=replica;
+update public.profiles set role='admin' where id=pg_temp.d(1);
+set local session_replication_role=origin;
+set local role authenticated;
+select throws_ok($$select pg_temp.lookup('연습학생')$$,'42501','desk_access_denied','administrator credentials are not used to impersonate Muse');
+reset role;
+set local session_replication_role=replica;
+update public.profiles set role='teacher' where id=pg_temp.d(1);
+set local session_replication_role=origin;
+set local role authenticated;
+select throws_ok($$select pg_temp.lookup('연습학생')$$,'42501','desk_access_denied','teacher role cannot inherit the private desk');
+reset role;
+set local session_replication_role=replica;
+update public.profiles set role='staff' where id=pg_temp.d(1);
+update auth.refresh_tokens set revoked=true where session_id=pg_temp.d(2);
+set local session_replication_role=origin;
+set local role authenticated;
+select throws_ok($$select pg_temp.lookup('연습학생')$$,'42501','desk_access_denied','logged-out staff credential denied even with binding');
+select * from finish();
+rollback;
