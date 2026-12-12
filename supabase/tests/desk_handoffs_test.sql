@@ -1,6 +1,6 @@
 begin;
 set local search_path = extensions, public;
-select plan(51);
+select plan(54);
 select has_table('dashboard_private', 'desk_devices', 'desk session binding exists separately from staff login');
 select has_table('dashboard_private', 'desk_management_members', 'site management membership is explicit');
 select has_table('dashboard_private', 'desk_handoffs', 'visit receipts have a private queue');
@@ -102,7 +102,20 @@ select is(public.desk_management_inbox_v1('본관') #>> '{items,0,name}', '합�
 select is((select array_agg(k order by k) from jsonb_object_keys(
  public.desk_management_inbox_v1('본관') #> '{items,0}') k),
  array['createdAt','id','name','purpose'],'minimal management DTO');
+select set_config('request.jwt.claims',jsonb_set(auth.jwt(),'{role}','"anon"'::jsonb)::text,true);
+select throws_ok($$select public.desk_management_inbox_v1('본관')$$,
+ '42501','desk_forbidden','session claims must also identify the authenticated role');
+select pg_temp.desk_login(1);
 reset role;
+update public.profiles set must_change_password=true where id=pg_temp.desk_id(1);
+set local role authenticated;
+select throws_ok($$select public.desk_management_inbox_v1('본관')$$,
+ '42501','desk_forbidden','password reset pending: management cannot read the inbox');
+set local role service_role;
+select is(public.desk_handoff_v1(repeat('a',64),'submit',pg_temp.desk_id(115),'합성방문','class',true),
+ '{"status":"failed"}'::jsonb,'a blocked management account cannot be the only recipient');
+reset role;
+update public.profiles set must_change_password=false where id=pg_temp.desk_id(1);
 update auth.refresh_tokens set revoked=true where session_id=pg_temp.desk_id(11);
 set local role authenticated;
 select throws_ok($$select public.desk_management_inbox_v1('본관')$$,

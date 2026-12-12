@@ -41,7 +41,7 @@ create function dashboard_private.desk_management_member_v1(p_site text, p_actor
 returns boolean language sql stable set search_path = '' as $$
   select exists (
     select 1 from dashboard_private.desk_management_members m
-    join public.profiles p on p.id = m.profile_id and p.role = 'staff'
+    join public.profiles p on p.id = m.profile_id and p.role = 'staff' and p.must_change_password is false
     join auth.users u on u.id = p.id and u.deleted_at is null and (u.banned_until is null or u.banned_until <= now())
     join public.teacher_catalogs t on t.id = p.teacher_catalog_id and t.profile_id = p.id
     where m.site = p_site and (p_actor is null or m.profile_id = p_actor)
@@ -129,7 +129,8 @@ declare
   stamp timestamptz := clock_timestamp();
   reply jsonb;
 begin
-  if actor is null or coalesce(session_id,'') !~ '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$'
+  if actor is null or (select auth.role()) is distinct from 'authenticated'
+    or coalesce(session_id,'') !~ '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$'
     or p_site is null or p_site not in ('본관','별관') then
     raise exception 'desk_forbidden' using errcode = '42501';
   end if;
