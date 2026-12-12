@@ -253,11 +253,24 @@ test("final-schema pgTAP enforces exact owner, empty search path, ACL rows, and 
     new URL("../supabase/tests/active_registration_workflow_sqlstate_contract_test.sql", import.meta.url),
     "utf8",
   )
-  assert.match(source, /select plan\(30\);/u)
-  assert.equal(
-    [...source.matchAll(/^select (?:ok|is|like|unlike|results_eq)\(/gmu)].length,
-    30,
+  assert.match(source, /select plan\(34\);/u)
+  const [existingBoundary, declineJourney] = source.split(
+    "-- Exercise the actual v3 writer for a first explicit decline without",
   )
+  assert.ok(declineJourney, "the atomic decline SQL journey must be in required CI")
+  const countAssertions = (sql) => [...sql.matchAll(/^select (?:ok|is|like|unlike|results_eq)\(/gmu)].length
+  assert.equal(countAssertions(source), 34)
+  assert.equal(countAssertions(existingBoundary), 30, "all original assertions are retained")
+  assert.equal(countAssertions(declineJourney), 4)
+  assert.match(declineJourney, /public\.save_registration_consultation_progress_v3\(id,'not_registered',[^;]+,true,updated_at\)/u)
+  for (const assertion of [
+    "decline saves the consultation outcome",
+    "same save advances to 미등록",
+    "decline changes workflow revision exactly once",
+    "decline status is persisted in the track",
+  ]) {
+    assert.ok(declineJourney.includes(assertion), assertion)
+  }
   assert.match(source, /pg_catalog\.aclexplode\(\s*coalesce\(\s*procedure\.proacl,\s*pg_catalog\.acldefault\('f', procedure\.proowner\)\s*\)\s*\)/u)
   assert.match(source, /pg_catalog\.pg_get_userbyid\(acl\.grantee\)/u)
   assert.match(source, /when acl\.grantee = 0 then 'PUBLIC'/u)
