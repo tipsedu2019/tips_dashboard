@@ -98,6 +98,12 @@ begin
       -- positive attendance/cancellation evidence do not direct anyone there.
       when o.state not in ('active','makeup') or o.starts is null or o.ends is null
         or o.starts>=o.ends or extract(second from o.starts)<>0 or o.room is null then 'check'
+      -- Once the booked lesson ends, a later class-wide occurrence is
+      -- neither proof of attendance nor proof the next lesson is tomorrow.
+      when o.day=p_from and o.booked and o.day+o.ends<=p_clock and exists (
+        select from occurrences later where later.day=o.day and later.booked is not true
+          and (later.ends is null or later.day+later.ends>p_clock)
+      ) then 'check'
       when o.state='makeup' then 'makeup' else 'confirmed' end as disposition
     from occurrences o
     where (nullif(btrim(c.start_date),'') is null or o.day::text>=c.start_date)

@@ -169,6 +169,18 @@ select is(pg_temp.on_day(0,'첫날학생')->>'startTime','23:59','first day: nor
 select is(pg_temp.on_day(1,'첫날학생')->>'room','연습방','the first-day binding does not filter subsequent days');
 select is(pg_temp.on_day(0,'첫날기존')->>'room','당일변경방','first day: legacy authored ID chooses the second room');
 reset role;
+-- The server clock is not injectable through the public RPC. Exercise the
+-- private resolver at the exact handoff boundary, independent of test time.
+select is(dashboard_private.desk_class_occurrence_v1(c,pg_temp.day(0),pg_temp.day(1),
+    pg_temp.day(0)+time '23:59','본관',jsonb_build_object('id',pg_temp.d(121),'key',pg_temp.day(0)::text||':1')),
+  jsonb_build_object('status','check','date',pg_temp.day(0),'className','첫날수업','room',null,'site',null,'startTime',null),
+  'elapsed first booking plus later same-day room must not jump to tomorrow')
+from public.classes c where c.id=pg_temp.d(55);
+select is(dashboard_private.desk_class_occurrence_v1(c,pg_temp.day(0),pg_temp.day(1),
+    pg_temp.day(0)+time '23:59','본관','{"id":null,"key":"legacy:early"}'),
+  jsonb_build_object('status','check','date',pg_temp.day(0),'className','첫날기존수업','room',null,'site',null,'startTime',null),
+  'legacy elapsed first booking also keeps the affected day without guessing')
+from public.classes c where c.id=pg_temp.d(56);
 set local session_replication_role=replica;
 update public.ops_registration_enrollments set class_start_session_key=pg_temp.day(0)::text||':1' where student_id=pg_temp.d(33);
 update public.ops_registration_enrollments set class_start_session_key=pg_temp.day(0)::text||':2' where student_id=pg_temp.d(34);
