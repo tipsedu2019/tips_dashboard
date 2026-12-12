@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { act, createElement } from "react"
 import { JSDOM } from "jsdom"
+import { renderToStaticMarkup } from "react-dom/server"
 import { loadNotificationComponent } from "./helpers/notification-component-loader.mjs"
 
 const { RegistrationListToolbar } = loadNotificationComponent("src/features/tasks/registration-list-toolbar.tsx")
@@ -55,5 +56,34 @@ test("zero-count owner scope stays usable without remounting the active search f
       if (descriptor) Object.defineProperty(globalThis, key, descriptor)
       else delete globalThis[key]
     }
+  }
+})
+
+test("registration handoff guide is available without owner filters and cannot mutate a record", () => {
+  const html = renderToStaticMarkup(createElement(RegistrationListToolbar, {
+    search: createElement("input", { type: "search", "aria-label": "등록 검색" }),
+  }))
+  const dom = new JSDOM(html)
+  try {
+    const guide = dom.window.document.querySelector('details')
+    assert.ok(guide, 'staff can discover agent instructions without a separate settings role')
+    assert.equal(guide.open, false, 'keep the ordinary registration workflow compact')
+    assert.equal(guide.querySelector('summary').textContent.trim(), '에이전트와 등록 업무하기')
+    const steps = [...guide.querySelectorAll('ol > li')].map(item => item.textContent.trim())
+    assert.equal(steps.length, 3)
+    assert.match(steps[0], /진행상태 탭.*내 담당.*과목.*중단/)
+    assert.match(steps[1], /다음 행동.*승인.*한 번만/)
+    assert.match(steps[1], /조회만 요청받았다면 수정하지 마세요/)
+    assert.match(guide.textContent, /저장 응답이 없으면.*다시 저장하지 마세요.*같은 학생·과목의 기록을 다시 열어.*반영 여부 미확정/)
+    assert.match(guide.textContent, /지금 열어 둔 영어 등록 건.*기록 변경이나 알림은 하지 마/)
+    assert.match(steps[2], /편집을 닫고.*이동한 탭.*같은 학생.*같은 과목/)
+    assert.match(steps[2], /재조회 미확인.*다시 저장하지 말고.*조회만/)
+    assert.match(guide.textContent, /편집 창에 남아 있는 값.*저장 증거가 아니에요/)
+    assert.match(guide.textContent, /다른 과목.*이전 탭.*건수를 더하지 마세요/)
+    assert.match(guide.textContent, /등록은 업무 API로 처리할 수 없어요/)
+    assert.match(guide.textContent, /개인정보.*붙여 넣지/)
+    assert.equal(guide.querySelectorAll('form, input, button, [role="button"]').length, 0)
+  } finally {
+    dom.window.close()
   }
 })

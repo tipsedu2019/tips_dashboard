@@ -298,7 +298,8 @@ async function workspace(t, initial = {}) {
       session: props.session ?? null, loading: props.loading, role: props.viewerRole, canManageAll: ['staff', 'admin'].includes(props.viewerRole),
       isAdmin: props.viewerRole === 'admin', isStaff: props.viewerRole === 'staff', isTeacher: props.viewerRole === 'teacher', isAssistant: props.viewerRole === 'assistant' }) },
     'next/navigation': { useRouter: () => router, usePathname: () => window.location.pathname, useSearchParams: () => {
-      if (previousSearch !== window.location.search) { previousSearch = window.location.search; params = new URLSearchParams(previousSearch); }
+      const currentSearch = initial.readRouterSearch ? initial.readRouterSearch() : window.location.search;
+      if (previousSearch !== currentSearch) { previousSearch = currentSearch; params = new URLSearchParams(previousSearch); }
       return params;
     } },
   });
@@ -1568,6 +1569,44 @@ test('registration calendar kind tabs use manual activation and keep their share
   assert.equal(target.getAttribute('aria-selected'), 'true');
   assert.equal(panel.getAttribute('aria-labelledby'), target.id);
 });
+
+for (const first of ['list', 'runtime']) {
+  test(`registration keeps the fast calendar click when ${first} settles before the other read`, async (t) => {
+    const listName = 'list_ops_task_numbered_page_v1';
+    const runtimeName = 'registration_observation_runtime_version';
+    // Next can expose the initial search snapshot until its history update
+    // settles; live location already reflects the explicit view click.
+    let routerSearch = '';
+    const page = await workspace(t, { workspace: 'registration',
+      pendingRpcNames: [runtimeName], readRouterSearch: () => routerSearch });
+    const list = page.requests.find(r => r.name === listName);
+    const runtime = page.requests.find(r => r.name === runtimeName);
+    assert.ok(list && runtime, 'both initial reads are still in flight');
+    const mode = (text) => [...document.querySelectorAll('[aria-label="등록 화면 보기"] button')]
+      .find(button => button.textContent.trim() === text);
+    const assertCalendar = (message) => {
+      assert.equal(new URLSearchParams(window.location.search).get('view'), 'calendar', message);
+      assert.equal(mode('달력').getAttribute('aria-pressed'), 'true', message);
+      assert.ok(document.querySelector('[aria-label="등록 예약 종류"]'), message);
+    };
+    await act(async () => mode('달력').click());
+    assertCalendar('initial click enters calendar');
+    const settle = (type) => act(async () => {
+      if (type === 'list') page.finish(page.requests.indexOf(list), 1, [registrationPatch(1)]);
+      else runtime.resolve({ error: null, data: 1 });
+    });
+    await settle(first);
+    assertCalendar('first settled read does not undo the click');
+    await settle(first === 'list' ? 'runtime' : 'list');
+    assertCalendar('the second settled read does not undo the click');
+    routerSearch = window.location.search;
+    await page.render();
+    assertCalendar('the router catches up');
+    await act(async () => mode('목록').click());
+    assert.equal(mode('목록').getAttribute('aria-pressed'), 'true');
+    assert.equal(new URLSearchParams(window.location.search).get('view'), null);
+  });
+}
 
 test('inline word scores protect application navigation before any detail form opens', async (t) => {
   const page = await workspace(t, { workspace: 'word_retest', search: '?fixture=word-retest-expected-schedule&fixtureRole=assistant&role=assistant' });

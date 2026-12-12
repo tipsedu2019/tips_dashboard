@@ -54,6 +54,11 @@ export function ApiUsageGuide() {
       <p className="text-sm leading-6">시간 초과나 연결 끊김은 실패를 뜻하지 않습니다. 새 요청 식별자로 다시 제출하거나 같은 일을 화면에서 반복하지 말고, 먼저 기존 식별자로 처리 결과를 조회하세요. 결과가 미확정이면 중단하고 확인이 필요합니다.</p>
       <p className="break-words text-sm leading-6 text-muted-foreground [overflow-wrap:anywhere]">수업 결과: <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">GET /api/v2/operations/&#123;requestKey&#125;</code> · 학사일정 결과: <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">GET /api/v2/calendar/operations/&#123;requestKey&#125;</code>. HTTP 200만으로 완료를 판단하지 말고 applied·failed·unknown 상태와 결과 내용을 확인하세요. 401·403이면 중단합니다.</p>
     </section>
+    <section className="space-y-2.5 rounded-[var(--radius-surface)] border border-border/80 bg-background p-5 shadow-[var(--shadow-surface)]" aria-labelledby="api-registration-title">
+      <h2 id="api-registration-title" className="text-base font-semibold text-foreground">등록 업무는 대시보드에서</h2>
+      <p className="text-sm leading-6">등록은 업무 API로 조회하거나 수정할 수 없습니다. 로그인한 계정에 권한이 있다면 등록 목록의 ‘에이전트와 등록 업무하기’에서 대상 확인과 저장 결과 확인 방법을 볼 수 있습니다.</p>
+      <Link href="/admin/registration" prefetch={false} className="inline-block text-sm font-medium text-primary underline-offset-4 hover:underline">등록 목록 열기</Link>
+    </section>
     <section className="space-y-2.5 rounded-[var(--radius-surface)] border border-border/80 bg-background p-5 shadow-[var(--shadow-surface)]" aria-labelledby="api-history-title">
       <h2 id="api-history-title" className="text-base font-semibold text-foreground">이전 요청 이력</h2>
       <p className="text-sm leading-6 text-muted-foreground">기존 요청과 알림의 상세 링크는 읽기 전용으로 유지됩니다. 요청의 완료 표시가 업무 API의 반영 결과를 대신하지는 않습니다. 대시보드의 업무 완료 자동 알림은 알림 설정에서 관리합니다.</p>
