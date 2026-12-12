@@ -102,7 +102,7 @@ export function ManagementDeskInbox() {
           <form onSubmit={event => void request(event)} className="flex flex-wrap items-end gap-3">
             <label className="min-w-36 flex-1 space-y-1 sm:flex-none">
               <span className="block text-sm font-medium">지점</span>
-              <NativeSelect value={site} required onChange={event => {
+              <NativeSelect className="min-h-12" value={site} required onChange={event => {
                 const newSite = event.currentTarget.value
                 generation.current++
                 inFlight.current?.abort()
@@ -117,7 +117,7 @@ export function ManagementDeskInbox() {
                 <option value="별관">별관</option>
               </NativeSelect>
             </label>
-            <Button type="submit" ref={reloadButton} size="form" disabled={!site || busy}>접수함 열기</Button>
+            <Button type="submit" ref={reloadButton} size="form" className="min-h-12 min-w-12" disabled={!site || busy}>접수함 열기</Button>
           </form>
         </DataTableToolbar>
         <p role="status" className="px-4 py-3 text-sm text-muted-foreground">
@@ -131,7 +131,7 @@ export function ManagementDeskInbox() {
                 {purposeLabels[item.purpose]} · <time dateTime={item.createdAt} className="tabular-nums">{formatTime.format(new Date(item.createdAt))}</time>
               </p>
             </div>
-            <Button type="button" size="form" variant="outline" disabled={busy} onClick={() => void request(undefined, item.id)}>확인</Button>
+            <Button type="button" size="form" variant="outline" className="min-h-12 min-w-12" aria-label={`${item.name} 방문 요청 확인`} disabled={busy} onClick={() => void request(undefined, item.id)}>확인</Button>
           </li>)}
         </ul>}
         {inbox?.hasMore && <p className="border-t px-4 py-3 text-sm text-muted-foreground">더 오래 기다린 요청부터 표시해요. 확인 후 접수함을 다시 열어 다음 요청을 볼 수 있어요.</p>}
