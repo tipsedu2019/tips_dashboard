@@ -157,6 +157,7 @@ const PROCESS_VALUE_LABELS = {
   started: "시작",
   appointment_subject_deselected: "예약 과목 제외",
   level_test_requested: "레벨테스트 신청",
+  level_test_completed: "레벨테스트 완료",
   consultation_requested: "상담 신청",
   consultation_completed: "상담 완료",
   waiting_current_class: "현재반 대기",
@@ -198,7 +199,7 @@ function eventStage(event) {
   }
   if (eventType === "registration_workflow_status_changed") {
     const dest = text(event.destination);
-    if (dest === "level_test_requested") return "level_test";
+    if (dest === "level_test_requested" || dest === "level_test_completed") return "level_test";
     if (dest === "consultation_requested" || dest === "consultation_completed") return "consultation";
     if (dest.startsWith("waiting_")) return "waiting";
     if (dest === "enrollment_requested" || dest === "payment_in_progress") return "admission";

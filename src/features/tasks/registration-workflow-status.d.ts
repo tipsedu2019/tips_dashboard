@@ -1,6 +1,7 @@
 export type RegistrationWorkflowStatus =
   | "inquiry"
   | "level_test_requested"
+  | "level_test_completed"
   | "consultation_requested"
   | "consultation_completed"
   | "waiting_current_class"
@@ -35,6 +36,7 @@ export type RegistrationWorkflowStageViewKey =
   | "completed"
 
 export type RegistrationWorkflowViewKey = RegistrationWorkflowStageViewKey
+  | "level_test_requested" | "level_test_completed" | "observation_requested" | "observation_completed"
   | "waiting_opening" | "waiting_current_class" | "registered" | "not_registered" | "inquiry_only"
 
 export type RegistrationWorkflowStatusOption = {

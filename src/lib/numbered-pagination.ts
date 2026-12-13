@@ -11,6 +11,19 @@ export type NumberedPage<T> = {
   totalCount: number
 }
 
+export type LookaheadPage<T> = Omit<NumberedPage<T>, "totalCount"> & {
+  totalCount: null
+  hasNextPage: boolean
+}
+
+export type NumberedPageResult<T> = NumberedPage<T> | LookaheadPage<T>
+
+export function readLookaheadPage<T>(data: { totalCount: unknown; hasNextPage?: unknown; rows: T[] }, pageSize: DataTablePageSize) {
+  if (data.totalCount !== null || typeof data.hasNextPage !== "boolean"
+    || data.rows.length > pageSize || (data.hasNextPage && data.rows.length !== pageSize)) return null
+  return { totalCount: null, hasNextPage: data.hasNextPage, rows: data.rows } as const
+}
+
 export type NumberedPagination = {
   page: number
   totalPages: number | null
@@ -37,10 +50,12 @@ export function getNumberedPagination({
   page,
   pageSize,
   totalCount,
+  hasNextPage,
 }: {
   page: unknown
   pageSize: unknown
   totalCount: number | null
+  hasNextPage?: boolean
 }): NumberedPagination {
   const validPageSize = validatePageSize(pageSize)
   const requestedPage = normalizePage(page)
@@ -52,8 +67,8 @@ export function getNumberedPagination({
       pages: [],
       rangeStart: 0,
       rangeEnd: 0,
-      canPrevious: false,
-      canNext: false,
+      canPrevious: typeof hasNextPage === "boolean" && requestedPage > 1,
+      canNext: hasNextPage === true && requestedPage < 2147483647,
     }
   }
 

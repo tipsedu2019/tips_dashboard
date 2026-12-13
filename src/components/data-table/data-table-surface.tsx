@@ -2,7 +2,7 @@
 
 import type { CSSProperties, ReactNode } from "react";
 import { forwardRef } from "react";
-import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronsUpDown, RotateCw } from "lucide-react";
 
 import { TableCell, TableHead, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
@@ -104,20 +104,22 @@ export function DataTableWorkspaceToolbar({ search, actions, feedback, filters, 
 }
 
 /** Read failures use the existing command row, so recovery never moves the search or table. */
-export function DataTableReadFeedback({ label, message, retryLabel, onRetry, returnFocusRef }: {
+export function DataTableReadFeedback({ label, message, retryLabel, onRetry, returnFocusRef, compact = false }: {
   label: string;
   message: string;
   retryLabel: string;
   onRetry: () => unknown;
   returnFocusRef?: React.RefObject<HTMLElement | null>;
+  compact?: boolean;
 }) {
   return <div role="alert" className="flex min-w-0 items-center gap-2 text-sm">
-    <span className="min-w-0 text-destructive" title={message}>{label}</span>
+    <span className={compact ? "sr-only" : "min-w-0 text-destructive"} title={message}>{label}</span>
     <span className="sr-only">{message}</span>
-    <Button type="button" variant="outline" size="sm" className="shrink-0" aria-label={retryLabel} onClick={() => {
+    <Button type="button" variant={compact ? "destructive-outline" : "outline"} size={compact ? "icon" : "sm"}
+      className="shrink-0" aria-label={retryLabel} title={compact ? `${label} · ${retryLabel}` : undefined} onClick={() => {
       returnFocusRef?.current?.focus({ preventScroll: true });
       void onRetry();
-    }}>다시 시도</Button>
+    }}>{compact ? <RotateCw aria-hidden="true" /> : "다시 시도"}</Button>
   </div>;
 }
 

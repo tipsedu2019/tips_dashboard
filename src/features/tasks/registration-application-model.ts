@@ -17,6 +17,7 @@ import type {
 const REGISTRATION_WORKSPACE_WORKFLOW_STATUS_SET = new Set<string>([
   "inquiry",
   "level_test_requested",
+  "level_test_completed",
   "consultation_requested",
   "consultation_completed",
   "waiting_current_class",
@@ -351,6 +352,7 @@ const WORKFLOW_STATUS_PROGRESS_SECTION: Record<
   inquiry: "inquiry",
   inquiry_only: "inquiry",
   level_test_requested: "level_test",
+  level_test_completed: "level_test",
   consultation_requested: "consultation",
   consultation_completed: "consultation",
   waiting_current_class: "waiting",
@@ -373,6 +375,7 @@ const WORKFLOW_STATUS_APPLICATION_SECTION: Record<
   inquiry: "inquiry",
   inquiry_only: "inquiry",
   level_test_requested: "level_test",
+  level_test_completed: "level_test",
   consultation_requested: "consultation",
   consultation_completed: "consultation",
   waiting_current_class: "placement",

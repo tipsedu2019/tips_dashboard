@@ -15,6 +15,7 @@ import {
 import { Label } from "@/components/ui/label"
 
 import { RegistrationSelect } from "./registration-select"
+import { RegistrationRequiredGuide } from "./registration-required-guide"
 import { RegistrationClassSelect } from "./registration-class-select"
 import type { OpsClassOption } from "./ops-task-service"
 import type {
@@ -55,7 +56,9 @@ export function getRegistrationObservationBookingRoute(input: {
     || input.workflowStatus !== input.detailWorkflowStatus
     || input.workflowRevision !== input.detailWorkflowRevision) return "stale"
   if (input.hasCurrentBooking) return "legacy"
-  if (input.workflowStatus !== "observation_booking_pending") return "legacy"
+  if (!["inquiry", "level_test_requested", "level_test_completed", "consultation_requested",
+    "observation_booking_pending", "consultation_completed", "observation_completed",
+    "waiting_current_class", "waiting_new_class", "waiting_next_opening"].includes(input.workflowStatus)) return "legacy"
   return Number.isInteger(input.workflowRevision) && input.workflowRevision > 0 ? "strict" : "stale"
 }
 
@@ -420,6 +423,7 @@ export type RegistrationObservationEditorProps = {
   observationRevision: number | null
   appointmentNotificationRevision: number | null
   detail: RegistrationObservationManagerDetail
+  completionSaving?: boolean
   classCatalog?: readonly OpsClassOption[]
   deepLinkedAttempt?: RegistrationObservationAttempt | null
   actions: RegistrationObservationActions
@@ -465,6 +469,7 @@ export function RegistrationObservationEditor({
   observationRevision,
   appointmentNotificationRevision,
   detail,
+  completionSaving = false,
   classCatalog = [],
   deepLinkedAttempt = null,
   actions,
@@ -494,7 +499,7 @@ export function RegistrationObservationEditor({
     detailWorkflowRevision: detail.track.workflowRevision,
     hasCurrentBooking: current !== null,
   })
-  const canBook = bookingRoute !== "stale" && !deepLinkedAttempt && (
+  const canBook = !completionSaving && bookingRoute !== "stale" && !deepLinkedAttempt && (
     current === null
     || current.status === "scheduled"
   )
@@ -855,8 +860,12 @@ export function RegistrationObservationEditor({
             </dl>
           ) : null}
 
+          <RegistrationRequiredGuide panelId="registration-application-observation" fields={[
+            { label: "청강 수업", ready: Boolean(classId), selector: 'button[aria-label="청강 수업"], button[aria-label="수업 선택"]' },
+            ...(classId && !sessionsLoading ? [{ label: "청강 회차", ready: Boolean(selectedSession), selector: 'button[aria-label="청강 회차"]:not(:disabled)' }] : []),
+          ]} />
           <div className="flex flex-wrap justify-end gap-2 border-t border-border/60 pt-3">
-            <Button size="form" ref={saveDialogTriggerRef} type="button" onClick={openSaveConfirmation} disabled={saving || mutationCommitted || !bookingDirty || sessionsLoading}>{bookingDirty ? "청강 예약 저장" : "저장됨"}</Button>
+            <Button size="form" ref={saveDialogTriggerRef} type="button" onClick={openSaveConfirmation} disabled={saving || mutationCommitted || !bookingDirty || sessionsLoading || !selectedSession}>{bookingDirty ? "청강 예약 저장" : current ? "저장됨" : "청강 예약 저장"}</Button>
             {onOpenCustomerMessage ? (
               <Button
                 type="button"

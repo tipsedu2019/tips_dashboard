@@ -6,6 +6,7 @@ export type RegistrationObservationWorkflowStatus =
 export type RegistrationObservationTrackWorkflowStatus =
   | "inquiry"
   | "level_test_requested"
+  | "level_test_completed"
   | "consultation_requested"
   | "consultation_completed"
   | "waiting_current_class"
@@ -210,6 +211,7 @@ export type RegistrationObservationManagerDetail = Readonly<{
   latestDecisionObservation: null | Readonly<{
     observationId: string
     decisionKind: RegistrationObservationDecisionKind
+    decisionNote?: string | null
     observationRevision: number
     feedbackRevision: number
   }>
@@ -297,6 +299,7 @@ const DECISION_KINDS = [
 const TRACK_WORKFLOW_STATUSES = [
   "inquiry",
   "level_test_requested",
+  "level_test_completed",
   "consultation_requested",
   "consultation_completed",
   "waiting_current_class",
@@ -768,7 +771,7 @@ export function normalizeRegistrationObservationFeedbackDetail(
   )
   if (
     !lifecycleValid
-    || (decisionKind !== null && status !== "completed" && status !== "no_show")
+    || (decisionKind !== null && status !== "completed" && status !== "no_show" && status !== "attended_feedback_pending")
   ) invalid(scope)
 
   const observationRevision = revision(row.revision, scope)
@@ -939,7 +942,9 @@ export function normalizeRegistrationObservationManagerDetail(
   const latestDecisionObservation = row.latestDecisionObservation === null
     ? null
     : (() => {
+        const hasNote = Object.prototype.hasOwnProperty.call(objectValue(row.latestDecisionObservation, "manager_detail"), "decisionNote")
         const decision = exactObject(row.latestDecisionObservation, [
+          ...(hasNote ? ["decisionNote"] : []),
           "observationId",
           "decisionKind",
           "observationRevision",
@@ -947,6 +952,7 @@ export function normalizeRegistrationObservationManagerDetail(
         ], "manager_detail")
         return {
           observationId: uuid(decision.observationId, "manager_detail"),
+          ...(hasNote ? { decisionNote: nullableNonblank(decision.decisionNote, "manager_detail") } : {}),
           decisionKind: enumValue(decision.decisionKind, DECISION_KINDS, "manager_detail"),
           observationRevision: revision(decision.observationRevision, "manager_detail"),
           feedbackRevision: revision(decision.feedbackRevision, "manager_detail"),

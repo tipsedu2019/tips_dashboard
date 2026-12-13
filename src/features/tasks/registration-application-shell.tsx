@@ -18,6 +18,7 @@ export type RegistrationApplicationShellProps = {
   subjectNavigation?: ReactNode
   progress?: ReactNode
   progressLabels?: Partial<Record<RegistrationApplicationUiSectionKey, string>>
+  currentStep?: RegistrationApplicationUiSectionKey
   sectionStates: Record<
     RegistrationApplicationSectionKey,
     RegistrationApplicationSectionState
@@ -26,9 +27,14 @@ export type RegistrationApplicationShellProps = {
   sectionNotices?: Partial<Record<RegistrationApplicationSectionKey | RegistrationApplicationUiSectionKey, ReactNode>>
   inquiry: ReactNode
   levelTest?: ReactNode
+  levelTestResult?: ReactNode
   consultation?: ReactNode
+  consultationResult?: ReactNode
+  visitBooking?: ReactNode
   waiting?: ReactNode
+  waitingCurrent?: ReactNode
   observation?: ReactNode
+  observationResult?: ReactNode
   registration?: ReactNode
   waitingState?: RegistrationApplicationSectionState
   registrationState?: RegistrationApplicationSectionState
@@ -38,23 +44,40 @@ export type RegistrationApplicationShellProps = {
 const SECTION_CONTENT_KEY = {
   inquiry: "inquiry",
   level_test: "levelTest",
+  level_test_result: "levelTestResult",
   consultation: "consultation",
+  consultation_result: "consultationResult",
+  visit_booking: "visitBooking",
   waiting: "waiting",
+  waiting_current: "waitingCurrent",
   observation: "observation",
+  observation_result: "observationResult",
   registration: "registration",
   admission: "admission",
 } as const
 
-const SECTION_ORDER = [
-  "inquiry", "levelTest", "consultation", "waiting", "observation", "registration", "admission",
+const APPLICATION_UI_SECTION_ORDER = [
+  "inquiry", "level_test", "level_test_result", "consultation", "visit_booking", "consultation_result",
+  "waiting", "waiting_current", "observation", "observation_result", "registration", "admission",
 ] as const
-const APPLICATION_UI_SECTION_ORDER = SECTION_ORDER.map((section) => (
-  section === "levelTest" ? "level_test" : section
-)) as readonly (keyof typeof SECTION_CONTENT_KEY)[]
 const CREATE_UI_SECTION_ORDER = ["inquiry"] as const
 export type RegistrationApplicationUiSectionKey = typeof APPLICATION_UI_SECTION_ORDER[number]
 
-const SECTION_TITLES = Object.fromEntries(getRegistrationApplicationProgress("inquiry").map(({ key, label }) => [key, label]))
+const SECTION_TITLES: Record<RegistrationApplicationUiSectionKey, string> = {
+  ...Object.fromEntries(getRegistrationApplicationProgress("inquiry").map(({ key, label }) => [key, label])) as Record<RegistrationApplicationUiSectionKey, string>,
+  level_test: "레벨테스트 신청", level_test_result: "레벨테스트 완료",
+  visit_booking: "방문상담 예약",
+  consultation: "상담 신청", consultation_result: "상담 완료",
+  observation: "청강 신청", observation_result: "청강 완료",
+  waiting: "개강예정반 대기", waiting_current: "현재수강반 대기",
+}
+
+const LEGACY_SECTION = {
+  inquiry: "inquiry", level_test: "level_test", level_test_result: "level_test",
+  consultation: "consultation", visit_booking: "consultation", consultation_result: "consultation", waiting: "placement", waiting_current: "placement",
+  observation: "observation", observation_result: "observation", registration: "placement",
+  admission: "admission",
+} as const
 
 function RegistrationApplicationSection({
   mode,
@@ -76,7 +99,7 @@ function RegistrationApplicationSection({
   const lockReasonId = `registration-application-${section}-lock-reason`
   const contentDisabled = isRegistrationApplicationSectionContentDisabled({
     mode,
-    section: section === "waiting" || section === "registration" ? "placement" : section,
+    section: LEGACY_SECTION[section],
     editable: state.editable,
   })
   const stateLabel = contentDisabled
@@ -94,25 +117,26 @@ function RegistrationApplicationSection({
       data-registration-application-section={section}
       data-registration-state={contentDisabled ? "locked" : state.current ? "current" : "ready"}
       aria-label={stateLabel}
-      className="scroll-mt-[var(--registration-section-scroll-margin,13rem)] py-2.5 lg:grid lg:grid-cols-[7rem_minmax(0,1fr)] lg:gap-5 lg:py-3"
+      className="scroll-mt-[var(--registration-section-scroll-margin,13rem)] py-2 lg:grid lg:grid-cols-[8.5rem_minmax(0,1fr)] lg:gap-4 lg:py-2.5"
     >
-      <header className="mb-2 lg:mb-0 lg:pt-3.5">
+      <header className="mb-2 flex flex-wrap items-start gap-1.5 lg:mb-0 lg:pt-4">
         <h3
           data-registration-section-heading
           tabIndex={-1}
-          className={`inline-flex items-center rounded-sm text-xs font-semibold tracking-tight outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 ${
+          className={`inline-flex items-center rounded-sm text-sm font-semibold leading-tight tracking-tight outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 ${
             contentDisabled ? "text-muted-foreground" : state.current ? "text-primary" : "text-muted-foreground"
           }`}
         >
           {title}
         </h3>
+        {state.current ? <span className="shrink-0 rounded-sm bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">현재</span> : null}
       </header>
       <div
-        className={`grid min-w-0 gap-3.5 rounded-[var(--radius-surface)] border p-4 transition-colors sm:p-5 ${
+        className={`grid min-w-0 gap-3.5 rounded-[var(--radius-surface)] border p-3.5 transition-colors sm:p-4 ${
           contentDisabled
             ? "border-border/60 bg-muted/20 opacity-70"
             : state.current
-              ? "border-primary/35 bg-primary/5"
+              ? "border-primary/45 bg-card ring-1 ring-primary/10"
               : "border-border/75 bg-card/60"
         }`}
       >
@@ -163,7 +187,7 @@ export function RegistrationApplicationShell(props: RegistrationApplicationShell
   }, [shellRef])
   const sections = props.mode === "create"
     ? CREATE_UI_SECTION_ORDER
-    : APPLICATION_UI_SECTION_ORDER.filter((section) => section !== "observation" || props.observation !== undefined)
+    : APPLICATION_UI_SECTION_ORDER.filter((section) => props[SECTION_CONTENT_KEY[section]] !== undefined)
 
   return (
     <div ref={shellRef} data-registration-application-mode={props.mode} className="group/registration-shell min-w-0 [&_select:disabled]:border-muted-foreground/20 [&_select:disabled]:bg-muted [&_select:disabled]:text-muted-foreground [&_select:disabled]:opacity-100">
@@ -182,18 +206,18 @@ export function RegistrationApplicationShell(props: RegistrationApplicationShell
       <div className="pb-4">
         {sections.map((section) => {
           const contentKey = SECTION_CONTENT_KEY[section]
-          const sectionState = section === "waiting"
+          const sectionState = section === "waiting" || section === "waiting_current"
             ? props.waitingState || props.sectionStates.placement
             : section === "registration"
               ? props.registrationState || props.sectionStates.placement
-              : props.sectionStates[section]
+              : props.sectionStates[LEGACY_SECTION[section]]
           return (
             <RegistrationApplicationSection
               key={section}
               mode={props.mode}
               section={section}
               title={props.progressLabels?.[section] || SECTION_TITLES[section]}
-              state={sectionState}
+              state={props.progressLabels ? { ...sectionState, current: props.currentStep === section } : sectionState}
               actions={props.sectionActions?.[section]}
               notice={props.sectionNotices?.[section]}
             >

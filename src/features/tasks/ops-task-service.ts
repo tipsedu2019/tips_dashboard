@@ -32,6 +32,7 @@ import {
   type OpsRegistrationObservationTrackSummary,
   type OpsRegistrationTrackSummary,
   type OpsRegistrationTrackStatus,
+  type RegistrationLevelTestRead,
   type RegistrationObservationTrackSummaryLoadResult,
   type OpsRegistrationWorkspaceOptionData,
   type RegistrationRuntimeState,
@@ -43,6 +44,7 @@ import {
 } from "./registration-runtime-probe"
 import { loadRegistrationSubjectTrackFixtureClassDetails } from "./registration-track-fixture-runtime"
 import { startOpsTaskPageSupplementLoad } from "./ops-task-page-supplement"
+import { isTerminalOpsTaskPage, usesOpsTaskNoTerminalCounts } from "./ops-terminal-views"
 import { createOpsTaskPageStatsCache, getOpsTaskPageStatsScope, WORD_RETEST_SORT_COLUMNS } from "./ops-task-page-stats-cache"
 
 export type OpsTaskType =
@@ -391,11 +393,11 @@ export type KeysetCursor = {
 export type OpsTaskFacetOption = {
   value: string
   label: string
-  count: number
+  count: number | null
 }
 
 export type OpsTaskPageStats = {
-  total: number
+  total: number | null
   byStatus: Record<string, number>
   byView: Record<string, number>
   metrics: Record<string, number>
@@ -1756,11 +1758,11 @@ export async function loadOpsTaskWorkspaceOptionData(
   }
 }
 
-function mapOpsTaskPageStatsResult(statsResult: { data?: unknown; error?: unknown } | null): OpsTaskPageStats | undefined {
+function mapOpsTaskPageStatsResult(statsResult: { data?: unknown; error?: unknown } | null, uncounted: boolean): OpsTaskPageStats | undefined {
   const statsData = statsResult && !statsResult.error
     ? (Array.isArray(statsResult.data) ? statsResult.data[0] : statsResult.data) as Row | null
     : null
-  if (!statsData) return undefined
+  if (!statsData || (uncounted && statsData.total !== null)) return undefined
 
   const numberRecord = (value: unknown): Record<string, number> => {
     if (!value || typeof value !== "object" || Array.isArray(value)) return {}
@@ -1773,14 +1775,14 @@ function mapOpsTaskPageStatsResult(statsResult: { data?: unknown; error?: unknow
       Array.isArray(options)
         ? options.slice(0, 100).map((option) => {
             const row = option && typeof option === "object" ? option as Row : {}
-            return { value: text(row.value), label: text(row.label), count: Number(row.count || 0) }
+            return { value: text(row.value), label: text(row.label), count: row.count === null ? null : Number(row.count || 0) }
           }).filter((option) => option.value)
         : [],
     ]))
   }
 
   return {
-    total: Number(statsData.total || 0),
+    total: uncounted ? null : Number(statsData.total || 0),
     byStatus: numberRecord(statsData.byStatus || statsData.by_status),
     byView: numberRecord(statsData.byView || statsData.by_view),
     metrics: numberRecord(statsData.metrics),
@@ -1792,32 +1794,45 @@ async function loadOpsTaskPageStats(
   filters: OpsTaskPageFilters,
   viewerId: string,
   signal?: AbortSignal,
+  freshRegistrationPage = false,
 ): Promise<OpsTaskPageStats | undefined> {
   const client = supabase
   if (!client) return undefined
   const key = `${viewerId}:${getOpsTaskPageStatsScope(filters)}`
-  return opsTaskPageStatsCache.load(key, async () => {
-    const statsResult = await client
-      .rpc("get_ops_task_list_stats_v1", {
-        p_type: filters.taskType,
-        p_filters: filters,
-      })
-      .abortSignal(signal
-        ? AbortSignal.any([signal, AbortSignal.timeout(8_000)])
-        : AbortSignal.timeout(8_000))
-      .retry(false)
-    return mapOpsTaskPageStatsResult(statsResult)
-  }, signal)
+  const read = async () => {
+    const deadline = signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(8_000)])
+      : AbortSignal.timeout(8_000)
+    const statsResult = usesOpsTaskNoTerminalCounts(filters.taskType)
+      ? await client.rpc("get_ops_task_list_stats_v2", {p_type: filters.taskType, p_filters: filters})
+        .abortSignal(deadline).retry(false)
+      : await client.rpc("get_ops_task_list_stats_v1", {p_type: filters.taskType, p_filters: filters})
+        .abortSignal(deadline).retry(false)
+    if (freshRegistrationPage && filters.taskType === "registration"
+      && (filters.view === "consultation_requested" || filters.view === "consultation_completed")) {
+      // Validate before the generic numeric mapper can coerce null to zero.
+      const value = Array.isArray(statsResult.data) ? statsResult.data[0] : statsResult.data
+      const mine = value?.metrics?.consultationMine
+      const all = value?.metrics?.consultationAll
+      if (![value?.total, mine, all].every((n) => Number.isSafeInteger(n) && n >= 0) || mine > all) return undefined
+    }
+    return mapOpsTaskPageStatsResult(statsResult, isTerminalOpsTaskPage(filters))
+  }
+  // A numbered registration page is always fresh. A settled 60s supplement
+  // can precede another operator's save, even for the very same filters.
+  if (freshRegistrationPage && filters.taskType === "registration") return read()
+  return opsTaskPageStatsCache.load(key, read, signal)
 }
 
 export function startOpsTaskPageStatsSupplementLoad(options: {
   filters: OpsTaskPageFilters
   viewerId: string
   signal?: AbortSignal
+  freshRegistrationPage?: boolean
   onError?: () => void
 }) {
   return Promise.resolve()
-    .then(() => loadOpsTaskPageStats(options.filters, options.viewerId, options.signal))
+    .then(() => loadOpsTaskPageStats(options.filters, options.viewerId, options.signal, options.freshRegistrationPage))
     .catch(() => undefined)
     .then((stats) => {
       // A caller cancellation is obsolete work; an RPC/timeout failure is not
@@ -1831,9 +1846,10 @@ export function startOpsRegistrationTaskPageSupplementLoad(options: {
   filters: Extract<OpsTaskPageFilters, { taskType: "registration" }>
   viewerId: string
   signal?: AbortSignal
+  freshRegistrationPage?: boolean
 }) {
   return startOpsTaskPageSupplementLoad({
-    loadStats: () => loadOpsTaskPageStats(options.filters, options.viewerId, options.signal),
+    loadStats: () => loadOpsTaskPageStats(options.filters, options.viewerId, options.signal, options.freshRegistrationPage),
     loadRegistrationRuntime: () => probeRegistrationSubjectTrackRuntime(),
   })
 }
@@ -2171,7 +2187,7 @@ export async function loadOpsTaskById(taskId: string): Promise<OpsTask | null> {
 export function loadOpsRegistrationCaseDetail(
   taskId: string,
   viewerId: string,
-  options: { force?: boolean } = {},
+  options: { force?: boolean; levelTestRead?: RegistrationLevelTestRead } = {},
 ): Promise<OpsRegistrationObservationCaseDetail> {
   const safeTaskId = text(taskId)
   const safeViewerId = text(viewerId)
@@ -2179,6 +2195,7 @@ export function loadOpsRegistrationCaseDetail(
   if (!safeViewerId) throw new Error("인증된 사용자 정보를 확인할 수 없습니다.")
   return loadRegistrationCaseDetail(safeTaskId, safeViewerId, {
     force: options.force,
+    levelTestRead: options.levelTestRead,
     observationAware: true,
   })
 }

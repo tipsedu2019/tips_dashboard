@@ -1114,7 +1114,7 @@ function MakeupRequestDataCell({
 type MakeupRequestSelectFilterOption = {
   value: string
   label: string
-  count: number
+  count: number | null
 }
 
 function MakeupRequestFilterSelect({
@@ -1273,9 +1273,9 @@ function MakeupRequestDataTable({
     : showHistoryPeriod && makeupPeriodFilter === "week"
       ? "이번주에 표시할 신청서가 없습니다. 이전 신청은 전체 기간에서 확인할 수 있어요."
       : "표시할 신청서가 없습니다."
-  const readFeedback = readError ? <DataTableReadFeedback label="조회 실패" message={readErrorMessage}
+  const readFeedback = readError ? <DataTableReadFeedback compact label="조회 실패" message={readErrorMessage}
     retryLabel="휴보강 목록 다시 불러오기" onRetry={onRetry} returnFocusRef={searchRef} /> : loading ? (
-      <span role="status" className="min-w-0 text-xs text-muted-foreground" title={acceptedCriteriaLabel}>
+      <span role="status" className="min-w-0 whitespace-nowrap text-xs text-muted-foreground" title={acceptedCriteriaLabel}>
         조회 중<span className="sr-only">{acceptedCriteriaLabel ? ` 이전 조회 결과: ${acceptedCriteriaLabel}` : ""}</span>
       </span>
     ) : null
@@ -1315,7 +1315,7 @@ function MakeupRequestDataTable({
             <DataTableSearchField ref={searchRef} value={filterValue} onValueChange={setFilterValue} label="휴보강 검색" placeholder={`${filterColumn.label} 검색`} />
           </div>}
           actions={<>{readFeedback}{columnSettingsControl}{createAction}</>}
-          filters={<DataTableFilterPanel stableHeight label="휴보강 검색 조건" onReset={resetFilters} canReset={canResetFilters} activeFilters={[
+          filters={<><DataTableFilterPanel stableHeight label="휴보강 검색 조건" onReset={resetFilters} canReset={canResetFilters} activeFilters={[
             ...(filterValue ? [{ label: "검색", value: filterValue }] : []),
             ...(filterColumnKey !== "className" ? [{ label: "검색 범위", value: filterColumn.label }] : []),
             ...(selectedSubjectFilter !== "all" ? [{label: "과목", value: selectedSubjectFilter}] : []),
@@ -1350,7 +1350,12 @@ function MakeupRequestDataTable({
               <DatePickerControl value={makeupPeriodEndDate} onChange={(dateTo) => onFiltersChange({ period: "custom", dateTo })} placeholder="종료일" ariaLabel="휴보강 기간 종료일" />
             </div>
           ) : null}
-          </DataTableFilterPanel>}
+          </DataTableFilterPanel>
+          {readError ? (
+            <p data-slot="makeup-read-error" aria-hidden="true" className="mt-2 text-sm text-destructive [overflow-wrap:anywhere]">
+              조회 실패 · {readErrorMessage}
+            </p>
+          ) : null}</>}
         />
         <div className="hidden md:block">
           <div className="w-full overflow-x-auto" role="table" aria-label="휴보강 신청 데이터테이블">
@@ -2170,7 +2175,7 @@ function MakeupRequestWorkspaceContent({ actorScope }: { actorScope: string }) {
     MAKEUP_REQUEST_VIEW_TABS.find(tab => tab.id === acceptedFilters.view)?.label,
     acceptedFilters.search ? `${MAKEUP_REQUEST_TABLE_COLUMNS.find(column => column.columnKey === acceptedFilters.filterColumn)?.label || "검색"} “${acceptedFilters.search}”` : "검색어 없음",
     acceptedFilters.subject !== "all" ? acceptedFilters.subject : null,
-    acceptedFilters.teacher !== "all" ? acceptedFilters.teacher : null,
+    acceptedFilters.teacher !== "all" ? pageState.teacherOptions?.find(option => option.value === acceptedFilters.teacher)?.label || "선생님 선택됨" : null,
     acceptedFilters.view === "closed" ? acceptedFilters.period === "all" ? "전체 기간" : `${acceptedFilters.dateFrom || "시작일 전체"} ~ ${acceptedFilters.dateTo || "종료일 전체"}` : null,
     `${pageState.page}페이지`,
   ].filter(Boolean).join(" · ")
@@ -2464,7 +2469,7 @@ function MakeupRequestWorkspaceContent({ actorScope }: { actorScope: string }) {
   )
 
   const filteredRequests = pageState.rows
-  const viewCounts = pageState.viewCounts || { mine: 0, approvalPending: 0, makeupPending: 0, refundPending: 0, closed: 0 }
+  const viewCounts = pageState.viewCounts || { mine: 0, approvalPending: 0, makeupPending: 0, refundPending: 0 }
 
   const patchInput = useCallback((patch: Partial<MakeupRequestInput>) => {
     setInput((current) => ({ ...current, ...patch }))
@@ -2857,7 +2862,7 @@ function MakeupRequestWorkspaceContent({ actorScope }: { actorScope: string }) {
         <div className="flex min-w-0 flex-col gap-2 lg:flex-row lg:items-start lg:justify-between">
           <WorkspaceTabsList aria-label="휴보강 흐름" className="lg:w-auto">
             {MAKEUP_REQUEST_VIEW_TABS.map((tab) => {
-              const count = viewCounts[tab.id]
+              const count = tab.id === "closed" ? 0 : viewCounts[tab.id]
               return (
                 <WorkspaceTabsTrigger key={tab.id} value={tab.id} aria-label={count > 0 ? `${tab.label} ${count}건` : tab.label}>
                   <span>{tab.label}</span>
@@ -2931,8 +2936,8 @@ function MakeupRequestWorkspaceContent({ actorScope }: { actorScope: string }) {
           key={`makeup:${navigation.filters.view}`}
           requests={filteredRequests}
           readError={Boolean(pageState.error)}
-          readErrorMessage={pageState.error ? `${getMakeupActionErrorMessage(pageState.error, "목록을 불러오지 못했습니다.")}${pageState.totalCount !== null ? ` 이전 조회 결과: ${acceptedCriteriaLabel}` : ""}` : ""}
-          acceptedCriteriaLabel={pageState.totalCount !== null ? acceptedCriteriaLabel : ""}
+          readErrorMessage={pageState.error ? `${getMakeupActionErrorMessage(pageState.error, "목록을 불러오지 못했습니다.")}${pageState.scope !== null ? ` 이전 조회 결과: ${acceptedCriteriaLabel}` : ""}` : ""}
+          acceptedCriteriaLabel={pageState.scope !== null ? acceptedCriteriaLabel : ""}
           onRetry={() => controllerRef.current?.retry()}
           createAction={<><TeacherRequestActions Fields={TeacherMakeupRequestFields} domain="makeup" onChanged={() => { void refresh() }} />{canProcessRequest ? <Button ref={requestCreateButton} type="button" size="sm" onClick={openRequestDialog}>
             <Plus className="size-4" aria-hidden="true" />
@@ -2966,7 +2971,10 @@ function MakeupRequestWorkspaceContent({ actorScope }: { actorScope: string }) {
           }}
           onOpenDetail={(request) => { setSelectedDetailRequest(null); setDetailId(request.id) }}
         />
-        <DataTablePagination page={pageState.page} pageSize={pageState.totalCount === null ? pageSize.pageSize : pageState.pageSize} totalCount={pageState.totalCount} loading={loading}
+        <DataTablePagination page={pageState.page} pageSize={pageState.scope === null ? pageSize.pageSize : pageState.pageSize}
+          totalCount={view === "closed" ? null : pageState.totalCount}
+          hasNextPage={view === "closed" ? pageState.hasNextPage ?? null : undefined}
+          loading={loading}
           onPageSizeChange={(preference) => { paginateMakeup(1); pageSize.setPreference(preference) }}
           onPageChange={paginateMakeup} ariaLabel="휴보강 페이지 탐색" />
       </div>

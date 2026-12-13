@@ -27,6 +27,7 @@ export type RegistrationSelectProps = {
   options: RegistrationSelectOption[]
   disabled?: boolean
   required?: boolean
+  onCloseAutoFocus?: ComponentProps<typeof SelectContent>["onCloseAutoFocus"]
   onValueChange: (value: string) => void
 } & Omit<ComponentProps<typeof SelectTrigger>, "children" | "disabled">
 
@@ -37,6 +38,7 @@ export function RegistrationSelect({
   options,
   disabled,
   required,
+  onCloseAutoFocus,
   onValueChange,
   className,
   ...triggerProps
@@ -58,7 +60,7 @@ export function RegistrationSelect({
           {selectedLabel ?? (value === "" && !hasEmptyOption ? placeholder : undefined)}
         </SelectValue>
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent onCloseAutoFocus={onCloseAutoFocus}>
         {options.map((option) => {
           const optionValue = option.value === "" ? EMPTY_VALUE_SENTINEL : option.value
           return (

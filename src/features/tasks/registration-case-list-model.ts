@@ -70,7 +70,7 @@ export type RegistrationCaseListFilterOptions = {
 }
 
 const REGISTRATION_TRACK_VIEW_KEYS: RegistrationWorkflowViewKey[] = [
-  ...REGISTRATION_WORKFLOW_VIEWS.map(([key]) => key), "waiting", "completed",
+  ...REGISTRATION_WORKFLOW_VIEWS.map(([key]) => key), "level_test", "observation", "waiting", "completed",
 ]
 
 const DELETABLE_WORKFLOW_STATUSES = new Set<string>(["inquiry"])
@@ -148,14 +148,14 @@ export function getRegistrationObservationListSummary(
   >,
 ): { label: string; scheduledAt: string | null; place: string | null } {
   if (track.workflowStatus === "observation_booking_pending") {
-    return { label: "청강 · 예약 필요", scheduledAt: null, place: null }
+    return { label: "청강 미예약", scheduledAt: null, place: null }
   }
   const label = track.workflowStatus === "observation_completed"
     || track.observationCurrentStatus === "completed"
     ? "청강 완료"
     : track.workflowStatus === "observation_feedback_pending"
       || track.observationCurrentStatus === "attended_feedback_pending"
-      ? "원장 확인 대기"
+      ? "청강 결과 입력 필요"
       : track.observationCurrentStatus === "scheduled"
         ? "청강 예약"
         : "예약 필요"
@@ -197,7 +197,7 @@ export function getRegistrationCaseMatchedTracks(
   viewKey: RegistrationWorkflowViewKey,
 ): RegistrationCaseListTrackItem[] {
   const view = normalizeRegistrationWorkflowViewKey(viewKey)
-  return item.tracks.filter((track) => view === "waiting" || view === "completed"
+  return item.tracks.filter((track) => view === "level_test" || view === "observation" || view === "waiting" || view === "completed"
     ? getRegistrationListLayoutView(track.viewKey) === view
     : track.viewKey === view)
 }

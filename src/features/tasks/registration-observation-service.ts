@@ -18,6 +18,7 @@ import {
   type RegistrationObservationTrackWorkflowStatus,
 } from "./registration-observation-model.ts"
 import {
+  hasRegistrationSubjectTrackFixtureContext,
   loadRegistrationSubjectTrackFixtureObservationClient,
 } from "./registration-track-fixture-runtime.ts"
 import {
@@ -201,6 +202,7 @@ const SCHEMA_READINESS_RPC = "registration_observation_schema_readiness_v1"
 const WORKFLOW_STATUSES: readonly RegistrationObservationTrackWorkflowStatus[] = [
   "inquiry",
   "level_test_requested",
+  "level_test_completed",
   "consultation_requested",
   "consultation_completed",
   "waiting_current_class",
@@ -322,7 +324,11 @@ function dateValue(input: unknown, scope: string) {
 }
 
 function activeClient(client: RegistrationObservationClient) {
-  return loadRegistrationSubjectTrackFixtureObservationClient() || client
+  const fixture = loadRegistrationSubjectTrackFixtureObservationClient()
+  if (!fixture && hasRegistrationSubjectTrackFixtureContext()) {
+    throw new Error("registration_subject_track_fixture_runtime_not_ready")
+  }
+  return fixture || client
 }
 
 function clientId(client: RegistrationObservationClient) {
@@ -1261,4 +1267,45 @@ export async function withdrawRegistrationObservation(
     p_reason: reason,
     p_request_key: requestKey,
   }, { operation: "withdraw", requestKey, trackId })
+}
+
+// This path records the manager's decision. Retired teacher feedback writes stay disabled.
+export async function completeRegistrationObservation(
+  client: RegistrationObservationClient,
+  input: DecideRegistrationObservationInput & {
+    trackId: string
+    expectedAppointmentNotificationRevision: number
+    confirmAttendance: boolean
+    note: string
+  },
+) {
+  const trackId = uuid(input.trackId, "decision")
+  const observationId = uuid(input.observationId, "decision")
+  const requestKey = nonblank(input.requestKey, "decision")
+  const kind = enumValue(input.decisionKind, [
+    "enrollment", "waiting_current_class", "waiting_new_class", "not_registered", "re_observation",
+  ] as const, "decision")
+  if ((kind === "waiting_current_class") !== (input.waitingClassId !== null)
+    || typeof input.confirmAttendance !== "boolean") inputInvalid("decision")
+  const result = await mutationRpc(client, "complete_registration_observation_v1", {
+    p_track_id: trackId,
+    p_observation_id: observationId,
+    p_decision_kind: kind,
+    p_decision_note: nonblank(input.note, "decision").trim(),
+    p_waiting_class_id: input.waitingClassId === null ? null : uuid(input.waitingClassId, "decision"),
+    p_confirm_attendance: input.confirmAttendance,
+    p_expected_observation_revision: positiveRevision(input.expectedObservationRevision, "decision"),
+    p_expected_feedback_revision: nonnegativeRevision(input.expectedFeedbackRevision, "decision"),
+    p_expected_track_workflow_revision: positiveRevision(input.expectedTrackWorkflowRevision, "decision"),
+    p_expected_appointment_notification_revision: positiveRevision(input.expectedAppointmentNotificationRevision, "decision"),
+    p_request_key: requestKey,
+  }, { operation: "decide", requestKey, observationId, trackId })
+  if (result.workflowStatus !== "observation_completed"
+    || result.workflowRevision !== input.expectedTrackWorkflowRevision + 1
+    || result.observation?.trackId !== trackId || result.observation.decisionKind !== kind
+    || result.observation.attendance !== "attended" || result.appointment?.status !== "completed"
+    || result.appointment.appointmentId !== result.observation.appointmentId) {
+    throw new Error("registration_observation_mutation_result_invalid")
+  }
+  return result
 }

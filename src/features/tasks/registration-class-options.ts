@@ -7,7 +7,7 @@ const collator = new Intl.Collator("ko", { numeric: true, sensitivity: "base" })
 
 export function registrationClassStatusLabel(value?: string) {
   const status = value?.trim().toLowerCase().replace(/\s+/g, "") || ""
-  if (["수강", "개강", "active"].includes(status)) return "개강"
+  if (["수강", "수업진행중", "개강", "active"].includes(status)) return "개강"
   if (["개강준비", "planned", "preparing"].includes(status)) return "개강 준비"
   if (["종강", "ended", "closed"].includes(status)) return "종강"
   return "상태 확인"

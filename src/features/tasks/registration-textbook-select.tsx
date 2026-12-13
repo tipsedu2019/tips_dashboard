@@ -13,6 +13,7 @@ export function RegistrationTextbookSelect({
   values,
   options,
   disabled,
+  emptyLabel = "선택 안 함 · 이미 보유",
   onValuesChange,
 }: {
   id: string
@@ -20,6 +21,7 @@ export function RegistrationTextbookSelect({
   values: readonly string[]
   options: readonly { id: string; label: string }[]
   disabled?: boolean
+  emptyLabel?: string
   onValuesChange: (values: string[]) => void
 }) {
   const selectedLabel = values.map((value) => (
@@ -35,10 +37,10 @@ export function RegistrationTextbookSelect({
           variant="outline"
           className="w-full min-w-0 justify-between px-3 font-normal"
           aria-label={label}
-          title={selectedLabel || "선택 안 함 · 이미 보유"}
+          title={selectedLabel || emptyLabel}
           disabled={disabled}
         >
-          <span className="min-w-0 truncate">{selectedLabel || "선택 안 함 · 이미 보유"}</span>
+          <span className="min-w-0 truncate">{selectedLabel || emptyLabel}</span>
           <ChevronDown className="size-4 shrink-0 opacity-50" aria-hidden="true" />
         </Button>
       </PopoverTrigger>

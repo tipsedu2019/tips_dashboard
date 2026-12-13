@@ -169,8 +169,10 @@ import {
   type OpsTaskWorkspaceOptionData,
   type RegistrationSchoolCatalogStatus,
 } from "./ops-task-service"
+import { probeRegistrationSubjectTrackRuntime } from "./registration-runtime-probe"
 import { mergeOpsTaskPageSupplement } from "./ops-task-page-supplement"
 import { getOpsTaskPageStatsScope } from "./ops-task-page-stats-cache"
+import { isTerminalOpsTaskPage, isTerminalRegistrationView } from "./ops-terminal-views"
 import { RegistrationTabCountSlot } from "./registration-tab-count-slot"
 import type { ClassScheduleCalendarDay } from "./class-schedule-calendar-surface"
 const ClassScheduleCalendarSurface = dynamic(
@@ -238,7 +240,6 @@ import {
   canDeleteRegistrationCase,
   filterRegistrationCaseListItems,
   getRegistrationCaseTabCounts,
-  type RegistrationCaseListViewItem,
 } from "./registration-case-list-model"
 const RegistrationAppointmentCalendar = dynamic(() => import("./registration-appointment-calendar").then((module) => module.RegistrationAppointmentCalendar), {
   loading: RegistrationCalendarLoading,
@@ -267,6 +268,7 @@ import {
   preloadRegistrationApplication,
   RegistrationApplication,
 } from "./registration-application-lazy"
+import { formatRegistrationMessageTimestamp } from "./registration-customer-message-labels"
 import { createRegistrationCustomerMessageClient } from "./registration-customer-message-service"
 import type { RegistrationCustomerMessageClient } from "./registration-customer-message-contract"
 import {
@@ -274,12 +276,12 @@ import {
   createRegistrationMutationRequestKey,
   loadRegistrationCompletedClassOptions,
   probeRegistrationObservationRuntime,
-  setRegistrationWorkflowStatus,
   toObservationAwareCaseDetail,
   updateRegistrationCaseCommon,
   type OpsRegistrationCaseDetail,
   type OpsRegistrationObservationCaseDetail,
-  type OpsRegistrationWorkflowStatus,
+  type RegistrationLevelTestRead,
+  type RegistrationReadOnlyLevelTest,
   type RegistrationSubject,
 } from "./registration-track-service"
 import type {
@@ -290,7 +292,7 @@ import {
   loadRegistrationObservationManagerAttempt,
   type RegistrationObservationClient,
 } from "./registration-observation-service"
-import { getRegistrationListLayoutView, isRegistrationObservationWorkflowStatus, REGISTRATION_WORKFLOW_VIEWS, type RegistrationWorkflowViewKey } from "./registration-workflow-status.js"
+import { getRegistrationListLayoutView, REGISTRATION_WORKFLOW_VIEWS, type RegistrationWorkflowViewKey } from "./registration-workflow-status.js"
 const RegistrationApplicationCreate = dynamic(() => import("./registration-application-create").then((module) => module.RegistrationApplicationCreate), {
   loading: () => <div role="status" className="p-4 text-sm text-muted-foreground">불러오는 중…</div>,
 })
@@ -305,7 +307,6 @@ import {
   type RegistrationInitialWorkflowDraft,
 } from "./registration-intake-workflow"
 import {
-  dispatchRegistrationSubjectNotificationSources,
   isRegistrationSubmissionOwnershipCurrent,
 } from "./registration-consultation-notification.js"
 import {
@@ -326,6 +327,8 @@ const FACT_ONLY_REGISTRATION_PERSISTENCE: RegistrationInitialPersistenceProbeRes
   subjectRuntime: { mode: "ready", version: 1 },
   intakeRuntime: { available: false, version: 0 },
 }
+type FailedLevelTestRead = Omit<RegistrationLevelTestRead, "onMessageDenied"> & RegistrationReadOnlyLevelTest
+
 type RegistrationApplicationHostState =
   | { kind: "closed" }
   | { kind: "create" }
@@ -347,6 +350,8 @@ type RegistrationApplicationHostState =
       focusTrackId: string | null
       appointmentId: string | null
       message: string
+      fromCompletedList?: boolean
+      levelTest?: FailedLevelTestRead
     }
 type RegistrationCommittedReceipt = {
   taskId: string
@@ -3013,7 +3018,7 @@ function sortCompletedTodoTasks(tasks: OpsTask[]) {
 type TodoFilterOption = {
   value: string
   label: string
-  count: number
+  count: number | null
 }
 
 type TodoFilterOptions = {
@@ -5892,7 +5897,7 @@ function buildWithdrawalSelectFilterOptions(
     if (!option.value || !option.label || option.label === "-") return
     const current = optionsByValue.get(option.value)
     if (current) {
-      current.count += 1
+      current.count = (current.count ?? 0) + 1
       return
     }
     optionsByValue.set(option.value, { ...option, count: 1 })
@@ -8453,15 +8458,16 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   // versa). Keep normal stale-while-refresh behavior within a single queue.
   const staleOperationQueue = acceptedOperationView !== null && (acceptedOperationView === "closed") !== (withdrawalView === "closed")
   const loading = (numberedServerPage
-    ? (numberedPage.totalCount === null || staleOperationQueue) && numberedPage.loading
+    ? (numberedPage.scope === null || staleOperationQueue) && numberedPage.loading
     : workspaceLoading) || registrationFixtureTransitioning
   const data = useMemo(() => {
     if (!numberedServerPage) return workspaceData
-    if (numberedPage.totalCount === null && !workspaceData) return null
+    if (numberedPage.scope === null && !workspaceData) return null
     const next = { ...(workspaceData || emptyOpsTaskWorkspaceData), tasks: numberedPage.rows }
+    if (numberedPage.pairsRegistrationStats) next.stats = numberedPage.registrationStats ?? undefined
     const options = isRegistrationWorkspace ? registrationOptionsDataRef.current : taskOptionsDataRef.current
     return options ? mergeOpsTaskWorkspaceOptionData(next, options) : next
-  }, [isRegistrationWorkspace, numberedPage.rows, numberedPage.totalCount, numberedServerPage, workspaceData])
+  }, [isRegistrationWorkspace, numberedPage.pairsRegistrationStats, numberedPage.registrationStats, numberedPage.rows, numberedPage.scope, numberedServerPage, workspaceData])
 
   const replaceRegistrationFixtureState = useCallback((nextState: RegistrationSubjectTrackFixtureState) => {
     registrationFixtureStateRef.current = nextState
@@ -8525,7 +8531,17 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   ])
 
   const [supplementRevision, setSupplementRevision] = useState(0)
-  const [taskStatsFilterScope, setTaskStatsFilterScope] = useState<string | null>(null)
+  const [supplementScope, setTaskStatsFilterScope] = useState<string | null>(null)
+  // An empty page already has a dedicated conflict state. A positive page
+  // can race a save too. Keep its rows, withhold conflicting counts and
+  // offer the same explicit retry, including the original search focus.
+  const registrationTotalsDisagree = numberedServerPage && numberedPage.pairsRegistrationStats
+    && numberedPage.totalCount !== null && numberedPage.totalCount > 0
+    && numberedPage.registrationStats != null && numberedPage.totalCount !== numberedPage.registrationStats.total
+  const taskStatsFilterScope = numberedServerPage && numberedPage.pairsRegistrationStats
+    ? (numberedPage.registrationStats && !registrationTotalsDisagree && numberedPage.scope
+      ? JSON.stringify((JSON.parse(numberedPage.scope) as { filters: OpsTaskPageFilters }).filters) : null)
+    : supplementScope
   const recoverOperationStats = isTransferWorkspace || isWithdrawalWorkspace
   const [operationStatsRetryRevision, setOperationStatsRetryRevision] = useState(0)
   const [operationStatsState, setOperationStatsState] = useState<{ scope: string; status: "loading" | "ready" | "error" }>({ scope: "", status: "loading" })
@@ -8571,8 +8587,17 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     setTaskStatsFilterScope(retained ? taskStatsRequestScope : null)
     setData((current) => current ? { ...current, stats: retained } : current)
     if (recoverOperationStats) setOperationStatsState({ scope: taskStatsRequestScope, status: "loading" })
+    const cancel = () => { controller.abort(); workspaceLoadGenerationRef.current += 1; operationStatsRetryLockRef.current = false }
+    if (numberedPage.pairsRegistrationStats) {
+      void probeRegistrationSubjectTrackRuntime().then((registrationRuntime) => {
+        if (registrationRuntime && current()) setData((data) => mergeOpsTaskPageSupplement(data || emptyOpsTaskWorkspaceData, { registrationRuntime }))
+      }).catch(() => undefined)
+      return cancel
+    }
     const registration = taskStatsRequestFilters.taskType === "registration"
-      ? startOpsRegistrationTaskPageSupplementLoad({ filters: taskStatsRequestFilters, viewerId: currentUserId, signal: controller.signal })
+      ? startOpsRegistrationTaskPageSupplementLoad({
+        filters: taskStatsRequestFilters, viewerId: currentUserId, signal: controller.signal, freshRegistrationPage: true,
+      })
       : null
     const stats = registration?.stats || startOpsTaskPageStatsSupplementLoad({
       filters: taskStatsRequestFilters, viewerId: currentUserId, signal: controller.signal,
@@ -8597,8 +8622,8 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     void registration?.registrationRuntime.then((registrationRuntime) => {
       if (registrationRuntime && current()) setData((data) => mergeOpsTaskPageSupplement(data || emptyOpsTaskWorkspaceData, { registrationRuntime }))
     })
-    return () => { controller.abort(); workspaceLoadGenerationRef.current += 1; operationStatsRetryLockRef.current = false }
-  }, [commonReadDenied, currentUserId, numberedScopeReady, supplementRevision, taskStatsRequestFilters, taskStatsRequestScope, recoverOperationStats, operationStatsRetryRevision])
+    return cancel
+  }, [commonReadDenied, currentUserId, numberedPage.pairsRegistrationStats, numberedScopeReady, supplementRevision, taskStatsRequestFilters, taskStatsRequestScope, recoverOperationStats, operationStatsRetryRevision])
 
   const refreshFirstTaskPageAfterMutation = useCallback(async () => {
     await reload(true, false)
@@ -9398,7 +9423,9 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
         WITHDRAWAL_VIEW_TABS.find(tab => tab.key === filters.view)?.label,
         filters.search ? `${columns.find(column => column.columnKey === filters.filterColumn)?.label || "검색"} “${filters.search}”` : "검색어 없음",
         filters.subject, filters.teacher,
-        filters.view === "closed" ? filters.period === "all" ? "전체 기간" : `${filters.dateFrom || "시작일 전체"} ~ ${filters.dateTo || "종료일 전체"}` : null,
+        filters.view !== "closed" ? null : filters.period === "custom"
+          ? `${filters.dateFrom} ~ ${filters.dateTo}`
+          : filters.period === "today" ? "오늘" : WITHDRAWAL_PERIOD_FILTERS.find(item => item.key === filters.period)?.label,
         `${numberedPage.page}페이지`,
       ].filter(Boolean).join(" · ")
     }
@@ -9431,18 +9458,17 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       ),
     [consultationOwnerId, numberedPage.scope, numberedServerPage, deferredQuery, displayedRegistrationFilters, registrationCaseItems, registrationScopeUnaccepted, registrationView],
   )
-  const registrationConsultationScopeCounts = useMemo(() => hasAuthoritativeTaskStats ? ({
-    mine: authoritativeTaskStats?.metrics.consultationMine || 0,
-    all: authoritativeTaskStats?.metrics.consultationAll || 0,
-  }) : ({
-    mine: filterRegistrationCaseListItems(
-      registrationCaseItems,
-      registrationView,
-      "",
-      { consultationOwnerId: registrationViewerId },
-    ).length,
-    all: filterRegistrationCaseListItems(registrationCaseItems, registrationView).length,
-  }), [authoritativeTaskStats?.metrics, hasAuthoritativeTaskStats, registrationCaseItems, registrationView, registrationViewerId])
+  const registrationConsultationScopeCounts = useMemo(() => {
+    if (!hasAuthoritativeTaskStats) return {
+      mine: filterRegistrationCaseListItems(registrationCaseItems, registrationView, "", { consultationOwnerId: registrationViewerId }).length,
+      all: filterRegistrationCaseListItems(registrationCaseItems, registrationView).length,
+    }
+    if (numberedPage.loading || numberedPage.error || !authoritativeTaskStats || numberedPage.totalCount !== authoritativeTaskStats.total) return null
+    return {
+      mine: authoritativeTaskStats.metrics.consultationMine,
+      all: authoritativeTaskStats.metrics.consultationAll,
+    }
+  }, [authoritativeTaskStats, hasAuthoritativeTaskStats, numberedPage.error, numberedPage.loading, numberedPage.totalCount, registrationCaseItems, registrationView, registrationViewerId])
   const wordRetestRoleTabs = isAssistant || wordRetestViewerRole === "assistant"
     ? WORD_RETEST_ROLE_TABS.filter((tab) => tab.key === "assistant")
     : WORD_RETEST_ROLE_TABS
@@ -9614,17 +9640,16 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   // a legitimate empty owner/search scope must not inherit another tab's count.
   const registrationListCountMismatch = isRegistrationWorkspace && numberedServerPage && !registrationScopeUnaccepted
     && !numberedPage.loading && !numberedPage.error && numberedPage.scope !== null
-    && displayedRegistrationCaseItems.length === 0
-    && (Number(numberedPage.totalCount) > 0 || (
-      taskStatsFilterScope === JSON.stringify(taskPageFilters)
-      && JSON.stringify((JSON.parse(numberedPage.scope) as { filters: OpsTaskPageFilters }).filters) === taskStatsFilterScope
-      && Number(authoritativeTaskStats?.total) > 0
-    ))
+    && (registrationTotalsDisagree || (displayedRegistrationCaseItems.length === 0
+      && (numberedPage.rows.length > 0 || Number(numberedPage.totalCount) > 0 || Number(authoritativeTaskStats?.total) > 0)))
+  const consultationStatsFailed = isRegistrationWorkspace && numberedServerPage && !registrationScopeUnaccepted
+    && isRegistrationConsultationViewKey(registrationView) && !numberedPage.loading && !numberedPage.error
+    && numberedPage.registrationStats === null
   const hideUnconfirmedRegistrationEmpty = isRegistrationWorkspace && registrationMode === "list"
     && numberedServerPage && displayedRegistrationCaseItems.length === 0
     && (registrationScopeUnaccepted || numberedPage.loading || Boolean(registrationListReadError) || registrationListCountMismatch)
   const fixtureNumberedPage = isRegistrationWorkspace ? completeFixtureRegistrationPage : completeFixtureTaskPage
-  const listNumberedPage = fixtureNumberedPage || (staleOperationQueue ? { ...numberedPage, totalCount: null } : numberedPage)
+  const listNumberedPage = staleOperationQueue ? { ...numberedPage, totalCount: null, hasNextPage: undefined } : fixtureNumberedPage ? { ...fixtureNumberedPage, hasNextPage: undefined } : numberedPage
 
   useEffect(() => {
     if (!isWordRetestWorkspace) return
@@ -10009,14 +10034,31 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     setFormOpen(true)
   }, [currentUserId, currentUserTaskTeam, syncTaskDeepLink])
 
-  const loadRegistrationCaseForWorkspace = useCallback((taskId: string, force = false) => {
+  const completedLevelTestScope = useCallback((taskId: string, trackId: string | null) => {
+    if (!workspaceDataBelongsToCurrentViewer || authLoading || !currentUserId || registrationFixtureEnabled
+      || !canManageRegistrationWorkflow || operationalReadOnly
+      || (resolvedViewerRole !== "admin" && resolvedViewerRole !== "staff")
+      || registrationViewerRole !== resolvedViewerRole
+      || registrationMode !== "list" || registrationView !== "level_test_completed" || !trackId) return
+    const task = taskById.get(taskId)
+    const track = task?.registrationTracks?.find(entry => entry.id === trackId)
+    if (task?.type !== "registration" || !track || track.taskId !== task.id || track.legacy !== false
+      || track.workflowStatus !== "level_test_completed") return
+    return {
+      taskId, trackId, subject: track.subject, workflowRevision: track.workflowRevision,
+      viewerId: currentUserId, viewerRole: resolvedViewerRole,
+    } satisfies Omit<RegistrationLevelTestRead, "onMessageDenied">
+  }, [authLoading, canManageRegistrationWorkflow, currentUserId, operationalReadOnly, registrationFixtureEnabled,
+    registrationMode, registrationView, registrationViewerRole, resolvedViewerRole, taskById, workspaceDataBelongsToCurrentViewer])
+
+  const loadRegistrationCaseForWorkspace = useCallback((taskId: string, force = false, levelTestRead?: RegistrationLevelTestRead) => {
     if (operationalReadOnly) return Promise.reject(new Error("operational_common_read_required"))
     if (registrationFixtureEnabled && registrationFixtureModule && registrationFixtureStateRef.current) {
       const detail = registrationFixtureModule.getRegistrationSubjectTrackFixtureCase(registrationFixtureStateRef.current, taskId)
       if (!detail) return Promise.reject(new Error("registration_subject_track_fixture_case_not_found"))
       return Promise.resolve(toObservationAwareCaseDetail(detail))
     }
-    return loadOpsRegistrationCaseDetail(taskId, registrationViewerId, { force })
+    return loadOpsRegistrationCaseDetail(taskId, registrationViewerId, { force, levelTestRead })
   }, [operationalReadOnly, registrationFixtureEnabled, registrationFixtureModule, registrationViewerId])
 
   const rehydrateCommittedRegistrationCase = useCallback(async (committed: RegistrationCommittedReceipt) => {
@@ -10278,9 +10320,15 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     setMessage("")
     setNotice("")
     const editorReady = preloadRegistrationApplication()
+    const scope = options.allowDirectLoad ? undefined : completedLevelTestScope(taskId, trackId)
+    let levelTest: FailedLevelTestRead | undefined
+    const levelTestRead: RegistrationLevelTestRead | undefined = scope && {
+      ...scope,
+      onMessageDenied: facts => { levelTest = { ...scope, ...facts } },
+    }
     try {
       const [detail] = await Promise.all([
-        loadRegistrationCaseForWorkspace(taskId),
+        loadRegistrationCaseForWorkspace(taskId, false, levelTestRead),
         editorReady,
       ])
       if (
@@ -10325,11 +10373,13 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
           focusTrackId: trackId,
           appointmentId: null,
           message: "선택한 과목 상세를 불러오지 못했습니다.",
+          fromCompletedList: Boolean(scope),
+          levelTest,
         })
       }
       return null
     }
-  }, [operationalReadOnly, openCommonRegistrationDetail, canManageRegistrationWorkflow, currentUserId, ensureRegistrationOptions, loadRegistrationCaseForWorkspace, openDetail, syncTaskDeepLink, taskById])
+  }, [completedLevelTestScope, operationalReadOnly, openCommonRegistrationDetail, canManageRegistrationWorkflow, currentUserId, ensureRegistrationOptions, loadRegistrationCaseForWorkspace, openDetail, syncTaskDeepLink, taskById])
 
   const openRegistrationCase = useCallback(async (
     taskId: string,
@@ -10917,11 +10967,23 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     }
     if (registrationApplicationHost.kind !== "refresh_failed") return
     const { taskId, focusTrackId, appointmentId } = registrationApplicationHost
-    const selectionKey = `retry:${taskId}:${focusTrackId || ""}:${appointmentId || ""}`
+    const scope = registrationApplicationHost.fromCompletedList && !appointmentId
+      ? completedLevelTestScope(taskId, focusTrackId)
+      : undefined
+    let levelTest: FailedLevelTestRead | undefined
+    const levelTestRead: RegistrationLevelTestRead | undefined = scope && {
+      ...scope,
+      onMessageDenied: facts => { levelTest = { ...scope, ...facts } },
+    }
+    // Keep the current row selected. A new route key would reopen it as a direct
+    // link and discard the retry's scoped failure when both share one request.
+    const selectionKey = scope
+      ? `${taskId}:${scope.trackId}`
+      : `retry:${taskId}:${focusTrackId || ""}:${appointmentId || ""}`
     registrationTrackSelectionRef.current = selectionKey
     setRegistrationApplicationHost({ kind: "loading_detail", taskId, focusTrackId, appointmentId })
     try {
-      const detail = await loadRegistrationCaseForWorkspace(taskId, true)
+      const detail = await loadRegistrationCaseForWorkspace(taskId, true, levelTestRead)
       if (registrationTrackSelectionRef.current !== selectionKey) return
       const appointmentFocus = appointmentId
         ? resolveRegistrationAppointmentFocus(detail, appointmentId, focusTrackId)
@@ -10949,43 +11011,11 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
         focusTrackId,
         appointmentId,
         message: "등록 신청서를 불러오지 못했습니다.",
+        fromCompletedList: Boolean(scope),
+        levelTest,
       })
     }
   }
-
-  const handleRegistrationWorkflowStatusChange = useCallback(async (
-    track: RegistrationCaseListViewItem["matchingTracks"][number],
-    workflowStatus: OpsRegistrationWorkflowStatus,
-  ) => {
-    if (
-      !canManageRegistrationWorkflow
-      || saving
-      || track.workflowStatus === workflowStatus
-      || isRegistrationObservationWorkflowStatus(track.workflowStatus)
-      || isRegistrationObservationWorkflowStatus(workflowStatus)
-    ) return
-    setSaving(true)
-    setMessage("")
-    try {
-      const receipt = await setRegistrationWorkflowStatus({
-        trackId: track.trackId,
-        workflowStatus,
-        expectedWorkflowRevision: track.workflowRevision,
-        requestKey: createRegistrationMutationRequestKey("registration-workflow-status", track.trackId),
-      })
-      if (workflowStatus === "registered" && receipt.sourceEventIds.length > 0) {
-        const delivery = await dispatchRegistrationSubjectNotificationSources(receipt.sourceEventIds, notificationSessionToken)
-        setLatestGoogleChatEventId(delivery.googleChatEventIds[delivery.googleChatEventIds.length - 1] || null)
-        if (delivery.failedSourceEventIds.length > 0) setMessage("등록 상태를 저장했습니다. 과목팀 알림 전달 결과를 확인해 주세요.")
-      }
-      await reload(true, false)
-    } catch (error) {
-      setMessage(getOpsTaskActionErrorMessage(error, "진행상태를 변경하지 못했습니다. 최신 정보를 확인해 주세요."))
-      await reload(true, false).catch(() => undefined)
-    } finally {
-      setSaving(false)
-    }
-  }, [canManageRegistrationWorkflow, notificationSessionToken, reload, saving])
 
   const closeRegistrationApplicationHost = useCallback((syncLocation = true) => {
     registrationObservationLoadOwnershipRef.current.invalidate()
@@ -11637,6 +11667,11 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       currentViewerId: latestWorkspaceViewerIdRef.current,
       currentViewerGeneration: workspaceViewerGenerationRef.current,
     })
+    if (form.type === "registration" && !editingTask && registrationFixtureRequested) {
+      setMessage("샘플 화면에서는 새 등록 정보를 저장할 수 없습니다.")
+      setNotice("")
+      return
+    }
     const submissionForm = form
     if (submissionForm.type === "word_retest" && expectedRetestDraft.isPartial) {
       setFormDetailStep("word_retest_basic")
@@ -12629,6 +12664,17 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   const canonicalRegistrationApplicationRendered = Boolean(
     registrationCaseDetail && isCanonicalRegistrationTrackDetail,
   )
+  const failedLevelTest = registrationApplicationHost.kind === "refresh_failed"
+    ? registrationApplicationHost.levelTest
+    : undefined
+  const currentLevelTest = failedLevelTest && completedLevelTestScope(failedLevelTest.taskId, failedLevelTest.trackId)
+  const visibleLevelTest = currentLevelTest && failedLevelTest
+    && currentLevelTest.viewerId === failedLevelTest.viewerId
+    && currentLevelTest.viewerRole === failedLevelTest.viewerRole
+    && currentLevelTest.subject === failedLevelTest.subject
+    && currentLevelTest.workflowRevision === failedLevelTest.workflowRevision
+    ? failedLevelTest
+    : undefined
   const registrationDetailCloseAction = (
     <Button type="button" variant="ghost" size="icon" onClick={requestRegistrationApplicationClose} aria-label="닫기">
       <X className="size-4" />
@@ -12900,13 +12946,13 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   ) : null
   const listReadFeedback = (isRegistrationList ? registrationListReadError : numberedPage.error) ? (
     <DataTableReadFeedback label="목록 조회 실패"
-      message={`목록을 불러오지 못했습니다.${numberedPage.totalCount !== null && !(isRegistrationList && registrationScopeUnaccepted) ? ` 이전 조회 결과: ${acceptedCriteriaLabel}` : ""}`}
+      message={`목록을 불러오지 못했습니다.${numberedPage.scope !== null && !(isRegistrationList && registrationScopeUnaccepted) ? ` 이전 조회 결과: ${acceptedCriteriaLabel}` : ""}`}
       retryLabel="목록 다시 불러오기" returnFocusRef={taskSearchInputRef} onRetry={() => numberedPage.retry()} />
   ) : isRegistrationList ? (
     <span role="status" className="sr-only" data-ops-list-read-status="">
-      {registrationListReadPending ? numberedPage.totalCount !== null && !registrationScopeUnaccepted ? `목록 갱신 중 · 이전 조회 결과: ${acceptedCriteriaLabel}` : "목록을 불러오고 있습니다." : ""}
+      {registrationListReadPending ? numberedPage.scope !== null && !registrationScopeUnaccepted ? `목록 갱신 중 · 이전 조회 결과: ${acceptedCriteriaLabel}` : "목록을 불러오고 있습니다." : ""}
     </span>
-  ) : !usesStableListLoading && numberedPage.loading && numberedPage.totalCount !== null ? (
+  ) : !usesStableListLoading && numberedPage.loading && numberedPage.scope !== null ? (
     <span role="status" className="min-w-0 truncate text-xs text-muted-foreground" title={`이전 조회 결과: ${acceptedCriteriaLabel}`}>
       목록 갱신 중<span className="sr-only"> · 이전 조회 결과: {acceptedCriteriaLabel}</span>
     </span>
@@ -13009,7 +13055,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
 	                    )
 	                  })
 	                  : registrationViewTabs.map((tab) => {
-	                    const registrationCount = registrationCounts[tab.key]
+	                    const registrationCount = isTerminalRegistrationView(tab.key) ? 0 : registrationCounts[tab.key]
 
 	                    return (
 	                      <WorkspaceTabsTrigger
@@ -13020,13 +13066,13 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
 	                        aria-label={registrationCount > 0 ? `${tab.label} ${registrationCount}건` : tab.label}
 	                      >
 	                        <span>{tab.label}</span>
-	                        <RegistrationTabCountSlot count={registrationCount} />
+	                        {!isTerminalRegistrationView(tab.key) ? <RegistrationTabCountSlot count={registrationCount} /> : null}
 	                      </WorkspaceTabsTrigger>
 	                    )
 	                  })
 	              : isWithdrawalWorkspace || isTransferWorkspace
 	                ? WITHDRAWAL_VIEW_TABS.map((tab) => {
-	                  const suppressCount = operationHistoryCountsScoped && tab.key !== "closed"
+	                  const suppressCount = tab.key === "closed" || operationHistoryCountsScoped
                     const withdrawalCount = suppressCount ? 0 : operationViewCounts[tab.key]
 
 	                  return (
@@ -13270,10 +13316,10 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
 
 
         {!isWordRetestWorkspace && !isRegistrationList && numberedPage.error ? <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
-          목록을 불러오지 못했습니다.{numberedPage.totalCount !== null && !staleOperationQueue ? ` 이전 조회 결과: ${acceptedCriteriaLabel}` : ""}
+          목록을 불러오지 못했습니다.{numberedPage.scope !== null && !staleOperationQueue ? ` 이전 조회 결과: ${acceptedCriteriaLabel}` : ""}
           <Button variant="outline" size="sm" disabled={numberedPage.loading} onClick={() => { workspaceRef.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus(); void numberedPage.retry() }}>다시 시도</Button>
-        </div> : !isWordRetestWorkspace && !usesStableListLoading && numberedPage.loading && numberedPage.totalCount !== null && !staleOperationQueue ? <div role="status" className="text-sm text-muted-foreground">목록을 갱신하는 중입니다. 이전 조회 결과: {acceptedCriteriaLabel}</div> : registrationListCountMismatch && registrationMode === "list" ? <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
-          목록과 집계 건수가 일치하지 않습니다. 다시 조회해 주세요.
+        </div> : !isWordRetestWorkspace && !usesStableListLoading && numberedPage.loading && numberedPage.scope !== null && !staleOperationQueue ? <div role="status" className="text-sm text-muted-foreground">목록을 갱신하는 중입니다. 이전 조회 결과: {acceptedCriteriaLabel}</div> : (registrationListCountMismatch || consultationStatsFailed) && registrationMode === "list" ? <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+          {consultationStatsFailed ? "상담 건수를 불러오지 못했습니다." : "목록과 집계 건수가 일치하지 않습니다. 다시 조회해 주세요."}
           <Button variant="outline" size="form" onClick={() => {
             workspaceRef.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus()
             clearOpsTaskPageStatsCache()
@@ -13282,7 +13328,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
         </div> : null}
 
         {(isWithdrawalWorkspace || isTransferWorkspace) && <span role="status" className="sr-only" data-ops-list-read-status="">
-          {listReadPending ? numberedPage.totalCount !== null && !staleOperationQueue
+          {listReadPending ? numberedPage.scope !== null && !staleOperationQueue
             ? `목록을 불러오고 있습니다. 이전 조회 결과: ${acceptedCriteriaLabel}`
             : "목록을 불러오고 있습니다." : ""}
         </span>}
@@ -13317,14 +13363,13 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
                   })
                 } : undefined}
 	              onEdit={(taskId, trackId) => void editRegistrationTrack(taskId, trackId)}
-	              onStatusChange={(track, workflowStatus) => void handleRegistrationWorkflowStatusChange(track, workflowStatus)}
 	              canDelete={(item) => canDeleteTask(item.task)}
 	              onDelete={(item) => requestRemoveTask(item.task)}
                 onPreload={handlePreloadRegistrationApplication}
 	              emptyLabel={registrationEmptyLabel}
                 emptyAction={isRegistrationConsultationViewKey(registrationView)
                   && registrationConsultationOwnerScope === "mine"
-                  && registrationConsultationScopeCounts.all > 0 ? (
+                  && (registrationConsultationScopeCounts?.all ?? 0) > 0 ? (
                     <Button type="button" variant="outline" size="sm" onClick={() => syncRegistrationConsultationOwnerScope("all")}>전체 상담 보기</Button>
                   ) : undefined}
 	            />
@@ -13491,7 +13536,11 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
             <DataTablePagination
               page={listNumberedPage.page}
               pageSize={listNumberedPage.pageSize}
-              totalCount={listNumberedPage.totalCount}
+              totalCount={isTerminalOpsTaskPage(taskPageFilters) ? null : listNumberedPage.totalCount}
+              hasNextPage={isTerminalOpsTaskPage(taskPageFilters)
+                ? fixtureNumberedPage ? fixtureNumberedPage.page * fixtureNumberedPage.pageSize < fixtureNumberedPage.totalCount
+                  : numberedPage.scope === numberedPage.requestedScope ? listNumberedPage.hasNextPage ?? null : null
+                : undefined}
               loading={numberedPage.loading}
               onPageChange={(page) => {
                 if (hasUnsavedDialogInput) {
@@ -14477,8 +14526,24 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
                   <X className="size-4" />
                 </Button>
               </DialogHeader>
+              {visibleLevelTest ? (
+                <section className="grid gap-3 text-sm" aria-label={`${visibleLevelTest.subject} 레벨테스트 완료 기록`}>
+                  <h3 className="font-semibold">{visibleLevelTest.subject} 레벨테스트 완료 · 읽기 전용</h3>
+                  <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2">
+                    <dt className="text-muted-foreground">예약 일시</dt>
+                    <dd><time dateTime={visibleLevelTest.scheduledAt}>{formatRegistrationMessageTimestamp(visibleLevelTest.scheduledAt)}</time></dd>
+                    <dt className="text-muted-foreground">장소</dt>
+                    <dd>{visibleLevelTest.place}</dd>
+                    <dt className="text-muted-foreground">완료 일시</dt>
+                    <dd><time dateTime={visibleLevelTest.completedAt}>{formatRegistrationMessageTimestamp(visibleLevelTest.completedAt)}</time></dd>
+                    <dt className="text-muted-foreground">결과 링크</dt>
+                    <dd className="break-all">{visibleLevelTest.materialLink}</dd>
+                  </dl>
+                </section>
+              ) : null}
               <div role="alert" className="grid justify-items-center gap-3 rounded-md border border-destructive/30 px-3 py-10 text-center text-sm text-destructive">
                 <p>{registrationApplicationHost.message}</p>
+                {visibleLevelTest ? <p>메시지 상태 미확인</p> : null}
                 <Button
                   type="button"
                   variant="outline"

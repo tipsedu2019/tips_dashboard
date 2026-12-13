@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
-import { validatePageSize, type DataTablePageSize, type NumberedPage } from "../../lib/numbered-pagination.ts"
+import { readLookaheadPage, validatePageSize, type DataTablePageSize, type NumberedPageResult } from "../../lib/numbered-pagination.ts"
+import { isTerminalOpsTaskPage, usesOpsTaskNoTerminalCounts } from "./ops-terminal-views.ts"
 import { assertOpsTaskPageFilters, mapOpsTaskPageRow, type OpsTask, type OpsTaskPageFilters } from "./ops-task-service"
 
 export type OpsTaskNumberedRequest = {
@@ -77,7 +78,7 @@ const enrollment: Check = (value) => {
 const TRACK: Shape = {
   ...fields("id taskId", uuid), subject: oneOf("영어", "수학", "과학"),
   status: oneOf("inquiry", "migration_review", "level_test_scheduled", "level_test_in_progress", "consultation_waiting", "visit_consultation_scheduled", "waiting", "enrollment_decided", "enrollment_processing", "registered", "not_registered", "inquiry_closed"),
-  workflowStatus: oneOf("inquiry", "level_test_requested", "consultation_requested", "consultation_completed", "waiting_current_class", "waiting_new_class", "waiting_next_opening", "enrollment_requested", "payment_in_progress", "registered", "not_registered", "inquiry_only", "observation_booking_pending", "observation_requested", "observation_feedback_pending", "observation_completed"),
+  workflowStatus: oneOf("inquiry", "level_test_requested", "level_test_completed", "consultation_requested", "consultation_completed", "waiting_current_class", "waiting_new_class", "waiting_next_opening", "enrollment_requested", "payment_in_progress", "registered", "not_registered", "inquiry_only", "observation_booking_pending", "observation_requested", "observation_feedback_pending", "observation_completed"),
   workflowRevision: (value) => count(value) && Number(value) > 0,
   ...fields("workflowStatusEnteredAt stageEnteredAt", timestamp), legacy: oneOf(false),
   ...fields("directorProfileId waitingDetailClassId observationCurrentId observationCurrentAppointmentId", nullable(uuid)),
@@ -142,24 +143,37 @@ function validateRequest(request: OpsTaskNumberedRequest) {
     } else if (filters.dateFrom !== null || filters.dateTo !== null) invalid()
   }
 }
-function parsePage(data: unknown, request: OpsTaskNumberedRequest): NumberedPage<OpsTask> {
-  if (!object(data) || data.page !== request.page || data.pageSize !== request.pageSize || !count(data.totalCount) || !Array.isArray(data.rows)
-    || !data.rows.every((row) => validRow(row, request.filters.taskType))) throw readError("ops_task_numbered_response_invalid")
+function parsePage(data: unknown, request: OpsTaskNumberedRequest): NumberedPageResult<OpsTask> {
+  const invalid = () => readError("ops_task_numbered_response_invalid")
+  if (!object(data) || data.page !== request.page || data.pageSize !== request.pageSize || !Array.isArray(data.rows)
+    || !data.rows.every((row) => validRow(row, request.filters.taskType))
+    || new Set(data.rows.map((row) => row.id)).size !== data.rows.length) throw invalid()
+  const common = { rows: data.rows.map(mapOpsTaskPageRow), page: request.page, pageSize: request.pageSize }
+  if (isTerminalOpsTaskPage(request.filters)) {
+    const history = readLookaheadPage({ totalCount: data.totalCount, hasNextPage: data.hasNextPage, rows: data.rows }, request.pageSize)
+    if (!history) throw invalid()
+    return { ...common, totalCount: null, hasNextPage: history.hasNextPage }
+  }
+  if (!count(data.totalCount)) throw invalid()
   const totalCount = data.totalCount as number
   const expectedLength = Math.min(request.pageSize, Math.max(0, totalCount - (request.page - 1) * request.pageSize))
-  if (data.rows.length !== expectedLength || new Set(data.rows.map((row) => row.id)).size !== data.rows.length) throw readError("ops_task_numbered_response_invalid")
-  return { rows: data.rows.map(mapOpsTaskPageRow), page: request.page, pageSize: request.pageSize, totalCount }
+  if (data.rows.length !== expectedLength) throw invalid()
+  return { ...common, totalCount }
 }
 export function createOpsTaskNumberedReadService({ supabase }: { supabase: Pick<SupabaseClient, "rpc"> }) {
   return {
-    async readPage(request: OpsTaskNumberedRequest): Promise<NumberedPage<OpsTask>> {
+    async readPage(request: OpsTaskNumberedRequest): Promise<NumberedPageResult<OpsTask>> {
       validateRequest(request)
       request.signal?.throwIfAborted()
       const deadline = AbortSignal.timeout(8_000)
       const signal = request.signal ? AbortSignal.any([request.signal, deadline]) : deadline
-      const { data, error } = await supabase.rpc("list_ops_task_numbered_page_v1", {
-        p_type: request.filters.taskType, p_filters: request.filters, p_page: request.page, p_page_size: request.pageSize,
-      }).abortSignal(signal).retry(false)
+      const { data, error } = usesOpsTaskNoTerminalCounts(request.filters.taskType)
+        ? await supabase.rpc("list_ops_task_numbered_page_v2", {
+          p_type: request.filters.taskType, p_filters: request.filters, p_page: request.page, p_page_size: request.pageSize,
+        }).abortSignal(signal).retry(false)
+        : await supabase.rpc("list_ops_task_numbered_page_v1", {
+          p_type: request.filters.taskType, p_filters: request.filters, p_page: request.page, p_page_size: request.pageSize,
+        }).abortSignal(signal).retry(false)
       signal.throwIfAborted()
       if (error) {
         if (error.code === "PGRST202" || error.code === "42883") throw Object.assign(readError("ops_task_numbered_rpc_unavailable"), { cause: error })

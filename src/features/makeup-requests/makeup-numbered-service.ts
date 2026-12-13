@@ -1,7 +1,7 @@
 "use client"
 
 import { supabase } from "@/lib/supabase"
-import { validatePageSize, type DataTablePageSize, type NumberedPage } from "@/lib/numbered-pagination"
+import { readLookaheadPage, validatePageSize, type DataTablePageSize, type NumberedPageResult } from "@/lib/numbered-pagination"
 import { normalizeMakeupSlots, type MakeupEffectiveSchedule } from "./makeup-request-model.js"
 import { readMakeupEffectiveSchedule } from "./makeup-effective-occupancy"
 import { isLegacyMakeupBinding, type MakeupLegacyBinding } from "./makeup-legacy-pair.js"
@@ -23,15 +23,16 @@ export function commonMakeupFilters(filters: MakeupNumberedFilters, commonRead: 
   const sortAllowed = filters.sortColumn === null || allowed(filters.sortColumn)
   return { ...filters, filterColumn: allowed(filters.filterColumn) ? filters.filterColumn : "className", sortColumn: sortAllowed ? filters.sortColumn : null, sortDirection: sortAllowed ? filters.sortDirection : null }
 }
-export type MakeupFilterOption = { value: string; label: string; count: number }
-export type MakeupNumberedPage = NumberedPage<MakeupRequest> & {
-  viewCounts: Record<MakeupNumberedFilters["view"], number>
+export type MakeupFilterOption = { value: string; label: string; count: number | null }
+export type MakeupNumberedPage = NumberedPageResult<MakeupRequest> & {
+  viewCounts: Record<Exclude<MakeupNumberedFilters["view"], "closed">, number>
   subjectOptions: MakeupFilterOption[]; teacherOptions: MakeupFilterOption[]
 }
 export type MakeupReservation = Pick<MakeupRequest, "id" | "status" | "className" | "makeupStartAt" | "makeupEndAt" | "makeupClassroom" | "makeupSlots">
 export type MakeupReservationContext = { reservations: MakeupReservation[]; activeEventRequestIds: string[]; effectiveSchedule?: MakeupEffectiveSchedule | null; legacyBindings?: MakeupLegacyBinding[] }
 
-const views = ["mine", "approvalPending", "makeupPending", "refundPending", "closed"]
+const views = ["mine", "approvalPending", "makeupPending", "refundPending", "closed"] as const
+const countedViews = views.filter((view) => view !== "closed")
 const statuses = ["approval_pending", "revision_requested", "rejected", "manager_pending", "makeup_pending", "refund_pending", "completed", "canceled"]
 const uuid = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value)
@@ -69,8 +70,8 @@ function isRequest(value: unknown): value is MakeupRequest {
       && optionalId(event.actorId) && ["actorId", "actorLabel", "eventType", "fieldName", "beforeValue", "afterValue", "note", "createdAt"].every((key) => typeof event[key] === "string"))
     && uniqueIds(value.events.map((event) => event.id))
 }
-function isOption(value: unknown): value is MakeupFilterOption {
-  return object(value) && typeof value.value === "string" && Boolean(value.value) && typeof value.label === "string" && Boolean(value.label) && count(value.count)
+function isOption(value: unknown, uncounted: boolean): value is MakeupFilterOption {
+  return object(value) && typeof value.value === "string" && Boolean(value.value) && typeof value.label === "string" && Boolean(value.label) && (uncounted ? value.count === null : count(value.count))
 }
 function validateFilters(filters: MakeupNumberedFilters) {
   const keys = ["view", "subject", "teacher", "period", "dateFrom", "dateTo", "filterColumn", "search", "sortColumn", "sortDirection"]
@@ -98,14 +99,20 @@ export async function readMakeupNumberedPage({ filters, page, pageSize, signal }
   signal?.throwIfAborted()
   const deadline = AbortSignal.timeout(8_000)
   const combined = signal ? AbortSignal.any([signal, deadline]) : deadline
-  const { data, error } = await supabase.rpc("list_makeup_numbered_page_v1", { p_filters: filters, p_page: page, p_page_size: pageSize }).abortSignal(combined).retry(false)
+  const { data, error } = await supabase.rpc("list_makeup_numbered_page_v2", { p_filters: filters, p_page: page, p_page_size: pageSize }).abortSignal(combined).retry(false)
   combined.throwIfAborted(); assertResult(error)
-  if (!object(data) || data.page !== page || data.pageSize !== pageSize || !count(data.totalCount)
-    || !object(data.viewCounts) || Object.keys(data.viewCounts).length !== views.length || !views.every((view) => count((data.viewCounts as Record<string, unknown>)[view]))
-    || !Array.isArray(data.subjectOptions) || !data.subjectOptions.every(isOption) || data.subjectOptions.map((item) => item.value).join() !== "영어,수학,과학"
-    || !Array.isArray(data.teacherOptions) || !data.teacherOptions.every(isOption) || new Set(data.teacherOptions.map((option) => option.value)).size !== data.teacherOptions.length
-    || !Array.isArray(data.rows) || !data.rows.every(isRequest) || !uniqueIds(data.rows.map((row) => row.id))
-    || data.rows.length !== Math.min(pageSize, Math.max(0, data.totalCount - (page - 1) * pageSize))) throw invalid("makeup_numbered_response_invalid")
+  const uncounted = filters.view === "closed"
+  if (!object(data) || data.page !== page || data.pageSize !== pageSize
+    || !object(data.viewCounts) || Object.keys(data.viewCounts).length !== countedViews.length
+    || !countedViews.every((view) => count((data.viewCounts as Record<string, unknown>)[view]))
+    || !Array.isArray(data.subjectOptions) || !data.subjectOptions.every((item) => isOption(item, uncounted)) || data.subjectOptions.map((item) => item.value).join() !== "영어,수학,과학"
+    || !Array.isArray(data.teacherOptions) || !data.teacherOptions.every((item) => isOption(item, uncounted)) || new Set(data.teacherOptions.map((option) => option.value)).size !== data.teacherOptions.length
+    || !Array.isArray(data.rows) || !data.rows.every(isRequest) || !uniqueIds(data.rows.map((row) => row.id))) throw invalid("makeup_numbered_response_invalid")
+  if (uncounted) {
+    if (!readLookaheadPage({totalCount: data.totalCount, hasNextPage: data.hasNextPage, rows: data.rows}, pageSize)) throw invalid("makeup_numbered_response_invalid")
+  } else if (!count(data.totalCount) || data.rows.length !== Math.min(pageSize, Math.max(0, data.totalCount - (page - 1) * pageSize))) {
+    throw invalid("makeup_numbered_response_invalid")
+  }
   return { ...data, rows: data.rows.map(normalizeWireSlots) } as MakeupNumberedPage
 }
 export async function readMakeupDetail({ id, signal }: { id: string; signal?: AbortSignal }): Promise<MakeupRequest | null> {
