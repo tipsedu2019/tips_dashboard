@@ -14,6 +14,7 @@ const formatTime = new Intl.DateTimeFormat("ko-KR", {
 
 const VISIT_VISIBLE_MS = 15 * 60 * 1000
 type TimedInbox = DeskInbox & { startedMono: number; startedWall: number }
+type InboxAction = "read" | "ack"
 
 function remainingAtRequest(inbox: TimedInbox, item: DeskInbox["items"][number]) {
   return Date.parse(item.createdAt) + VISIT_VISIBLE_MS - Date.parse(inbox.serverNow)
@@ -33,10 +34,10 @@ function withoutExpired(inbox: TimedInbox, sinceRequest: number): TimedInbox {
 export function ManagementDeskInbox() {
   const [site, setSite] = useState<DeskSite | "">("")
   const [inbox, setInbox] = useState<TimedInbox | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<InboxAction | null>(null)
   const [message, setMessage] = useState("")
   const generation = useRef(0)
-  const inFlight = useRef<AbortController | null>(null)
+  const inFlight = useRef<{ controller: AbortController; action: InboxAction } | null>(null)
   const reloadButton = useRef<HTMLButtonElement>(null)
   const expiredFocus = useRef<HTMLElement | null>(null)
   const inboxHeading = useRef<HTMLHeadingElement>(null)
@@ -44,14 +45,14 @@ export function ManagementDeskInbox() {
   useEffect(() => {
     const invalidate = () => {
       generation.current++
-      inFlight.current?.abort()
+      inFlight.current?.controller.abort()
       inFlight.current = null
     }
     const forget = () => {
       invalidate()
       setInbox(null)
       setMessage("")
-      setBusy(false)
+      setBusy(null)
     }
     const onVisibility = () => { if (document.hidden) forget() }
     document.addEventListener("visibilitychange", onVisibility)
@@ -104,9 +105,10 @@ export function ManagementDeskInbox() {
     if (!client) { setMessage("접수함에 연결할 수 없어요."); return }
     const current = ++generation.current
     const controller = new AbortController()
-    inFlight.current = controller
+    const action = receipt ? "ack" : "read"
+    inFlight.current = { controller, action }
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)])
-    setBusy(true)
+    setBusy(action)
     setMessage("")
     if (!receipt) setInbox(null)
 
@@ -135,7 +137,7 @@ export function ManagementDeskInbox() {
     } finally {
       if (generation.current === current) {
         inFlight.current = null
-        setBusy(false)
+        setBusy(null)
         if (receipt) requestAnimationFrame(() => {
           if (generation.current === current) reloadButton.current?.focus()
         })
@@ -149,19 +151,21 @@ export function ManagementDeskInbox() {
         <h1 ref={inboxHeading} tabIndex={-1} id="desk-inbox-title" className="text-xl font-semibold">데스크 방문 접수</h1>
         <p className="text-sm text-muted-foreground">선택한 지점의 관리팀만 방문 요청을 확인할 수 있어요.</p>
       </header>
-      <div className={DATA_TABLE_LAYOUT_CLASS_NAME} aria-busy={busy}>
+      <div className={DATA_TABLE_LAYOUT_CLASS_NAME} aria-busy={busy !== null}>
         <DataTableToolbar>
           <form onSubmit={event => void request(event)} className="flex flex-wrap items-end gap-3">
             <label className="min-w-36 flex-1 space-y-1 sm:flex-none">
               <span className="block text-sm font-medium">지점</span>
-              <NativeSelect className="min-h-12" value={site} required onChange={event => {
+              <NativeSelect className="min-h-12" value={site} required disabled={busy === "ack"} onChange={event => {
+                // An acknowledgement may already have committed; keep its site until the result comes back.
+                if (inFlight.current?.action === "ack") return
                 const newSite = event.currentTarget.value
                 generation.current++
-                inFlight.current?.abort()
+                inFlight.current?.controller.abort()
                 inFlight.current = null
                 setSite(newSite === "본관" || newSite === "별관" ? newSite : "")
                 setInbox(null)
-                setBusy(false)
+                setBusy(null)
                 setMessage("")
               }}>
                 <option value="">지점 선택</option>
@@ -169,7 +173,7 @@ export function ManagementDeskInbox() {
                 <option value="별관">별관</option>
               </NativeSelect>
             </label>
-            <Button type="submit" ref={reloadButton} size="form" className="min-h-12 min-w-12" disabled={!site || busy}>접수함 열기</Button>
+            <Button type="submit" ref={reloadButton} size="form" className="min-h-12 min-w-12" disabled={!site || busy !== null}>접수함 열기</Button>
           </form>
         </DataTableToolbar>
         <p role="status" className="px-4 py-3 text-sm text-muted-foreground">
@@ -183,7 +187,7 @@ export function ManagementDeskInbox() {
                 {purposeLabels[item.purpose]} · <time dateTime={item.createdAt} className="tabular-nums">{formatTime.format(new Date(item.createdAt))}</time>
               </p>
             </div>
-            <Button type="button" size="form" variant="outline" className="min-h-12 min-w-12" data-desk-receipt={item.id} aria-label={`${item.name} 방문 요청 확인`} disabled={busy} onClick={() => void request(undefined, item.id)}>확인</Button>
+            <Button type="button" size="form" variant="outline" className="min-h-12 min-w-12" data-desk-receipt={item.id} aria-label={`${item.name} 방문 요청 확인`} disabled={busy !== null} onClick={() => void request(undefined, item.id)}>확인</Button>
           </li>)}
         </ul>}
         {inbox?.hasMore && <p className="border-t px-4 py-3 text-sm text-muted-foreground">더 오래 기다린 요청부터 표시해요. 확인 후 접수함을 다시 열어 다음 요청을 볼 수 있어요.</p>}

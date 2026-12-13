@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState, type FormEvent } from "react"
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { DATA_TABLE_LAYOUT_CLASS_NAME, DataTableToolbar } from "@/components/data-table/data-table-surface"
@@ -14,13 +14,17 @@ export function PrivateDeskLookup() {
   const [pending, setPending] = useState(false)
   const [result, setResult] = useState<LookupOutcome | null>(null)
 
+  const clearLookup = useCallback(() => {
+    active.current?.abort()
+    active.current = null
+    setResult(null)
+    setPending(false)
+  }, [])
+
   useEffect(() => {
     setInteractive(true)
     const forget = () => {
-      active.current?.abort()
-      active.current = null
-      setResult(null)
-      setPending(false)
+      clearLookup()
       form.current?.reset()
     }
     const onVisibility = () => { if (document.hidden) forget() }
@@ -33,12 +37,13 @@ export function PrivateDeskLookup() {
     })
     return () => {
       active.current?.abort()
+      active.current = null
       document.removeEventListener("visibilitychange", onVisibility)
       window.removeEventListener("pagehide", forget)
       window.removeEventListener("pageshow", onPageShow)
       state?.data.subscription.unsubscribe()
     }
-  }, [])
+  }, [clearLookup])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -80,7 +85,7 @@ export function PrivateDeskLookup() {
       </header>
       <div className={DATA_TABLE_LAYOUT_CLASS_NAME} aria-busy={pending}>
         <DataTableToolbar>
-          <form ref={form} method="post" onSubmit={event => void submit(event)} autoComplete="off"
+          <form ref={form} method="post" onInput={clearLookup} onSubmit={event => void submit(event)} autoComplete="off"
             className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.55fr)_auto]">
             <label className="min-w-0 space-y-1"><span className="block text-sm font-medium">학생 이름</span>
               <Input className="min-h-12" name="name" disabled={!interactive} required minLength={2} maxLength={80} />
