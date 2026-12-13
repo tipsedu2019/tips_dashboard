@@ -13,6 +13,7 @@ import { buildRegistrationSubjectHistory } from "../src/features/tasks/registrat
 
 import { parseAcademicSubject } from "../src/lib/academic-subject-registry.ts";
 import { normalizeRegistrationLevelTestPlace } from "../src/features/tasks/registration-level-test-place.ts";
+import { getRegistrationLevelResultWriteRevision } from "../src/features/tasks/registration-appointment-draft.ts";
 import {
   EMPTY_REGISTRATION_OBSERVATION_SUMMARY,
   normalizeRegistrationObservationSummary,
@@ -88,6 +89,7 @@ async function loadFactory(extraGlobals = {}) {
     clearTimeout,
     crypto: { randomUUID: () => "uuid-from-crypto" },
     normalizeRegistrationLevelTestPlace,
+    getRegistrationLevelResultWriteRevision,
     EMPTY_REGISTRATION_OBSERVATION_SUMMARY,
     normalizeRegistrationObservationSummary,
     loadRegistrationObservationFeedback,
@@ -5855,8 +5857,8 @@ test("loadCaseDetail decodes registration_fact_saved and flat common/subject aud
 });
 
 test("revision-bound completed level detail preserves a browser-safe copied result URL", async () => {
-  const { getRegistrationResultLinkHref } = await import("../src/features/tasks/registration-appointment-draft.ts");
-  const { createRegistrationTrackService } = await loadFactory({ getRegistrationResultLinkHref });
+  const { getRegistrationLevelResultWriteRevision, getRegistrationResultLinkHref } = await import("../src/features/tasks/registration-appointment-draft.ts");
+  const { createRegistrationTrackService } = await loadFactory({ getRegistrationLevelResultWriteRevision, getRegistrationResultLinkHref });
   const copiedUrl = "https://example.invalid/a\u00a0b";
   assert.equal(getRegistrationResultLinkHref(copiedUrl), "https://example.invalid/a%C2%A0b");
   for (const [materialLink, markerRevision, expectedStage] of [
@@ -5884,9 +5886,9 @@ test("revision-bound completed level detail preserves a browser-safe copied resu
 });
 
 test("guarded level result uses canonical href and the exact opening version without V1 fallback", async () => {
-  const { getRegistrationResultLinkHref } = await import("../src/features/tasks/registration-appointment-draft.ts");
-  const { createRegistrationTrackService } = await loadFactory({ getRegistrationResultLinkHref });
-  const expected = 0;
+  const { getRegistrationLevelResultWriteRevision, getRegistrationResultLinkHref } = await import("../src/features/tasks/registration-appointment-draft.ts");
+  const { createRegistrationTrackService } = await loadFactory({ getRegistrationLevelResultWriteRevision, getRegistrationResultLinkHref });
+  const expected = "9007199254740993";
   const error = new Error("registration_level_test_fact_refresh_required");
   let rpcCount = 0;
   const harness = createClient({
@@ -5911,6 +5913,6 @@ test("guarded level result uses canonical href and the exact opening version wit
   };
   assert.equal((await service.saveRegistrationLevelTestResult(input)).materialLink, "https://example.invalid/copy%20paste");
   await assert.rejects(service.saveRegistrationLevelTestResult(input), /registration_level_test_fact_refresh_required/);
-  await assert.rejects(service.saveRegistrationLevelTestResult({ ...input, expectedResultWriteRevision: -1 }), /registration_level_test_fact_refresh_required/);
+  await assert.rejects(service.saveRegistrationLevelTestResult({ ...input, expectedResultWriteRevision: "-1" }), /registration_level_test_fact_refresh_required/);
   assert.equal(rpcCount, 2);
 });

@@ -47,15 +47,21 @@ export type RegistrationNotificationProcessingReadiness = {
 
 const PROCESSING_HEARTBEAT_MAX_AGE_MS = 3 * 60 * 1000
 
+// Retain a PostgreSQL bigint revision as a transport-safe decimal string.
+export function getRegistrationLevelResultWriteRevision(value: unknown): string | null {
+  return typeof value === "string" && /^(0|[1-9][0-9]{0,18})$/.test(value)
+    && (value.length < 19 || value <= "9223372036854775807") ? value : null
+}
+
 export type RegistrationLevelResultDraft = {
   materialLink: string
-  expectedResultWriteRevision: number | null
+  expectedResultWriteRevision: string | null
 }
 
 export function captureRegistrationLevelResultDraft(
   previous: RegistrationLevelResultDraft | undefined,
   materialLink: string,
-  resultWriteRevision: number | null | undefined,
+  resultWriteRevision: string | null | undefined,
 ): RegistrationLevelResultDraft {
   return {
     materialLink,

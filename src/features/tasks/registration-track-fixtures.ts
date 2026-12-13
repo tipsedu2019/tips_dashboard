@@ -1941,7 +1941,7 @@ function caseDetail(input: {
     attachments: [],
     tracks: input.tracks,
     appointments: input.appointments || [],
-    levelTests: (input.levelTests || []).map((attempt) => ({ ...attempt, resultWriteRevision: attempt.resultWriteRevision ?? 0 })),
+    levelTests: (input.levelTests || []).map((attempt) => ({ ...attempt, resultWriteRevision: attempt.resultWriteRevision ?? "0" })),
     consultations: input.consultations || [],
     admissionBatches: input.admissionBatches || [],
     enrollments: input.enrollments || [],
@@ -2771,7 +2771,7 @@ function projectFixtureAppointmentSchedules(detail: OpsRegistrationCaseDetail) {
 }
 
 function syncCase(state: RegistrationSubjectTrackFixtureState, detail: OpsRegistrationCaseDetail) {
-  for (const attempt of detail.levelTests) attempt.resultWriteRevision ??= 0
+  for (const attempt of detail.levelTests) attempt.resultWriteRevision ??= "0"
   projectFixturePhoneReadiness(detail)
   projectFixtureAppointmentSchedules(detail)
   detail.task.registrationTracks = detail.tracks
@@ -4207,7 +4207,7 @@ export function reduceRegistrationSubjectTrackFixture(
       attempt.status = payload.status as OpsRegistrationLevelTest["status"]
       attempt.materialLink = materialLink
       attempt.completedAt ||= FIXTURE_NOW
-      if (changed) attempt.resultWriteRevision = (attempt.resultWriteRevision ?? 0) + 1
+      if (changed) attempt.resultWriteRevision = String(BigInt(attempt.resultWriteRevision ?? "0") + BigInt(1))
       if (FIXTURE_LEVEL_STAGES.includes(selected.workflowStatus)
         && !detail.levelTests.some(item => item.trackId === selected.id && item.attemptNumber > attempt.attemptNumber)) {
         if (attempt.status === "completed") setFixtureSavedStage(selected, "level_test_completed")
