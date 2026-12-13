@@ -1104,6 +1104,11 @@
       "fileName": "20261210014500_registration_split_list_views.sql",
       "status": "final",
       "sha256": "aafde0a2c219f417058cfb25a3722bd0207922675940558fb9f8f088cbd23599"
+    },
+    {
+      "fileName": "20261212104000_registration_consultation_decline_progress.sql",
+      "status": "final",
+      "sha256": "eee58712117fa32a1905505da27b93e03cf95c0fc7d9277b7c3f89b4ad03b156"
     }
   ]
 }
