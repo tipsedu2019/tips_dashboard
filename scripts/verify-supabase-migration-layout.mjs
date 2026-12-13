@@ -88,6 +88,7 @@ const ISOLATED_SQL_TESTS = Object.freeze([
   "supabase/tests/registration_integrated_level_role_contract_test.sql",
   "supabase/tests/registration_integrated_level_read_contract_test.sql",
   "supabase/tests/registration_integrated_waiting_count_test.sql",
+  "supabase/tests/registration_integrated_constraints_validated_test.sql",
   "supabase/tests/registration_teacher_feedback_request_retirement_test.sql",
   "supabase/tests/registration_observation_status_independence_test.sql",
   "supabase/tests/registration_observation_booking_test.sql",
@@ -225,9 +226,9 @@ const AI_STATIC_TESTS = Object.freeze([
 
 // Pin the complete workflow so aliases, multiline expressions, indirection, and
 // step reordering cannot expand the isolated CI execution boundary.
-const REQUIRED_DB_PUSH_WORKFLOW_SHA256 = "24691653ef382b462402e754ec9009d84ea6ff02219f03c4d076281fece9c9b1"
+const REQUIRED_DB_PUSH_WORKFLOW_SHA256 = "3e889c2e33cbcae40b8506b92392670b56990af40b77418a249a71cac09be942"
 const REQUIRED_SQL_REVIEW_WORKFLOW_SHA256 =
-  "e28259b56d485a7f5bd2ef14bc6e1bb2a091622d402c5f026fa0cd225e15b7b2"
+  "8a30ee4385ce036696a8babfb140f59b302df8c06769567bd388b1e0acab1a00"
 const REQUIRED_SQUAWK_CONFIG_SHA256 =
   "faca6a64c8daa98c8ffed72e0cf41c723756cc518e09ff753d754dcc846c4803"
 // This separately reviewed, owner-approved manual release is not isolated CI.

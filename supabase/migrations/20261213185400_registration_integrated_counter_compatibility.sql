@@ -25,6 +25,7 @@ begin
     or pg_catalog.to_regprocedure('public.get_ops_task_list_stats_v2(text,jsonb)') is not null
     or pg_catalog.to_regprocedure('public.save_registration_level_test_result_v2(uuid,text,timestamptz,text)') is not null
     or pg_catalog.to_regprocedure('public.save_registration_level_test_result_v2(uuid,text,integer,text)') is not null
+    or pg_catalog.to_regprocedure('public.save_registration_level_test_result_v2(uuid,text,bigint,text)') is not null
     or pg_catalog.to_regprocedure('dashboard_private.advance_level_result_write_revision_v1()') is not null
     or exists(select from pg_catalog.pg_attribute where attrelid='public.ops_registration_level_tests'::regclass
       and attname in ('level_stage_v2_revision','result_write_revision') and not attisdropped) then
@@ -32,6 +33,30 @@ begin
   end if;
 end
 $pre_shipped_360$;
+
+-- The exact validated predecessor predicates are stricter than the replacements.
+-- Workflow adds only one accepted value; consultation relaxes visit-with-parent
+-- to allow non-scheduled visit facts. Their CHECK NULL semantics are unchanged.
+do $registration_check_old$
+declare
+  rec record;
+  p record;
+begin
+  for rec in select * from (values
+    ('public.ops_registration_subject_tracks','ops_registration_subject_tracks_workflow_status_check','ca8390ca500729cbd38b7b939f897e5b44d9bd4120ed595a73e2f82315df38bb'),
+    ('public.ops_registration_consultations','ops_registration_consultations_check','77751ac012bc075dbe006c7b111520b11e463c30125111b290a765479b86c3e2')
+  ) pins(relation_name,constraint_name,sha) loop
+    select c.contype,c.convalidated,
+      pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.pg_get_constraintdef(c.oid),'UTF8')),'hex') as sha
+      into p from pg_catalog.pg_constraint c
+      where c.conrelid=pg_catalog.to_regclass(rec.relation_name) and c.conname=rec.constraint_name;
+    if not found or p.contype is distinct from 'c' or p.convalidated is distinct from true
+      or p.sha is distinct from rec.sha then
+      raise exception 'registration_integrated_old_constraint_drift: %',rec.constraint_name using errcode='55000';
+    end if;
+  end loop;
+end
+$registration_check_old$;
 
 -- 20261212145500_registration_level_test_fact_progress.sql original SHA-256 89dbdab136b9acf4d1a76d8c81622e8960d208561ae5b86e00f0a9956d6fa33d
 set local search_path to default;
@@ -1120,16 +1145,7 @@ select dashboard_private.patch_saved_stage_writer_v1(
 drop function dashboard_private.patch_saved_stage_writer_v1(regprocedure,text,text);
 notify pgrst, 'reload schema';
 
--- 20261212154204_validate_registration_saved_facts.sql original SHA-256 c52873523eb9eb4ccc7d14f7590f3b58eab45671eed8725ef5f3f799f5c1aec4
-set local search_path to default;
-set local lock_timeout to default;
-set local statement_timeout to default;
-set local lock_timeout = '5s';
-set local statement_timeout = '120s';
-alter table public.ops_registration_subject_tracks
-  validate constraint ops_registration_subject_tracks_workflow_status_check;
-alter table public.ops_registration_consultations
-  validate constraint ops_registration_consultations_check;
+-- This one prerequisite intentionally pins the exact pending checks; validation is a separate required migration.
 
 -- 20261212174600_ops_terminal_count_free_pages.sql original SHA-256 b0c745afac868185b1acdc274fe3e8e99c40be91979429536a869ca9d72ff350
 set local search_path to default;
@@ -1205,14 +1221,14 @@ begin
   ) or exists (
     select from (values
       ('public.ops_registration_subject_tracks','ops_registration_subject_tracks_workflow_status_check',
-       'cda299975a28be94d8afd78ec784f8fc1f8e9894a7fc0a5882af6f86511c427a'),
+       '0bf474810594020113832652414b894e3ffabeb361a199a3767bcdad05dd4a16'),
       ('public.ops_registration_consultations','ops_registration_consultations_check',
-       '84eb8c440af07f45b066ac3e445a6e6ddfe45a497fe8dfa40bcdacd6e0a10a29')
+       'fa7bc4d14629acf2aeb73454f916a67b77c2c15bdd155cd15373e1be50a05fd4')
     ) as required(relation, constraint_name, digest)
     where not exists (
       select from pg_catalog.pg_constraint c
       where c.conrelid=to_regclass(required.relation) and c.conname=required.constraint_name
-        and c.contype='c' and c.convalidated
+        and c.contype='c' and not c.convalidated
         and encode(sha256(convert_to(pg_get_constraintdef(c.oid),'UTF8')),'hex')=required.digest
     )
   ) then
@@ -1596,7 +1612,7 @@ $proof$;
 drop function pg_temp.exact_swap(text,text,text);
 notify pgrst,'reload schema';
 
--- marker-bounded.sql original SHA-256 91ae2af7d0b12ee87e6d020287a3c0a0244e22869117782aeda17b4ce6edc961
+-- marker-bounded-bigint.sql original SHA-256 78e1ca568a6cf39ddc31155ad84534c2d4d96c3f6555f86a6f245c87e4700b7d
 set local search_path to default;
 set local lock_timeout to default;
 set local statement_timeout to default;
@@ -1605,7 +1621,7 @@ set local lock_timeout='5s';
 set local statement_timeout='30s';
 set local search_path='';
 alter table public.ops_registration_level_tests
-  add column level_stage_v2_revision integer check (level_stage_v2_revision > 0);
+  add column level_stage_v2_revision bigint check (level_stage_v2_revision > 0);
 
 -- Result-only metadata on its existing RLS-scoped row; no policy/table/old RPC ACL edits.
 create function dashboard_private.effective_level_test_stage_v2(
@@ -1960,7 +1976,7 @@ begin
 end
 $patch$;
 
--- guarded-result-correction-counter-v2-local.sql original SHA-256 e8e35ef35c7dc9fcf94adbbb9ab015aa1ae00d94ef93bcd5aa90b614a5f076af
+-- guarded-result-correction-bigint-v2-local.sql original SHA-256 2a3cb214a519a3722c2228c5ab37684f06caa00035adb5df46f4a82d1a29aa53
 set local search_path to default;
 set local lock_timeout to default;
 set local statement_timeout to default;
@@ -1971,7 +1987,7 @@ set local search_path='';
 -- Separate a result's edit version from the transaction-stable updated_at
 -- trigger. Old and new writers share the same monotonic, database-owned token.
 alter table public.ops_registration_level_tests
-  add column result_write_revision integer not null default 0 check (result_write_revision >= 0);
+  add column result_write_revision bigint not null default 0 check (result_write_revision >= 0);
 create function dashboard_private.advance_level_result_write_revision_v1()
 returns trigger language plpgsql security invoker set search_path=''
 as $version$
@@ -2011,7 +2027,7 @@ $old$  if (v_attempt.level_stage_v2_revision is not null
   end if;$old$
   ];
   replacements text[] := array[
-$new$dashboard_private.save_registration_level_test_result_v2_impl(p_attempt_id uuid, p_material_link text, p_expected_result_write_revision integer, p_request_key text)$new$,
+$new$dashboard_private.save_registration_level_test_result_v2_impl(p_attempt_id uuid, p_material_link text, p_expected_result_write_revision bigint, p_request_key text)$new$,
 $new$  p_status constant text := 'completed';
   v_actor_id uuid := (select auth.uid());$new$,
 $new$    or v_request_key is null
@@ -2033,8 +2049,8 @@ $new$  -- Access and the original ordered task, track, appointment, and attempt
   ];
   i integer;
 begin
-  if to_regprocedure('dashboard_private.save_registration_level_test_result_v2_impl(uuid,text,integer,text)') is not null
-    or to_regprocedure('public.save_registration_level_test_result_v2(uuid,text,integer,text)') is not null then
+  if to_regprocedure('dashboard_private.save_registration_level_test_result_v2_impl(uuid,text,bigint,text)') is not null
+    or to_regprocedure('public.save_registration_level_test_result_v2(uuid,text,bigint,text)') is not null then
     raise exception 'registration_level_test_guarded_result_existing' using errcode='55000';
   end if;
   for i in 1..pg_catalog.array_length(anchors,1) loop
@@ -2049,17 +2065,17 @@ begin
   end if;
 end
 $patch$;
-alter function dashboard_private.save_registration_level_test_result_v2_impl(uuid,text,integer,text) owner to postgres;
-revoke all on function dashboard_private.save_registration_level_test_result_v2_impl(uuid,text,integer,text) from public,anon,authenticated,service_role;
-grant execute on function dashboard_private.save_registration_level_test_result_v2_impl(uuid,text,integer,text) to authenticated;
-create function public.save_registration_level_test_result_v2(p_attempt_id uuid, p_material_link text, p_expected_result_write_revision integer, p_request_key text)
+alter function dashboard_private.save_registration_level_test_result_v2_impl(uuid,text,bigint,text) owner to postgres;
+revoke all on function dashboard_private.save_registration_level_test_result_v2_impl(uuid,text,bigint,text) from public,anon,authenticated,service_role;
+grant execute on function dashboard_private.save_registration_level_test_result_v2_impl(uuid,text,bigint,text) to authenticated;
+create function public.save_registration_level_test_result_v2(p_attempt_id uuid, p_material_link text, p_expected_result_write_revision bigint, p_request_key text)
 returns jsonb language sql security invoker set search_path=''
 as $fn$
   select dashboard_private.save_registration_level_test_result_v2_impl($1,$2,$3,$4);
 $fn$;
-alter function public.save_registration_level_test_result_v2(uuid,text,integer,text) owner to postgres;
-revoke all on function public.save_registration_level_test_result_v2(uuid,text,integer,text) from public,anon,authenticated,service_role;
-grant execute on function public.save_registration_level_test_result_v2(uuid,text,integer,text) to authenticated;
+alter function public.save_registration_level_test_result_v2(uuid,text,bigint,text) owner to postgres;
+revoke all on function public.save_registration_level_test_result_v2(uuid,text,bigint,text) from public,anon,authenticated,service_role;
+grant execute on function public.save_registration_level_test_result_v2(uuid,text,bigint,text) to authenticated;
 notify pgrst,'reload schema';
 -- All coupled readers, writers and known scope must exist before COMMIT.
 do $post_registration$
@@ -2078,10 +2094,10 @@ begin
       '51735240ce89b1b7d99c567bcae599e01368818b588dcad64b3b24a6edb06f78',true,false),
     ('public.save_registration_level_test_result_v1(uuid,text,text,text)',
       '737feac6ed9a9e5986cf0036453151588a7bd5f0344a607e9915c54cd22d119d',false,true),
-    ('dashboard_private.save_registration_level_test_result_v2_impl(uuid,text,integer,text)',
-      'd4889c000fa8ae1126d36d5bc1b0cb1891dcda366c0c3f0fac78180a37571a55',true,false),
-    ('public.save_registration_level_test_result_v2(uuid,text,integer,text)',
-      '8f197adb7693c4d2b0d9b12a121d495c8e5d94409c401a50185eccf237bae47c',false,false),
+    ('dashboard_private.save_registration_level_test_result_v2_impl(uuid,text,bigint,text)',
+      'a49c63fd929c71d6470cd1f8fa26d8ddeb397e319c6889fa83e372174a14aae7',true,false),
+    ('public.save_registration_level_test_result_v2(uuid,text,bigint,text)',
+      'f291d6f5e375558be5cf75683d4b9735a82750c997f1753716fd5881a99f7587',false,false),
     ('public.list_ops_task_numbered_page_v2(text,jsonb,integer,integer)',
       'd4e17f74e207de773bb7a2d15886cee3c9badb6881048d5f7b1ab5e1c32626e1',false,false),
     ('public.get_ops_task_list_stats_v2(text,jsonb)',
@@ -2112,7 +2128,7 @@ begin
         and tgfoid='dashboard_private.advance_level_result_write_revision_v1()'::regprocedure)
     or not exists(select from pg_catalog.pg_attribute
       where attrelid='public.ops_registration_level_tests'::regclass and attname='result_write_revision'
-        and atttypid='integer'::regtype and attnotnull and not attisdropped) then
+        and atttypid='bigint'::regtype and attnotnull and not attisdropped) then
     raise exception 'registration_integrated_counter_contract_drift' using errcode='55000';
   end if;
   if pg_catalog.has_column_privilege('authenticated','public.ops_registration_level_tests','level_stage_v2_revision','UPDATE')
@@ -2122,5 +2138,27 @@ begin
   end if;
 end
 $post_registration$;
+
+-- NOT VALID still enforces every new insert/update; the low-lock scan is separate.
+do $registration_check_pending$
+declare
+  rec record;
+  p record;
+begin
+  for rec in select * from (values
+    ('public.ops_registration_subject_tracks','ops_registration_subject_tracks_workflow_status_check','0bf474810594020113832652414b894e3ffabeb361a199a3767bcdad05dd4a16'),
+    ('public.ops_registration_consultations','ops_registration_consultations_check','fa7bc4d14629acf2aeb73454f916a67b77c2c15bdd155cd15373e1be50a05fd4')
+  ) pins(relation_name,constraint_name,sha) loop
+    select c.contype,c.convalidated,
+      pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.pg_get_constraintdef(c.oid),'UTF8')),'hex') as sha
+      into p from pg_catalog.pg_constraint c
+      where c.conrelid=pg_catalog.to_regclass(rec.relation_name) and c.conname=rec.constraint_name;
+    if not found or p.contype is distinct from 'c' or p.convalidated is distinct from false
+      or p.sha is distinct from rec.sha then
+      raise exception 'registration_integrated_pending_constraint_drift: %',rec.constraint_name using errcode='55000';
+    end if;
+  end loop;
+end
+$registration_check_pending$;
 
 commit;

@@ -1113,7 +1113,12 @@
     {
       "fileName": "20261213185400_registration_integrated_counter_compatibility.sql",
       "status": "final",
-      "sha256": "b8bb657985d3000e1e266396ddb4a3e0997c9dd86637edee06e82afa3122337c"
+      "sha256": "e454ecdaffabe74380af0a66ddfb8583956cba24fb42816babbc0147245382d9"
+    },
+    {
+      "fileName": "20261213190014_registration_integrated_saved_facts_validation.sql",
+      "status": "final",
+      "sha256": "f8bf96e5e6ec86ad7171a4afa8cf960bd8604536e7fffb9bd6c4eed159f46548"
     }
   ]
 }

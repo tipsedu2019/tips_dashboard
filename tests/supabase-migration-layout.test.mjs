@@ -33,7 +33,7 @@ const activeDir = join(repoRoot, "supabase", "migrations")
 const quarantineDir = join(repoRoot, "supabase", "pending-migrations", "notification-cutover")
 const requiredWorkflowPath = join(repoRoot, ".github", "workflows", "supabase-db-push.yml")
 const fixtureRoots = new Set()
-const REQUIRED_DB_PUSH_WORKFLOW_SHA256 = "24691653ef382b462402e754ec9009d84ea6ff02219f03c4d076281fece9c9b1"
+const REQUIRED_DB_PUSH_WORKFLOW_SHA256 = "3e889c2e33cbcae40b8506b92392670b56990af40b77418a249a71cac09be942"
 const APPROVED_MANUAL_PRODUCTION_WORKFLOW = "approved-ai-agent-production-install.yml"
 const APPROVED_MANUAL_PRODUCTION_WORKFLOW_SHA256 =
   "2cedf3b78913b374b345f00ca77cb5306392df193fe31b51ddc6d63c1a313fb6"
@@ -111,6 +111,7 @@ const EXPECTED_CI_SQL_TESTS = Object.freeze([
   "supabase/tests/registration_integrated_level_role_contract_test.sql",
   "supabase/tests/registration_integrated_level_read_contract_test.sql",
   "supabase/tests/registration_integrated_waiting_count_test.sql",
+  "supabase/tests/registration_integrated_constraints_validated_test.sql",
   "supabase/tests/registration_teacher_feedback_request_retirement_test.sql",
   "supabase/tests/registration_observation_status_independence_test.sql",
   "supabase/tests/registration_observation_booking_test.sql",
@@ -1480,7 +1481,7 @@ test("approved manual production workflow requires its exact path and complete r
   for (const [name, expectedHash] of [
     ["free-tier-guardrails.yml", "0f7ffcdc611f142b644964fc6bf5eaec6410bdc09799834cc0088033f1baef93"],
     ["supabase-db-push.yml", REQUIRED_DB_PUSH_WORKFLOW_SHA256],
-    ["supabase-sql-review.yml", "e28259b56d485a7f5bd2ef14bc6e1bb2a091622d402c5f026fa0cd225e15b7b2"],
+    ["supabase-sql-review.yml", "8a30ee4385ce036696a8babfb140f59b302df8c06769567bd388b1e0acab1a00"],
     [APPROVED_MANUAL_PRODUCTION_WORKFLOW, APPROVED_MANUAL_PRODUCTION_WORKFLOW_SHA256],
     [APPROVED_INHERITANCE_PRODUCTION_WORKFLOW, APPROVED_INHERITANCE_PRODUCTION_WORKFLOW_SHA256],
   ]) {
