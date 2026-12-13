@@ -32,7 +32,9 @@ import {
 import {
   compareRegistrationAppointmentDraft,
   getRegistrationAppointmentParticipantSubjects,
+  captureRegistrationLevelResultDraft,
   getRegistrationResultLinkHref,
+  type RegistrationLevelResultDraft,
   rebaseRegistrationAppointmentDraft,
   type RegistrationAppointmentConflict,
   type RegistrationAppointmentDraft,
@@ -260,7 +262,7 @@ export function RegistrationAppointmentEditor({
       : null
   ))
   const [showConflictComparison, setShowConflictComparison] = useState(Boolean(cachedConflictDraft && appointment))
-  const [draftLinks, setDraftLinks] = useState<Record<string, string>>({})
+  const [draftLinks, setDraftLinks] = useState<Record<string, RegistrationLevelResultDraft>>({})
   const [saving, setSaving] = useState(false)
   const [activitySavingId, setActivitySavingId] = useState("")
   const [resultError, setResultError] = useState<{ activityId: string; message: string } | null>(null)
@@ -440,7 +442,7 @@ export function RegistrationAppointmentEditor({
       for (const activity of matchingActivities) {
         if (!trackById.has(activity.trackId)) continue
         const linkDirty = "materialLink" in activity
-          && (draftLinks[activity.id] ?? activity.materialLink ?? "") !== (activity.materialLink ?? "")
+          && (draftLinks[activity.id]?.materialLink ?? activity.materialLink ?? "") !== (activity.materialLink ?? "")
         if (linkDirty) dirtyTrackIds.add(activity.trackId)
       }
     }
@@ -785,13 +787,19 @@ export function RegistrationAppointmentEditor({
   async function completeAttempt(activity: OpsRegistrationLevelTest) {
     if (readOnly || trackRefreshPendingIds.has(activity.trackId)) return
     if (!visibleResultActivities.some((item) => item.id === activity.id)) return
-    const materialLink = (draftLinks[activity.id] ?? activity.materialLink ?? "").trim()
+    const draft = draftLinks[activity.id]
+    const materialLink = getRegistrationResultLinkHref(draft?.materialLink ?? activity.materialLink ?? "")
     const track = trackById.get(activity.trackId)
-    if (!getRegistrationResultLinkHref(materialLink)) {
+    if (!materialLink) {
       onWarning(`[${track?.subject || "해당 과목"}] 유효한 결과 링크를 입력하세요.`)
       return
     }
-    const logicalDraft = `${activity.id}:completed:${materialLink}`
+    const expectedAttemptUpdatedAt = draft ? draft.expectedAttemptUpdatedAt : activity.updatedAt
+    if (!expectedAttemptUpdatedAt) {
+      onWarning("최신 레벨테스트 결과를 확인한 뒤 다시 저장하세요. 입력한 링크는 그대로 남아 있습니다.")
+      return
+    }
+    const logicalDraft = JSON.stringify({ attemptId: activity.id, materialLink, expectedAttemptUpdatedAt })
     const kindKey = "level-test-result"
     const requestKey = submissionKeys.getOrCreate(kindKey, logicalDraft)
     setResultError(null)
@@ -801,6 +809,7 @@ export function RegistrationAppointmentEditor({
         attemptId: activity.id,
         status: "completed",
         materialLink,
+        expectedAttemptUpdatedAt,
         requestKey,
       })
     } catch (error) {
@@ -1054,7 +1063,7 @@ export function RegistrationAppointmentEditor({
           {visibleResultActivities.map((activity) => {
             if (!("attemptNumber" in activity)) return null
             const track = trackById.get(activity.trackId)
-            const materialLink = draftLinks[activity.id] ?? activity.materialLink ?? ""
+            const materialLink = draftLinks[activity.id]?.materialLink ?? activity.materialLink ?? ""
             const resultLinkHref = getRegistrationResultLinkHref(materialLink)
             const trackRefreshPending = trackRefreshPendingIds.has(activity.trackId)
             const resultDirty = materialLink !== (activity.materialLink || "")
@@ -1083,7 +1092,11 @@ export function RegistrationAppointmentEditor({
                       onChange={(event) => {
                         if (readOnly) return
                         setResultError(null)
-                        setDraftLinks((current) => ({ ...current, [activity.id]: event.target.value }))
+                        const materialLink = event.target.value
+                        setDraftLinks((current) => ({
+                          ...current,
+                          [activity.id]: captureRegistrationLevelResultDraft(current[activity.id], materialLink, activity.updatedAt),
+                        }))
                       }}
                       placeholder="https://chat.google.com/..."
                       disabled={readOnly || trackRefreshPending || activitySavingId === activity.id}

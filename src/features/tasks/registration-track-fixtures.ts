@@ -1941,7 +1941,7 @@ function caseDetail(input: {
     attachments: [],
     tracks: input.tracks,
     appointments: input.appointments || [],
-    levelTests: input.levelTests || [],
+    levelTests: (input.levelTests || []).map((attempt) => ({ ...attempt, updatedAt: attempt.updatedAt ?? FIXTURE_NOW })),
     consultations: input.consultations || [],
     admissionBatches: input.admissionBatches || [],
     enrollments: input.enrollments || [],
@@ -2771,6 +2771,7 @@ function projectFixtureAppointmentSchedules(detail: OpsRegistrationCaseDetail) {
 }
 
 function syncCase(state: RegistrationSubjectTrackFixtureState, detail: OpsRegistrationCaseDetail) {
+  for (const attempt of detail.levelTests) attempt.updatedAt ??= FIXTURE_NOW
   projectFixturePhoneReadiness(detail)
   projectFixtureAppointmentSchedules(detail)
   detail.task.registrationTracks = detail.tracks
@@ -4187,12 +4188,25 @@ export function reduceRegistrationSubjectTrackFixture(
       const detail = requireCase(findCaseByAttemptId(state, asText(payload, "attemptId")), "attempt_not_found")
       const attempt = requireCase(detail.levelTests.find((item) => item.id === payload.attemptId), "attempt_not_found")
       const selected = requireCase(detail.tracks.find((item) => item.id === attempt.trackId), "track_not_found")
-      attempt.status = payload.status as OpsRegistrationLevelTest["status"]
-      attempt.materialLink = payload.status === "completed" ? asText(payload, "materialLink") : null
-      attempt.completedAt ||= FIXTURE_NOW
-      if (attempt.status === "completed" && !/^https?:\/\/[^/?#\s]+(?:[/?#]\S*)?$/i.test(attempt.materialLink || "")) {
+      const materialLink = payload.status === "completed" ? asText(payload, "materialLink") : null
+      if (payload.expectedAttemptUpdatedAt !== undefined) {
+        if (payload.status !== "completed" || payload.expectedAttemptUpdatedAt !== attempt.updatedAt
+          || attempt.status === "absent" || attempt.status === "canceled"
+          || detail.levelTests.some(item => item.trackId === attempt.trackId && item.attemptNumber > attempt.attemptNumber)) {
+          throw new Error("registration_level_test_fact_refresh_required")
+        }
+        if (attempt.status === "completed" && materialLink === attempt.materialLink) {
+          result = { attemptId: attempt.id, trackId: selected.id, status: attempt.status, materialLink }
+          break
+        }
+      }
+      if (payload.status === "completed" && !/^https?:\/\/[^/?#\s]+(?:[/?#]\S*)?$/i.test(materialLink || "")) {
         throw new Error("registration_level_test_result_invalid")
       }
+      attempt.status = payload.status as OpsRegistrationLevelTest["status"]
+      attempt.materialLink = materialLink
+      attempt.completedAt ||= FIXTURE_NOW
+      attempt.updatedAt = new Date(Date.parse(attempt.updatedAt || FIXTURE_NOW) + 1).toISOString()
       if (FIXTURE_LEVEL_STAGES.includes(selected.workflowStatus)
         && !detail.levelTests.some(item => item.trackId === selected.id && item.attemptNumber > attempt.attemptNumber)) {
         if (attempt.status === "completed") setFixtureSavedStage(selected, "level_test_completed")

@@ -47,6 +47,23 @@ export type RegistrationNotificationProcessingReadiness = {
 
 const PROCESSING_HEARTBEAT_MAX_AGE_MS = 3 * 60 * 1000
 
+export type RegistrationLevelResultDraft = {
+  materialLink: string
+  expectedAttemptUpdatedAt: string | null
+}
+
+export function captureRegistrationLevelResultDraft(
+  previous: RegistrationLevelResultDraft | undefined,
+  materialLink: string,
+  attemptUpdatedAt: string | null | undefined,
+): RegistrationLevelResultDraft {
+  return {
+    materialLink,
+    // A background refresh cannot bless an already typed draft.
+    expectedAttemptUpdatedAt: previous ? previous.expectedAttemptUpdatedAt : attemptUpdatedAt ?? null,
+  }
+}
+
 export function getRegistrationResultLinkHref(value: string) {
   try {
     const url = new URL(String(value || "").trim())
