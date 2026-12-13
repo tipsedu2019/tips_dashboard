@@ -23,7 +23,7 @@ const PINNED_SUPABASE_CLI_ARCHIVE_SHA256 =
 const POSTDEPLOY_READONLY_SQL =
   "supabase/tests/active_registration_workflow_postdeploy_readonly.sql"
 const POSTDEPLOY_READONLY_SQL_SHA256 =
-  "0f2a932ee2d471b0fc889915a424a09b905c1d18180ef29824afdb24a69f2343"
+  "630b39b6778da2c0b36261d0419057590091fb0f8bc73ff3e2964b8122bae1cb"
 const POSTDEPLOY_VERIFIER = "scripts/verify-supabase-postdeploy-contract.mjs"
 // Independent fixed inventories preserve every existing SQL/probe in both jobs.
 // PR-only additions do not alter the separately reviewed main workflow.

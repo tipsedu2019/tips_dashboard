@@ -41,7 +41,7 @@ const APPROVED_INHERITANCE_PRODUCTION_WORKFLOW = "approved-inheritance-hotfix-pr
 const APPROVED_INHERITANCE_PRODUCTION_WORKFLOW_SHA256 =
   "7405183339ea4f8de97e7c7660ad0a9a5552820b32da2bae88217f20fe852f5f"
 const POSTDEPLOY_READONLY_SQL_SHA256 =
-  "0f2a932ee2d471b0fc889915a424a09b905c1d18180ef29824afdb24a69f2343"
+  "630b39b6778da2c0b36261d0419057590091fb0f8bc73ff3e2964b8122bae1cb"
 const ADMISSION_ORDER_INDEPENDENCE_MIGRATION =
   "20260824182043_registration_admission_order_independence.sql"
 const ADMISSION_ORDER_INDEPENDENCE_MIGRATION_SHA256 =
@@ -2173,6 +2173,36 @@ test("catalog literal changes still fail the pinned hash while executable change
     const errors = await validateSupabaseMigrationLayout({ repoRoot: fixtureRoot })
     assertIncludesErrorCode(errors, "postdeploy_contract_sql_hash_mismatch")
     assert.equal(errors.some(error => error.includes("postdeploy_contract_sql_policy_mismatch")), policyError, name)
+  }
+})
+
+test("postdeploy gates each exact compatibility writer on the same complete registration phase", async () => {
+  const source = await readFile(join(repoRoot, "supabase/tests/active_registration_workflow_postdeploy_readonly.sql"), "utf8")
+  const bridge = source.slice(source.indexOf("registration_bridge_pins("), source.indexOf("\nselect (\n"))
+  assert.match(bridge, /when f[.]absent and c[.]legacy_exact and a[.]absent and t[.]absent then 'legacy'/u)
+  assert.match(bridge, /when f[.]exact and c[.]final_exact and a[.]exact and t[.]exact\s+and exists \(select 1 from pg_catalog[.]pg_class[^)]*relrowsecurity\)\s+then 'integrated'/u)
+  assert.match(bridge, /else 'incomplete'/u)
+  for (const required of [
+    "public.save_registration_waiting_details_v3(uuid,text,uuid,text,integer,text)",
+    "public.save_registration_level_test_result_v2(uuid,text,bigint,text)",
+    "public.list_ops_task_numbered_page_v2(text,jsonb,integer,integer)",
+    "public.get_ops_task_list_stats_v2(text,jsonb)",
+    "advance_level_result_write_revision_v1()", "pin_registration_level_test_result_revision",
+    "constraint_row.convalidated", "not acl.is_grantable",
+    "not pg_catalog.has_function_privilege('anon', procedure.oid, 'EXECUTE')",
+    "not pg_catalog.has_column_privilege('authenticated', a.attrelid, a.attnum, 'UPDATE')",
+  ]) assert.ok(bridge.includes(required), `missing complete-phase predicate: ${required}`)
+  for (const [name, historical, integrated] of [
+    ["waiting_details_private", "e25a4e2a7d6f802c71bd5f11751e57aac96419229ba258c5a63cd66ca759faef", "684a38a1b01f64d1721917abc83ec0aa5123702fb46e127182fd74aba09c3008"],
+    ["level_test_result_private", "b0616eaa5a3df1c7c30a7e5af8f15b86054c0b2919647483c202951e636ca64a", "51735240ce89b1b7d99c567bcae599e01368818b588dcad64b3b24a6edb06f78"],
+  ]) {
+    const start = source.indexOf(`or (function_key = '${name}' and (`)
+    assert.ok(start >= 0)
+    const clause = source.slice(start, source.indexOf("\n      or (function_key", start + 3))
+    assert.match(clause, /case \(select phase from registration_bridge_phase\)/u)
+    assert.ok(clause.split("when 'integrated'")[0].includes(historical))
+    assert.ok(clause.split("when 'integrated'")[1].includes(integrated))
+    assert.match(clause, /else true\s+end/u, "mixed or incomplete generation must be rejected")
   }
 })
 

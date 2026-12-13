@@ -482,6 +482,126 @@ functions as (
   from expected_functions
   left join pg_catalog.pg_proc procedure
     on procedure.oid = pg_catalog.to_regprocedure(expected_functions.function_name)
+),
+-- Classify the installation once for both V1 compatibility writers. The old
+-- signatures alone do not identify it: Phase A changes both in place. Neither
+-- an incomplete bridge nor its unvalidated Phase A catalog is a release state.
+registration_bridge_pins(signature, expected_sha, definer, volatility, timezone_setting, auth_exec, service_exec, added) as (
+  values
+    ('dashboard_private.save_registration_waiting_details_v3_impl(uuid,text,uuid,text,integer,text)', '691d01e776ba507f0b7c430c3de29c6058961e5c1b57556045fad80152d1787d', true, 'v', null::text, true, false, true),
+    ('public.save_registration_waiting_details_v3(uuid,text,uuid,text,integer,text)', 'e32a548e48217b7226f744085f7e91b5557e60efc535fe6d593249f409c1cf82', false, 'v', null, true, false, true),
+    ('dashboard_private.effective_level_test_stage_v2(uuid,uuid,text,integer)', '9794e3c34a3c009d93425ed7649f50268dc48e6cc4ddd2a88db101d3b811009c', false, 's', null, true, false, true),
+    ('dashboard_private.advance_registration_level_test_fact_v1(uuid,uuid)', '123f07fe837079dd431b4eadcf687acf0f59397efb395ae2e4f44403ef5600a8', false, 'v', null, false, false, true),
+    ('dashboard_private.reattach_explicit_level_stage_marker_v2(uuid,uuid,integer)', '0e0d4e951e2b150a47f1aa1eb1b081e8eb733c52f09d9939ba8e2ec1f5a071d7', false, 'v', null, false, false, true),
+    ('dashboard_private.advance_level_result_write_revision_v1()', '0728c57b77387d0ca6016ca69daeea9429929f3e2d258cc9800090ccdb5b1b14', false, 'v', null, false, false, true),
+    ('dashboard_private.save_registration_level_test_result_v2_impl(uuid,text,bigint,text)', 'a49c63fd929c71d6470cd1f8fa26d8ddeb397e319c6889fa83e372174a14aae7', true, 'v', null, true, false, true),
+    ('public.save_registration_level_test_result_v2(uuid,text,bigint,text)', 'f291d6f5e375558be5cf75683d4b9735a82750c997f1753716fd5881a99f7587', false, 'v', null, true, false, true),
+    ('public.list_ops_task_numbered_page_v2(text,jsonb,integer,integer)', 'd4e17f74e207de773bb7a2d15886cee3c9badb6881048d5f7b1ab5e1c32626e1', false, 's', 'TimeZone=Asia/Seoul', true, false, true),
+    ('dashboard_private.teacher_operational_numbered_v2(text,text,jsonb,integer,integer)', 'a3c9342a3a93f42e6a0e844224ccbbe39ba8063e93b62ff4662689f0f9855804', true, 's', null, true, false, true),
+    ('dashboard_private.ops_registration_task_stats_v2(jsonb)', 'a47f8645b0b1f2ed1eb406a49346f4fbae3dd789bf37ba0dc7b2a91ecb89b80d', false, 's', 'TimeZone=Asia/Seoul', true, false, true),
+    ('public.get_ops_task_list_stats_v2(text,jsonb)', '88ba0f4f2b8a0054a7ebc02744834124510340dd8b191e864088e8d863e88f3d', false, 's', null, true, false, true),
+    ('public.list_makeup_numbered_page_v2(jsonb,integer,integer)', '49f8a72a39d7d38acc35e91a94308157237b4a510bf354a2387228951db57ef0', false, 's', 'TimeZone=UTC', true, false, true),
+    ('dashboard_private.save_registration_consultation_application_v1_impl(uuid,text,uuid,integer,text,uuid,timestamp with time zone,uuid,boolean)', 'add1be62d384c29b81c4fde4e1a8f0b24414440b0e45884a2799f0c84eeb3ccf', true, 'v', null, true, false, true),
+    ('public.save_registration_consultation_application_v1(uuid,text,uuid,integer,text,uuid,timestamp with time zone,uuid)', '34cd5e18410fb3318e0bfd5b73689a7816e83efb378440d6e53193756d889323', false, 'v', null, true, false, true),
+    ('public.cancel_registration_consultation_application_v1(uuid,uuid,integer,timestamp with time zone,text)', '43c5cf648ae438eae819a6ab51dca91306b7a8a78195e81d08a3a642aba64279', false, 'v', null, true, false, true),
+    ('dashboard_private.complete_registration_observation_v1_impl(uuid,uuid,text,text,uuid,boolean,bigint,bigint,integer,integer,text)', '680307bca14f8ac2a4215c2b10f299f225f196c709af3a3239229561631952bc', true, 'v', null, true, false, true),
+    ('public.complete_registration_observation_v1(uuid,uuid,text,text,uuid,boolean,bigint,bigint,integer,integer,text)', '144991054fdb2325150582b1ef6c7c46c3959512a82ffe2f43f047798a04aa5d', false, 'v', null, true, false, true),
+    ('dashboard_private.save_registration_consultation_progress_v3_impl(uuid,text,text,text,integer,text,boolean,timestamp with time zone)', '3a5eaaa97906eec406bf218da46e68044fb3875634287f0b1e93e5ca82af429e', true, 'v', null, true, false, false),
+    ('public.save_registration_consultation_result_v2(uuid,text,text,text,uuid,integer,text)', '1eb82150558fdf19cd2fa5dcb5995658b374221b87fe2be239d1bab70b7f6af8', true, 'v', null, true, false, false),
+    ('public.save_registration_level_test_result_v1(uuid,text,text,text)', '737feac6ed9a9e5986cf0036453151588a7bd5f0344a607e9915c54cd22d119d', false, 'v', null, true, true, false)
+),
+registration_bridge_functions as (
+  select
+    count(procedure.oid) filter (where pin.added) = 0 as absent,
+    pg_catalog.bool_and((
+      procedure.oid is not null
+      and procedure.prokind = 'f'
+      and pg_catalog.pg_get_userbyid(procedure.proowner) = 'postgres'
+      and procedure.prosecdef = pin.definer
+      and procedure.provolatile::text = pin.volatility
+      and procedure.proconfig = pg_catalog.array_remove(array['search_path=""', pin.timezone_setting], null)
+      and pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.pg_get_functiondef(procedure.oid), 'UTF8')), 'hex') = pin.expected_sha
+      and not pg_catalog.has_function_privilege('anon', procedure.oid, 'EXECUTE')
+      and pg_catalog.has_function_privilege('authenticated', procedure.oid, 'EXECUTE') = pin.auth_exec
+      and pg_catalog.has_function_privilege('service_role', procedure.oid, 'EXECUTE') = pin.service_exec
+      and (
+        select count(*) = 1 + pin.auth_exec::integer + pin.service_exec::integer
+          and count(*) filter (
+            where pg_catalog.pg_get_userbyid(acl.grantor) = 'postgres'
+              and acl.privilege_type = 'EXECUTE' and not acl.is_grantable
+              and (
+                acl.grantee = procedure.proowner
+                or (pin.auth_exec and pg_catalog.pg_get_userbyid(acl.grantee) = 'authenticated')
+                or (pin.service_exec and pg_catalog.pg_get_userbyid(acl.grantee) = 'service_role')
+              )
+          ) = 1 + pin.auth_exec::integer + pin.service_exec::integer
+        from pg_catalog.aclexplode(coalesce(procedure.proacl, pg_catalog.acldefault('f', procedure.proowner))) acl
+      )
+    ) is true) as exact
+  from registration_bridge_pins pin
+  left join pg_catalog.pg_proc procedure on procedure.oid = pg_catalog.to_regprocedure(pin.signature)
+),
+registration_bridge_constraints as (
+  select
+    count(constraint_row.oid) filter (where pin.legacy_sha is not null) = 2
+      and pg_catalog.bool_and((
+        constraint_row.contype = 'c' and constraint_row.convalidated
+        and pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.pg_get_constraintdef(constraint_row.oid), 'UTF8')), 'hex') = pin.legacy_sha
+      ) is true) filter (where pin.legacy_sha is not null)
+      and count(constraint_row.oid) filter (where pin.legacy_sha is null) = 0 as legacy_exact,
+    pg_catalog.bool_and((
+      constraint_row.contype = 'c' and constraint_row.convalidated
+      and pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.pg_get_constraintdef(constraint_row.oid), 'UTF8')), 'hex') = pin.final_sha
+    ) is true) as final_exact
+  from (values
+    ('public.ops_registration_subject_tracks', 'ops_registration_subject_tracks_workflow_status_check',
+      'ca8390ca500729cbd38b7b939f897e5b44d9bd4120ed595a73e2f82315df38bb', 'cda299975a28be94d8afd78ec784f8fc1f8e9894a7fc0a5882af6f86511c427a'),
+    ('public.ops_registration_consultations', 'ops_registration_consultations_check',
+      '77751ac012bc075dbe006c7b111520b11e463c30125111b290a765479b86c3e2', '84eb8c440af07f45b066ac3e445a6e6ddfe45a497fe8dfa40bcdacd6e0a10a29'),
+    ('public.ops_registration_level_tests', 'ops_registration_level_tests_level_stage_v2_revision_check',
+      null, 'c30ce513db2cdb3e9572469b19f995ff3d6ec4b0c144ead04c4474b17f57f407'),
+    ('public.ops_registration_level_tests', 'ops_registration_level_tests_result_write_revision_check',
+      null, '7ede933072bd7e462d5d40faec507e5dc6be81605310408b56666ccf06377f04')
+  ) pin(relation_name, constraint_name, legacy_sha, final_sha)
+  left join pg_catalog.pg_constraint constraint_row
+    on constraint_row.conrelid = pg_catalog.to_regclass(pin.relation_name) and constraint_row.conname = pin.constraint_name
+),
+registration_bridge_columns as (
+  select count(*) = 0 as absent, count(*) = 2 and pg_catalog.bool_and((
+    a.atttypid = 'pg_catalog.int8'::pg_catalog.regtype
+    and not a.attisdropped and a.attgenerated = '' and a.attidentity = ''
+    and a.attnotnull = (a.attname = 'result_write_revision')
+    and pg_catalog.pg_get_expr(d.adbin, d.adrelid) is not distinct from
+      (case when a.attname = 'result_write_revision' then '0'::text else null end)
+    and not pg_catalog.has_column_privilege('authenticated', a.attrelid, a.attnum, 'UPDATE')
+  ) is true) as exact
+  from pg_catalog.pg_attribute a
+  left join pg_catalog.pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+  where a.attrelid = 'public.ops_registration_level_tests'::pg_catalog.regclass
+    and a.attname in ('level_stage_v2_revision', 'result_write_revision')
+),
+registration_bridge_trigger as (
+  select count(*) = 0 as absent, count(*) = 1 and pg_catalog.bool_and((
+    t.tgfoid = pg_catalog.to_regprocedure('dashboard_private.advance_level_result_write_revision_v1()')
+    and t.tgenabled = 'O' and t.tgtype = 19 and not t.tgisinternal
+    and t.tgnargs = 0 and t.tgqual is null and t.tgattr::text = ''
+    and not t.tgdeferrable and not t.tginitdeferred and t.tgconstraint = 0
+  ) is true) as exact
+  from pg_catalog.pg_trigger t
+  where t.tgrelid = 'public.ops_registration_level_tests'::pg_catalog.regclass
+    and t.tgname = 'pin_registration_level_test_result_revision'
+),
+registration_bridge_phase as (
+  select case
+    when f.absent and c.legacy_exact and a.absent and t.absent then 'legacy'
+    when f.exact and c.final_exact and a.exact and t.exact
+      and exists (select 1 from pg_catalog.pg_class
+        where oid = 'public.ops_registration_level_tests'::pg_catalog.regclass and relrowsecurity)
+      then 'integrated'
+    else 'incomplete'
+  end as phase
+  from registration_bridge_functions f cross join registration_bridge_constraints c
+  cross join registration_bridge_columns a cross join registration_bridge_trigger t
 )
 select (
   (select count(*) from functions where oid is not null) = 77
@@ -960,15 +1080,23 @@ select (
         or definition like '%notification_%'
       ))
       or (function_key = 'waiting_details_private' and (
-        definition not like '%waiting_detail_kind = v_waiting_kind%'
-        or definition not like '%waiting_detail_class_id = p_class_id%'
-        or definition not like '%dashboard_private.record_registration_fact_audit_v1%'
-        or definition like '%write_registration_track_event%'
-        or definition like '%recompute_registration_parent%'
-        or definition like '%transition_registration_track_status%'
-        or definition like '%workflow_status%'
-        or definition like '%pipeline_status%'
-        or definition like '%notification_%'
+        case (select phase from registration_bridge_phase)
+          when 'legacy' then (
+            pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(definition, 'UTF8')), 'hex') <> 'e25a4e2a7d6f802c71bd5f11751e57aac96419229ba258c5a63cd66ca759faef'
+            or definition not like '%waiting_detail_kind = v_waiting_kind%'
+            or definition not like '%waiting_detail_class_id = p_class_id%'
+            or definition not like '%dashboard_private.record_registration_fact_audit_v1%'
+            or definition like '%write_registration_track_event%'
+            or definition like '%recompute_registration_parent%'
+            or definition like '%transition_registration_track_status%'
+            or definition like '%workflow_status%'
+            or definition like '%pipeline_status%'
+            or definition like '%notification_%'
+          )
+          when 'integrated' then
+            pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(definition, 'UTF8')), 'hex') <> '684a38a1b01f64d1721917abc83ec0aa5123702fb46e127182fd74aba09c3008'
+          else true
+        end
       ))
       or (function_key = 'consultation_details_private' and (
         definition not like '%note = v_note%'
@@ -1053,18 +1181,26 @@ select (
         or definition like '%workflow_status%'
       ))
       or (function_key = 'level_test_result_private' and (
-        definition not like '%dashboard_private.assert_registration_actor_is_active_manager_v1%'
-        or definition !~* ('up' || 'date[[:space:]]+public[.]ops_registration_level_tests')
-        or definition not like '%dashboard_private.record_registration_fact_audit_v1%'
-        or definition not like '%dashboard_private.reconcile_registration_appointment_parent_v1%'
-        or definition like '%write_registration_track_event%'
-        or definition like '%cancel_registration_appointment_reminders_v1%'
-        or definition like '%recompute_registration_parent%'
-        or definition like '%transition_registration_track_status%'
-        or definition like '%pipeline_status%'
-        or definition like '%workflow_status%'
-        or definition like '%notification_events%'
-        or definition like '%notification_deliveries%'
+        case (select phase from registration_bridge_phase)
+          when 'legacy' then (
+            pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(definition, 'UTF8')), 'hex') <> 'b0616eaa5a3df1c7c30a7e5af8f15b86054c0b2919647483c202951e636ca64a'
+            or definition not like '%dashboard_private.assert_registration_actor_is_active_manager_v1%'
+            or definition !~* ('up' || 'date[[:space:]]+public[.]ops_registration_level_tests')
+            or definition not like '%dashboard_private.record_registration_fact_audit_v1%'
+            or definition not like '%dashboard_private.reconcile_registration_appointment_parent_v1%'
+            or definition like '%write_registration_track_event%'
+            or definition like '%cancel_registration_appointment_reminders_v1%'
+            or definition like '%recompute_registration_parent%'
+            or definition like '%transition_registration_track_status%'
+            or definition like '%pipeline_status%'
+            or definition like '%workflow_status%'
+            or definition like '%notification_events%'
+            or definition like '%notification_deliveries%'
+          )
+          when 'integrated' then
+            pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(definition, 'UTF8')), 'hex') <> '51735240ce89b1b7d99c567bcae599e01368818b588dcad64b3b24a6edb06f78'
+          else true
+        end
       ))
       or (function_key = 'visit_event_v2_private' and (
         definition not like '%dashboard_private.write_registration_track_event_v2_base%'
