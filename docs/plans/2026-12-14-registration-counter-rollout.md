@@ -1,7 +1,13 @@
 # Registration and completed history: two-phase database gate
 
-Base is 7fa05604d134f9b475b1dfc4199187cd2072ac16. The two exact
-canonical local files must be applied in this order and never replayed:
+Registration was prepared from 7fa05604d134f9b475b1dfc4199187cd2072ac16
+and integrated with main 3d5e493fdae47daf74dd91a8310776bf64b81a8b.
+The canonical replay manifest keeps every historical Desk migration and
+its byte pin unchanged. Its sorted order places the two registration
+files before the later passive Desk retention prerequisite. That ordering
+is for isolated replay, not authorization to apply any Desk SQL. The
+two exact registration files must be applied in this order and never
+replayed:
 
 1. 20261213185400_registration_integrated_counter_compatibility.sql
    SHA-256 433442c3f07d952415c3f7fb013c6dacae02b58889e8904d4c04cd643146d82e.
