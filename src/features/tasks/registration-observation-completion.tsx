@@ -28,10 +28,12 @@ const decisions = [
 ]
 
 export function RegistrationObservationCompletion({
-  detail, disabled, classOptions, onSaved, onDirtyChange, onSavingChange,
+  detail, disabled, bookingDraftDirty = false, bookingSaving = false, classOptions, onSaved, onDirtyChange, onSavingChange,
 }: {
   detail: RegistrationObservationManagerDetail
   disabled: boolean
+  bookingDraftDirty?: boolean
+  bookingSaving?: boolean
   classOptions: readonly OpsClassOption[]
   onSaved: () => void | Promise<void>
   onDirtyChange: (dirty: boolean) => void
@@ -69,7 +71,8 @@ export function RegistrationObservationCompletion({
   const scheduled = attempt.status === "scheduled"
   const needsClass = decision === "waiting_current_class"
   const classes = classOptions.filter(item => item.subject === track.subject && registrationClassStatusLabel(item.status) === "개강")
-  const blocked = disabled || saving || committed
+  const bookingBlocked = bookingDraftDirty || bookingSaving
+  const blocked = disabled || bookingBlocked || saving || committed
   const fields = [
     { label: "참석 확인", ready: scheduled ? attended : attempt.attendance === "attended", selector: "[data-attended]" },
     { label: "청강 결과", ready: Boolean(decision), selector: "[data-decision]" },
@@ -78,7 +81,7 @@ export function RegistrationObservationCompletion({
   ]
   const ready = fields.every(field => field.ready)
   async function save() {
-    if (lock.current || disabled || !attempt || !decision || !ready) return
+    if (lock.current || disabled || bookingBlocked || !attempt || !decision || !ready) return
     lock.current = true
     setSaving(true)
     onSavingChange(true)
@@ -119,8 +122,24 @@ export function RegistrationObservationCompletion({
     }
   }
 
+  function discardCompletionDraft() {
+    if (!dirty || disabled || lock.current) return
+    setAttended(false)
+    setDecision("")
+    setNote("")
+    setClassId("")
+    setError("")
+    const section = resultSection.current
+    const field = section?.querySelector<HTMLElement>('[data-attended]:not(:disabled), [data-decision]:not(:disabled)')
+    const target = field || section
+    target?.focus({ preventScroll: true })
+  }
+
   return (
-    <section ref={resultSection} aria-label={track.subject + " 청강 결과"} className="grid min-w-0 gap-3">
+    <section ref={resultSection} tabIndex={-1} aria-label={track.subject + " 청강 결과"} className="grid min-w-0 gap-3">
+      {bookingDraftDirty && !bookingSaving && !disabled ? (
+        <p role="status" className="text-sm text-muted-foreground">청강 예약 변경을 먼저 저장하거나 취소해 주세요.</p>
+      ) : null}
       {scheduled ? (
         <Label className="min-h-11">
           <Checkbox data-attended required checked={attended} disabled={blocked} onCheckedChange={value => setAttended(value === true)} />
@@ -146,8 +165,10 @@ export function RegistrationObservationCompletion({
       </Label>
       {!blocked ? <RegistrationRequiredGuide fields={fields} /> : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-      <div className="flex justify-end">
-        {committed && error ? <Button type="button" size="form" variant="outline" disabled={disabled || saving}
+      <div className="flex flex-wrap justify-end gap-2">
+        {dirty && !disabled ? <Button type="button" size="form" variant="outline" disabled={saving}
+          onClick={discardCompletionDraft}>결과 입력 취소</Button> : null}
+        {committed && error ? <Button type="button" size="form" variant="outline" disabled={disabled || bookingBlocked || saving}
           onClick={() => void save()}>다시 불러오기</Button>
           : <RegistrationSaveButton type="button" actionLabel="청강 완료 저장" dirty={!committed} saving={saving}
             blocked={blocked || !ready} onClick={() => void save()} />}

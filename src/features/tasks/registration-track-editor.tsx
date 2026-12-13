@@ -332,6 +332,7 @@ export function RegistrationApplication({
   const [migrationReviewResetVersion, setMigrationReviewResetVersion] = useState(0)
   const [observationDetail, setObservationDetail] = useState<RegistrationObservationManagerDetail | null>(null)
   const [observationSaving, setObservationSaving] = useState(false)
+  const [observationBookingSavingTrackId, setObservationBookingSavingTrackId] = useState<string | null>(null)
   const [observationDetailLoading, setObservationDetailLoading] = useState(false)
   const [observationDetailError, setObservationDetailError] = useState("")
   const [observationFeedbackDetail, setObservationFeedbackDetail] = useState<RegistrationObservationFeedbackDetail | null>(null)
@@ -663,6 +664,9 @@ export function RegistrationApplication({
     onDirtyChangeRef.current?.(false)
   }, [detail.task.id])
   const observationDirtyKeysRef = useRef(new Set<RegistrationApplicationDirtyKey>())
+  const [observationDirtyKeys, setObservationDirtyKeys] = useState<ReadonlySet<RegistrationApplicationDirtyKey>>(
+    observationDirtyKeysRef.current,
+  )
   const setDirty = useCallback((key: RegistrationApplicationDirtyKey, dirty: boolean, producer: string = key) => {
     const producers = new Set(dirtyProducersRef.current.get(key) || [])
     if (dirty) producers.add(producer)
@@ -675,10 +679,16 @@ export function RegistrationApplication({
     onDirtyChangeRef.current?.(next.size > 0)
   }, [])
   const setObservationDirty = useCallback((key: RegistrationApplicationDirtyKey, dirty: boolean) => {
-    if (dirty) observationDirtyKeysRef.current.add(key)
-    else observationDirtyKeysRef.current.delete(key)
+    const next = updateRegistrationApplicationDirtyKeys(observationDirtyKeysRef.current, key, dirty)
+    if (next !== observationDirtyKeysRef.current) {
+      observationDirtyKeysRef.current = next
+      setObservationDirtyKeys(next)
+    }
     setDirty(key, dirty)
   }, [setDirty])
+  const observationBookingDraftDirty = observationDirtyKeys.has(`observation:booking-${activeTrackId}`)
+  const observationCompletionDraftDirty = observationDirtyKeys.has(`observation:completion-${activeTrackId}`)
+  const observationBookingSaving = Boolean(activeTrackId && observationBookingSavingTrackId === activeTrackId)
   useEffect(() => {
     setMigrationConflictState(null)
     setMigrationConflictRetrying(false)
@@ -1098,7 +1108,7 @@ export function RegistrationApplication({
   }
 
   function handleSubjectTabChange(trackId: string) {
-    if (trackId === activeTrackId || observationSaving || consultationSharedSaving) return
+    if (trackId === activeTrackId || observationSaving || observationBookingSaving || consultationSharedSaving) return
     const appointmentDirty = [...dirtyKeysRef.current].some((key) => (
       key.startsWith("level_test:") || key.startsWith("consultation:appointment-")
     ))
@@ -1824,6 +1834,9 @@ export function RegistrationApplication({
                 ?? null}
               detail={activeObservationDetail}
               completionSaving={observationSaving}
+              completionDraftDirty={observationCompletionDraftDirty}
+              onSavingChange={(saving) => setObservationBookingSavingTrackId((current) =>
+                saving ? activeTrack.id : current === activeTrack.id ? null : current)}
               classCatalog={classOptions}
               deepLinkedAttempt={activeDeepLinkedAttempt}
               actions={registrationObservationActions}
@@ -1848,6 +1861,8 @@ export function RegistrationApplication({
               disabled={!canManageCase || !canManageActiveObservation || !observationWorkspaceAvailable || observationDetailLoading
                 || activeObservationDetail.track.workflowRevision !== activeTrack.workflowRevision
                 || activeObservationDetail.track.workflowStatus !== activeTrack.workflowStatus}
+              bookingDraftDirty={observationBookingDraftDirty}
+              bookingSaving={observationBookingSaving}
               onSavingChange={setObservationSaving}
               classOptions={classOptions}
               onSaved={() => onReload()}
