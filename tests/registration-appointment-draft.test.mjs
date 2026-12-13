@@ -157,13 +157,13 @@ test("처리 상태 안전 게이트는 두 runtime marker와 최근 성공 work
 })
 
 test("level-result draft keeps its original attempt version across passive refresh", () => {
-  const original = "2026-12-13T16:00:00.123456+00:00"
-  const refreshed = "2026-12-13T16:00:00.123457+00:00"
+  const original = 0
+  const refreshed = 1
   const capture = registrationAppointmentDraft.captureRegistrationLevelResultDraft
   const typed = capture(undefined, "https://example.invalid/a b", original)
   const retyped = capture(typed, "https://example.invalid/copy paste", refreshed)
-  assert.deepEqual(retyped, { materialLink: "https://example.invalid/copy paste", expectedAttemptUpdatedAt: original })
+  assert.deepEqual(retyped, { materialLink: "https://example.invalid/copy paste", expectedResultWriteRevision: original })
   assert.equal(registrationAppointmentDraft.getRegistrationResultLinkHref(retyped.materialLink), "https://example.invalid/copy%20paste")
-  assert.equal(capture(capture(undefined, "draft", null), "retained draft", refreshed).expectedAttemptUpdatedAt, null)
-  assert.equal(capture(undefined, "fresh edit", refreshed).expectedAttemptUpdatedAt, refreshed)
+  assert.equal(capture(capture(undefined, "draft", null), "retained draft", refreshed).expectedResultWriteRevision, null)
+  assert.equal(capture(undefined, "fresh edit", refreshed).expectedResultWriteRevision, refreshed)
 })

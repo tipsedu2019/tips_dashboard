@@ -49,18 +49,18 @@ const PROCESSING_HEARTBEAT_MAX_AGE_MS = 3 * 60 * 1000
 
 export type RegistrationLevelResultDraft = {
   materialLink: string
-  expectedAttemptUpdatedAt: string | null
+  expectedResultWriteRevision: number | null
 }
 
 export function captureRegistrationLevelResultDraft(
   previous: RegistrationLevelResultDraft | undefined,
   materialLink: string,
-  attemptUpdatedAt: string | null | undefined,
+  resultWriteRevision: number | null | undefined,
 ): RegistrationLevelResultDraft {
   return {
     materialLink,
     // A background refresh cannot bless an already typed draft.
-    expectedAttemptUpdatedAt: previous ? previous.expectedAttemptUpdatedAt : attemptUpdatedAt ?? null,
+    expectedResultWriteRevision: previous ? previous.expectedResultWriteRevision : resultWriteRevision ?? null,
   }
 }
 

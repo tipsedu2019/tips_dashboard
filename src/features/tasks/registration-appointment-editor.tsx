@@ -794,12 +794,12 @@ export function RegistrationAppointmentEditor({
       onWarning(`[${track?.subject || "해당 과목"}] 유효한 결과 링크를 입력하세요.`)
       return
     }
-    const expectedAttemptUpdatedAt = draft ? draft.expectedAttemptUpdatedAt : activity.updatedAt
-    if (!expectedAttemptUpdatedAt) {
+    const expectedResultWriteRevision = draft ? draft.expectedResultWriteRevision : activity.resultWriteRevision
+    if (expectedResultWriteRevision == null) {
       onWarning("최신 레벨테스트 결과를 확인한 뒤 다시 저장하세요. 입력한 링크는 그대로 남아 있습니다.")
       return
     }
-    const logicalDraft = JSON.stringify({ attemptId: activity.id, materialLink, expectedAttemptUpdatedAt })
+    const logicalDraft = JSON.stringify({ attemptId: activity.id, materialLink, expectedResultWriteRevision })
     const kindKey = "level-test-result"
     const requestKey = submissionKeys.getOrCreate(kindKey, logicalDraft)
     setResultError(null)
@@ -809,7 +809,7 @@ export function RegistrationAppointmentEditor({
         attemptId: activity.id,
         status: "completed",
         materialLink,
-        expectedAttemptUpdatedAt,
+        expectedResultWriteRevision,
         requestKey,
       })
     } catch (error) {
@@ -1095,7 +1095,7 @@ export function RegistrationAppointmentEditor({
                         const materialLink = event.target.value
                         setDraftLinks((current) => ({
                           ...current,
-                          [activity.id]: captureRegistrationLevelResultDraft(current[activity.id], materialLink, activity.updatedAt),
+                          [activity.id]: captureRegistrationLevelResultDraft(current[activity.id], materialLink, activity.resultWriteRevision),
                         }))
                       }}
                       placeholder="https://chat.google.com/..."

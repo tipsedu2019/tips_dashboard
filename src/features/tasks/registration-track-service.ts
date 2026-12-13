@@ -327,7 +327,7 @@ export type OpsRegistrationLevelTest = {
   startedAt: string | null
   completedAt: string | null
   materialLink: string | null
-  updatedAt?: string | null
+  resultWriteRevision?: number | null
 }
 
 export type OpsRegistrationConsultation = {
@@ -1561,6 +1561,7 @@ function mapRegistrationCustomerReminderSummary(row: Row): {
 }
 
 function mapLevelTest(row: Row): OpsRegistrationLevelTest {
+  const resultWriteRevision = value(row, "result_write_revision", "resultWriteRevision")
   return {
     id: text(value(row, "id")),
     trackId: text(value(row, "track_id", "trackId")),
@@ -1570,7 +1571,8 @@ function mapLevelTest(row: Row): OpsRegistrationLevelTest {
     startedAt: nullableText(value(row, "started_at", "startedAt")),
     completedAt: nullableText(value(row, "completed_at", "completedAt")),
     materialLink: nullableText(value(row, "material_link", "materialLink")),
-    updatedAt: nullableText(value(row, "updated_at", "updatedAt")),
+    resultWriteRevision: typeof resultWriteRevision === "number" && Number.isSafeInteger(resultWriteRevision) && resultWriteRevision >= 0
+      ? resultWriteRevision : null,
   }
 }
 
@@ -2955,7 +2957,7 @@ export function createRegistrationTrackService(
         observation?.watchDeadline("tracks", deadline)
         return queryRows(
           client.from("ops_registration_subject_tracks")
-            .select("id,task_id,subject,pipeline_status,director_profile_id,director_assignment_source,director_assignment_rule_key,waiting_kind,level_test_retake_decision,migration_review_required,stage_entered_at,updated_at,workflow_status,workflow_revision,workflow_status_entered_at,waiting_detail_kind,waiting_detail_class_id,waiting_detail_retake_decision,enrollment_detail_rows,observation_return_workflow_status,observation_attempt_count,director:profiles!ops_registration_subject_tracks_director_profile_id_fkey(id,name),active_level_tests:ops_registration_level_tests(id,track_id,appointment_id,attempt_number,status,started_at,completed_at,material_link,updated_at,level_stage_v2_revision),level_test_history:ops_registration_level_tests(id,track_id,appointment_id,attempt_number,status,started_at,completed_at,material_link,updated_at,level_stage_v2_revision),active_consultations:ops_registration_consultations(id,track_id,appointment_id,mode,status,director_profile_id,ready_at,ready_source,completed_at,outcome,note,created_at,updated_at),consultation_history:ops_registration_consultations(id,track_id,appointment_id,mode,status,director_profile_id,ready_at,ready_source,completed_at,outcome,note,created_at,updated_at)")
+            .select("id,task_id,subject,pipeline_status,director_profile_id,director_assignment_source,director_assignment_rule_key,waiting_kind,level_test_retake_decision,migration_review_required,stage_entered_at,updated_at,workflow_status,workflow_revision,workflow_status_entered_at,waiting_detail_kind,waiting_detail_class_id,waiting_detail_retake_decision,enrollment_detail_rows,observation_return_workflow_status,observation_attempt_count,director:profiles!ops_registration_subject_tracks_director_profile_id_fkey(id,name),active_level_tests:ops_registration_level_tests(id,track_id,appointment_id,attempt_number,status,started_at,completed_at,material_link,result_write_revision,level_stage_v2_revision),level_test_history:ops_registration_level_tests(id,track_id,appointment_id,attempt_number,status,started_at,completed_at,material_link,result_write_revision,level_stage_v2_revision),active_consultations:ops_registration_consultations(id,track_id,appointment_id,mode,status,director_profile_id,ready_at,ready_source,completed_at,outcome,note,created_at,updated_at),consultation_history:ops_registration_consultations(id,track_id,appointment_id,mode,status,director_profile_id,ready_at,ready_source,completed_at,outcome,note,created_at,updated_at)")
             .eq("task_id", safeTaskId)
             .is("archived_at", null)
             .in("active_level_tests.status", ["scheduled", "in_progress"])
@@ -4075,19 +4077,19 @@ export function createRegistrationTrackService(
     status: "completed" | "absent" | "canceled"
     materialLink: string
     requestKey: string
-    expectedAttemptUpdatedAt?: string
+    expectedResultWriteRevision?: number
   }): Promise<RegistrationLevelTestResultSaveResponse> {
-    const guarded = input.expectedAttemptUpdatedAt !== undefined
+    const expected = input.expectedResultWriteRevision
+    const guarded = expected !== undefined
     const canonical = guarded ? getRegistrationResultLinkHref(input.materialLink) : null
-    if (guarded && (!input.expectedAttemptUpdatedAt || input.status !== "completed" || !canonical)) {
+    if (guarded && (!Number.isSafeInteger(expected) || expected < 0 || input.status !== "completed" || !canonical)) {
       throw new Error("registration_level_test_fact_refresh_required")
     }
     const result = guarded
       ? await callRpc<Row>("save_registration_level_test_result_v2", {
         p_attempt_id: input.attemptId,
         p_material_link: canonical,
-        // Keep the exact PostgreSQL timestamp string including microseconds.
-        p_expected_attempt_updated_at: input.expectedAttemptUpdatedAt,
+        p_expected_result_write_revision: expected,
         p_request_key: requireRequestKey(input.requestKey),
       })
       : await callRpc<Row>("save_registration_level_test_result_v1", {
