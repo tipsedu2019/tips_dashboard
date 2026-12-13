@@ -1,5 +1,6 @@
 begin;
 set local lock_timeout = '2s';
+set local statement_timeout = '5s';
 -- Read-only wrapper: the existing function remains the site/role authority
 -- and existing acknowledgement callers keep their unchanged contract.
 create function public.desk_management_inbox_timed_v1(p_site text)
