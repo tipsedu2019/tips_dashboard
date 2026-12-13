@@ -9,6 +9,7 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  readdir,
   rm,
   symlink,
   writeFile,
@@ -1401,34 +1402,52 @@ RETURNS jsonb LANGUAGE sql AS $$ SELECT '{}'::jsonb $$;
 })
 
 test("prepare ACL migration만 science 이후 protected function 참조로 허용한다", async () => {
-  const backdatedFixture = await createRepoFixture()
+  const repoRoot = await createRepoFixture()
+  const migrationDir = join(repoRoot, "supabase", "migrations")
+  const aclPath = join(migrationDir, PREPARE_ACL_MIGRATION_FILE)
+  const originalAcl = await readFile(aclPath)
+  const originalEntries = (await readdir(migrationDir)).sort()
+
+  // The validator is read-only. Each case changes only one file, in the
+  // temporary fixture. Restore and check it before another case can run.
+  const checkCase = async (file, mutate, checkErrors) => {
+    const target = join(migrationDir, file)
+    const editsAcl = file === PREPARE_ACL_MIGRATION_FILE
+    if (!editsAcl) assert.ok(!originalEntries.includes(file), file)
+    try {
+      await mutate(target)
+      checkErrors(await validateSupabaseMigrationLayout({ repoRoot }))
+    } finally {
+      if (editsAcl) await writeFile(aclPath, originalAcl)
+      else await rm(target, { force: true })
+      assert.deepEqual(await readFile(aclPath), originalAcl, file)
+      assert.deepEqual((await readdir(migrationDir)).sort(), originalEntries, file)
+    }
+  }
+
   const backdatedFile = "20260722115959_backdated_drop_protected_function.sql"
-  await writeFile(
-    join(backdatedFixture, "supabase", "migrations", backdatedFile),
-    "drop function public.prepare_notification_immediate_delivery_v1;\n",
-  )
-  assertIncludesErrorForFile(
-    await validateSupabaseMigrationLayout({ repoRoot: backdatedFixture }),
-    "science_final_definition_mismatch",
+  await checkCase(
     backdatedFile,
+    (path) => writeFile(path, "drop function public.prepare_notification_immediate_delivery_v1;\n"),
+    (errors) => assertIncludesErrorForFile(errors, "science_final_definition_mismatch", backdatedFile),
   )
 
-  const missingFixture = await createRepoFixture()
-  await rm(join(missingFixture, "supabase", "migrations", PREPARE_ACL_MIGRATION_FILE))
-  assertIncludesErrorCode(
-    await validateSupabaseMigrationLayout({ repoRoot: missingFixture }),
-    "notification_prepare_acl_migration_not_regular",
+  await checkCase(
+    PREPARE_ACL_MIGRATION_FILE,
+    (path) => rm(path),
+    (errors) => assertIncludesErrorCode(errors, "notification_prepare_acl_migration_not_regular"),
   )
 
-  const driftFixture = await createRepoFixture()
-  await appendFile(
-    join(driftFixture, "supabase", "migrations", PREPARE_ACL_MIGRATION_FILE),
-    "\n-- drift\n",
+  const assertAclDrift = (errors) => {
+    assertIncludesErrorCode(errors, "notification_prepare_acl_migration_hash_mismatch")
+    assertIncludesErrorCode(errors, "notification_prepare_acl_migration_contract_mismatch")
+    assertIncludesErrorCode(errors, "science_final_definition_mismatch")
+  }
+  await checkCase(
+    PREPARE_ACL_MIGRATION_FILE,
+    (path) => appendFile(path, "\n-- drift\n"),
+    assertAclDrift,
   )
-  const driftErrors = await validateSupabaseMigrationLayout({ repoRoot: driftFixture })
-  assertIncludesErrorCode(driftErrors, "notification_prepare_acl_migration_hash_mismatch")
-  assertIncludesErrorCode(driftErrors, "notification_prepare_acl_migration_contract_mismatch")
-  assertIncludesErrorCode(driftErrors, "science_final_definition_mismatch")
 
   for (const forbiddenStatement of [
     "CREATE FUNCTION public.prepare_notification_immediate_delivery_v1() RETURNS void LANGUAGE sql AS $$ SELECT $$;",
@@ -1436,40 +1455,28 @@ test("prepare ACL migration만 science 이후 protected function 참조로 허�
     "DROP FUNCTION public.prepare_notification_immediate_delivery_v1();",
     "UPDATE dashboard_private.notification_runtime_flags SET enabled = true;",
   ]) {
-    const contentFixture = await createRepoFixture()
-    await appendFile(
-      join(contentFixture, "supabase", "migrations", PREPARE_ACL_MIGRATION_FILE),
-      `\n${forbiddenStatement}\n`,
+    await checkCase(
+      PREPARE_ACL_MIGRATION_FILE,
+      (path) => appendFile(path, `\n${forbiddenStatement}\n`),
+      assertAclDrift,
     )
-    const contentErrors = await validateSupabaseMigrationLayout({ repoRoot: contentFixture })
-    assertIncludesErrorCode(contentErrors, "notification_prepare_acl_migration_hash_mismatch")
-    assertIncludesErrorCode(contentErrors, "notification_prepare_acl_migration_contract_mismatch")
-    assertIncludesErrorCode(contentErrors, "science_final_definition_mismatch")
   }
 
   for (const protectedFunction of [
     "public.prepare_notification_immediate_delivery_v1",
     "public.revalidate_immediate_notification_delivery_v1",
   ]) {
-    const laterFixture = await createRepoFixture()
-    await writeFile(
-      join(laterFixture, "supabase", "migrations", `20260722140000_${protectedFunction.split(".").at(-1)}.sql`),
-      `-- ${protectedFunction}\nselect 1;\n`,
-    )
-    assertIncludesErrorCode(
-      await validateSupabaseMigrationLayout({ repoRoot: laterFixture }),
-      "science_final_definition_mismatch",
+    await checkCase(
+      `20260722140000_${protectedFunction.split(".").at(-1)}.sql`,
+      (path) => writeFile(path, `-- ${protectedFunction}\nselect 1;\n`),
+      (errors) => assertIncludesErrorCode(errors, "science_final_definition_mismatch"),
     )
   }
 
-  const renamedFixture = await createRepoFixture()
-  await copyFile(
-    join(renamedFixture, "supabase", "migrations", PREPARE_ACL_MIGRATION_FILE),
-    join(renamedFixture, "supabase", "migrations", "20260722140001_renamed_acl.sql"),
-  )
-  assertIncludesErrorCode(
-    await validateSupabaseMigrationLayout({ repoRoot: renamedFixture }),
-    "science_final_definition_mismatch",
+  await checkCase(
+    "20260722140001_renamed_acl.sql",
+    (path) => copyFile(aclPath, path),
+    (errors) => assertIncludesErrorCode(errors, "science_final_definition_mismatch"),
   )
 })
 
