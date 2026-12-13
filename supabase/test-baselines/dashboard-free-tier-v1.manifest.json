@@ -1129,6 +1129,11 @@
       "fileName": "20261213131500_desk_management_inbox_server_clock.sql",
       "status": "final",
       "sha256": "94ae3cad21a41b5b5d5f7b914976116c5f1453c82886170ea803cd1b96f4cb7c"
+    },
+    {
+      "fileName": "20261214041800_desk_handoff_retention_schedule.sql",
+      "status": "final",
+      "sha256": "9003cadcc3077075cf5763e2b32743208cf9d66bac5fb8f091d8897dcaefb91f"
     }
   ]
 }
