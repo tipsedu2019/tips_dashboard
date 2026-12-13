@@ -17,10 +17,15 @@ canonical local files must be applied in this order and never replayed:
 The old workflow CHECK permits a subset of the new status values; the
 old consultation CHECK requires a parent for any visit, a subset of
 the new valid visit shapes. The forward file requires both exact old
-definitions and validation flags before replacement. It does not scan
-historic rows under its exclusive DDL locks. Phase 2 alone performs
-the validation scans, without touching stored facts, writers or scope.
-The isolated full regression deliberately fails its validation
+definitions and validation flags before replacement. Phase 1 defers
+scans of those two workflow/consultation CHECKs only. It still takes
+ACCESS EXCLUSIVE DDL locks, and adding the two inline validated bigint
+CHECKs may scan existing level-test attempts while that lock is held;
+the metadata-only column default does not rule out a CHECK scan.
+Phase 2 validates the two deferred checks under ShareUpdateExclusiveLock
+without changing stored facts, result writers or scope. It still reads
+the affected tables and consumes I/O. The isolated full regression
+deliberately fails its validation
 assertion during the pending phase, so the pending phase cannot meet
 the release gate.
 
@@ -42,6 +47,15 @@ aliases, transaction semantics and status verification are approved.
 The candidate filenames are not the provider-generated aliases.
 Record each observed alias against its original SHA, order and
 terminal metadata. No broad migration push or repeated apply request.
+
+Before choosing a low-traffic execution window, read authorized
+relation sizes, estimated live row counts and current lock contention
+with the companion metadata-only preflight. Never extrapolate
+synthetic timings to production. If attempts are larger/busier than
+the reviewed envelope or staff cannot tolerate possible DDL waits,
+stop and choose a reviewed quieter window or a separately tested
+migration plan. Preserve the exact lock/statement timeouts; a single
+timeout is not permission to bypass protections.
 
 After any ambiguous response, inspect authorized read-only catalog and
 ledger metadata. If phase 1 landed while phase 2 failed, keep the older
