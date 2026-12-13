@@ -5853,3 +5853,32 @@ test("loadCaseDetail decodes registration_fact_saved and flat common/subject aud
   assert.equal(synced.payloadVersion, 2);
   assert.deepEqual(JSON.parse(JSON.stringify(synced.metadata.subjects)), ["영어", "수학"]);
 });
+
+test("revision-bound completed level detail preserves a browser-safe copied result URL", async () => {
+  const { getRegistrationResultLinkHref } = await import("../src/features/tasks/registration-appointment-draft.ts");
+  const { createRegistrationTrackService } = await loadFactory({ getRegistrationResultLinkHref });
+  const copiedUrl = "https://example.invalid/a\u00a0b";
+  assert.equal(getRegistrationResultLinkHref(copiedUrl), "https://example.invalid/a%C2%A0b");
+  for (const [materialLink, markerRevision, expectedStage] of [
+    [copiedUrl, 3, "level_test_completed"],
+    [copiedUrl, 2, "level_test_requested"],
+    ["file:///fixture/not-public", 3, "level_test_requested"],
+  ]) {
+    const previous = detailRows("ops_registration_subject_tracks").data[0];
+    const result = { ...previous.level_tests[0], material_link: materialLink, level_stage_v2_revision: markerRevision };
+    const harness = createClient({
+      queryHandler(query) {
+        if (query.table !== "ops_registration_subject_tracks") return detailRows(query.table);
+        return { data: [{
+          ...previous, pipeline_status: "waiting", waiting_kind: "current_class",
+          workflow_status: "level_test_requested", workflow_revision: 3,
+          active_level_tests: [], level_test_history: [result], active_consultations: [], consultation_history: [],
+        }], error: null };
+      },
+    });
+    const service = createRegistrationTrackService(harness.client, readyOptions());
+    const detail = await service.loadCaseDetail("task-1", "viewer-1");
+    assert.equal(detail.tracks[0].workflowStatus, expectedStage);
+    assert.equal(detail.tracks[0].waitingKind, "current_class");
+  }
+});
