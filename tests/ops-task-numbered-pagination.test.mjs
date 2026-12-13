@@ -2105,16 +2105,25 @@ test('the registration page reads its own list and never starts retired dashboar
   try {
     const page = await workspace(t, { workspace: 'registration', registrationPage: true,
       viewerId: id(800), viewerRole: 'staff', session: { access_token: 'synthetic' } });
-    const first = registrationReads(page)[0];
+    const pageReads = () => page.requests.filter(({ name }) => /^list_ops_task_numbered_page_v[12]$/.test(name));
+    const [first] = pageReads();
     assert.ok(first, 'the authenticated registration page actually requests its task list');
+    assert.equal(pageReads().length, 1);
+    assert.equal(first.name, 'list_ops_task_numbered_page_v2');
+    assert.equal(first.args.p_type, 'registration');
     assert.equal(first.args.p_filters.taskType, 'registration');
-    await act(async () => page.finish(page.requests.indexOf(first), 0));
+    assert.equal(first.args.p_filters.view, 'inquiry');
+    await act(async () => page.finish(page.requests.indexOf(first), 1, [registrationPatch(1, '합성 등록 조회')]));
     assert.ok(document.querySelector('input[aria-label="등록 검색"]'));
+    const rendered = document.querySelector('[data-testid="registration-case-desktop-list"] [data-registration-case-row]');
+    assert.match(rendered?.textContent ?? '', /합성 등록 조회/);
     const retiredCalls = () => [...page.requests.map(request => request.name), ...page.queries, ...urls].filter(value => retired.test(value));
     assert.deepEqual(retiredCalls(), []);
     await act(async () => t.mock.timers.tick(61_000));
     assert.equal(Date.now() - startedAt, 61_000);
     assert.deepEqual(retiredCalls(), []);
+    assert.ok(pageReads().every(({ name, args }) => name === 'list_ops_task_numbered_page_v2'
+      && args.p_type === 'registration' && args.p_filters.taskType === 'registration'), 'boot never reads another workspace or falls back to V1');
   } finally {
     t.mock.timers.reset();
   }
