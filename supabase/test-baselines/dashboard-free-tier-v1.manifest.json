@@ -1134,6 +1134,11 @@
       "fileName": "20261214041800_desk_handoff_retention_schedule.sql",
       "status": "final",
       "sha256": "9003cadcc3077075cf5763e2b32743208cf9d66bac5fb8f091d8897dcaefb91f"
+    },
+    {
+      "fileName": "20261214054000_desk_legacy_cancellation_scope.sql",
+      "status": "final",
+      "sha256": "68d9e5efb4b6872ccd20f592a55e49055e59908e2b8d99a3252bf20c3c20cfea"
     }
   ]
 }

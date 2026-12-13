@@ -249,6 +249,105 @@ set local role authenticated;
 select is(pg_temp.on_day(0,'첫날학생')->>'status','cancelled','first day: the second booking is cancelled, do not send to first room');
 select is(pg_temp.confirm_on_day(0,'첫날기존'),pg_temp.confirm(),'first day: missing authored legacy ID never falls back to the class');
 reset role;
+-- A legacy cancel approval owns one authored occurrence, not every regular
+-- booking added on that date later. Mirror the writer's row tag and date map.
+set local session_replication_role=replica;
+insert into public.students(id,name,school,grade,status,class_ids,waitlist_class_ids)
+  values(pg_temp.d(37),'취소범위합성','합성학교','고2','재원','[]','[]');
+insert into public.classes(id,name,subject,status,schedule_storage_mode,student_ids,schedule_plan)
+  values(pg_temp.d(71),'취소범위합성수업','수학','수강','legacy','[]',
+    jsonb_build_object('sessions',jsonb_build_array(
+      jsonb_build_object('date',pg_temp.day(0),'id','legacy-cancelled-source','sessionNumber',1,
+        'scheduleState','exception','state','exception','makeupRequestId',pg_temp.d(140),'makeupRequestRole','cancel',
+        'startTime','00:00','endTime','23:59','classroomCatalogId',pg_temp.d(10),'teacherCatalogId',pg_temp.d(13)),
+      jsonb_build_object('date',pg_temp.day(0),'id','legacy-added-sibling','sessionNumber',2,
+        'scheduleState','active','startTime','23:59','endTime','24:00',
+        'classroomCatalogId',pg_temp.d(11),'teacherCatalogId',pg_temp.d(13))),
+      'sessionStates',jsonb_build_object(pg_temp.day(0),jsonb_build_object('state','exception'))));
+insert into public.makeup_requests(id,status,subject,approval_group,class_id,request_kind,cancel_date,approved_at,original_lesson_session_id)
+  values(pg_temp.d(140),'completed','수학','math_high',pg_temp.d(71),'cancel_only',pg_temp.day(0),now(),null);
+insert into public.ops_registration_enrollments(track_id,student_id,admission_batch_id,class_id,status,
+  class_start_date,class_start_session_key,class_start_lesson_session_id,class_start_session,roster_active)
+  values(pg_temp.d(48),pg_temp.d(37),pg_temp.d(49),pg_temp.d(71),'enrolled',pg_temp.day(0),'legacy:legacy-added-sibling',null,'2회차',true);
+update dashboard_private.desk_devices set class_ids=array_append(class_ids,pg_temp.d(71)) where id=pg_temp.d(7);
+update dashboard_private.desk_lookup_sessions set class_ids=array_append(class_ids,pg_temp.d(71)) where staff_session_id=pg_temp.d(2);
+set local session_replication_role=origin;
+set local role authenticated;
+select is(pg_temp.on_day(0,'취소범위합성'),jsonb_build_object(
+  'className','취소범위합성수업','status','confirmed','date',pg_temp.day(0),
+  'room','당일변경방','site','본관','startTime','23:59'),
+  'legacy tagged first cancellation leaves the independently booked same-day sibling room intact');
+reset role;
+
+-- Without the per-occurrence tag, a legacy NULL-ID approval cannot prove
+-- which of the two valid regular lessons was canceled. It is not a date-wide
+-- cancellation, and it is not evidence the later booked room may be used.
+set local session_replication_role=replica;
+update public.classes set schedule_plan=(
+  jsonb_set(schedule_plan,'{sessions,0}',
+    ((schedule_plan#>'{sessions,0}')-'makeupRequestId'-'makeupRequestRole'-'state')||
+      '{"scheduleState":"active"}'::jsonb)
+  )-'sessionStates' where id=pg_temp.d(71);
+set local session_replication_role=origin;
+select is(dashboard_private.desk_class_occurrence_v1(c,pg_temp.day(0),pg_temp.day(0),
+    pg_temp.day(0)+time '12:00','본관','{"id":null,"key":"legacy:legacy-added-sibling"}'),
+    jsonb_build_object('className','취소범위합성수업','status','check','date',pg_temp.day(0),
+      'room',null,'site',null,'startTime',null),
+    'unmatched legacy approval with multiple dated lessons requires checking rather than room or cancellation')
+from public.classes c where c.id=pg_temp.d(71);
+
+-- Even after the approval can be tied to its own occurrence again, the
+-- sibling's independently resolved location must not authorize another site.
+set local session_replication_role=replica;
+update public.classes set schedule_plan=jsonb_set(
+  jsonb_set(schedule_plan,'{sessions,0}',(schedule_plan#>'{sessions,0}')||
+    jsonb_build_object('scheduleState','exception','state','exception','makeupRequestId',pg_temp.d(140),'makeupRequestRole','cancel')),
+  '{sessions,1,classroomCatalogId}',to_jsonb(pg_temp.d(12))) where id=pg_temp.d(71);
+set local session_replication_role=origin;
+set local role authenticated;
+select is(pg_temp.confirm_on_day(0,'취소범위합성'),pg_temp.confirm(),
+  'tagged legacy cancellation never discloses the other-site sibling, class, or student');
+reset role;
+
+-- A normalized UUID cancellation removes only its one dated occurrence from
+-- the active same-time tie. Another simultaneous active site still blocks.
+set local session_replication_role=replica;
+insert into public.students(id,name,school,grade,status,class_ids,waitlist_class_ids)
+  values(pg_temp.d(38),'동시수업합성','합성학교','고2','재원',jsonb_build_array(pg_temp.d(72)),'[]');
+insert into public.classes(id,name,subject,status,schedule_storage_mode,student_ids,schedule_plan)
+  values(pg_temp.d(72),'동시수업합성수업','수학','수강','normalized',jsonb_build_array(pg_temp.d(38)),'{}');
+insert into public.class_lesson_sessions(id,class_id,session_key,session_date,schedule_state,start_time,end_time,classroom_catalog_id,teacher_catalog_id,origin)
+  values (pg_temp.d(141),pg_temp.d(72),'cancelled-at-same-time',pg_temp.day(1),'active','16:00','17:00',pg_temp.d(10),pg_temp.d(13),'manual'),
+         (pg_temp.d(142),pg_temp.d(72),'active-at-same-time',pg_temp.day(1),'active','16:00','17:00',pg_temp.d(11),pg_temp.d(13),'manual');
+insert into public.makeup_requests(id,status,subject,approval_group,class_id,request_kind,cancel_date,approved_at,original_lesson_session_id)
+  values(pg_temp.d(144),'completed','수학','math_high',pg_temp.d(72),'cancel_only',pg_temp.day(1),now(),pg_temp.d(141));
+update dashboard_private.desk_devices set class_ids=array_append(class_ids,pg_temp.d(72)) where id=pg_temp.d(7);
+update dashboard_private.desk_lookup_sessions set class_ids=array_append(class_ids,pg_temp.d(72)) where staff_session_id=pg_temp.d(2);
+set local session_replication_role=origin;
+set local role authenticated;
+select is(pg_temp.on_day(1,'동시수업합성'),jsonb_build_object(
+  'className','동시수업합성수업','status','confirmed','date',pg_temp.day(1),
+  'room','당일변경방','site','본관','startTime','16:00'),
+  'same-time canceled normalized UUID does not suppress the distinct live classroom');
+reset role;
+set local session_replication_role=replica;
+update public.class_lesson_sessions set classroom_catalog_id=pg_temp.d(12) where id=pg_temp.d(141);
+set local session_replication_role=origin;
+set local role authenticated;
+select is(pg_temp.on_day(1,'동시수업합성'),jsonb_build_object(
+  'className','동시수업합성수업','status','confirmed','date',pg_temp.day(1),
+  'room','당일변경방','site','본관','startTime','16:00'),
+  'sole other-site canceled UUID neither suppresses the allowed room nor exposes the canceled site');
+reset role;
+set local session_replication_role=replica;
+insert into public.class_lesson_sessions(id,class_id,session_key,session_date,schedule_state,start_time,end_time,classroom_catalog_id,teacher_catalog_id,origin)
+  values(pg_temp.d(143),pg_temp.d(72),'other-site-at-same-time',pg_temp.day(1),'active','16:00','17:00',pg_temp.d(12),pg_temp.d(13),'manual');
+set local session_replication_role=origin;
+set local role authenticated;
+select is(pg_temp.confirm_on_day(1,'동시수업합성'),pg_temp.confirm(),
+  'live same-time tie spanning sites still discloses no class, student, or room after a cancellation');
+reset role;
+
 -- Descending source order; no time-sensitive expectation about a current row.
 create function pg_temp.busy(d int,n int) returns jsonb language sql stable as $$
  select jsonb_agg(jsonb_build_object('date',pg_temp.day(d),'id','busy-'||d||'-'||i,'scheduleState','active',
@@ -270,6 +369,12 @@ set local session_replication_role=origin;
 select is(dashboard_private.desk_class_occurrence_v1(c,pg_temp.day(0),pg_temp.day(1),
     pg_temp.day(0)+time '23:59','본관',jsonb_build_object('id',pg_temp.d(121),'key',pg_temp.day(0)::text||':1'))->>'status',
   'cancelled','authoritative cancellation wins even after the first room elapsed with another slot')
+from public.classes c where c.id=pg_temp.d(55);
+select is(dashboard_private.desk_class_occurrence_v1(c,pg_temp.day(0),pg_temp.day(0),
+    pg_temp.day(0)+time '23:59','본관',jsonb_build_object('id',pg_temp.d(122),'key',pg_temp.day(0)::text||':2')),
+    jsonb_build_object('className','첫날수업','status','confirmed','date',pg_temp.day(0),
+      'room','당일변경방','site','본관','startTime','23:59'),
+    'normalized UUID cancellation is still exact and does not cancel the separately booked sibling')
 from public.classes c where c.id=pg_temp.d(55);
 set local role authenticated;
 select is(pg_temp.lookup('기존학생')#>>'{classes,0,startTime}','00:00',
