@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { access, readFile } from "node:fs/promises";
 import * as registrationNotificationModel from "../src/features/tasks/registration-consultation-notification.js";
 
-import { REGISTRATION_WORKFLOW_VIEWS } from "../src/features/tasks/registration-workflow-status.js";
+import { getRegistrationListLayoutView, REGISTRATION_WORKFLOW_VIEWS } from "../src/features/tasks/registration-workflow-status.js";
+import { getRegistrationActionPermissions } from "../src/features/tasks/registration-track-model.js";
 
 const root = new URL("../", import.meta.url);
 
@@ -896,15 +897,15 @@ test("registration create follows management-role permissions in production and 
   assert.match(openCreate, /if \(type === "registration" && !canManageRegistrationWorkflow\) return/);
 });
 
-test("registration mutation handlers and legacy controls fail closed for teachers", async () => {
-  const source = await readSource("src/features/tasks/ops-task-workspace.tsx");
+test("registration fact edits and legacy controls fail closed for teachers", async () => {
+  const [source, editor, caseList] = await Promise.all([
+    readSource("src/features/tasks/ops-task-workspace.tsx"),
+    readSource("src/features/tasks/registration-track-editor.tsx"),
+    readSource("src/features/tasks/registration-case-list.tsx"),
+  ]);
   const openEdit = source.slice(
     source.indexOf("const openEdit = useCallback"),
     source.indexOf("const openWordRetestRetryForm"),
-  );
-  const workflowStatus = source.slice(
-    source.indexOf("const handleRegistrationWorkflowStatusChange"),
-    source.indexOf("const closeRegistrationApplicationHost"),
   );
   const legacyStatus = source.slice(
     source.indexOf("const changeStatus = async"),
@@ -924,7 +925,25 @@ test("registration mutation handlers and legacy controls fail closed for teacher
   );
 
   assert.match(openEdit, /if \(task\.type === "registration" && !canManageRegistrationWorkflow\) return/);
-  assert.match(workflowStatus, /if \([\s\S]*?!canManageRegistrationWorkflow/);
+  // The old independent status-mutation path is intentionally gone. Ordinary
+  // facts still check the approved role before saving, not just before rendering.
+  assert.doesNotMatch(source, /handleRegistrationWorkflowStatusChange/);
+  assert.doesNotMatch(caseList, /RegistrationTrackStatusControl|onStatusChange|setRegistrationTrackWorkflowStatus/);
+  assert.match(source, /<RegistrationApplication[\s\S]*?viewerRole=\{registrationViewerRole\}/);
+  assert.match(editor, /const canManageCase = canManageRegistrationCase\(viewerRole\)/);
+  assert.match(editor, /async function saveInquiry\([^\n]*\) \{\s+if \(!canManageCase\) throw new Error/);
+  assert.match(editor, /getRegistrationActionPermissions\(\{ viewerId, viewerRole, track, activeConsultation: latestConsultation \}\)/);
+  const ownerFixture = {
+    viewerId: "synthetic-owner",
+    track: { id: "synthetic-subject", directorProfileId: "synthetic-owner" },
+    activeConsultation: { trackId: "synthetic-subject", directorProfileId: "synthetic-owner", mode: "phone", status: "waiting" },
+  };
+  assert.deepEqual(getRegistrationActionPermissions({ ...ownerFixture, viewerRole: "teacher" }), {
+    canManage: false, canCompleteConsultation: false, readOnly: true,
+  });
+  assert.deepEqual(getRegistrationActionPermissions({ ...ownerFixture, viewerRole: "staff" }), {
+    canManage: true, canCompleteConsultation: true, readOnly: false,
+  });
   assert.match(legacyStatus, /if \(task\.type === "registration"\) return/);
   assert.match(legacyPipeline, /if \(!canManageRegistrationWorkflow\) return/);
   assert.match(secondaryStatuses, /if \(task\.type === "registration"\) return \[\]/);
@@ -1020,17 +1039,19 @@ test("registration workspace has no automatic visit-provider retry state to revi
   assert.doesNotMatch(workspaceSource, /setRetryingRegistrationVisitNotifications/);
 });
 
-test("registration keeps the observation tab in its fixed position before runtime probing settles", async () => {
+test("registration keeps both observation tabs in fixed order before runtime probing settles", async () => {
   const [workspaceSource, caseListSource, trackModelSource] = await Promise.all([
     readSource("src/features/tasks/ops-task-workspace.tsx"),
     readSource("src/features/tasks/registration-case-list.tsx"),
     readSource("src/features/tasks/registration-track-model.js"),
   ]);
   assert.deepEqual(REGISTRATION_WORKFLOW_VIEWS, [
-    ["inquiry", "문의"], ["level_test", "레벨테스트"],
+    ["inquiry", "문의"],
+    ["level_test_requested", "레벨테스트 신청"], ["level_test_completed", "레벨테스트 완료"],
     ["consultation_requested", "상담 신청"], ["consultation_completed", "상담 완료"],
-    ["waiting_opening", "개강반 대기"], ["waiting_current_class", "현재반 대기"],
-    ["observation", "청강"], ["enrollment", "등록 신청"],
+    ["waiting_opening", "개강예정반 대기"], ["waiting_current_class", "현재수강반 대기"],
+    ["observation_requested", "청강 신청"], ["observation_completed", "청강 완료"],
+    ["enrollment", "등록 신청"],
     ["payment", "등록 진행 중"], ["registered", "등록 완료"],
     ["not_registered", "미등록"], ["inquiry_only", "문의만"],
   ]);
@@ -1045,14 +1066,11 @@ test("registration keeps the observation tab in its fixed position before runtim
   ]);
 
   assertIncludesAll(caseListSource, [
-    "RegistrationTrackStatusControl",
-    "REGISTRATION_WORKFLOW_STATUS_LABELS",
-    "getRegistrationInlineWorkflowStatusOptions",
-    "const nextStatus = options.find((option) => option.value === value)?.value",
+    "function RegistrationTrackStatusBadge",
+    "REGISTRATION_WORKFLOW_STATUS_LABELS[status]",
+    "<RegistrationTrackStatusBadge status={track.workflowStatus} />",
   ]);
-  assert.match(caseListSource, /if \(isRegistrationObservationWorkflowStatus\(track\.workflowStatus\)[\s\S]*?track\.workflowStatus !== "observation_requested"[\s\S]*?return <RegistrationTrackStatusBadge/);
-  assert.match(caseListSource, /if \(nextStatus[\s\S]*?nextStatus !== "observation_feedback_pending"[\s\S]*?nextStatus !== "observation_completed"[\s\S]*?onStatusChange\(track, nextStatus\)/);
-  assert.ok(!caseListSource.includes("value as OpsRegistrationWorkflowStatus"));
+  assert.doesNotMatch(caseListSource, /RegistrationTrackStatusControl|getRegistrationInlineWorkflowStatusOptions|onStatusChange|value as OpsRegistrationWorkflowStatus/);
 });
 
 test("registration toolbar keeps search without a manual or refresh button", async () => {
@@ -1540,10 +1558,12 @@ test("registration alone uses the application list while neighboring operation t
   assert.match(workspaceSource, /isRegistrationWorkspace \? \([\s\S]*?<RegistrationCaseList/);
   assert.match(workspaceSource, /isWithdrawalWorkspace \? \([\s\S]*?<WithdrawalDataTable/);
   assert.match(workspaceSource, /isTransferWorkspace \? \([\s\S]*?<TransferDataTable/);
-  assert.match(workspaceSource, /onOpen=\{\(taskId, trackId\) => void openRegistrationTrack\(taskId, trackId\)\}/);
-  assert.match(workspaceSource, /onEdit=\{\(taskId, trackId\) => void editRegistrationTrack\(taskId, trackId\)\}/);
-  assert.match(workspaceSource, /onStatusChange=\{\(track, workflowStatus\) => void handleRegistrationWorkflowStatusChange\(track, workflowStatus\)\}/);
-  assert.doesNotMatch(workspaceSource, /handleRegistrationTrackAction|RegistrationCaseListAction/);
+  const registrationList = workspaceSource.match(/<RegistrationCaseList\b[\s\S]*?\n\s*\/>/)?.[0];
+  assert.ok(registrationList, "registration list is wired directly");
+  assert.match(registrationList, /onOpen=\{\(taskId, trackId\) => void openRegistrationTrack\(taskId, trackId\)\}/);
+  assert.match(registrationList, /onEdit=\{\(taskId, trackId\) => void editRegistrationTrack\(taskId, trackId\)\}/);
+  assert.doesNotMatch(registrationList, /onStatusChange/);
+  assert.doesNotMatch(workspaceSource, /handleRegistrationWorkflowStatusChange|handleRegistrationTrackAction|RegistrationCaseListAction/);
 });
 
 test("local task mutations invalidate stale background workspace reloads before committing state", async () => {
@@ -1917,10 +1937,16 @@ test("canonical registration application opens one honest read-only timeline fro
     "trackContexts: TrackContext[] = genericTracks.map",
   ]);
   assert.doesNotMatch(editorSource, /if \(!workflowStatus\) return \[\]/);
-  // Header placement, uniqueness, and role-scoped sibling actions are covered by
-  // the JSX and mounted contracts in registration-track-workspace.test.mjs.
+  // Each split fact editor still receives the same sibling scope without
+  // duplicating the single read-only history action in the header.
   assert.equal(editorSource.split("detail={detail}").length - 1, 0);
-  assert.equal(editorSource.split("eligibleTracks={genericTracks}").length - 1, 2);
+  assert.equal([...editorSource.matchAll(/<RegistrationApplicationHistoryAction\b/g)].length, 1);
+  const appointmentEditors = [...editorSource.matchAll(/<RegistrationAppointmentEditor\b[\s\S]*?\n\s*\/>/g)].map(([editor]) => editor);
+  const siblingEditors = appointmentEditors.filter((editor) => editor.includes("eligibleTracks={genericTracks}"));
+  assert.equal(siblingEditors.length, 3);
+  assert.ok(siblingEditors.some((editor) => editor.includes('kind="level_test"') && editor.includes('levelTestPart="booking"')));
+  assert.ok(siblingEditors.some((editor) => editor.includes('kind="level_test"') && editor.includes('levelTestPart="result"')));
+  assert.ok(siblingEditors.some((editor) => editor.includes('kind="visit_consultation"')));
   assert.doesNotMatch(editorSource, /history=\{<RegistrationHistoryTimeline/);
   assert.match(actionSource, /aria-label="자동 이력 보기"/);
   assert.match(actionSource, /<Popover>/);
@@ -2223,8 +2249,8 @@ test("registration application rows retain every subject during class sync", asy
   ]);
   assertIncludesAll(caseListSource, [
     "item.matchingTracks.map",
-    'const targetTrack = item.viewKey === "observation"',
-    "? item.matchingTracks.find((track) => track.observationSummaryVisible)",
+    'const targetTrack = getRegistrationListLayoutView(item.viewKey) === "observation"',
+    "? item.matchingTracks.find((track) => track.observationSummaryVisible) || item.representativeTrack",
     ": item.representativeTrack",
     "if (!targetTrack) return",
     "onEdit(item.taskId, targetTrack.trackId)",
@@ -2238,6 +2264,9 @@ test("registration application rows retain every subject during class sync", asy
     "both status and value columns must render every matching subject track",
   );
   assert.doesNotMatch(caseListSource, /item\.tracks\.map/);
+  for (const view of ["observation_requested", "observation_completed", "observation"]) {
+    assert.equal(getRegistrationListLayoutView(view), "observation");
+  }
   assertIncludesAll(serviceSource, [
     "assertRegistrationInquiryBaseReady",
     "assertRegistrationInquiryBaseReady(input)",
@@ -4920,7 +4949,8 @@ test("post-commit refresh failure is load-only and remains in the registration h
   const helperEnd = source.indexOf("\n  const openDetail", helperStart);
   const helper = source.slice(helperStart, helperEnd);
   const retryStart = source.indexOf("function retryCommittedRegistrationCaseRefresh");
-  const retryEnd = source.indexOf("\n  const handleRegistrationWorkflowStatusChange", retryStart);
+  const retryEnd = source.indexOf("\n  const closeRegistrationApplicationHost", retryStart);
+  assert.ok(retryStart >= 0 && retryEnd > retryStart, "scope must contain only the canonical load-only retry");
   const retry = source.slice(retryStart, retryEnd);
 
   assert.match(helper, /kind: "refresh_failed"/);
