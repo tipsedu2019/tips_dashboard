@@ -952,7 +952,7 @@ test("booking editor preserves one read-only historic slot and excludes confirma
   assert.match(caseListSource, /if \(!canOpenItem\(item\)\) return/)
   assert.doesNotMatch(caseListSource, /onOpenInline|data-registration-inline-editor/)
   assert.match(caseListSource, /tabIndex=\{entryAvailable \? 0 : undefined\}/)
-  assert.match(caseListSource, /onClick=\{entryAvailable \? \(\) => openRegistrationCase\(item\) : undefined\}/)
+  assert.match(caseListSource, /onClick=\{entryAvailable \? \(event\) => openRegistrationCase\(item, event\.currentTarget\) : undefined\}/)
 })
 
 test("track editor mounts observation once before registration and only behind runtime availability", async () => {

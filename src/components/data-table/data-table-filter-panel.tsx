@@ -17,6 +17,7 @@ export function DataTableFilterPanel({
   onReset,
   canReset = activeFilters.length > 0,
   stableHeight = false,
+  touchTarget = false,
   secondary,
   children,
 }: {
@@ -25,6 +26,7 @@ export function DataTableFilterPanel({
   onReset?: () => void;
   canReset?: boolean;
   stableHeight?: boolean;
+  touchTarget?: boolean;
   secondary?: { controls: ReactNode; activeFilters: DataTableActiveFilter[] };
   children: ReactNode;
 }) {
@@ -59,7 +61,7 @@ export function DataTableFilterPanel({
         </span>
       </div>
       {isMobile ? (
-        <SheetContent side="bottom" aria-describedby={undefined} className={`max-h-[85dvh] gap-0${stableHeight ? " h-[min(28rem,85dvh)]" : ""}`}
+        <SheetContent side="bottom" aria-describedby={undefined} className={`max-h-[85dvh] gap-0${stableHeight ? " h-[min(28rem,85dvh)]" : ""}${touchTarget ? " [@media(any-pointer:coarse)]:[&_button]:min-h-12 [@media(any-pointer:coarse)]:[&_button]:min-w-12" : ""}`}
           onCloseAutoFocus={(event) => {
             if (window.matchMedia("(min-width: 768px)").matches) {
               event.preventDefault();

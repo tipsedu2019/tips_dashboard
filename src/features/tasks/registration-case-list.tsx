@@ -40,6 +40,7 @@ export type RegistrationCaseListProps = {
   classes?: OpsClassOption[]
   textbooks?: OpsTextbookOption[]
   onOpen: (taskId: string, preferredTrackId: string) => void
+  onRememberRow?: (taskId: string, row: HTMLElement) => void
   onOpenCase?: (taskId: string) => void
   onEdit: (taskId: string, preferredTrackId: string) => void
   onStatusChange: (
@@ -525,6 +526,7 @@ export function RegistrationCaseList({
   textbooks = [],
   onOpen,
   onOpenCase,
+  onRememberRow,
   onEdit,
   onStatusChange,
   canDelete: canDeleteTrackedCase,
@@ -549,8 +551,9 @@ export function RegistrationCaseList({
   const canOpenItem = (item: RegistrationCaseListViewItem) => !disabled
     && canOpenRegistrationCaseListItem(item)
     && (!item.parentOnlyInquiry || Boolean(onOpenCase))
-  const openRegistrationCase = (item: RegistrationCaseListViewItem) => {
+  const openRegistrationCase = (item: RegistrationCaseListViewItem, row: HTMLElement) => {
     if (!canOpenItem(item)) return
+    onRememberRow?.(item.taskId, row)
     if (item.parentOnlyInquiry) {
       onOpenCase?.(item.taskId)
       return
@@ -573,7 +576,7 @@ export function RegistrationCaseList({
   ) => {
     if (event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " ")) return
     event.preventDefault()
-    openRegistrationCase(item)
+    openRegistrationCase(item, event.currentTarget)
   }
 
   return (
@@ -618,7 +621,7 @@ export function RegistrationCaseList({
                   style={layout}
                   role="row"
                   aria-label={`${item.studentName} 등록 신청${entryAvailable ? " 열기" : ""}`}
-                  onClick={entryAvailable ? () => openRegistrationCase(item) : undefined}
+                  onClick={entryAvailable ? (event) => openRegistrationCase(item, event.currentTarget) : undefined}
                   onKeyDown={entryAvailable ? (event) => handleRegistrationCaseKeyDown(event, item) : undefined}
                   onPointerEnter={entryAvailable && onPreload ? onPreload : undefined}
                   onFocus={entryAvailable && onPreload ? onPreload : undefined}

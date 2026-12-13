@@ -2604,12 +2604,12 @@ const ManagementDataTableContent = memo(function ManagementDataTableContent({
                   checked={row.getIsSelected()}
                   onCheckedChange={(value) => row.toggleSelected(!!value)}
                   aria-label={`${record.title} 선택`}
-                  className="-ml-2 -mt-1"
+                  className="-ml-2 -mt-1 [@media(any-pointer:coarse)]:size-12"
                 />
                 <div className="min-w-0 flex-1">
                   <button
                     type="button"
-                    className="block min-w-0 whitespace-normal break-words text-left text-base font-semibold leading-6 text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                    className="[@media(any-pointer:coarse)]:min-h-12 [@media(any-pointer:coarse)]:min-w-12 block min-w-0 whitespace-normal break-words text-left text-base font-semibold leading-6 text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                     onClick={() => openManagementRow(record)}
                     data-student-detail-trigger={record.id}
                   >
@@ -2621,7 +2621,7 @@ const ManagementDataTableContent = memo(function ManagementDataTableContent({
                     <span>{record.status}</span>
                   </div>
                 </div>
-                <StudentRowActions
+                <StudentRowActions touchTarget
                   studentName={record.title}
                   onWithdraw={actions.onDeleteRow ? () => actions.onDeleteRow?.(record) : undefined}
                 />
@@ -2636,7 +2636,7 @@ const ManagementDataTableContent = memo(function ManagementDataTableContent({
                     display !== "—" ? <div key={label} className="grid min-w-0 gap-0.5">
                       <dt className="text-xs text-muted-foreground">{label}</dt>
                       <dd className="min-w-0 tabular-nums [overflow-wrap:anywhere]">
-                        {getStudentContactHref(value) ? <a href={getStudentContactHref(value)} aria-label={`${record.title} ${label} ${display} 전화`} className="inline-flex min-h-11 items-center rounded-md text-foreground underline-offset-4 hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">{display}</a> : <span>{display}</span>}
+                        {getStudentContactHref(value) ? <a href={getStudentContactHref(value)} aria-label={`${record.title} ${label} ${display} 전화`} className="[@media(any-pointer:coarse)]:min-h-12 [@media(any-pointer:coarse)]:min-w-12 inline-flex min-h-11 items-center rounded-md text-foreground underline-offset-4 hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">{display}</a> : <span>{display}</span>}
                       </dd>
                     </div> : null
                   ))}
@@ -2693,9 +2693,10 @@ const ManagementDataTableContent = memo(function ManagementDataTableContent({
       ) : kind === "students" ? (
         <DataTableWorkspaceToolbar
           aria-label="학생 검색 도구"
+          className="[@media(any-pointer:coarse)]:[&_[data-slot=data-table-actions]]:min-h-12 [@media(any-pointer:coarse)]:[&_input[type=search]]:min-h-12 [@media(any-pointer:coarse)]:[&_button]:min-h-12 [@media(any-pointer:coarse)]:[&_button]:min-w-12"
           search={searchControl}
           actions={<>{readFeedback}{bulkActionBar ?? <>{createControl}{columnSettingsControl}</>}</>}
-          filters={<DataTableFilterPanel stableHeight label="학생 검색 조건" onReset={resetFilters} canReset={hasActiveFilters}
+          filters={<DataTableFilterPanel stableHeight touchTarget label="학생 검색 조건" onReset={resetFilters} canReset={hasActiveFilters}
             activeFilters={[
               { label: "재원 상태", value: normalizedStudentStatusFilter },
               { label: "학교 구분", value: studentSchoolCategoryFilter },

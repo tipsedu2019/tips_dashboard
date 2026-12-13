@@ -1641,6 +1641,26 @@ test("required workflows reject mutable GitHub action references", async () => {
   }
 })
 
+test("design-token check is permitted only at the pinned path and bytes", async () => {
+  const code = await readFile(join(repoRoot, ".github", "workflows", "design-token-contract.yml"), "utf8")
+  assert.deepEqual(validateIsolatedCiWorkflow(code, "design-token-contract"), [])
+  assertIncludesErrorCode(validateIsolatedCiWorkflow(code, "other"), "db_push_workflow_wrapper_invocation_present")
+  assertIncludesErrorCode(validateIsolatedCiWorkflow(
+    code.replace("node scripts/verify-design-tokens.mjs", "node scripts/verify-design-tokens.mjs --write"),
+    "design-token-contract",
+  ), "db_push_workflow_wrapper_invocation_present")
+  const fixtureRoot = await createRepoFixture()
+  try {
+    assert.deepEqual(await validateSupabaseMigrationLayout({ repoRoot: fixtureRoot }), [])
+    const file = join(fixtureRoot, ".github", "workflows", "design-token-contract.yml")
+    await appendFile(file, "\n# unreviewed workflow mutation\n")
+    assertIncludesErrorForFile(await validateSupabaseMigrationLayout({ repoRoot: fixtureRoot }),
+      "allowed_workflow_hash_mismatch", "design-token-contract.yml")
+  } finally {
+    await removeRepoFixture(fixtureRoot)
+  }
+})
+
 test("required DB push workflow의 실파일, exact command, 순서를 강제한다", async () => {
   const missingRootFixture = await createRepoFixture()
   await rm(join(missingRootFixture, ".github", "workflows"), { recursive: true })
@@ -2416,22 +2436,26 @@ test("postdeploy observation booking contract keeps guard, ownership, history an
 })
 
 async function assertPinnedPostdeployPredicates(source, requiredPredicates) {
-  // Reuse one fixture for independent mutations instead of retaining full copies.
-  const fixtureRoot = await createRepoFixture()
-  const fixturePath = join(
-    fixtureRoot,
-    "supabase",
-    "tests",
-    "active_registration_workflow_postdeploy_readonly.sql",
-  )
+  const digest = (value) => createHash("sha256").update(value).digest("hex")
+  assert.equal(digest(source), POSTDEPLOY_READONLY_SQL_SHA256)
+  let representative
   for (const [name, predicate] of requiredPredicates) {
     assert.ok(source.includes(predicate), `missing source predicate: ${name}`)
-    await writeFile(fixturePath, source.replace(predicate, `removed_${name.replaceAll(" ", "_")}`))
-    assertIncludesErrorCode(
-      await validateSupabaseMigrationLayout({ repoRoot: fixtureRoot }),
-      "postdeploy_contract_sql_hash_mismatch",
-    )
+    const altered = source.replace(predicate, `removed_${name.replaceAll(" ", "_")}`)
+    assert.notEqual(digest(altered), POSTDEPLOY_READONLY_SQL_SHA256, `mutable predicate: ${name}`)
+    representative ??= altered
   }
+  assert.ok(representative, "expected at least one pinned predicate")
+  // The validator rejects on the SQL byte digest before inspecting individual
+  // clauses. Exercise the full layout path for one member of each set, while
+  // checking every individual mutation against the exact pin above.
+  const fixtureRoot = await createRepoFixture()
+  const fixturePath = join(fixtureRoot, "supabase", "tests", "active_registration_workflow_postdeploy_readonly.sql")
+  await writeFile(fixturePath, representative)
+  assertIncludesErrorCode(
+    await validateSupabaseMigrationLayout({ repoRoot: fixtureRoot }),
+    "postdeploy_contract_sql_hash_mismatch",
+  )
   await writeFile(fixturePath, source)
   assert.deepEqual(await validateSupabaseMigrationLayout({ repoRoot: fixtureRoot }), [])
 }

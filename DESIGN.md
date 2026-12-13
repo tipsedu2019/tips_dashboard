@@ -1,3 +1,123 @@
+---
+version: alpha
+name: "TIPS Dashboard"
+description: "Existing TIPS operational design; generated semantic token snapshot."
+colors:
+  light:
+    background: "oklch(1.0000 0 0)"
+    foreground: "oklch(0.2050 0.0120 260)"
+    workspace-background: "oklch(0.9730 0.0040 258)"
+    card: "oklch(1.0000 0 0)"
+    card-foreground: "oklch(0.2050 0.0120 260)"
+    popover: "oklch(1.0000 0 0)"
+    popover-foreground: "oklch(0.2050 0.0120 260)"
+    primary: "oklch(0.5150 0.1920 259.5)"
+    primary-foreground: "oklch(1.0000 0 0)"
+    secondary: "oklch(0.9520 0.0055 258)"
+    secondary-foreground: "oklch(0.3200 0.0180 258)"
+    muted: "oklch(0.9740 0.0040 258)"
+    muted-foreground: "oklch(0.4950 0.0200 260)"
+    accent: "oklch(0.9480 0.0280 245)"
+    accent-foreground: "oklch(0.3600 0.1450 262)"
+    destructive: "oklch(0.5350 0.2120 25.5)"
+    destructive-foreground: "oklch(1.0000 0 0)"
+    border: "oklch(0.9120 0.0065 258)"
+    input: "oklch(0.8920 0.0075 258)"
+    ring: "oklch(0.5150 0.1920 259.5)"
+    sidebar: "oklch(0.9600 0.0050 258)"
+    sidebar-foreground: "oklch(0.2350 0.0120 260)"
+    sidebar-accent: "oklch(1.0000 0 0)"
+    sidebar-accent-foreground: "oklch(0.2050 0.0120 260)"
+    sidebar-border: "oklch(0.9180 0.0060 258)"
+  dark:
+    background: "oklch(0.1840 0.0090 260)"
+    foreground: "oklch(0.9450 0.0040 260)"
+    workspace-background: "oklch(0.1480 0.0075 260)"
+    card: "oklch(0.2120 0.0100 260)"
+    card-foreground: "oklch(0.9450 0.0040 260)"
+    popover: "oklch(0.2280 0.0105 260)"
+    popover-foreground: "oklch(0.9450 0.0040 260)"
+    primary: "oklch(0.7150 0.1750 258)"
+    primary-foreground: "oklch(0.1650 0.0120 260)"
+    secondary: "oklch(0.2520 0.0110 260)"
+    secondary-foreground: "oklch(0.9300 0.0060 260)"
+    muted: "oklch(0.2180 0.0095 260)"
+    muted-foreground: "oklch(0.7350 0.0120 260)"
+    accent: "oklch(0.3350 0.1050 260)"
+    accent-foreground: "oklch(0.9100 0.0450 255)"
+    destructive: "oklch(0.7150 0.1950 25)"
+    destructive-foreground: "oklch(0.1650 0.0120 260)"
+    border: "oklch(0.2850 0.0110 260)"
+    input: "oklch(0.3050 0.0115 260)"
+    ring: "oklch(0.7150 0.1750 258)"
+    sidebar: "oklch(0.1640 0.0085 260)"
+    sidebar-foreground: "oklch(0.9350 0.0050 260)"
+    sidebar-accent: "oklch(0.2420 0.0110 260)"
+    sidebar-accent-foreground: "oklch(0.9550 0.0030 260)"
+    sidebar-border: "oklch(0.2600 0.0100 260)"
+typography:
+  ui:
+    fontFamily: "Pretendard Variable"
+    fontSize: 14px
+    fontWeight: 400
+    lineHeight: 20px
+  heading-desktop:
+    fontFamily: "Pretendard Variable"
+    fontSize: 22px
+    fontWeight: 600
+    lineHeight: 28px
+  heading-mobile:
+    fontFamily: "Pretendard Variable"
+    fontSize: 18px
+    fontWeight: 600
+    lineHeight: 26px
+rounded:
+  control: 8px
+  surface: 12px
+  overlay: 20px
+spacing:
+  control-height: 36px
+  field-height: 42px
+  touch-target-height: 44px
+  table-header-height: 44px
+  table-row-height: 48px
+  table-cell-padding-inline: 12px
+  shell-header-height: 72px
+  shell-header-height-mobile: 56px
+  shell-logo-size: 36px
+  shell-menu-height: 40px
+motion:
+  control:
+    duration: 150ms
+    timingFunction: "ease-out"
+  dialog:
+    duration: 200ms
+    timingFunction: "cubic-bezier(0.2, 0.8, 0.2, 1)"
+components:
+  primary-button:
+    backgroundColor: "{colors.light.primary}"
+    textColor: "{colors.light.primary-foreground}"
+    rounded: "{rounded.control}"
+  surface:
+    backgroundColor: "{colors.light.card}"
+    textColor: "{colors.light.card-foreground}"
+    rounded: "{rounded.surface}"
+---
+# TIPS Dashboard 디자인 계약
+
+**새 디자인이 아니라 현재 화면의 기준표다.** Geist의 명료한 위계, Apple HIG의 조작 원칙, shadcn의 시맨틱 슬롯을 참고하되 현재 글꼴은 Pretendard 계열이다. Geist 설치·새 색·새 외부 스킬은 필요 없다. 기준은 화면과 저장소의 CSS이며, 위 YAML은 Google DESIGN.md alpha 스펙에 맞춘 추출본이다.
+
+| 항목 | 화면을 수정할 때 |
+| --- | --- |
+| 색 | workspace와 card를 분리하고, 주요 작업만 primary, 선택된 항목은 accent, 상태는 색과 문구를 함께 쓴다. light와 dark 팔레트 쌍을 확인한다. |
+| 글꼴 | 본문 14/20 px, 업무명은 600을 우선 사용. 숫자 비교 영역은 tabular. 글꼴 스택은 로컬 구현이 기준이다. |
+| 간격 | 기본 4 px 단위. 일반 제어 36 px, 필드 42 px, 기존 모바일 주 제어 44 px, 행 48 px. 44 px는 기존 구현 기록이며 새 데스크 태블릿 48×48 px 목표를 충족한다는 뜻은 아니다. |
+| 표면 | 버튼·입력 8 px, 표면 12 px, 상세 오버레이 20 px. 하나의 주요 행동, 절제된 테두리·음영, skeleton과 실제 배치 일치. |
+| 상태·이동 | 텍스트 대비 4.5:1, 주요 데스크 태블릿 터치 48×48 px, 이름 있는 제어·키보드·닫은 뒤 초점 복귀 확인. 현재 상태와 사용자 초안은 전환 중에도 보존. 패럴랙스, 유리 효과, 새 화면 전체 애니메이션 금지. |
+| PR 검사 | `node scripts/verify-design-tokens.mjs`는 CSS와 YAML의 색·크기·반경·모션 일치를 검사한다. 토큰을 의도적으로 바꿨다면 `--write`와 함께 변경 이유를 남긴다. 검증 캡처는 390/1440 px와 영향받는 테마·키보드/터치/빈 상태; 실제 사용 흐름과 독립 리뷰를 대체하지 않는다. |
+
+구현: `@src/app/globals.css`, `@components.json`, `@src/components/ui/button.tsx`, `@src/components/ui/workspace-tabs.tsx`, `@src/components/site-header.tsx`. Dashboard는 shadcn new-york / neutral / Lucide, 로컬 Pretendard Variable과 시스템 폴백. 아래 기존 업무 예외·릴리스 계약은 그대로 유지한다.
+
 # TIPS 제품 품질 기준
 
 ## 목적과 우선순위

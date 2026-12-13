@@ -51,7 +51,12 @@ test("student row actions hand off to the withdrawal workflow while classes end 
   assert.doesNotMatch(pageSource, /service\.updateStudent\(\{ \.\.\.\(row\.raw \|\| \{\}\), id: row\.id, status: WITHDRAWN_STUDENT_STATUS \}\)/);
   assert.match(pageSource, /kind === "classes" \? undefined : canMutateRows \? \(row: ManagementRow\) =>/);
   assert.match(tableSource, /kind === "classes" \? null : kind === "students" \? \([\s\S]*?<StudentRowActions/);
-  assert.match(rowActionsSource, /<DropdownMenuItem variant="destructive" onSelect=\{onWithdraw\}>퇴원 처리<\/DropdownMenuItem>/);
+  const withdrawalAction = rowActionsSource.match(/<DropdownMenuItem\s+([^>]*?)>\s*퇴원 처리\s*<\/DropdownMenuItem>/);
+  assert.ok(withdrawalAction, "the actual student withdrawal menu item must be rendered");
+  const [, withdrawalProps] = withdrawalAction;
+  assert.match(withdrawalProps, /\bvariant="destructive"(?:\s|$)/);
+  assert.match(withdrawalProps, /\bonSelect=\{onWithdraw\}(?:\s|$)/);
+  assert.match(withdrawalProps, /\bclassName=\{touchTarget\s*\?\s*"\[@media\(any-pointer:coarse\)\]:min-h-12"\s*:\s*undefined\}(?:\s|$)/);
   assert.match(tableSource, /deleteLabel=\{kind === "students" \? "일괄 퇴원" : "일괄 삭제"\}/);
   assert.doesNotMatch(pageSource, /onBulkDeleteRows: canMutateRows && kind !== "classes"/);
   assert.doesNotMatch(pageSource, /종강 처리/);

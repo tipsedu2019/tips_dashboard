@@ -27,7 +27,16 @@ function requireClosed(value, expectedSchedule) {
 }
 function requireScope(value) {
   assert.equal(value.readCommitted, true);
-  assert.equal(value.otherClientOrWriterAbsent, true, 'uncontrolled backend observed: fail, never skip/retry');
+  if (value.otherClientOrWriterAbsent !== true) {
+    const backendKinds = new Set(['client backend', 'autovacuum worker', 'logical replication worker', 'parallel worker']);
+    const clientKinds = new Set(['probe-client', 'cron', 'other']);
+    const counts = Array.isArray(value.otherBackendCounts) ? value.otherBackendCounts.map(row => ({
+      kind: backendKinds.has(row?.backend_type) ? row.backend_type : 'other worker',
+      source: clientKinds.has(row?.client_kind) ? row.client_kind : 'other',
+      count: Number.isSafeInteger(row?.count) && row.count > 0 ? row.count : null,
+    })) : [];
+    assert.fail(`uncontrolled backend observed: fail, never skip/retry; counts=${JSON.stringify(counts)}`);
+  }
 }
 function requireProof(value) {
   assert.equal(value.proofExists, true);

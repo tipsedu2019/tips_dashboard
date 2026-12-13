@@ -313,11 +313,11 @@ export function RegistrationAppointmentCalendar({
     <section className="grid min-w-0 gap-3" aria-label="등록 예약 달력">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-center gap-1">
-          <Button type="button" variant="outline" size="icon" onClick={() => move(-1)} aria-label="이전 기간">
+          <Button type="button" variant="outline" size="icon" className="[@media(any-pointer:coarse)]:min-h-12 [@media(any-pointer:coarse)]:min-w-12" onClick={() => move(-1)} aria-label="이전 기간">
             <ChevronLeft className="size-4" />
           </Button>
-          <Button type="button" variant="outline" size="sm" onClick={() => setAnchorDateKey(getSeoulRegistrationDateKey())}>오늘</Button>
-          <Button type="button" variant="outline" size="icon" onClick={() => move(1)} aria-label="다음 기간">
+          <Button type="button" variant="outline" size="sm" className="[@media(any-pointer:coarse)]:min-h-12 [@media(any-pointer:coarse)]:min-w-12" onClick={() => setAnchorDateKey(getSeoulRegistrationDateKey())}>오늘</Button>
+          <Button type="button" variant="outline" size="icon" className="[@media(any-pointer:coarse)]:min-h-12 [@media(any-pointer:coarse)]:min-w-12" onClick={() => move(1)} aria-label="다음 기간">
             <ChevronRight className="size-4" />
           </Button>
           <h2 className="ml-2 truncate text-base font-semibold">{title}</h2>
@@ -327,7 +327,7 @@ export function RegistrationAppointmentCalendar({
             type="button"
             aria-pressed={view === "month"}
             onClick={() => setView("month")}
-            className={`inline-flex items-center gap-1 rounded px-2.5 py-1.5 text-sm font-medium ${view === "month" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}
+            className={`inline-flex items-center gap-1 rounded px-2.5 py-1.5 text-sm font-medium [@media(any-pointer:coarse)]:min-h-12 [@media(any-pointer:coarse)]:min-w-12 ${view === "month" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}
           >
             <CalendarDays className="size-4" /> 월
           </button>
@@ -335,7 +335,7 @@ export function RegistrationAppointmentCalendar({
             type="button"
             aria-pressed={view === "week"}
             onClick={() => setView("week")}
-            className={`inline-flex items-center gap-1 rounded px-2.5 py-1.5 text-sm font-medium ${view === "week" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}
+            className={`inline-flex items-center gap-1 rounded px-2.5 py-1.5 text-sm font-medium [@media(any-pointer:coarse)]:min-h-12 [@media(any-pointer:coarse)]:min-w-12 ${view === "week" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}
           >
             <List className="size-4" /> 주
           </button>
@@ -349,7 +349,7 @@ export function RegistrationAppointmentCalendar({
             type="button"
             aria-pressed={statuses.includes(status)}
             onClick={() => toggleStatus(status)}
-            className={`rounded-full border px-3 py-1.5 text-xs font-medium ${statuses.includes(status) ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground"}`}
+            className={`rounded-full border px-3 py-1.5 text-xs font-medium [@media(any-pointer:coarse)]:min-h-12 [@media(any-pointer:coarse)]:min-w-12 ${statuses.includes(status) ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground"}`}
           >
             {STATUS_LABELS[status]}
           </button>
@@ -359,7 +359,7 @@ export function RegistrationAppointmentCalendar({
       {error ? (
         <div role="alert" className="flex flex-col gap-2 rounded-md border border-destructive/30 p-3 text-sm text-destructive sm:flex-row sm:items-center sm:justify-between">
           <span>{error}</span>
-          <Button type="button" variant="outline" size="sm" onClick={() => setRetryToken((current) => current + 1)}>
+          <Button type="button" variant="outline" size="sm" className="[@media(any-pointer:coarse)]:min-h-12 [@media(any-pointer:coarse)]:min-w-12" onClick={() => setRetryToken((current) => current + 1)}>
             <RefreshCw className="size-4" /> 다시 시도
           </Button>
         </div>

@@ -233,7 +233,11 @@ const APPROVED_MANUAL_PRODUCTION_WORKFLOW_SHA256 =
 const APPROVED_INHERITANCE_PRODUCTION_WORKFLOW = "approved-inheritance-hotfix-production-install.yml"
 const APPROVED_INHERITANCE_PRODUCTION_WORKFLOW_SHA256 =
   "7405183339ea4f8de97e7c7660ad0a9a5552820b32da2bae88217f20fe852f5f"
+const DESIGN_TOKEN_WORKFLOW = "design-token-contract.yml"
+const DESIGN_TOKEN_WORKFLOW_SHA256 =
+  "ead60ec7b0bd0f8a0a84414898e16e06d2c97db11a5a28d7ab1b5c8c0b5809eb"
 const ALLOWED_WORKFLOW_HASHES = Object.freeze([
+  [DESIGN_TOKEN_WORKFLOW, DESIGN_TOKEN_WORKFLOW_SHA256],
   ["free-tier-guardrails.yml", "a2fa9d1c1d95d52a8bcdfa69aafc65606e4e783f56d190f669ce6b32b93b6a9c"],
   [REQUIRED_DB_PUSH_WORKFLOW, REQUIRED_DB_PUSH_WORKFLOW_SHA256],
   [REQUIRED_SQL_REVIEW_WORKFLOW, REQUIRED_SQL_REVIEW_WORKFLOW_SHA256],
@@ -1223,7 +1227,9 @@ export function validateIsolatedCiWorkflow(workflow, kind = "main") {
     || /^(?:cp|mv|rsync)\b/.test(line.trim().replace(/^run:\s*/, "")))
     || /\|\|\s*(?:true|echo)\b/.test(unfolded), "db_push_workflow_layout_bypass")
   if (!["main", "pr"].includes(kind)) {
-    reject(kind !== "guardrails" && /(?:node|bun|deno|bash|sh|zsh)\s+(?:\.\/)?scripts\//.test(workflow),
+    const isExactReadOnlyDesignCheck =
+      kind === "design-token-contract" && sha256(workflow) === DESIGN_TOKEN_WORKFLOW_SHA256
+    reject(kind !== "guardrails" && !isExactReadOnlyDesignCheck && /(?:node|bun|deno|bash|sh|zsh)\s+(?:\.\/)?scripts\//.test(workflow),
       "db_push_workflow_wrapper_invocation_present")
     return errors
   }
@@ -1850,7 +1856,8 @@ export async function validateSupabaseMigrationLayout({ repoRoot = defaultRepoRo
         && sha256(workflow) === APPROVED_INHERITANCE_PRODUCTION_WORKFLOW_SHA256)) continue
     const kind = workflowRelativeToDirectory === REQUIRED_DB_PUSH_WORKFLOW ? "main"
       : workflowRelativeToDirectory === REQUIRED_SQL_REVIEW_WORKFLOW ? "pr"
-        : workflowRelativeToDirectory === "free-tier-guardrails.yml" ? "guardrails" : "other"
+        : workflowRelativeToDirectory === "free-tier-guardrails.yml" ? "guardrails"
+          : workflowRelativeToDirectory === DESIGN_TOKEN_WORKFLOW ? "design-token-contract" : "other"
     for (const code of validateIsolatedCiWorkflow(workflow, kind)) {
       addError(errors, code, workflowRelativePath)
     }
