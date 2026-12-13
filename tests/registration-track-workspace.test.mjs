@@ -3702,15 +3702,14 @@ test("consultation editor restores phone and visit choice with one shared save a
 })
 
 test("consultation applications require saved director facts, and visit cancellation never writes a phone application", async () => {
-  const [application, appointment, director] = await Promise.all([
+  const [application, director] = await Promise.all([
     readFile(new URL("../src/features/tasks/registration-track-editor.tsx", import.meta.url), "utf8"),
-    readRegistrationAppointmentEditorSource(),
     readFile(new URL("../src/features/tasks/registration-application-track-actions.tsx", import.meta.url), "utf8"),
   ])
   const save = sourceBetween(application, "async function saveConsultationApplication", "async function confirmVisitToPhoneSwitch")
   const switchToPhone = sourceBetween(application, "async function confirmVisitToPhoneSwitch", "async function confirmConsultationCancellation")
   const directorSave = sourceBetween(director, "async function saveApplication", "useImperativeHandle(ref")
-  const performAppointmentSave = sourceBetween(appointment, "async function performSaveAppointment", "function dismissAppointmentConfirmation")
+  const visitBooking = sourceBetween(application, "visitBooking={", "consultationResult={(")
   assert.match(director, /const ready = canEdit && selectedDirectorIsAvailable && !manualDirectorConflictAttempt && !refreshPending/)
   assert.match(directorSave, /if \(!ready \|\| savingManual \|\| \(consultation && consultation\.trackId !== track\.id\)\) return false/)
   assert.match(directorSave, /await saveRegistrationConsultationApplication\(\{ \.\.\.request, requestKey \}\)/)
@@ -3724,7 +3723,8 @@ test("consultation applications require saved director facts, and visit cancella
   assert.match(application, /const consultationSwitchPending = Boolean\(consultationSwitchTarget[\s\S]*?taskId === detail\.task\.id[\s\S]*?trackId === activeTrackId[\s\S]*?appointmentId === activeVisitAppointment\?\.id[\s\S]*?revision === activeVisitAppointment\?\.notificationRevision/)
   assert.match(application, /예약 취소 후 전화상담 신청을 다시 저장해 주세요\. 알림은 자동으로 전송되지 않습니다\./)
   assert.match(application, /visitBooking=\{[\s\S]*?readOnly=\{resultInProgress \|\| !canManageAppointments \|\| activeConsultationDirectorDirty \|\| consultationSharedSaving\}/)
-  assert.match(performAppointmentSave, /if \(requireRelatedFacts && !relatedFactsSaved\) return[\s\S]*?await saveRegistrationSharedAppointment\(\{/)
+  assert.match(visitBooking, /activeGenericTrack && activeConsultationMode\?\.mode === "visit"\s*&& \(activeVisitAppointment \|\| \(currentConsultation\?\.mode === "visit" && currentConsultation\.status === "waiting"\)\)/)
+  assert.match(visitBooking, /subjectScoped\s+visibleTrackId=\{activeGenericTrack.id\}/)
   assert.doesNotMatch(application, /기존 방문상담 예약과 예정된 리마인드가 취소됩니다/)
 })
 

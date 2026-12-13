@@ -210,3 +210,42 @@ test('replacement of the confirmed consultation invalidates the pending action',
     assert.equal(writes.length, 0);
   } finally { await ui.close(); }
 });
+
+test('visit booking stays closed until the active subject has its own saved visit application', async () => {
+  const detail = structuredClone(state.caseDetails['fixture-task-split-consultation']);
+  const [english, math] = detail.tracks;
+  assert.deepEqual([english.subject, math.subject], ['영어', '수학']);
+  const ownVisit = {
+    ...detail.consultations.find(row => row.trackId === english.id),
+    mode: 'visit', status: 'waiting', appointmentId: null,
+  };
+  english.directorProfileId = ownVisit.directorProfileId;
+  detail.appointments = [];
+  detail.consultations = [{
+    ...detail.consultations.find(row => row.trackId === math.id),
+    mode: 'visit', status: 'waiting', appointmentId: null,
+  }];
+  const ui = await mount(detail);
+  const visitSection = () => document.querySelector('[aria-label="방문상담 예약"]');
+  const visitSave = () => document.querySelector('[aria-label="영어 방문 예약 저장"]');
+  const networkBefore = networkAttempts;
+  writes.length = 0;
+  visitCancellations.length = 0;
+  try {
+    const visitChoice = [...document.getElementById('registration-application-consultation').querySelectorAll('button')]
+      .find(button => button.textContent === '방문상담');
+    assert.ok(visitChoice);
+    await ui.flush(() => visitChoice.click());
+    assert.equal(visitChoice.getAttribute('aria-pressed'), 'true');
+    assert.equal(visitSection(), null, 'another subject’s persisted visit cannot unlock the English appointment');
+    assert.equal(visitSave(), null);
+    ui.props.detail = { ...detail, consultations: [...detail.consultations, ownVisit] };
+    await ui.flush(() => ui.props.onFocusTrack(english.id));
+    assert.ok(visitSection(), 'a persisted visit for English exposes its appointment editor');
+    assert.ok(visitSave());
+    assert.equal(visitSave().disabled, true, 'a persisted application does not bypass required appointment facts');
+    assert.equal(writes.length, 0);
+    assert.equal(visitCancellations.length, 0);
+    assert.equal(networkAttempts, networkBefore, 'showing the booking controls must not save or notify');
+  } finally { await ui.close(); }
+});
