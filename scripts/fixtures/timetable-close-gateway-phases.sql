@@ -98,6 +98,18 @@ begin
  end if;
  select * into strict checkpoint from pg_temp.gateway_checkpoint;
  perform pg_stat_clear_snapshot();
+ with other_backends as materialized (
+  select a.backend_type,case
+    when a.application_name like 'ai\_probe\_%' escape '\' then 'probe-client'
+    when a.application_name='pg_cron' then 'cron'
+    else 'other'
+   end as client_kind
+  from pg_stat_activity a
+  where a.pid<>pg_backend_pid()
+   and (a.backend_type in('client backend','autovacuum worker','logical replication worker','parallel worker') or a.backend_xid is not null)
+ ), backend_counts as (
+  select backend_type,client_kind,count(*) as count from other_backends group by backend_type,client_kind
+ )
  select jsonb_build_object(
   'readCommitted',current_setting('transaction_isolation')='read committed',
   'snapshotStable',snapshot_now=checkpoint.snapshot,
@@ -105,8 +117,8 @@ begin
   'storedProofUnchanged',saved is not distinct from checkpoint.proof,
   'proofExists',saved is not null,'baselineExists',baseline is not null,
   'baselineHashMatches',saved->>'baseline_hash'=to_jsonb(sha256(convert_to(baseline::text,'UTF8')))#>>'{}',
-  'otherClientOrWriterAbsent',not exists(select 1 from pg_stat_activity a
-   where a.pid<>pg_backend_pid() and (a.backend_type in('client backend','autovacuum worker','logical replication worker','parallel worker') or a.backend_xid is not null)),
+  'otherClientOrWriterAbsent',not exists(select 1 from other_backends),
+  'otherBackendCounts',coalesce((select jsonb_agg(to_jsonb(c) order by c.backend_type,c.client_kind) from backend_counts c),'[]'::jsonb),
   'reads',pg_temp.proof_calls()-b.reader_calls,
   'validations',(select coalesce(sum(calls),0)-b.validator_calls from pg_stat_xact_user_functions where funcid='dashboard_private.validate_timetable_operating_reference_v1()'::regprocedure),
   'assertions',(select coalesce(sum(calls),0)-b.assertion_calls from pg_stat_xact_user_functions where funcid='dashboard_private.assert_timetable_operational_conflicts_v1()'::regprocedure),

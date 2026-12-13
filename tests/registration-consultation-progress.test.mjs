@@ -14,7 +14,7 @@ test('each consultation outcome has the intended progress and next input without
     ['waiting','next_term_opening','waiting_next_opening','waiting'],
     ['observation','','observation_booking_pending','observation'],
     ['enrollment','','enrollment_requested','registration'],
-    ['not_registered','',null,null],
+    ['not_registered','','not_registered',null],
   ]
   for(const [outcome,waitingKind,status,section] of cases){
     const plan=getRegistrationConsultationProgressPlan({outcome,waitingKind})
@@ -62,4 +62,60 @@ test('protected consultation without an outcome can save only its first note',()
   assert.equal(note.canSave,true)
   assert.equal(note.applyProgress,false)
   assert.equal(note.plan,null)
+})
+
+
+test('saving a decline advances an active stage and explicitly reselecting repairs an existing mismatch',()=>{
+  const draft={canEdit:true,draftOutcome:'not_registered',workflowStatus:'consultation_completed'}
+  for(const savedOutcome of ['undecided', 'not_registered']){
+    const state=getRegistrationConsultationOutcomeSaveState({...draft,savedOutcome,outcomeChoiceTouched:true})
+    assert.equal(state.canSave,true)
+    assert.equal(state.applyProgress,true)
+    assert.deepEqual(state.plan,{status:'not_registered',section:null})
+  }
+  const note=getRegistrationConsultationOutcomeSaveState({...draft,savedOutcome:'not_registered',draftNote:'메모만 수정'})
+  assert.equal(note.canSave,true)
+  assert.equal(note.applyProgress,false)
+  const protectedStage=getRegistrationConsultationOutcomeSaveState({...draft,savedOutcome:'not_registered',
+    workflowStatus:'registered',allowProgressSelection:false,outcomeChoiceTouched:true})
+  assert.equal(protectedStage.canSave,false)
+  assert.equal(protectedStage.applyProgress,false)
+  const alreadyDeclined=getRegistrationConsultationOutcomeSaveState({...draft,savedOutcome:'not_registered',
+    workflowStatus:'not_registered',outcomeChoiceTouched:true})
+  assert.equal(alreadyDeclined.canSave,false)
+})
+
+test('rendered consultation editor saves a previously selected decline once, with no second status action', async (t)=>{
+  const { JSDOM } = await import('jsdom')
+  const { createElement, act } = await import('react')
+  const { loadNotificationComponent } = await import('./helpers/notification-component-loader.mjs')
+  const dom = new JSDOM('<div id="root"></div>', {url:'https://fixture.invalid/admin/registration'})
+  const previous = {window:globalThis.window,document:globalThis.document,IS_REACT_ACT_ENVIRONMENT:globalThis.IS_REACT_ACT_ENVIRONMENT}
+  Object.assign(globalThis,{window:dom.window,document:dom.window.document,IS_REACT_ACT_ENVIRONMENT:true})
+  const { createRoot } = await import('react-dom/client')
+  const root = createRoot(document.getElementById('root'))
+  t.after(async()=>{await act(async()=>root.unmount());dom.window.close();Object.assign(globalThis,previous)})
+  const calls=[]
+  let reloads=0
+  const {RegistrationConsultationOutcomeEditor}=loadNotificationComponent('src/features/tasks/registration-application-track-actions.tsx',new Map([
+    ['./registration-track-service',{setRegistrationTrackMutationCacheInvalidator(){},createRegistrationMutationRequestKey:()=> 'fixture-save-decline',
+      saveRegistrationConsultationResult:async(input)=>{calls.push(input);return {trackId:'track',workflowStatus:'not_registered'}}}],
+  ]))
+  await act(async()=>root.render(createElement(RegistrationConsultationOutcomeEditor,{
+    subject:'영어',consultation:{id:'consultation',outcome:'not_registered',status:'completed',updatedAt:'2026-12-12T09:00:00Z',note:'합성'},
+    track:{id:'track',workflowStatus:'consultation_completed',workflowRevision:7},editable:true,
+    onReload:async()=>{reloads++},onWarning:message=>assert.fail(message),
+    onProgressSaved:()=>assert.fail('decline does not navigate to a follow-up editor'),
+  })))
+  const save=()=>document.querySelector('button[aria-label="영어 상담 결과 저장"]')
+  assert.equal(save().disabled,true)
+  await act(async()=>document.querySelector('button[aria-label="영어 상담 결과 미등록"]').click())
+  assert.equal(calls.length,0)
+  assert.equal(save().disabled,false)
+  await act(async()=>save().click())
+  assert.equal(calls.length,1)
+  assert.equal(calls[0].outcome,'not_registered')
+  assert.equal(calls[0].applyProgress,true)
+  assert.equal(calls[0].expectedWorkflowRevision,7)
+  assert.equal(reloads,1)
 })

@@ -1,18 +1,8 @@
 # Repository Instructions
 
-## Design System Principles
+## Product design
 
-1. 디자인은 어떻게 보이는가가 아니라, 어떻게 작동하는가다. 모든 UI 판단은 장식보다 사용자의 다음 행동을 더 빠르고 명확하게 만드는지를 기준으로 한다.
-
-2. 단순함은 궁극의 정교함이다. 단순화는 기능을 덜어내는 일이 아니라, 사용자가 본질에 집중하도록 복잡함을 제거하는 일이다.
-
-3. 최고의 UX/UI에는 설명이 필요 없다. 요약, 설명, 보조카드 없이도 직관적으로 바로 알 수 있고, 가장 최적의 동선으로 편리하게 사용할 수 있게 설계한다.
-
-4. 미니멀리즘은 불필요한 장식과 버튼을 제거하고, 해당 화면의 핵심 기능만 남기는 운영 원칙이다. 남아 있는 요소는 모두 업무 흐름에 직접 기여해야 한다.
-
-5. 직관성은 사용자가 설명서 없이 바로 사용할 수 있는 상태를 뜻한다. 이름, 위치, 상태, 다음 행동이 화면 안에서 자연스럽게 드러나야 한다.
-
-6. 기술의 발전은 생각보다 빠르다. 바퀴를 새로 다시 만들지 말라. 업그레이드된 기술을 깊이 탐색하고, 선택하고, 응용해서 우리에게 적용해라.
+Use the existing TIPS design system. Prioritize clear next actions and fewer steps without removing functionality; see [DESIGN.md](DESIGN.md) for the shared contract.
 
 ## Agent skills
 
@@ -62,7 +52,7 @@ These requirements apply even when GitHub does not enforce repository rules.
 
 - Work on feature branches. Update `main` only through reviewed PR merges; do not commit or push directly to `main`, force-push it, or rewrite accepted history. Preserve existing collaborator access.
 - Before merging, require successful `free-tier-guardrails`, `supabase-sql-review`, and `supabase-schema-contract` checks, all applicable suites, and independent review of the exact tested source. Record PR head/base and tested merge SHAs with evidence; source or base changes require current evidence.
-- **Standing auto-merge & streamlined production release policy**: Run `npm run verify:pr` locally before pushing so CI surprises are caught in seconds instead of waiting on remote runners. Run ONE authoritative 1440px/390px browser QA pass directly against the Vercel Preview deployment (skip redundant localhost server spin-up when Preview is reachable; follow patch-id invariance so subsequent test/doc-only commits that leave runtime source untouched preserve the verified UI verdict). Once all required CI checks (`free-tier-guardrails`, `supabase-sql-review`, `supabase-schema-contract`), applicable regression tests, browser/visual checks, and independent review pass with zero blockers — and the PR contains no production SQL/schema migrations, secrets/credentials, authentication/permission policy changes, or external provider mutations — automatically merge the PR into `main` and run a concise post-merge production smoke check on `https://tipsdashboard.vercel.app` without pausing for another confirmation.
+- Run change-specific local checks before pushing. `npm run verify:pr` is a quick preflight; use `npm run verify:pr -- --full` to reproduce the local Node suite when needed. Neither substitutes for hosted CI. Verify the affected workflow in the protected Vercel Preview at 1440px/390px before merge; this includes data and behavior changes without visible UI changes. Reuse evidence after test/doc-only changes only when the tested runtime, configuration and relevant contract are unchanged. After all gates above pass, routine no-SQL changes without credential, authentication, permission or external-provider changes may merge without another routine approval. Verify the affected journey on the canonical production site, https://tipsedu.co.kr/admin.
 - **Encode lessons in structure**: Whenever a review or CI round catches a recurring defect class (e.g., dark-mode contrast mismatch, dangling ARIA, or bundle leak), encode it as an automated structural test or check instead of adding duplicate prose reminders.
 - Missing, failed, errored, cancelled, blocked, or skipped required checks/tests do not satisfy the merge gate. Resolve the blocker; do not weaken assertions, omit required cases, or substitute diagnostic evidence for a passing suite.
 - Before a merge that can trigger release, record the previous `main` SHA, last verified production release, and applicable SQL compatibility/recovery plan as rollback anchors. Verify the actual deployed source, schema state, and affected production flows after release; CI success alone does not prove production success.
