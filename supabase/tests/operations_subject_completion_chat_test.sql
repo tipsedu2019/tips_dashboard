@@ -53,6 +53,14 @@ select is((select count(*)::integer from dashboard_private.notification_rules wh
   ('registration.subject_registration_completed','transfer.completed','withdrawal.completed','word_retest.result_reported') and delivery_mode='scheduled'),0,
   'No follow-up due schedule is introduced');
 
+-- Give the real enrollment writer one selectable class and an actual start
+-- session. No notification sender is invoked anywhere in this fixture.
+insert into public.classes(id,name,subject,status,teacher,room,schedule,schedule_storage_mode,schedule_plan,grade)
+values('99880000-0000-4000-8000-000000000023','등록 완료 알림 검증 영어반','영어','수업 진행 중','과목팀 교사',
+  '등록 완료 알림 검증 강의실',substr('일월화수목금토',extract(dow from current_date+7)::integer+1,1)||' 14:00-16:00',
+  'legacy',jsonb_build_object('sessions',jsonb_build_array(jsonb_build_object(
+    'date',current_date+7,'sessionNumber',1,'scheduleState','active','sessionKey',to_char(current_date+7,'YYYY-MM-DD')||':1',
+    'startTime','14:00','endTime','16:00'))),'중1');
 set local role authenticated;
 insert into subject_results values('case',public.create_registration_case('과목팀 등록 학생','중1','검증중','fixture-contact-j-01070100006',null,'본관',now(),array['영어'],'완료 알림 검증','normal','subject-create'));
 insert into subject_results select 'checklist',public.set_registration_admission_checklist_item_v1((v->>'taskId')::uuid,'registrationCompleted',true,'subject-checklist') from subject_results where k='case';
@@ -60,9 +68,38 @@ reset role;
 select is((select count(*)::integer from dashboard_private.notification_events where event_key='registration.subject_registration_completed'),0,
   'Registration checklist remains a silent independent fact');
 set local role authenticated;
-insert into subject_results select 'registered',public.set_registration_workflow_status_v1((v->'tracks'->0->>'id')::uuid,'registered',1,'subject-register') from subject_results where k='case';
-insert into subject_results select 'replayed',public.set_registration_workflow_status_v1((v->'tracks'->0->>'id')::uuid,'registered',1,'subject-register') from subject_results where k='case';
-insert into subject_results select 'unchanged',public.set_registration_workflow_status_v1((v->'tracks'->0->>'id')::uuid,'registered',2,'subject-nochange') from subject_results where k='case';
+-- Only the new guarded contract refuses a historical status-only request.
+-- Checking the actual installed writer avoids mistaking the protected case
+-- below for proof that an unbacked completion is permitted.
+select throws_ok($$select public.set_registration_workflow_status_v1(
+  (select (v->'tracks'->0->>'id')::uuid from subject_results where k='case'),
+  'registered',1,'subject-register-without-enrollment')$$,
+  '23514','registration_workflow_fact_required','Checklist alone cannot complete a guarded subject')
+where pg_catalog.to_regprocedure('public.save_registration_level_test_result_v2(uuid,text,bigint,text)') is not null;
+insert into subject_results
+select 'enrollment',public.save_registration_enrollment_details_guarded_v2(
+  (v->'tracks'->0->>'id')::uuid,
+  jsonb_build_array(jsonb_build_object('classId','99880000-0000-4000-8000-000000000023','textbookIds','[]'::jsonb,
+    'classStartDate',current_date+7,'classStartSessionKey',to_char(current_date+7,'YYYY-MM-DD')||':1',
+    'classStartSession','1회차','sortOrder',0)),
+  '[]',1,'subject-enrollment-facts') from subject_results where k='case';
+reset role;
+select ok((select v->>'workflowStatus'='enrollment_requested' and (v->>'workflowRevision')::integer=2
+  and jsonb_array_length(v->'rows')=1
+  and v#>>'{rows,0,classId}'='99880000-0000-4000-8000-000000000023'
+  and v#>>'{rows,0,classStartDate}'=to_char(current_date+7,'YYYY-MM-DD')
+  and v#>>'{rows,0,classStartSessionKey}'=to_char(current_date+7,'YYYY-MM-DD')||':1'
+  and v#>>'{rows,0,classStartSession}'='1회차' from subject_results where k='enrollment'),
+  'Real guarded enrollment saves the selected class and exact start facts before completion');
+select is((select count(*)::integer from dashboard_private.notification_events where event_key='registration.subject_registration_completed'),0,
+  'Denied status-only attempt and enrollment facts do not emit subject completion');
+set local role authenticated;
+insert into subject_results select 'registered',public.set_registration_workflow_status_v1(
+  (v->>'trackId')::uuid,'registered',(v->>'workflowRevision')::integer,'subject-register') from subject_results where k='enrollment';
+insert into subject_results select 'replayed',public.set_registration_workflow_status_v1(
+  (v->>'trackId')::uuid,'registered',(v->>'workflowRevision')::integer,'subject-register') from subject_results where k='enrollment';
+insert into subject_results select 'unchanged',public.set_registration_workflow_status_v1(
+  (v->>'trackId')::uuid,'registered',(v->>'workflowRevision')::integer,'subject-nochange') from subject_results where k='registered';
 reset role;
 select is((select count(*)::integer from dashboard_private.notification_events where event_key='registration.subject_registration_completed'),1,
   'A real transition to registered emits once through canonical source recording');
@@ -206,7 +243,8 @@ select ok(has_function_privilege('service_role','public.get_ops_task_legacy_disp
 
 -- Exercise the final canonical revalidator with a real claimed delivery row.
 -- The route remains legacy-owned in production; this is a local contract probe.
-update public.ops_registration_subject_tracks set workflow_status='registered',workflow_revision=2
+update public.ops_registration_subject_tracks set workflow_status='registered',
+  workflow_revision=(select (v->>'workflowRevision')::integer from subject_results where k='registered')
 where id=(select (v->'tracks'->0->>'id')::uuid from subject_results where k='case');
 insert into public.google_chat_webhook_settings(channel,webhook_url,connection_state)
 values('english','https://chat.googleapis.com/v1/spaces/fixture-room/messages?key=local&token=local','legacy_active')
@@ -236,7 +274,7 @@ select is(pg_temp.revalidate_subject_fixture(),'{"ok":false,"status":"canceled",
   'A mismatched subject connection is rejected even if the claimed delivery repeats it');
 update dashboard_private.notification_deliveries set target_key='connection:google_chat.english',connection_key='google_chat.english',
   target_snapshot='{"connection_key":"google_chat.english"}' where id='99880000-0000-4000-8000-000000000080';
-update public.ops_registration_subject_tracks set workflow_status='payment_in_progress',workflow_revision=3
+update public.ops_registration_subject_tracks set workflow_status='payment_in_progress',workflow_revision=workflow_revision+1
 where id=(select (v->'tracks'->0->>'id')::uuid from subject_results where k='case');
 select is(pg_temp.revalidate_subject_fixture(),'{"ok":false,"status":"canceled","reason":"source_status_changed"}'::jsonb,
   'Canonical revalidation also suppresses a superseded registered status');

@@ -207,8 +207,14 @@ grant select on no_send_before to authenticated;
 set local role authenticated;
 select is(public.get_ops_task_list_stats_v1('registration',pg_temp.task_filters('registration',jsonb_build_object('search','np-views','view',v)))->>'total',expected,'stats membership for view '||v)
 from (values('inquiry','1'),('level_test','1'),('consultation_requested','1'),('consultation_completed','1'),('waiting','3'),('observation','3'),('enrollment','1'),('payment','1'),('completed','3'),('waiting_opening','2'),('waiting_current_class','1'),('registered','1'),('not_registered','1'),('inquiry_only','1')) f(v,expected);
+-- Preserve all old counts, including the two aggregate aliases, and require the exact split counts too.
 select is(public.get_ops_task_list_stats_v1('registration',pg_temp.task_filters('registration','{"search":"np-views"}'))->'byView',
- '{"inquiry":1,"level_test":1,"consultation_requested":1,"consultation_completed":1,"waiting":3,"observation":3,"enrollment":1,"payment":1,"completed":3,"waiting_opening":2,"waiting_current_class":1,"registered":1,"not_registered":1,"inquiry_only":1}'::jsonb,'stats retain sibling view counts');
+ '{"inquiry":1,"level_test":1,"level_test_requested":1,"level_test_completed":0,
+   "consultation_requested":1,"consultation_completed":1,"waiting":3,
+   "observation":3,"observation_requested":2,"observation_completed":1,
+   "enrollment":1,"payment":1,"completed":3,"waiting_opening":2,"waiting_current_class":1,
+   "registered":1,"not_registered":1,"inquiry_only":1}'::jsonb,
+ 'stats retain all sibling view counts and report exact level-test and observation splits');
 select is(public.get_ops_task_list_stats_v1('registration',pg_temp.task_filters('registration','{"search":"stats-only"}'))->>'total','1','stats exclude archived subject membership');
 select is(public.get_ops_task_list_stats_v1('registration',pg_temp.task_filters('registration','{"search":"stats visit place"}'))->>'total','1','stats retain normalized visit place search');
 select is(public.get_ops_task_list_stats_v1('registration',pg_temp.task_filters('registration','{"search":"fixture-contact-m-01070130009"}'))->>'total','2','stats retain normalized phone search and parent deduplication');
