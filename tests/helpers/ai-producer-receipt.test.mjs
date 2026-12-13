@@ -2207,11 +2207,11 @@ test('desk retention appends one separately pinned passive prerequisite, activat
 test('desk occurrence hotfix appends exact forward and rollback without changing accepted history',async()=>{
  const pin=receiptProtocol.DESK_LEGACY_CANCELLATION_MIGRATION;
  const m=JSON.parse(await readFile('supabase/test-baselines/dashboard-free-tier-v1.manifest.json'));
- assert.deepEqual(pin,{fileName:'20261214054000_desk_legacy_cancellation_scope.sql',status:'final',sha256:'68d9e5efb4b6872ccd20f592a55e49055e59908e2b8d99a3252bf20c3c20cfea'});
+ assert.deepEqual(pin,{fileName:'20261214054000_desk_legacy_cancellation_scope.sql',status:'final',sha256:'cb4484a3b4ea1519f57fc725e8c31e5ef646e0241fb88be98a83535b5ee9d8ff'});
  assert.equal(hash(JSON.stringify(m.orderedNewMigrations.slice(0,226))),'9b8d38915970d57e008d99eaf764f21f83d1e0e0f1f19a96d8775ce1c38aa7ba');
  assert.deepEqual(m.orderedNewMigrations.slice(226),[pin]);
  const source=await snapshotAiSource();
- for(const [folder,sha] of [['migrations',pin.sha256],['rollbacks','b2ff67a0c5b890bc19844e859ab399fc675555b0457f4db31fbb064303e82619']]){
+ for(const [folder,sha] of [['migrations',pin.sha256],['rollbacks','1196ce62379a46a0fe8e2c135ed1160849cb110c9dc0f77b3cb86ea088644769']]){
   const path='supabase/'+folder+'/'+pin.fileName;
   assert.equal(hash(await readFile(path)),sha);
   assert.equal(source.closure.filter(x=>x.path===path&&x.sha256===sha).length,1);

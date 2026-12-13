@@ -294,8 +294,8 @@ export const DESK_V2_MIGRATIONS=Object.freeze([
 export const DESK_HANDOFF_RETENTION_MIGRATION=Object.freeze({fileName:'20261214041800_desk_handoff_retention_schedule.sql',status:'final',sha256:'9003cadcc3077075cf5763e2b32743208cf9d66bac5fb8f091d8897dcaefb91f'});
 export const DESK_HANDOFF_RETENTION_ACTIVATION_SHA256='2b8bf4ff9166c1ee7490d293817d27f66c49bb5e994530057e620580fc10dac5';
 export const DESK_HANDOFF_RETENTION_ROLLBACK_SHA256='badc29be1eb7f6f4b700b8347da654632aec7a2d6244a86c95194ee5e242d60c';
-export const DESK_LEGACY_CANCELLATION_MIGRATION=Object.freeze({fileName:'20261214054000_desk_legacy_cancellation_scope.sql',status:'final',sha256:'68d9e5efb4b6872ccd20f592a55e49055e59908e2b8d99a3252bf20c3c20cfea'});
-export const DESK_LEGACY_CANCELLATION_ROLLBACK_SHA256='b2ff67a0c5b890bc19844e859ab399fc675555b0457f4db31fbb064303e82619';
+export const DESK_LEGACY_CANCELLATION_MIGRATION=Object.freeze({fileName:'20261214054000_desk_legacy_cancellation_scope.sql',status:'final',sha256:'cb4484a3b4ea1519f57fc725e8c31e5ef646e0241fb88be98a83535b5ee9d8ff'});
+export const DESK_LEGACY_CANCELLATION_ROLLBACK_SHA256='1196ce62379a46a0fe8e2c135ed1160849cb110c9dc0f77b3cb86ea088644769';
 export const OPS_STATS_REUSE_MIGRATION=Object.freeze({"fileName":"20261207160000_ops_transfer_withdrawal_stats_reuse.sql","status":"final","sha256":"9669ad1dd382e257e381232c0afcd4e42effda1a3ef40693eecc085a49a4f369"});
 export const TEXTBOOK_API_RELEASE_MIGRATIONS=Object.freeze([
  Object.freeze({"fileName":"20261203180200_agent_business_non_expiring.sql","status":"final","sha256":"00df813ede24676db0f26e62ab4b88c4d4818758f05b2416a996371b8383876b"}),

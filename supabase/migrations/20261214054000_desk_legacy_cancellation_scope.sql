@@ -83,9 +83,19 @@ begin
         else (item->>'date')||':'||coalesce(nullif(btrim(item->>'sessionNumber'),''),btrim(item->>'session_number'))=p_first->>'key'
       end) as booked,
       case when item->>'makeupRequestRole'='cancel'
-        or (item->>'id'='makeup-cancel:'||(item->>'makeupRequestId')
-          and item->>'sessionKey'=item->>'id')
-        then item->>'makeupRequestId' end as legacy_cancel_request,
+        or left(item->>'id',length('makeup-cancel:'))='makeup-cancel:'
+        or left(item->>'sessionKey',length('makeup-cancel:'))='makeup-cancel:'
+        then jsonb_build_object(
+          'request',item->>'makeupRequestId',
+          'idRequest',case when left(item->>'id',length('makeup-cancel:'))='makeup-cancel:' then substr(item->>'id',length('makeup-cancel:')+1) end,
+          'keyRequest',case when left(item->>'sessionKey',length('makeup-cancel:'))='makeup-cancel:' then substr(item->>'sessionKey',length('makeup-cancel:')+1) end,
+          'validIdentity', ident is not null and ident_count=1 and
+            ((jsonb_typeof(item->'id')='string' and nullif(btrim(item->>'id'),'')=ident)
+              or (coalesce(item->>'id','')='' and jsonb_typeof(item->'sessionKey')='string'
+                and nullif(btrim(item->>'sessionKey'),'')=ident)),
+          'canonicalTag', item->>'makeupRequestRole'='cancel'
+            or (item->>'id'='makeup-cancel:'||(item->>'makeupRequestId') and item->>'sessionKey'=item->>'id'))
+        end as legacy_cancel_marker,
       dashboard_private.resolve_legacy_effective_schedule_v1(
       dashboard_private.legacy_effective_input_v1(plan,item,ctx,ident_count,on_date)) as value
     from legacy where item->>'date' between p_from::text and resolve_through::text
@@ -94,7 +104,7 @@ begin
     select s.id, s.session_date as day, s.schedule_state as state, s.start_time as starts,
       s.end_time as ends, s.classroom_catalog_id as room, true as valid,
       s.id::text=p_first->>'id' and s.session_key=p_first->>'key' as booked,
-      null::text as legacy_cancel_request
+      null::jsonb as legacy_cancel_marker
     from public.class_lesson_sessions s
     where c.schedule_storage_mode='normalized' and s.class_id=c.id and s.session_date between p_from and p_to
     union all
@@ -104,7 +114,7 @@ begin
       -- dated authored room or a verified dated override can prove this site.
       case when value#>>'{provenance,classroomCatalogId}' in ('session','date_override','approved_override')
         then (value#>>'{values,classroomCatalogId}')::uuid end,
-      value->>'kind' in ('resolved','cancelled'), booked, legacy_cancel_request
+      value->>'kind' in ('resolved','cancelled'), booked, legacy_cancel_marker
     from resolved
   ), approved_cancellations as materialized (
     select m.id as request_id, m.original_lesson_session_id as lesson_id, m.cancel_date as day
@@ -116,14 +126,25 @@ begin
     -- Legacy approval writes an exact request-owned occurrence. A null
     -- normalized ID is not a wildcard. An orphan or duplicate marker must not
     -- turn any otherwise active occurrence into a definite cancellation.
-    select m.*, (select count(*) from occurrences o
-      where o.day=m.day and (o.id=m.lesson_id or
-        (m.lesson_id is null and o.valid and o.state in ('exception','skipped')
-          and o.legacy_cancel_request=m.request_id::text)))=1 as bound
+    select m.*, (select count(*)=1 and coalesce(bool_and(
+      o.id=m.lesson_id or (o.valid and o.state in ('exception','skipped')
+        and (o.legacy_cancel_marker->'validIdentity')='true'::jsonb
+        and (o.legacy_cancel_marker->'canonicalTag')='true'::jsonb
+        and o.legacy_cancel_marker->>'request'=m.request_id::text
+        and coalesce(o.legacy_cancel_marker->>'idRequest',m.request_id::text)=m.request_id::text
+        and coalesce(o.legacy_cancel_marker->>'keyRequest',m.request_id::text)=m.request_id::text)),false)
+      from occurrences o where o.day=m.day and (o.id=m.lesson_id or
+        (m.lesson_id is null and m.request_id::text in (
+          o.legacy_cancel_marker->>'request',o.legacy_cancel_marker->>'idRequest',
+          o.legacy_cancel_marker->>'keyRequest')))) as bound
     from approved_cancellations m
   ), classified as materialized (
-    select o.id,o.day,o.state,o.starts,o.ends,o.room,o.valid, case
+    -- A malformed request-owned active row bypassed the common resolver's
+    -- date override. Its raw room cannot prove the student's campus.
+    select o.id,o.day,o.state,o.starts,o.ends,
+      case when o.legacy_cancel_marker is null then o.room end as room,o.valid, case
       when not o.valid or o.state='tbd' then 'check'
+      when o.legacy_cancel_marker is not null and o.state not in ('skipped','exception') then 'check'
       when o.state='skipped' or (o.state='exception' and o.id is null)
         or exists (select from cancellation_bindings m
           where m.day=o.day and m.bound and m.lesson_id=o.id)
@@ -208,7 +229,7 @@ begin
       and p.proacl::text='{postgres=X/postgres}'
       and p.provolatile='s' and not p.prosecdef
       and p.proconfig=array['search_path=""']
-      and pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.pg_get_functiondef(p.oid),'UTF8')),'hex')='0907eb10817349748c787c8779e41a1488bdafcd466bccf09fdc49baf1c11449'
+      and pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.pg_get_functiondef(p.oid),'UTF8')),'hex')='819cdeb657a6405114155c77994094a3a70e713383a051c376a1fadd9031287c'
   ) then
     raise exception 'desk_occurrence_installed_drift' using errcode='55000';
   end if;

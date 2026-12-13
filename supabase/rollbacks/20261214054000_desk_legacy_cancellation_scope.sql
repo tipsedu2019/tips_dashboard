@@ -14,7 +14,7 @@ begin
       and p.proacl::text='{postgres=X/postgres}'
       and p.provolatile='s' and not p.prosecdef
       and p.proconfig=array['search_path=""']
-      and pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.pg_get_functiondef(p.oid),'UTF8')),'hex')='0907eb10817349748c787c8779e41a1488bdafcd466bccf09fdc49baf1c11449'
+      and pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.pg_get_functiondef(p.oid),'UTF8')),'hex')='819cdeb657a6405114155c77994094a3a70e713383a051c376a1fadd9031287c'
   ) then
     raise exception 'desk_occurrence_rollback_input_drift' using errcode='55000';
   end if;

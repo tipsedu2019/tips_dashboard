@@ -309,6 +309,63 @@ select is(pg_temp.confirm_on_day(0,'취소범위합성'),pg_temp.confirm(),
   'tagged legacy cancellation never discloses the other-site sibling, class, or student');
 reset role;
 
+-- A second marker for the same approval is not harmless just because the
+-- duplicate is still labeled active. Its authored and default rooms are not
+-- usable site evidence, and the legitimate exception cannot bind the request.
+set local session_replication_role=replica;
+update public.classes set room='연습방',schedule_plan=jsonb_set(schedule_plan,'{sessions,1}',
+  (schedule_plan#>'{sessions,1}')||jsonb_build_object(
+    'classroomCatalogId',pg_temp.d(11),'makeupRequestId',pg_temp.d(140),'makeupRequestRole','cancel'))
+  where id=pg_temp.d(71);
+set local session_replication_role=origin;
+set local role authenticated;
+select is(pg_temp.confirm_on_day(0,'취소범위합성'),pg_temp.confirm(),
+  'active duplicate legacy cancellation marker never exposes the booked student, class, or authored room');
+reset role;
+
+-- Another untagged booking is not the malformed row, but the conflicting
+-- markers leave the approval ambiguous. Keep only its safe check result.
+set local session_replication_role=replica;
+update public.classes set schedule_plan=jsonb_set(schedule_plan,'{sessions}',(schedule_plan->'sessions')||
+  jsonb_build_array(jsonb_build_object('date',pg_temp.day(0),'id','legacy-untagged-booking','sessionNumber',3,
+    'scheduleState','active','startTime','22:59','endTime','23:59',
+    'classroomCatalogId',pg_temp.d(10),'teacherCatalogId',pg_temp.d(13))))
+  where id=pg_temp.d(71);
+set local session_replication_role=origin;
+select is(dashboard_private.desk_class_occurrence_v1(c,pg_temp.day(0),pg_temp.day(0),
+    pg_temp.day(0)+time '12:00','본관','{"id":null,"key":"legacy:legacy-untagged-booking"}'),
+    jsonb_build_object('className','취소범위합성수업','status','check','date',pg_temp.day(0),
+      'room',null,'site',null,'startTime',null),
+    'duplicate legacy cancellation markers keep an untagged same-day booking unresolved with no room or time')
+from public.classes c where c.id=pg_temp.d(71);
+
+-- A textified number is not an authored cancellation identity. Restore
+-- the sibling's own room before testing the exact canonical synthetic key.
+set local session_replication_role=replica;
+update public.classes set schedule_plan=jsonb_set(
+  jsonb_set(schedule_plan,'{sessions,0}',((schedule_plan#>'{sessions,0}')-'sessionKey')||'{"id":13456}'::jsonb),
+  '{sessions,1}',((schedule_plan#>'{sessions,1}')-'makeupRequestId')-'makeupRequestRole')
+  where id=pg_temp.d(71);
+set local session_replication_role=origin;
+set local role authenticated;
+select is(pg_temp.on_day(0,'취소범위합성'),jsonb_build_object(
+  'className','취소범위합성수업','status','check','date',pg_temp.day(0),
+  'room',null,'site',null,'startTime',null),
+  'a numeric legacy id cannot turn an exception tag into proof of which lesson was cancelled');
+reset role;
+set local session_replication_role=replica;
+update public.classes set schedule_plan=jsonb_set(schedule_plan,'{sessions,0}',
+  ((schedule_plan#>'{sessions,0}')-'makeupRequestRole')||jsonb_build_object(
+    'id','makeup-cancel:'||pg_temp.d(140),'sessionKey','makeup-cancel:'||pg_temp.d(140)))
+  where id=pg_temp.d(71);
+set local session_replication_role=origin;
+set local role authenticated;
+select is(pg_temp.on_day(0,'취소범위합성'),jsonb_build_object(
+  'className','취소범위합성수업','status','confirmed','date',pg_temp.day(0),
+  'room','당일변경방','site','본관','startTime','23:59'),
+  'a uniquely bound canonical synthetic cancellation key leaves a separate booked room visible');
+reset role;
+
 -- A normalized UUID cancellation removes only its one dated occurrence from
 -- the active same-time tie. Another simultaneous active site still blocks.
 set local session_replication_role=replica;
