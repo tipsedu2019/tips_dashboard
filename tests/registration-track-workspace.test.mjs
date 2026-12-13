@@ -14,6 +14,8 @@ import {
   resolveRegistrationWorkspaceWorkflowStatus,
 } from "../src/features/tasks/registration-application-model.ts";
 import { createRegistrationObservationAsyncOwnership } from "../src/features/tasks/registration-workspace-route.ts";
+import * as registrationSaveFlow from "../src/features/tasks/registration-save-flow.ts";
+import { getRegistrationResultLinkHref } from "../src/features/tasks/registration-appointment-draft.ts";
 import * as registrationTrackModel from "../src/features/tasks/registration-track-model.js";
 import { getSelectableRegistrationScheduleSessions } from "../src/features/tasks/registration-workflow.js";
 import { getRegistrationWorkflowViewKey, getRegistrationWorkflowTabLabel } from "../src/features/tasks/registration-workflow-status.js";
@@ -21,6 +23,18 @@ import { getRegistrationWorkflowViewKey, getRegistrationWorkflowTabLabel } from 
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
 const { RegistrationSelect } = loadNotificationComponent("src/features/tasks/registration-select.tsx");
+const { RegistrationRequiredGuide } = loadNotificationComponent("src/features/tasks/registration-required-guide.tsx");
+const { RegistrationObservationCompletion } = loadNotificationComponent(
+  "src/features/tasks/registration-observation-completion.tsx",
+  new Map([
+    ["./registration-observation-service", {
+      completeRegistrationObservation: () => assert.fail("the parent harness cannot write observation completion"),
+    }],
+    ["./registration-track-service", {
+      createRegistrationMutationRequestKey: () => assert.fail("the parent harness cannot prepare an unowned completion"),
+    }],
+  ]),
+);
 
 const listUrl = new URL(
   "../src/features/tasks/registration-case-list.tsx",
@@ -253,6 +267,17 @@ function collectMountedRegistrationText(node, output = []) {
   return output
 }
 
+function mountedRegistrationWorkflowReadout(subjectNavigation) {
+  const panel = findMountedRegistrationElement(subjectNavigation,
+    (node) => Object.hasOwn(node.props, "data-registration-workflow-status"), "read-only workflow summary")
+  assert.equal(findMountedRegistrationElements(subjectNavigation, (node) =>
+    node.type === RegistrationSelect || ["select", "combobox"].includes(node.type)
+      || node.props.role === "combobox").length, 0, "stage cannot be edited from subject navigation")
+  const status = findMountedRegistrationElement(panel, (node) =>
+    node.props.role === "status" && node.props["aria-live"] === "polite", "live workflow label")
+  return collectMountedRegistrationText(status).join("")
+}
+
 async function flushMountedRegistrationWork() {
   await new Promise((resolve) => setImmediate(resolve))
 }
@@ -325,6 +350,10 @@ async function loadMountedRegistrationEnrollmentEditor({
     ["./registration-class-select", { RegistrationClassSelect: (props) => RegistrationSelect({ ...props, "aria-label": props.label }) }],
     ["./registration-class-options", { registrationDefaultTextbookIds }],
     ["./registration-textbook-select", { RegistrationTextbookSelect: Wrapper }],
+    ["./registration-required-guide", { RegistrationRequiredGuide }],
+    ["./registration-consultation-notification.js", {
+      dispatchRegistrationSubjectNotificationSources: () => assert.fail("the enrollment harness cannot send notifications"),
+    }],
     ["./registration-save-button", { RegistrationSaveButton }],
     ["./ops-task-service", { loadOpsRegistrationClassDetails: loadClassDetails }],
     ["./registration-track-model.js", registrationTrackModel],
@@ -560,6 +589,9 @@ async function loadMountedRegistrationApplication({
       getRegistrationIdentityEditLock: () => false,
     }],
     ["./registration-appointment-editor", { RegistrationAppointmentEditor }],
+    ["./registration-observation-completion", { RegistrationObservationCompletion }],
+    ["./registration-save-flow", registrationSaveFlow],
+    ["./registration-appointment-draft", { getRegistrationResultLinkHref }],
     ["./registration-save-button", { RegistrationSaveButton: Button }],
     ["./registration-enrollment-editor", {
       clearRegistrationEnrollmentDrafts: () => undefined,
@@ -576,7 +608,8 @@ async function loadMountedRegistrationApplication({
     ["./registration-track-model.js", {
       canManageRegistrationCase: (viewerRole) => viewerRole === "admin" || viewerRole === "staff",
       getRegistrationActionPermissions: () => ({ canManage: false, canCompleteConsultation: false, readOnly: true }),
-      getRegistrationActiveConsultation: () => null,
+      getRegistrationActiveConsultation: registrationTrackModel.getRegistrationActiveConsultation,
+      shouldRenderRegistrationConsultationOutcome: registrationTrackModel.shouldRenderRegistrationConsultationOutcome,
       getRegistrationAdmissionApplicationState: () => ({
         targetTrackIds: [],
         canSend: false,
@@ -638,6 +671,7 @@ async function loadMountedRegistrationApplication({
     Button,
     RegistrationObservationEditor,
     RegistrationObservationFeedbackPanel,
+    RegistrationObservationCompletion,
   }
 }
 
@@ -2238,7 +2272,7 @@ test("mounted registration application accepts only its canonical observation bo
   }
 })
 
-test("observation status selector displays its real current stage and uses guarded generic changes", async () => {
+test("mounted observation status derives from the booked fact and cannot perform generic changes", async () => {
   const taskId = "76600000-0000-4000-8000-000000000001"
   const trackId = "76600000-0000-4000-8000-000000000002"
   const directorId = "76600000-0000-4000-8000-000000000003"
@@ -2255,7 +2289,7 @@ test("observation status selector displays its real current stage and uses guard
       observationReturnWorkflowStatus: "waiting_current_class",
       directorProfileId: directorId,
     },
-    currentObservation: null,
+    currentObservation: { ...mountedRegistrationObservation, taskId, trackId },
     latestEnrollmentDecisionObservationId: null,
     latestDecisionObservation: null,
     attempts: [],
@@ -2342,16 +2376,7 @@ test("observation status selector displays its real current stage and uses guard
       (node) => node.type === mounted.RegistrationApplicationShell,
       "registration application shell before manager detail",
     )
-    let statusSelect = findMountedRegistrationElement(
-      shell.props.subjectNavigation,
-      (node) => node.type === RegistrationSelect && node.props["aria-label"] === "영어 진행상태",
-      "observation workflow status select before manager detail",
-    )
-    assert.equal(statusSelect.props.disabled, false)
-    assert.deepEqual(
-      statusSelect.props.options.map((option) => option.value),
-      ["observation_requested", "waiting_current_class"],
-    )
+    assert.equal(mountedRegistrationWorkflowReadout(shell.props.subjectNavigation), "이전 기록 · 정보 확인 필요")
 
     hookHarness.flushEffects()
     await flushMountedRegistrationWork()
@@ -2361,26 +2386,15 @@ test("observation status selector displays its real current stage and uses guard
       (node) => node.type === mounted.RegistrationApplicationShell,
       "registration application shell",
     )
-    statusSelect = findMountedRegistrationElement(
-      shell.props.subjectNavigation,
-      (node) => node.type === RegistrationSelect && node.props["aria-label"] === "영어 진행상태",
-      "observation workflow status select",
-    )
-    assert.equal(statusSelect.props.disabled, false)
-    assert.deepEqual(
-      statusSelect.props.options.map((option) => option.value),
-      ["observation_requested", "waiting_current_class"],
-    )
-
-    statusSelect.props.onValueChange("waiting_current_class")
-    await flushMountedRegistrationWork()
-
-    assert.equal(withdrawalCalls.length, 0)
-    assert.equal(genericStatusCalls.length, 1)
-    assert.equal(genericStatusCalls[0].trackId, trackId)
-    assert.equal(genericStatusCalls[0].workflowStatus, "waiting_current_class")
-    assert.equal(genericStatusCalls[0].expectedWorkflowRevision, 5)
-    assert.deepEqual(reloadCalls, [trackId])
+    assert.equal(mountedRegistrationWorkflowReadout(shell.props.subjectNavigation), "청강 신청")
+    const booking = findMountedRegistrationElement(shell.props.observation,
+      (node) => node.type === mounted.RegistrationObservationEditor, "fact-owned observation booking")
+    assert.equal(booking.props.trackId, trackId)
+    assert.equal(booking.props.workflowRevision, 5)
+    assert.equal(booking.props.detail.currentObservation.observationId, managerDetail.currentObservation.observationId)
+    assert.deepEqual(withdrawalCalls, [])
+    assert.deepEqual(genericStatusCalls, [])
+    assert.deepEqual(reloadCalls, [])
   } finally {
     hookHarness.cleanup()
     globalThis.window = originalWindow
@@ -2389,7 +2403,7 @@ test("observation status selector displays its real current stage and uses guard
   }
 })
 
-test("mounted consultation status selector never starts an observation process", async () => {
+test("mounted consultation result never starts an observation or sends without an explicit action", async () => {
   const taskId = "76700000-0000-4000-8000-000000000001"
   const trackId = "76700000-0000-4000-8000-000000000002"
   const directorId = "76700000-0000-4000-8000-000000000003"
@@ -2454,7 +2468,11 @@ test("mounted consultation status selector never starts an observation process",
       }],
       appointments: [],
       levelTests: [],
-      consultations: [],
+      consultations: [{
+        id: "76700000-0000-4000-8000-000000000004",
+        trackId, mode: "phone", status: "completed", directorProfileId: directorId,
+        outcome: "undecided", note: "합성 상담 결과", createdAt: "2026-08-13T10:00:00Z",
+      }],
       enrollments: [],
       admissionBatches: [],
       admissionApplicationMessageStatus: "not_sent",
@@ -2486,35 +2504,15 @@ test("mounted consultation status selector never starts an observation process",
     await flushMountedRegistrationWork()
     view = hookHarness.render(mounted.RegistrationApplication, props)
     const shell = findMountedRegistrationElement(view, (node) => node.type === mounted.RegistrationApplicationShell, "registration application shell")
-    const statusSelect = findMountedRegistrationElement(
-      shell.props.subjectNavigation,
-      (node) => node.type === RegistrationSelect && node.props["aria-label"] === "수학 진행상태",
-      "consultation workflow status select",
-    )
-    assert.equal(statusSelect.props.disabled, false)
-    assert.deepEqual(
-      statusSelect.props.options.map((option) => option.value),
-      ["consultation_completed", "waiting_next_opening"],
-    )
-
-    statusSelect.props.onValueChange("waiting_next_opening")
-    await flushMountedRegistrationWork()
-
-    assert.equal(enterCalls.length, 0)
-    assert.equal(genericStatusCalls.length, 1)
-    assert.deepEqual(genericStatusCalls[0], {
-      trackId,
-      expectedWorkflowRevision: 6,
-      workflowStatus: "waiting_next_opening",
-      requestKey: genericStatusCalls[0].requestKey,
-    })
-    assert.match(genericStatusCalls[0].requestKey, new RegExp(`^registration-workflow-status:${trackId}:`))
-    assert.deepEqual(reloadCalls, [trackId])
-    assert.deepEqual(warnings, [""], "a new status attempt clears the previous failure")
-    assert.deepEqual(notificationCalls, [], "saving only a workflow status neither prepares nor dispatches an alert")
-    const management = findMountedRegistrationElement(Object.values(shell.props.sectionActions || {}), (node) => node.type === mounted.RegistrationManagementNotificationActions, "explicit management preview action")
-    assert.equal(findMountedRegistrationElements(shell.props.subjectNavigation, (node) => node.type === mounted.RegistrationManagementNotificationActions || node.type === mounted.RegistrationVisitCancellationActions).length, 0)
-    assert.equal(findMountedRegistrationElements(shell.props.sectionActions.consultation, (node) => node.type === mounted.RegistrationManagementNotificationActions).length, 1)
+    assert.equal(mountedRegistrationWorkflowReadout(shell.props.subjectNavigation), "상담 완료")
+    assert.deepEqual(enterCalls, [], "displaying a completed consultation must not open an observation")
+    assert.deepEqual(genericStatusCalls, [], "displaying a completed consultation must not write a generic stage")
+    assert.deepEqual(reloadCalls, [])
+    assert.deepEqual(warnings, [])
+    assert.deepEqual(notificationCalls, [], "displaying saved facts neither prepares nor dispatches an alert")
+    const management = findMountedRegistrationElement(shell.props.sectionActions.consultation_result, (node) => node.type === mounted.RegistrationManagementNotificationActions, "explicit management preview belongs to consultation result")
+    assert.equal(findMountedRegistrationElements([shell.props.subjectNavigation, shell.props.sectionActions.consultation], (node) => node.type === mounted.RegistrationManagementNotificationActions).length, 0)
+    assert.equal(findMountedRegistrationElements(shell.props.subjectNavigation, (node) => node.type === mounted.RegistrationVisitCancellationActions).length, 0)
     assert.equal(findMountedRegistrationElements(shell.props.sectionActions.consultation, (node) => node.type === mounted.RegistrationVisitCancellationActions).length, 1)
     assert.equal(management.props.trackId, trackId)
     assert.equal(management.props.workflowRevision, 6)
@@ -2604,13 +2602,7 @@ test("mounted teacher registration detail keeps every mutation surface read-only
       (node) => node.type === mounted.RegistrationApplicationShell,
       "teacher read-only registration application shell",
     )
-    const statusSelect = findMountedRegistrationElement(
-      shell.props.subjectNavigation,
-      (node) => node.type === RegistrationSelect && node.props["aria-label"] === "영어 진행상태",
-      "teacher read-only workflow status select",
-    )
-
-    assert.equal(statusSelect.props.disabled, true)
+    assert.equal(mountedRegistrationWorkflowReadout(shell.props.subjectNavigation), "이전 기록 · 정보 확인 필요")
     for (const section of ["inquiry", "level_test", "consultation", "waiting", "observation", "registration", "admission"]) {
       assert.equal(shell.props.sectionStates[section].editable, false, `${section} must be read-only`)
     }
@@ -2618,7 +2610,6 @@ test("mounted teacher registration detail keeps every mutation surface read-only
     assert.equal(findMountedRegistrationElements([shell.props.subjectNavigation, ...Object.values(shell.props.sectionActions || {})], (node) => node.type === mounted.RegistrationVisitCancellationActions).length, 0)
     assert.equal(findMountedRegistrationElements(shell.props.historyAction, (node) => node.type === mounted.RegistrationCustomerMessageCaseHistory).length, 0)
 
-    statusSelect.props.onValueChange("waiting_next_opening")
     await flushMountedRegistrationWork()
     assert.deepEqual(statusCalls, [])
     assert.deepEqual(reloadCalls, [])
@@ -2904,10 +2895,13 @@ test("mounted terminal deep links preserve exact feedback role and status rules"
         `${roleCase.label}:${status} observation customer-message ownership`,
       )
       const feedbackPanel = findMountedRegistrationElement(
-        editor.props.feedbackPanel,
+        shell.props.observationResult,
         (node) => node.type === mounted.RegistrationObservationFeedbackPanel,
-        "historical feedback panel",
+        "historical feedback in its result section",
       )
+      assert.equal(findMountedRegistrationElements([shell.props.observation, shell.props.observationResult],
+        (node) => node.type === mounted.RegistrationObservationCompletion).length, 0,
+        "historical targets cannot mount a live completion writer")
       assert.equal(managerLoads, 1)
       assert.equal(feedbackLoads, 1)
       return feedbackPanel.props
@@ -3065,11 +3059,15 @@ test("mounted observation child loads reject A-B-A and passive overwrites", asyn
       "observation editor",
     )
   }
-  const findFeedback = (view, mounted) => findMountedRegistrationElement(
-    findEditor(view, mounted).props.feedbackPanel,
-    (node) => node.type === mounted.RegistrationObservationFeedbackPanel,
-    "observation feedback panel",
-  )
+  const findFeedback = (view, mounted) => {
+    const shell = findMountedRegistrationElement(view,
+      (node) => node.type === mounted.RegistrationApplicationShell, "registration application shell")
+    return findMountedRegistrationElement(
+      shell.props.observationResult,
+      (node) => node.type === mounted.RegistrationObservationFeedbackPanel,
+      "observation feedback panel",
+    )
+  }
 
   try {
     await t.test("manager detail commits only the newest A-B-A request", async () => {
@@ -3482,17 +3480,12 @@ test("mounted incomplete execution windows lock only their process sections", as
       (node) => node.type === mounted.RegistrationApplicationShell,
       "overflow registration shell",
     )
-    const statusSelect = findMountedRegistrationElement(
-      shell.props.subjectNavigation,
-      (node) => node.type === RegistrationSelect && String(node.props["aria-label"] || "").endsWith("진행상태"),
-      "workflow status select",
-    )
-
+    assert.equal(mountedRegistrationWorkflowReadout(shell.props.subjectNavigation), "이전 기록 · 정보 확인 필요")
+    assert.match(collectMountedRegistrationText(shell.props.subjectNavigation).join(""), /해당 실행 영역만 잠기며 기본정보는 계속 수정/)
     assert.equal(shell.props.sectionStates.inquiry.editable, true)
     assert.equal(shell.props.sectionStates.level_test.editable, false)
     assert.equal(shell.props.waitingState.editable, true)
     assert.equal(shell.props.registrationState.editable, false)
-    assert.equal(statusSelect.props.disabled, false)
   } finally {
     hookHarness.cleanup()
   }
@@ -3562,7 +3555,10 @@ test("mounted registration detail makes level-test, visit-consultation, and mode
     }],
     appointments: [],
     levelTests: [],
-    consultations: [],
+    consultations: [{
+      id: "7a000000-0000-4000-8000-000000000004", trackId,
+      mode: "visit", status: "waiting", directorProfileId: "7a000000-0000-4000-8000-000000000003",
+    }],
     enrollments: [],
     admissionBatches: [],
     admissionApplicationMessageStatus: "not_sent",
@@ -3608,13 +3604,15 @@ test("mounted registration detail makes level-test, visit-consultation, and mode
         (node) => node.type === mounted.RegistrationApplicationShell,
         `${roleCase.role} registration shell`,
       )
-      const appointmentEditors = [shell.props.levelTest, shell.props.consultation].flatMap((content) => (
+      const appointmentEditors = [shell.props.levelTest, shell.props.levelTestResult, shell.props.visitBooking].flatMap((content) => (
         findMountedRegistrationElements(content, (node) => node.type === mounted.RegistrationAppointmentEditor)
       ))
-      assert.equal(appointmentEditors.length, 2, roleCase.role)
+      assert.deepEqual(appointmentEditors.map(({ props }) => [props.kind, props.levelTestPart]), [
+        ["level_test", "booking"], ["level_test", "result"], ["visit_consultation", undefined],
+      ], roleCase.role)
       assert.deepEqual(
         appointmentEditors.map((editor) => editor.props.readOnly),
-        [roleCase.readOnly, roleCase.readOnly],
+        [roleCase.readOnly, roleCase.readOnly, roleCase.readOnly],
         roleCase.role,
       )
       const modeButtons = findMountedRegistrationElements(shell.props.consultation, (node) => (
