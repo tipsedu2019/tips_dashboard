@@ -31,7 +31,7 @@ Use the smallest relevant route below. User instructions and `AGENTS.md` remain 
 - Establish a reproducible symptom and measurement first. Do not refactor only because a generic rule sounds faster.
 - When available, use `vercel:react-best-practices`; otherwise read the revisioned canonical source in [quality-sources.md](../../../docs/agents/quality-sources.md).
 - Apply the **Simplicity Criterion** and **Encode Lessons in Structure**: deleting complexity for equal or better measured metrics is always a win; turn every recurring review/QA failure into a structural property test or automated check instead of adding prose reminders.
-- Prefer **single-pass verification with patch-id reuse**: run `npm run verify:pr` locally before pushing, run 1440px/390px browser QA once against Vercel Preview (avoiding redundant localhost duplication), and do not re-run browser QA after test/doc-only commits that leave runtime code unchanged.
+- Follow [the repository release process](../../../AGENTS.md#repository-change-and-release-process) for preflight and evidence reuse.
 - Re-measure under the same conditions and report the observed tradeoff. Preserve auth, role, data, and interaction behavior.
 
 ## Supabase and Postgres work
