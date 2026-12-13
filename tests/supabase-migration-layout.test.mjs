@@ -2436,22 +2436,26 @@ test("postdeploy observation booking contract keeps guard, ownership, history an
 })
 
 async function assertPinnedPostdeployPredicates(source, requiredPredicates) {
-  // Reuse one fixture for independent mutations instead of retaining full copies.
-  const fixtureRoot = await createRepoFixture()
-  const fixturePath = join(
-    fixtureRoot,
-    "supabase",
-    "tests",
-    "active_registration_workflow_postdeploy_readonly.sql",
-  )
+  const digest = (value) => createHash("sha256").update(value).digest("hex")
+  assert.equal(digest(source), POSTDEPLOY_READONLY_SQL_SHA256)
+  let representative
   for (const [name, predicate] of requiredPredicates) {
     assert.ok(source.includes(predicate), `missing source predicate: ${name}`)
-    await writeFile(fixturePath, source.replace(predicate, `removed_${name.replaceAll(" ", "_")}`))
-    assertIncludesErrorCode(
-      await validateSupabaseMigrationLayout({ repoRoot: fixtureRoot }),
-      "postdeploy_contract_sql_hash_mismatch",
-    )
+    const altered = source.replace(predicate, `removed_${name.replaceAll(" ", "_")}`)
+    assert.notEqual(digest(altered), POSTDEPLOY_READONLY_SQL_SHA256, `mutable predicate: ${name}`)
+    representative ??= altered
   }
+  assert.ok(representative, "expected at least one pinned predicate")
+  // The validator rejects on the SQL byte digest before inspecting individual
+  // clauses. Exercise the full layout path for one member of each set, while
+  // checking every individual mutation against the exact pin above.
+  const fixtureRoot = await createRepoFixture()
+  const fixturePath = join(fixtureRoot, "supabase", "tests", "active_registration_workflow_postdeploy_readonly.sql")
+  await writeFile(fixturePath, representative)
+  assertIncludesErrorCode(
+    await validateSupabaseMigrationLayout({ repoRoot: fixtureRoot }),
+    "postdeploy_contract_sql_hash_mismatch",
+  )
   await writeFile(fixturePath, source)
   assert.deepEqual(await validateSupabaseMigrationLayout({ repoRoot: fixtureRoot }), [])
 }
