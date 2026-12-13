@@ -49,8 +49,7 @@ begin
       else exists(select from jsonb_array_elements(sessions) item
         where dashboard_private.makeup_effective_date_key_v1(item->>'date') is null)
     end) then
-      return jsonb_build_object('className',c.name,'status','check','date',null,
-        'startTime',null,'site',null,'room',null);
+      return null;
     end if;
     -- A resource budget, not a domain limit: at most 56 expensive resolutions
     -- per class (four per day on average across the 14-day horizon). Inspect
@@ -95,7 +94,11 @@ begin
     union all
     select null::uuid, (value->>'date')::date, value->>'state',
       (value#>>'{values,startTime}')::time, (value#>>'{values,endTime}')::time,
-      (value#>>'{values,classroomCatalogId}')::uuid, value->>'kind' in ('resolved','cancelled'), booked
+      -- A weekly/basic room may come from the obsolete class default. Only a
+      -- dated authored room or a verified dated override can prove this site.
+      case when value#>>'{provenance,classroomCatalogId}' in ('session','date_override','approved_override')
+        then (value#>>'{values,classroomCatalogId}')::uuid end,
+      value->>'kind' in ('resolved','cancelled'), booked
     from resolved
   ), approved_cancellations as materialized (
     select m.original_lesson_session_id as lesson_id, m.cancel_date as day
@@ -143,27 +146,30 @@ begin
     from approved_cancellations m
     where m.day is distinct from overflow_day and not exists(select from occurrences o where o.day=m.day)
       and (nullif(btrim(c.end_date),'') is null or m.day::text<=c.end_date)
-  ), relevant as (
-    select t.*, count(*) over(partition by day,starts) as simultaneous
-    from classified t where disposition in ('check','cancelled') or (day+ends)>p_clock
+  ), scoped as (
+    select t.*, r.name as room_name, r.campus, r.is_visible,
+      count(*) over occurrence as simultaneous,
+      bool_and(r.campus is not null and r.campus is not distinct from p_site) over occurrence as site_verified
+    from classified t left join public.classroom_catalogs r on r.id=t.room
+    window occurrence as (partition by t.day,t.starts)
   )
-  select x.*, r.name as room_name, r.campus, r.is_visible into chosen
-  from relevant x left join public.classroom_catalogs r on r.id=x.room
+  select x.* into chosen from scoped x
+  where x.disposition in ('check','cancelled') or (x.day+x.ends)>p_clock
   order by x.day, case x.disposition when 'check' then 0 when 'cancelled' then 2 else 1 end, x.starts
   limit 1;
 
-  if found then
-    result_date:=chosen.day;
-    if chosen.campus is not null and chosen.campus<>p_site then return null; end if;
-    if chosen.disposition='cancelled' then
-      result_status:='cancelled';
-    elsif chosen.disposition in ('confirmed','makeup') and chosen.simultaneous=1
-      and chosen.campus=p_site and chosen.is_visible and nullif(btrim(chosen.room_name),'') is not null then
-      result_status:=chosen.disposition;
-      start_label:=to_char(chosen.starts,'HH24:MI');
-      view_site:=chosen.campus;
-      room_label:=chosen.room_name;
-    end if;
+  -- Authorize after selecting the next relevant occurrence: filtering sites
+  -- earlier would skip an unresolved current day or an ambiguous tie.
+  if not found or chosen.site_verified is not true then return null; end if;
+  result_date:=chosen.day;
+  if chosen.disposition='cancelled' then
+    result_status:='cancelled';
+  elsif chosen.disposition in ('confirmed','makeup') and chosen.simultaneous=1
+    and chosen.is_visible and nullif(btrim(chosen.room_name),'') is not null then
+    result_status:=chosen.disposition;
+    start_label:=to_char(chosen.starts,'HH24:MI');
+    view_site:=chosen.campus;
+    room_label:=chosen.room_name;
   end if;
   return jsonb_build_object('className',c.name,'status',result_status,'date',result_date,
     'startTime',start_label,'site',view_site,'room',room_label);

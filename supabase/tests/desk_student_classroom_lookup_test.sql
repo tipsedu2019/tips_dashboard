@@ -89,6 +89,12 @@ $$;
 create function pg_temp.on_day(n int,name text default '연습학생') returns jsonb language sql as $$
  select pg_temp.lookup(name,jsonb_build_object('date',pg_temp.day(n)))#>'{classes,0}'
 $$;
+create function pg_temp.confirm() returns jsonb language sql immutable as $$
+ select '{"outcome":"confirm"}'::jsonb
+$$;
+create function pg_temp.confirm_on_day(n int,name text default '연습학생') returns jsonb language sql as $$
+ select pg_temp.lookup(name,jsonb_build_object('date',pg_temp.day(n)))
+$$;
 
 set local role authenticated;
 select throws_ok($$select pg_temp.lookup('연습학생')$$,'42501','desk_access_denied','missing private session');
@@ -110,14 +116,30 @@ select is(pg_temp.lookup('연습학생','{"school":"다른고"}'),'{"outcome":"c
 select is(pg_temp.lookup('등록학생')#>>'{classes,0,room}','연습방','active registration without reciprocal legacy arrays');
 select is(pg_temp.on_day(2),jsonb_build_object('status','cancelled','date',pg_temp.day(2),'className','확인수업','room',null,'site',null,'startTime',null),'confirmed cancellation never returns old room or time');
 select is(pg_temp.on_day(3)->>'status','makeup','makeup is distinguished');
-select is(pg_temp.on_day(4)->>'status','check','unresolved timing is not a class assignment');
+select is(pg_temp.confirm_on_day(4),pg_temp.confirm(),'unresolved timing and unassigned site disclose no identity or class');
 select is(pg_temp.on_day(5)->>'status','cancelled','current approval trumps stale active lesson');
-select is(pg_temp.on_day(6)->>'status','check','colliding rooms cannot be guessed');
-select is(pg_temp.on_day(7)->>'status','check','no day-specific proof never falls back to weekly slot');
-select is(pg_temp.on_day(8)->>'status','cancelled','a confirmed cancellation survives a missing day row');
+select is(pg_temp.on_day(6),
+  jsonb_build_object('status','check','date',pg_temp.day(6),'className','확인수업','room',null,'site',null,'startTime',null),
+  'same-site simultaneous rooms return check without choosing a room');
+select is(pg_temp.confirm_on_day(7),pg_temp.confirm(),'no day-specific proof never falls back to weekly room');
+select is(pg_temp.confirm_on_day(8),pg_temp.confirm(),'standalone cancellation without a verified site reveals nothing');
 select is(pg_temp.lookup('연습학생','{"className":"미확인수업"}'),'{"outcome":"confirm"}'::jsonb,'unmatched class hint stays private');
 select is(pg_temp.on_day(1,'기존학생')->>'room','당일변경방','legacy dated override is resolved from current plan');
-select is(pg_temp.on_day(2,'기존학생')->>'status','cancelled','legacy plan cancellation');
+reset role;
+set local session_replication_role=replica;
+update public.class_lesson_sessions set classroom_catalog_id=pg_temp.d(12) where id=pg_temp.d(107);
+set local session_replication_role=origin;
+set local role authenticated;
+select is(pg_temp.confirm_on_day(6),pg_temp.confirm(),'simultaneous rooms at both branches disclose no identifying fields (local row first)');
+reset role;
+set local session_replication_role=replica;
+update public.class_lesson_sessions set classroom_catalog_id=
+  case id when pg_temp.d(106) then pg_temp.d(12) else pg_temp.d(10) end
+  where id in (pg_temp.d(106),pg_temp.d(107));
+set local session_replication_role=origin;
+set local role authenticated;
+select is(pg_temp.confirm_on_day(6),pg_temp.confirm(),'simultaneous rooms at both branches disclose no identifying fields (other-site row first)');
+select is(pg_temp.confirm_on_day(2,'기존학생'),pg_temp.confirm(),'legacy cancellation without dated room evidence reveals nothing');
 reset role;
 set local session_replication_role=replica;
 update public.class_lesson_sessions set classroom_catalog_id=pg_temp.d(11) where id=pg_temp.d(100);
@@ -127,6 +149,25 @@ set local session_replication_role=origin;
 set local role authenticated;
 select is(pg_temp.on_day(1)->>'room','당일변경방','re-read reflects new room without waiting for a cache window');
 select is(pg_temp.lookup('연습학생')#>>'{classes,0,room}','연습방','current day beats next day');
+reset role;
+set local session_replication_role=replica;
+update public.class_lesson_sessions set classroom_catalog_id=null where id=pg_temp.d(110);
+update public.classes set room='연습방' where id=pg_temp.d(50);
+set local session_replication_role=origin;
+set local role authenticated;
+select is(pg_temp.lookup('연습학생'),pg_temp.confirm(),'roomless today never uses stale class room or a verified room tomorrow');
+reset role;
+set local session_replication_role=replica;
+update public.class_lesson_sessions set classroom_catalog_id=pg_temp.d(190) where id=pg_temp.d(110);
+set local session_replication_role=origin;
+set local role authenticated;
+select is(pg_temp.lookup('연습학생'),pg_temp.confirm(),'missing dated room catalog entry never falls through');
+reset role;
+set local session_replication_role=replica;
+update public.class_lesson_sessions set classroom_catalog_id=pg_temp.d(12) where id=pg_temp.d(110);
+set local session_replication_role=origin;
+set local role authenticated;
+select is(pg_temp.lookup('연습학생'),pg_temp.confirm(),'other-site room never falls through to a verified room tomorrow');
 reset role;
 set local session_replication_role=replica;
 update public.class_lesson_sessions set classroom_catalog_id=pg_temp.d(11) where id=pg_temp.d(110);
@@ -186,8 +227,7 @@ update public.ops_registration_enrollments set class_start_session_key=pg_temp.d
 update public.ops_registration_enrollments set class_start_session_key=pg_temp.day(0)::text||':2' where student_id=pg_temp.d(34);
 set local session_replication_role=origin;
 set local role authenticated;
-select is(pg_temp.lookup('첫날학생')#>'{classes,0}',jsonb_build_object('status','check','date',pg_temp.day(0),
-  'className','첫날수업','room',null,'site',null,'startTime',null),'stale normalized key never falls through to another room or date');
+select is(pg_temp.lookup('첫날학생'),pg_temp.confirm(),'stale normalized key never discloses an identity or falls through to another room or date');
 select is(pg_temp.lookup('첫날기존')#>>'{classes,0,room}','당일변경방','first day: unique legacy number chooses the second room');
 reset role;
 set local session_replication_role=replica;
@@ -195,8 +235,8 @@ update public.ops_registration_enrollments set class_start_lesson_session_id=nul
 update public.classes set schedule_plan=jsonb_set(schedule_plan,'{sessions,0,sessionNumber}','2') where id=pg_temp.d(56);
 set local session_replication_role=origin;
 set local role authenticated;
-select is(pg_temp.on_day(0,'첫날학생')->>'status','check','first day: missing normalized session ID is not a booking');
-select is(pg_temp.on_day(0,'첫날기존')->>'status','check','first day: repeated legacy number is not a unique booking');
+select is(pg_temp.confirm_on_day(0,'첫날학생'),pg_temp.confirm(),'first day: missing normalized session ID is not a verified booking');
+select is(pg_temp.confirm_on_day(0,'첫날기존'),pg_temp.confirm(),'first day: repeated legacy number is not a verified booking');
 reset role;
 set local session_replication_role=replica;
 update public.ops_registration_enrollments set class_start_lesson_session_id=pg_temp.d(122),
@@ -207,7 +247,7 @@ update public.ops_registration_enrollments set class_start_session_key='legacy:m
 set local session_replication_role=origin;
 set local role authenticated;
 select is(pg_temp.on_day(0,'첫날학생')->>'status','cancelled','first day: the second booking is cancelled, do not send to first room');
-select is(pg_temp.on_day(0,'첫날기존')->>'status','check','first day: missing authored legacy ID never falls back to the class');
+select is(pg_temp.confirm_on_day(0,'첫날기존'),pg_temp.confirm(),'first day: missing authored legacy ID never falls back to the class');
 reset role;
 -- Descending source order; no time-sensitive expectation about a current row.
 create function pg_temp.busy(d int,n int) returns jsonb language sql stable as $$
@@ -236,24 +276,20 @@ select is(pg_temp.lookup('기존학생')#>>'{classes,0,startTime}','00:00',
   '2500 legacy records with 56 in range: resolve the full window, not the first physical row');
 select is(pg_temp.lookup('첫날기존')#>>'{classes,0,room}','당일변경방',
   'later overflow cannot hide the earlier authored first-day booking');
-select is(pg_temp.on_day(1,'첫날기존'),jsonb_build_object('status','check','date',pg_temp.day(1),
-  'className','첫날기존수업','room',null,'site',null,'startTime',null),'57 rows in a requested day: never truncate then guess a room');
+select is(pg_temp.confirm_on_day(1,'첫날기존'),pg_temp.confirm(),'57 rows in a requested day: do not guess any room, branch or identity');
 reset role;
 set local session_replication_role=replica;
 update public.classes set schedule_plan=jsonb_build_object('sessions',pg_temp.busy(2,1)||pg_temp.busy(1,57)) where id=pg_temp.d(54);
 set local session_replication_role=origin;
 set local role authenticated;
-select is(pg_temp.lookup('기존학생')#>'{classes,0}',jsonb_build_object('status','check','date',pg_temp.day(1),
-  'className','기존수업','room',null,'site',null,'startTime',null),'overflow cannot skip to a later day');
+select is(pg_temp.lookup('기존학생'),pg_temp.confirm(),'overflow cannot skip to a later day or prove an identity');
 reset role;
 set local session_replication_role=replica;
 insert into public.makeup_requests(id,status,subject,approval_group,class_id,request_kind,cancel_date,approved_at)
  values(pg_temp.d(126),'completed','수학','math_high',pg_temp.d(54),'cancel_only',pg_temp.day(1),now());
 set local session_replication_role=origin;
 set local role authenticated;
-select is(pg_temp.on_day(1,'기존학생'),jsonb_build_object('status','check','date',pg_temp.day(1),
-  'className','기존수업','room',null,'site',null,'startTime',null),
-  'approved null-ID cancellation does not prove whole-day scope for 57 active legacy lessons');
+select is(pg_temp.confirm_on_day(1,'기존학생'),pg_temp.confirm(),'approved null-ID cancellation does not prove whole-day scope for 57 active legacy lessons');
 reset role;
 set local session_replication_role=replica;
 -- Keep only the snake-case state on one row. Both aliases are found in old
@@ -264,17 +300,14 @@ update public.classes set schedule_plan=jsonb_set(schedule_plan,'{sessions,57}',
   where id=pg_temp.d(54);
 set local session_replication_role=origin;
 set local role authenticated;
-select is(pg_temp.on_day(1,'기존학생'),jsonb_build_object('status','check','date',pg_temp.day(1),
-  'className','기존수업','room',null,'site',null,'startTime',null),
-  'snake-case makeup is not silently counted as a cancelled regular lesson');
+select is(pg_temp.confirm_on_day(1,'기존학생'),pg_temp.confirm(),'snake-case makeup is not silently counted as a cancelled regular lesson');
 reset role;
 set local session_replication_role=replica;
 update public.classes set schedule_plan=jsonb_set(schedule_plan,'{sessions,57,schedule_state}','"unrecognized"')
   where id=pg_temp.d(54);
 set local session_replication_role=origin;
 set local role authenticated;
-select is(pg_temp.on_day(1,'기존학생')->>'status','check',
-  'unknown legacy state and null-ID request cannot certify an overflowing day');
+select is(pg_temp.confirm_on_day(1,'기존학생'),pg_temp.confirm(),'unknown legacy state and null-ID request cannot certify an overflowing day');
 reset role;
 set local session_replication_role=replica;
 -- The canonical date marker mirrors the single-occurrence legacy approval.
@@ -288,16 +321,13 @@ update public.classes set schedule_plan=
   where id=pg_temp.d(54);
 set local session_replication_role=origin;
 set local role authenticated;
-select is(pg_temp.lookup('기존학생')#>'{classes,0}',jsonb_build_object('status','check','date',pg_temp.day(1),
-  'className','기존수업','room',null,'site',null,'startTime',null),
-  'a legacy request-tagged exception plus date map proves no blanket cancellation of siblings');
+select is(pg_temp.lookup('기존학생'),pg_temp.confirm(),'a legacy request-tagged exception plus date map proves no blanket cancellation of siblings');
 reset role;
 set local session_replication_role=replica;
 update public.classes set schedule_plan=jsonb_set(schedule_plan,'{sessions,57,scheduleState}','"makeup"') where id=pg_temp.d(54);
 set local session_replication_role=origin;
 set local role authenticated;
-select is(pg_temp.lookup('기존학생')#>>'{classes,0,status}','check',
-  'a possible makeup outside any truncated prefix prevents a blanket cancellation');
+select is(pg_temp.lookup('기존학생'),pg_temp.confirm(),'a possible makeup outside any truncated prefix prevents a blanket cancellation');
 reset role;
 -- Rejected plans are not absence of a scheduled occurrence. Keep today's
 -- uncertainty even if an approved later-date cancellation has no matching row.
@@ -325,37 +355,29 @@ insert into public.makeup_requests(id,status,subject,approval_group,class_id,req
         (pg_temp.d(129),'completed','수학','math_high',pg_temp.d(58),'cancel_only',pg_temp.day(1),now()),
         (pg_temp.d(130),'completed','수학','math_high',pg_temp.d(59),'cancel_only',pg_temp.day(1),now());
 set local session_replication_role=origin;
-create function pg_temp.rejected_class(n text) returns jsonb language sql immutable as $$
- select jsonb_build_object('className',n,'status','check','date',null,'site',null,'room',null,'startTime',null)
-$$;
 set local role authenticated;
-select is(pg_temp.lookup('혼합일정','{"className":"상한초과수업"}')#>'{classes,0}',pg_temp.rejected_class('상한초과수업'),
-  '2501-row legacy plan: tomorrow cancellation cannot replace unknown today');
-select is(pg_temp.lookup('날짜오류')#>'{classes,0}',pg_temp.rejected_class('날짜오류수업'),
-  'impossible date anywhere in shadow plan: tomorrow cancellation cannot replace unknown today');
-select is(pg_temp.on_day(1,'날짜오류'),pg_temp.rejected_class('날짜오류수업'),
-  'a date filter cannot promote cancellation-only evidence from a rejected legacy plan');
+select is(pg_temp.lookup('혼합일정','{"className":"상한초과수업"}'),pg_temp.confirm(),
+  '2501-row legacy plan: unsupported scope cannot expose the student, nor substitute tomorrow cancellation');
+select is(pg_temp.lookup('날짜오류'),pg_temp.confirm(),'impossible date in shadow plan cannot confirm branch or expose student');
+select is(pg_temp.confirm_on_day(1,'날짜오류'),pg_temp.confirm(),'a date filter cannot promote cancellation from a rejected plan');
 select is(pg_temp.lookup('혼합일정')->'classes', jsonb_build_array(
     jsonb_build_object('className','확정당일수업','status','confirmed','date',pg_temp.day(0),
-      'site','본관','room','당일변경방','startTime','00:00'),
-    pg_temp.rejected_class('상한초과수업')),
-  'mixed result keeps verified same-day class first and over-limit other class unresolved');
-select is(pg_temp.lookup('혼합일정',jsonb_build_object('date',pg_temp.day(1),'className','확정당일수업'))#>>'{classes,0,status}',
-  'cancelled','irrelevant malformed legacy JSON on normalized class cannot mask a verified cancellation');
+      'site','본관','room','당일변경방','startTime','00:00')),
+  'verified same-day class remains, the unknown sibling disappears without a count or placeholder');
+select is(pg_temp.lookup('혼합일정',jsonb_build_object('date',pg_temp.day(1),'className','확정당일수업')),pg_temp.confirm(),
+  'even a normalized class cannot use an orphan cancellation as branch proof');
 reset role;
 set local session_replication_role=replica;
 update public.classes set schedule_plan='{"sessions":{"date":"corrupt"}}' where id=pg_temp.d(58);
 set local session_replication_role=origin;
 set local role authenticated;
-select is(pg_temp.lookup('날짜오류')#>'{classes,0}',pg_temp.rejected_class('날짜오류수업'),
-  'malformed sessions object is not an empty collection');
+select is(pg_temp.lookup('날짜오류'),pg_temp.confirm(),'malformed sessions object cannot prove a branch');
 reset role;
 set local session_replication_role=replica;
 update public.classes set schedule_plan=jsonb_build_object('session_list',pg_temp.busy(0,1)) where id=pg_temp.d(58);
 set local session_replication_role=origin;
 set local role authenticated;
-select is(pg_temp.lookup('날짜오류')#>'{classes,0}',pg_temp.rejected_class('날짜오류수업'),
-  'unsupported alternate lesson list is not an empty plan');
+select is(pg_temp.lookup('날짜오류'),pg_temp.confirm(),'unsupported alternate lesson list cannot prove a branch');
 reset role;
 set local session_replication_role=replica;
 update public.classes set schedule_plan=jsonb_build_object('sessions',pg_temp.busy(0,1),
@@ -369,25 +391,32 @@ select is(pg_temp.lookup('날짜오류')#>>'{classes,0,room}','연습방',
   'present canonical sessions remain the authority when an alternate field also exists');
 reset role;
 set local session_replication_role=replica;
+-- A matching weekly/default room is not a verified dated branch.
+update public.classes set room='연습방',teacher='연습교사',schedule=substr('일월화수목금토',extract(dow from pg_temp.day(2))::int+1,1)||' 16:00 - 17:00',
+  schedule_plan=jsonb_build_object('sessions',jsonb_build_array(
+      jsonb_build_object('date',pg_temp.day(2),'id','no-dated-room','scheduleState','active','startTime','16:00','endTime','17:00','teacherCatalogId',pg_temp.d(13))))
+  where id=pg_temp.d(58);
+set local session_replication_role=origin;
+set local role authenticated;
+select is(pg_temp.confirm_on_day(2,'날짜오류'),pg_temp.confirm(),'legacy weekly/default room cannot attest a dated branch');
+reset role;
+set local session_replication_role=replica;
 update public.classes set schedule_plan='{"sessions":[]}' where id=pg_temp.d(58);
 set local session_replication_role=origin;
 set local role authenticated;
-select is(pg_temp.lookup('날짜오류')#>>'{classes,0,status}','cancelled',
-  'valid empty materialized legacy list retains existing approval lookup');
+select is(pg_temp.lookup('날짜오류'),pg_temp.confirm(),'empty dated evidence cannot certify a branch from a bare weekly cancellation');
 reset role;
 set local session_replication_role=replica;
 update public.classes set schedule_plan='{}' where id=pg_temp.d(58);
 set local session_replication_role=origin;
 set local role authenticated;
-select is(pg_temp.lookup('날짜오류')#>>'{classes,0,status}','cancelled',
-  'legacy plan may legitimately omit sessions before a verified weekly cancellation');
+select is(pg_temp.lookup('날짜오류'),pg_temp.confirm(),'absent dated evidence cannot certify a branch from a bare weekly cancellation');
 reset role;
 set local session_replication_role=replica;
 update public.classes set schedule_plan=null where id=pg_temp.d(58);
 set local session_replication_role=origin;
 set local role authenticated;
-select is(pg_temp.lookup('날짜오류')#>>'{classes,0,status}','cancelled',
-  'SQL null schedule plan retains historical no-materialized-weekly behavior');
+select is(pg_temp.lookup('날짜오류'),pg_temp.confirm(),'SQL null dated evidence cannot certify a branch from a bare weekly cancellation');
 reset role;
 update dashboard_private.desk_lookup_sessions set class_ids=array[pg_temp.d(51)] where staff_session_id=pg_temp.d(2);
 set local role authenticated;
