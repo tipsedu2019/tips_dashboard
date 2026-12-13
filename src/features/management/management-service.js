@@ -1752,11 +1752,10 @@ export function createManagementService(options = {}) {
         generateId,
         candidateMembershipContext: options.candidateMembershipContext,
       };
-      // A bulk status change owns only status, not stale schedule or metadata
-      // copied from the list. Send a genuinely remove-only close to the server.
-      const bulkCloseOnly = options.preserveTextbooks && trimText(record.status) === ARCHIVED_CLASS_STATUS;
+      // Status-only edits must not replay list snapshots or form defaults.
+      const bulkStatusOnly = options.bulkStatusOnly === true;
       let scheduleOwnership = options.scheduleOwnership;
-      if (options.resolveScheduleOwnership && !bulkCloseOnly) {
+      if (options.resolveScheduleOwnership && !bulkStatusOnly) {
         const { data: defaults, error } = await client.rpc("get_class_schedule_defaults_v1", {
           p_class_id: trimText(record.id),
         }).abortSignal(AbortSignal.timeout(8_000)).retry(false);
@@ -1766,19 +1765,14 @@ export function createManagementService(options = {}) {
         }
         scheduleOwnership = defaults.storageMode === "normalized" ? "normalized" : undefined;
       }
-      const payload = bulkCloseOnly
-        ? { id: trimText(record.id), status: ARCHIVED_CLASS_STATUS }
+      const payload = bulkStatusOnly
+        ? { id: trimText(record.id), status: trimText(record.status) }
         : scheduleOwnership === "normalized"
           ? buildClassMetadataPayload(record, payloadOptions)
           : buildClassPayload(record, payloadOptions);
       const operationalFields = ["status", "teacher", "teacherName", "teacher_name", "schedule", "room", "classroom"];
-      if (operationalFields.some((key) => Object.hasOwn(record, key))) {
+      if (bulkStatusOnly || operationalFields.some((key) => Object.hasOwn(record, key))) {
         const patch = stripPayloadFields(payload, ["id", "student_ids", "waitlist_ids"]);
-        if (options.preserveTextbooks) {
-          // A bulk status edit does not own textbook fields, even if the list row contains them.
-          delete patch.textbook_ids;
-          delete patch.textbook_usage;
-        }
         const body = JSON.stringify({ classId: payload.id, patch });
         const requestKey = options.requestKey || operationalRequestKeys.get(body) || generateId();
         operationalRequestKeys.set(body, requestKey);
