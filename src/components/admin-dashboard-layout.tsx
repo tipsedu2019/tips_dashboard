@@ -7,6 +7,7 @@ import { SidebarProvider, SidebarInset } from "@/components/ui/sidebar";
 import { useSidebarConfig } from "@/hooks/use-sidebar-config";
 import { AuthGuard } from "@/components/auth/auth-guard";
 import { useAuth } from "@/providers/auth-provider";
+import { Button } from "@/components/ui/button";
 
 function ViewerPermissionNotice() {
   const { authError, role, user } = useAuth();
@@ -18,7 +19,20 @@ function ViewerPermissionNotice() {
         aria-live="polite"
         className="border-b border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200 md:px-6"
       >
-        권한 정보를 불러오지 못했습니다. 잠시 후 새로고침해 주세요.
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p>권한 정보를 불러오지 못했습니다. 일부 메뉴가 일시적으로 표시되지 않을 수 있습니다.</p>
+            <p className="mt-1 font-normal">다시 확인하면 현재 화면이 새로고침됩니다. 저장하지 않은 입력은 사라질 수 있습니다.</p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-12"
+            onClick={() => window.location.reload()}
+          >
+            권한 다시 확인
+          </Button>
+        </div>
       </div>
     );
   }
