@@ -466,6 +466,15 @@ set local statement_timeout='8s';
 set local lock_timeout='2s';
 set local track_functions='pl';
 
+-- REPEATABLE READ pins row visibility, but concurrent VACUUM/ANALYZE can
+-- update pg_class planning fields in place between the initial proof token and
+-- the remember check. Freeze only the token's planning relations for these
+-- single-input synthetic cases. The original runtime paths still use no such lock.
+lock table public.classes, public.class_schedule_slots, public.class_lesson_sessions,
+ public.teacher_catalogs, public.classroom_catalogs, public.makeup_requests,
+ public.makeup_request_events, public.academic_events, dashboard_private.timetable_plan_transfers,
+ public.profiles, auth.users in share update exclusive mode;
+
 create function pg_temp.proof_id(n int) returns uuid language sql immutable as
 $$select ('fe101234-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid$$;
 create temporary table proof_results(label text primary key,passed boolean not null,evidence jsonb);
