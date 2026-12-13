@@ -2405,11 +2405,11 @@ test("case detail bounds the active subject-track read and disables automatic re
   assert.equal(tracks.columns.includes("*"), false);
   assert.match(
     tracks.columns,
-    /active_level_tests:ops_registration_level_tests\(id,track_id,appointment_id,attempt_number,status,started_at,completed_at,material_link\)/,
+    /active_level_tests:ops_registration_level_tests\(id,track_id,appointment_id,attempt_number,status,started_at,completed_at,material_link,result_write_revision:result_write_revision::text,level_stage_v2_revision\)/,
   );
   assert.match(
     tracks.columns,
-    /level_test_history:ops_registration_level_tests\(id,track_id,appointment_id,attempt_number,status,started_at,completed_at,material_link\)/,
+    /level_test_history:ops_registration_level_tests\(id,track_id,appointment_id,attempt_number,status,started_at,completed_at,material_link,result_write_revision:result_write_revision::text,level_stage_v2_revision\)/,
   );
   assert.match(
     tracks.columns,
@@ -5005,9 +5005,10 @@ test("waiting details use their dedicated nullable data-only RPC", async () => {
   const { createRegistrationTrackService } = await loadFactory();
   const harness = createClient({
     rpcHandler(name, args) {
-      assert.equal(name, "save_registration_waiting_details_v2");
+      assert.equal(name, "save_registration_waiting_details_v3");
       assert.deepEqual({ ...args }, {
         p_track_id: "track-1",
+        p_expected_workflow_revision: 2,
         p_waiting_kind: "current_class",
         p_class_id: "10000000-0000-4000-8000-000000000010",
         p_retake_decision: "required",
@@ -5023,6 +5024,7 @@ test("waiting details use their dedicated nullable data-only RPC", async () => {
     waitingKind: "current_class",
     classId: "10000000-0000-4000-8000-000000000010",
     retakeDecision: "required",
+    expectedWorkflowRevision: 2,
     requestKey: "waiting-details-request",
   });
 
@@ -5038,9 +5040,10 @@ test("waiting details persist an explicit clear as nullable RPC input", async ()
   const { createRegistrationTrackService } = await loadFactory();
   const harness = createClient({
     rpcHandler(name, args) {
-      assert.equal(name, "save_registration_waiting_details_v2");
+      assert.equal(name, "save_registration_waiting_details_v3");
       assert.deepEqual({ ...args }, {
         p_track_id: "track-1",
+        p_expected_workflow_revision: 2,
         p_waiting_kind: null,
         p_class_id: null,
         p_retake_decision: null,
@@ -5056,6 +5059,7 @@ test("waiting details persist an explicit clear as nullable RPC input", async ()
     waitingKind: "",
     classId: "",
     retakeDecision: "",
+    expectedWorkflowRevision: 2,
     requestKey: "waiting-clear-request",
   });
 
