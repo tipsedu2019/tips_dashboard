@@ -110,7 +110,7 @@ test('completed adopted request excludes only its current verified generic row',
 test('closed legacy rows keep their details on desktop and mobile without starting conflict reads', async t => {
   const f = legacyPairFixture();
   const entry = { ...f.entry, status: 'completed' };
-  const p = await setup(t, { search: '?view=closed' });
+  const p = await setup(t, { search: '?view=closed', numberedVersion: 2 });
   await act(async () => p.finish(p.numbered()[0], 1, { rows: [entry] }));
   const pages = p.numbered().length;
   window.history.pushState(null, '', `?view=closed&requestId=${entry.id}`);
@@ -129,12 +129,12 @@ test('closed legacy rows keep their details on desktop and mobile without starti
   }
   assert.equal(button('승인'), undefined);
   assert.equal(p.numbered().length, pages, 'detail deep link does not repeat the list read');
-  assert.deepEqual(p.requests.map(r => r.name).sort(), ['get_makeup_detail_v1', 'get_my_makeup_director_subjects_v1', 'list_makeup_numbered_page_v1'].sort());
+  assert.deepEqual(p.requests.map(r => r.name).sort(), ['get_makeup_detail_v1', 'get_my_makeup_director_subjects_v1', 'list_makeup_numbered_page_v2'].sort());
 });
 
 test('a director can confirm from the pending detail without loading any reservation catalogs or occupancy', async t => {
   const f = legacyPairFixture();
-  const p = await setup(t, { search: `?view=approvalPending&requestId=${f.entry.id}` });
+  const p = await setup(t, { search: `?view=approvalPending&requestId=${f.entry.id}`, numberedVersion: 2 });
   await act(async () => {
     p.finish(p.numbered()[0], 1, { rows: [f.entry] });
     p.requests.find(r => r.name === 'get_makeup_detail_v1').resolve({ data: f.entry, error: null });

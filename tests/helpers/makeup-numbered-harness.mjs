@@ -47,8 +47,17 @@ const counts = { mine: 1, approvalPending: 112, makeupPending: 2, refundPending:
 const facets = { subjectOptions: ['영어', '수학', '과학'].map((value, i) => ({ value, label: value, count: i ? 0 : 112 })), teacherOptions: [{ value: 'name:교사', label: '교사', count: 112 }] };
 function response(request, totalCount = 112, patch = {}) {
   const { p_page: page, p_page_size: pageSize } = request.args;
-  return { page, pageSize, totalCount, viewCounts: counts, ...facets,
-    rows: Array.from({ length: Math.min(pageSize, Math.max(0, totalCount - (page - 1) * pageSize)) }, (_, i) => row((page - 1) * pageSize + i + 1)), ...patch };
+  const rows = Array.from({ length: Math.min(pageSize, Math.max(0, totalCount - (page - 1) * pageSize)) }, (_, i) => row((page - 1) * pageSize + i + 1));
+  if (request.name === 'list_makeup_numbered_page_v2') {
+    const { closed: _closed, ...viewCounts } = counts;
+    if (request.args.p_filters.view === 'closed') {
+      const withoutCounts = options => options.map(option => ({ ...option, count: null }));
+      return { page, pageSize, totalCount: null, hasNextPage: totalCount > page * pageSize, viewCounts,
+        subjectOptions: withoutCounts(facets.subjectOptions), teacherOptions: withoutCounts(facets.teacherOptions), rows, ...patch };
+    }
+    return { page, pageSize, totalCount, viewCounts, ...facets, rows, ...patch };
+  }
+  return { page, pageSize, totalCount, viewCounts: counts, ...facets, rows, ...patch };
 }
 function transport({ deferEffective = false } = {}) {
   const requests = [], arrivals = new Set();
@@ -95,8 +104,12 @@ async function setup(t, initial = {}) {
   const render = async () => act(async () => root.render(initial.strict ? createElement(StrictMode,null,createElement(Workspace)) : createElement(Workspace)));
   t.after(async () => { await act(async () => root.unmount()); dom.window.close(); });
   await render();
-  return { ...io, load, render, get observed() { return observed; }, numbered: () => io.requests.filter((r) => r.name === 'list_makeup_numbered_page_v1'), context: () => io.requests.filter((r) => r.name === 'get_makeup_reservation_context_v1'),
-    finish: (request, total, patch) => request.resolve({ error: null, data: response(request, total, patch) }),
+  const numberedRpc = initial.numberedVersion === 2 ? 'list_makeup_numbered_page_v2' : 'list_makeup_numbered_page_v1';
+  return { ...io, load, render, get observed() { return observed; }, numbered: () => io.requests.filter((r) => r.name === numberedRpc), context: () => io.requests.filter((r) => r.name === 'get_makeup_reservation_context_v1'),
+    finish: (request, total, patch) => {
+      assert.ok(request, `expected pending ${numberedRpc}`);
+      request.resolve({ error: null, data: response(request, total, patch) });
+    },
     auth: async (patch) => { auth = { ...auth, ...patch }; await render(); },
     catalogs: async () => act(async () => { for (const r of io.requests.filter((r) => r.table)) r.resolve({ error: null, data: r.table === 'classroom_catalogs' ? [{ name: 'A' }, { name: 'B' }] : [] }); }),
   };
