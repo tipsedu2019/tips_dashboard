@@ -25,7 +25,7 @@ import {
   OFFLINE_TRANSACTIONAL_CONTRACT_TEST_COMMAND,
 } from "../scripts/run-isolated-postgres-fixture-tests.mjs"
 
-const { validateSupabaseMigrationLayout, hasForbiddenPostdeploySqlExecution, validateIsolatedCiWorkflow } = migrationLayoutVerifier
+const { validateSupabaseMigrationLayout, validateSupabaseWorkflowLayout, hasForbiddenPostdeploySqlExecution, validateIsolatedCiWorkflow } = migrationLayoutVerifier
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 const isolatedRunnerUrl = new URL("../scripts/run-isolated-supabase-db-tests.mjs", import.meta.url)
@@ -337,17 +337,18 @@ async function sha256(path) {
   return createHash("sha256").update(await readFile(path)).digest("hex")
 }
 
-async function createRepoFixture() {
+async function createRepoFixture({ workflowsOnly = false } = {}) {
   const fixtureRoot = await mkdtemp(join(tmpdir(), "tips-supabase-migration-layout-"))
   fixtureRoots.add(fixtureRoot)
   const copies = await Promise.allSettled([
     cp(join(repoRoot, ".github"), join(fixtureRoot, ".github"), { recursive: true }),
-    cp(join(repoRoot, "supabase"), join(fixtureRoot, "supabase"), { recursive: true }),
+    ...(workflowsOnly ? [] : [cp(join(repoRoot, "supabase"), join(fixtureRoot, "supabase"), { recursive: true })]),
     copyFile(join(repoRoot, ".squawk.toml"), join(fixtureRoot, ".squawk.toml")),
   ])
   for (const copy of copies) {
     if (copy.status === "rejected") throw copy.reason
   }
+  if (workflowsOnly) return fixtureRoot
   await mkdir(join(fixtureRoot, "scripts"), { recursive: true })
   await copyFile(
     join(repoRoot, "scripts", "verify-supabase-postdeploy-contract.mjs"),
@@ -355,6 +356,8 @@ async function createRepoFixture() {
   )
   return fixtureRoot
 }
+
+const createWorkflowFixture = () => createRepoFixture({ workflowsOnly: true })
 
 async function removeRepoFixture(fixtureRoot) {
   await rm(fixtureRoot, { force: true, recursive: true })
@@ -410,9 +413,9 @@ function semanticOnlyMutation(source, index) {
 }
 
 async function validateWorkflowFixture(source) {
-  const fixtureRoot = await createRepoFixture()
+  const fixtureRoot = await createWorkflowFixture()
   await writeFile(join(fixtureRoot, ".github", "workflows", "supabase-db-push.yml"), source)
-  return validateSupabaseMigrationLayout({ repoRoot: fixtureRoot })
+  return validateSupabaseWorkflowLayout({ repoRoot: fixtureRoot })
 }
 
 afterEach(cleanupRepoFixtures)
@@ -1494,11 +1497,11 @@ test("approved manual production workflow requires its exact path and complete r
   for (const kind of ["main", "pr", "guardrails", "other"]) {
     assertIncludesErrorCode(validateIsolatedCiWorkflow(source, kind), "isolated_ci_production_secret_forbidden")
   }
-  const fixtureRoot = await createRepoFixture()
+  const fixtureRoot = await createWorkflowFixture()
   const fixtureDir = join(fixtureRoot, ".github", "workflows")
   const fixturePath = join(fixtureDir, APPROVED_MANUAL_PRODUCTION_WORKFLOW)
   try {
-    assert.deepEqual(await validateSupabaseMigrationLayout({ repoRoot: fixtureRoot }), [])
+    assert.deepEqual(await validateSupabaseWorkflowLayout({ repoRoot: fixtureRoot }), [])
     for (const mutation of [
       `${source}\n`,
       source.replace("on:\n  workflow_dispatch:", "on:\n  push:\n  workflow_dispatch:"),
@@ -1508,7 +1511,7 @@ test("approved manual production workflow requires its exact path and complete r
     ]) {
       assert.notEqual(mutation, source, "each adversarial case must change the reviewed bytes")
       await writeFile(fixturePath, mutation)
-      const errors = await validateSupabaseMigrationLayout({ repoRoot: fixtureRoot })
+      const errors = await validateSupabaseWorkflowLayout({ repoRoot: fixtureRoot })
       assertIncludesErrorForFile(errors, "allowed_workflow_hash_mismatch", APPROVED_MANUAL_PRODUCTION_WORKFLOW)
       assertIncludesErrorForFile(errors, "isolated_ci_production_secret_forbidden", APPROVED_MANUAL_PRODUCTION_WORKFLOW)
     }
@@ -1517,22 +1520,22 @@ test("approved manual production workflow requires its exact path and complete r
       const destination = join(fixtureDir, copiedPath)
       await mkdir(dirname(destination), { recursive: true })
       await writeFile(destination, source)
-      const errors = await validateSupabaseMigrationLayout({ repoRoot: fixtureRoot })
+      const errors = await validateSupabaseWorkflowLayout({ repoRoot: fixtureRoot })
       assertIncludesErrorCode(errors, "workflow_file_set_mismatch")
       assertIncludesErrorForFile(errors, "unexpected_workflow_file", copiedPath)
       assertIncludesErrorForFile(errors, "isolated_ci_production_secret_forbidden", copiedPath)
       await rm(destination)
     }
     await rm(fixturePath)
-    assertIncludesErrorCode(await validateSupabaseMigrationLayout({ repoRoot: fixtureRoot }), "workflow_file_set_mismatch")
+    assertIncludesErrorCode(await validateSupabaseWorkflowLayout({ repoRoot: fixtureRoot }), "workflow_file_set_mismatch")
     await symlink(join(workflowDir, APPROVED_MANUAL_PRODUCTION_WORKFLOW), fixturePath)
-    const symlinkErrors = await validateSupabaseMigrationLayout({ repoRoot: fixtureRoot })
+    const symlinkErrors = await validateSupabaseWorkflowLayout({ repoRoot: fixtureRoot })
     assertIncludesErrorCode(symlinkErrors, "workflow_file_set_mismatch")
     assertIncludesErrorForFile(symlinkErrors, "workflow_entry_not_regular", APPROVED_MANUAL_PRODUCTION_WORKFLOW)
     await rm(fixturePath)
     await writeFile(fixturePath, source)
     await writeFile(join(fixtureDir, "supabase-db-push.yml"), source)
-    const isolatedReplacementErrors = await validateSupabaseMigrationLayout({ repoRoot: fixtureRoot })
+    const isolatedReplacementErrors = await validateSupabaseWorkflowLayout({ repoRoot: fixtureRoot })
     assertIncludesErrorForFile(isolatedReplacementErrors, "allowed_workflow_hash_mismatch", "supabase-db-push.yml")
     assertIncludesErrorForFile(isolatedReplacementErrors, "isolated_ci_production_secret_forbidden", "supabase-db-push.yml")
   } finally {
@@ -1548,13 +1551,13 @@ test("approved PR97 manual production workflow cannot transfer or widen its exac
   for (const kind of ["main", "pr", "guardrails", "other"]) {
     assertIncludesErrorCode(validateIsolatedCiWorkflow(source, kind), "isolated_ci_production_secret_forbidden")
   }
-  const fixtureRoot = await createRepoFixture()
+  const fixtureRoot = await createWorkflowFixture()
   const fixtureDir = join(fixtureRoot, ".github", "workflows")
   const fixturePath = join(fixtureDir, APPROVED_INHERITANCE_PRODUCTION_WORKFLOW)
   const aiPath = join(fixtureDir, APPROVED_MANUAL_PRODUCTION_WORKFLOW)
   const aiSource = await readFile(aiPath, "utf8")
   try {
-    assert.deepEqual(await validateSupabaseMigrationLayout({ repoRoot: fixtureRoot }), [])
+    assert.deepEqual(await validateSupabaseWorkflowLayout({ repoRoot: fixtureRoot }), [])
     for (const mutation of [
       `${source}\n`,
       source.replace("on:\n  workflow_dispatch:", "on:\n  push:\n  workflow_dispatch:"),
@@ -1567,7 +1570,7 @@ test("approved PR97 manual production workflow cannot transfer or widen its exac
     ]) {
       assert.notEqual(mutation, source, "each adversarial case must change the reviewed bytes")
       await writeFile(fixturePath, mutation)
-      const errors = await validateSupabaseMigrationLayout({ repoRoot: fixtureRoot })
+      const errors = await validateSupabaseWorkflowLayout({ repoRoot: fixtureRoot })
       assertIncludesErrorForFile(errors, "allowed_workflow_hash_mismatch", APPROVED_INHERITANCE_PRODUCTION_WORKFLOW)
       assertIncludesErrorForFile(errors, "isolated_ci_production_secret_forbidden", APPROVED_INHERITANCE_PRODUCTION_WORKFLOW)
     }
@@ -1576,22 +1579,22 @@ test("approved PR97 manual production workflow cannot transfer or widen its exac
       const destination = join(fixtureDir, copiedPath)
       await mkdir(dirname(destination), { recursive: true })
       await writeFile(destination, source)
-      const errors = await validateSupabaseMigrationLayout({ repoRoot: fixtureRoot })
+      const errors = await validateSupabaseWorkflowLayout({ repoRoot: fixtureRoot })
       assertIncludesErrorCode(errors, "workflow_file_set_mismatch")
       assertIncludesErrorForFile(errors, "unexpected_workflow_file", copiedPath)
       assertIncludesErrorForFile(errors, "isolated_ci_production_secret_forbidden", copiedPath)
       await rm(destination)
     }
     await rm(fixturePath)
-    assertIncludesErrorCode(await validateSupabaseMigrationLayout({ repoRoot: fixtureRoot }), "workflow_file_set_mismatch")
+    assertIncludesErrorCode(await validateSupabaseWorkflowLayout({ repoRoot: fixtureRoot }), "workflow_file_set_mismatch")
     await symlink(join(workflowDir, APPROVED_INHERITANCE_PRODUCTION_WORKFLOW), fixturePath)
-    const symlinkErrors = await validateSupabaseMigrationLayout({ repoRoot: fixtureRoot })
+    const symlinkErrors = await validateSupabaseWorkflowLayout({ repoRoot: fixtureRoot })
     assertIncludesErrorCode(symlinkErrors, "workflow_file_set_mismatch")
     assertIncludesErrorForFile(symlinkErrors, "workflow_entry_not_regular", APPROVED_INHERITANCE_PRODUCTION_WORKFLOW)
     await rm(fixturePath)
     await writeFile(fixturePath, aiSource)
     await writeFile(aiPath, source)
-    const swappedErrors = await validateSupabaseMigrationLayout({ repoRoot: fixtureRoot })
+    const swappedErrors = await validateSupabaseWorkflowLayout({ repoRoot: fixtureRoot })
     for (const name of [APPROVED_MANUAL_PRODUCTION_WORKFLOW, APPROVED_INHERITANCE_PRODUCTION_WORKFLOW]) {
       assertIncludesErrorForFile(swappedErrors, "allowed_workflow_hash_mismatch", name)
       assertIncludesErrorForFile(swappedErrors, "isolated_ci_production_secret_forbidden", name)
@@ -1602,19 +1605,19 @@ test("approved PR97 manual production workflow cannot transfer or widen its exac
       const destination = join(fixtureDir, name)
       const original = await readFile(destination, "utf8")
       await writeFile(destination, source)
-      const errors = await validateSupabaseMigrationLayout({ repoRoot: fixtureRoot })
+      const errors = await validateSupabaseWorkflowLayout({ repoRoot: fixtureRoot })
       assertIncludesErrorForFile(errors, "allowed_workflow_hash_mismatch", name)
       assertIncludesErrorForFile(errors, "isolated_ci_production_secret_forbidden", name)
       await writeFile(destination, original)
     }
-    assert.deepEqual(await validateSupabaseMigrationLayout({ repoRoot: fixtureRoot }), [])
+    assert.deepEqual(await validateSupabaseWorkflowLayout({ repoRoot: fixtureRoot }), [])
   } finally {
     await rm(fixtureRoot, { force: true, recursive: true })
   }
 })
 
 test("required workflows reject mutable GitHub action references", async () => {
-  const fixtureRoot = await createRepoFixture()
+  const fixtureRoot = await createWorkflowFixture()
   const workflowNames = [
     "free-tier-guardrails.yml",
     "supabase-db-push.yml",
@@ -1634,7 +1637,7 @@ test("required workflows reject mutable GitHub action references", async () => {
     )
   }
 
-  const errors = await validateSupabaseMigrationLayout({ repoRoot: fixtureRoot })
+  const errors = await validateSupabaseWorkflowLayout({ repoRoot: fixtureRoot })
   for (const workflowName of workflowNames) {
     for (const actionName of ["actions/checkout", "actions/setup-node"]) {
       assert.ok(
@@ -1670,20 +1673,20 @@ test("design-token check is permitted only at the pinned path and bytes", async 
 })
 
 test("required DB push workflow의 실파일, exact command, 순서를 강제한다", async () => {
-  const missingRootFixture = await createRepoFixture()
+  const missingRootFixture = await createWorkflowFixture()
   await rm(join(missingRootFixture, ".github", "workflows"), { recursive: true })
-  const missingRootErrors = await validateSupabaseMigrationLayout({ repoRoot: missingRootFixture })
+  const missingRootErrors = await validateSupabaseWorkflowLayout({ repoRoot: missingRootFixture })
   assertIncludesErrorCode(missingRootErrors, "workflow_directory_not_regular")
   assertIncludesErrorCode(missingRootErrors, "required_db_push_workflow_not_regular")
 
-  const missingWorkflowFixture = await createRepoFixture()
+  const missingWorkflowFixture = await createWorkflowFixture()
   await rm(join(missingWorkflowFixture, ".github", "workflows", "supabase-db-push.yml"))
   assertIncludesErrorCode(
-    await validateSupabaseMigrationLayout({ repoRoot: missingWorkflowFixture }),
+    await validateSupabaseWorkflowLayout({ repoRoot: missingWorkflowFixture }),
     "required_db_push_workflow_not_regular",
   )
 
-  const symlinkWorkflowFixture = await createRepoFixture()
+  const symlinkWorkflowFixture = await createWorkflowFixture()
   const symlinkWorkflowPath = join(
     symlinkWorkflowFixture,
     ".github",
@@ -1693,51 +1696,51 @@ test("required DB push workflow의 실파일, exact command, 순서를 강제한
   await rm(symlinkWorkflowPath)
   await symlink("missing-workflow.yml", symlinkWorkflowPath)
   assertIncludesErrorCode(
-    await validateSupabaseMigrationLayout({ repoRoot: symlinkWorkflowFixture }),
+    await validateSupabaseWorkflowLayout({ repoRoot: symlinkWorkflowFixture }),
     "required_db_push_workflow_not_regular",
   )
 
-  const topLevelSymlinkFixture = await createRepoFixture()
+  const topLevelSymlinkFixture = await createWorkflowFixture()
   await symlink(
     "supabase-db-push.yml",
     join(topLevelSymlinkFixture, ".github", "workflows", "linked.yml"),
   )
   assertIncludesErrorCode(
-    await validateSupabaseMigrationLayout({ repoRoot: topLevelSymlinkFixture }),
+    await validateSupabaseWorkflowLayout({ repoRoot: topLevelSymlinkFixture }),
     "workflow_entry_not_regular",
   )
 
-  const siblingWorkflowFixture = await createRepoFixture()
+  const siblingWorkflowFixture = await createWorkflowFixture()
   const siblingWorkflowFile = join(siblingWorkflowFixture, ".github", "workflows", "other.yml")
   await writeFile(
     siblingWorkflowFile,
     "name: Harmless sibling\non: workflow_dispatch\njobs: {}\n",
   )
-  const siblingWorkflowErrors = await validateSupabaseMigrationLayout({
+  const siblingWorkflowErrors = await validateSupabaseWorkflowLayout({
     repoRoot: siblingWorkflowFixture,
   })
   assertIncludesErrorCode(siblingWorkflowErrors, "workflow_file_set_mismatch")
   assertIncludesErrorForFile(siblingWorkflowErrors, "unexpected_workflow_file", "other.yml")
 
-  const mutatedGuardrailFixture = await createRepoFixture()
+  const mutatedGuardrailFixture = await createWorkflowFixture()
   await appendFile(
     join(mutatedGuardrailFixture, ".github", "workflows", "free-tier-guardrails.yml"),
     "\n# unreviewed workflow mutation\n",
   )
   assertIncludesErrorForFile(
-    await validateSupabaseMigrationLayout({ repoRoot: mutatedGuardrailFixture }),
+    await validateSupabaseWorkflowLayout({ repoRoot: mutatedGuardrailFixture }),
     "allowed_workflow_hash_mismatch",
     "free-tier-guardrails.yml",
   )
 
-  const nestedWorkflowFixture = await createRepoFixture()
+  const nestedWorkflowFixture = await createWorkflowFixture()
   const nestedWorkflowDir = join(nestedWorkflowFixture, ".github", "workflows", "nested")
   await mkdir(nestedWorkflowDir)
   await writeFile(
     join(nestedWorkflowDir, "wrapper.yaml"),
     "name: Nested wrapper\non: workflow_dispatch\njobs:\n  push:\n    runs-on: ubuntu-latest\n    steps:\n      - run: node ./scripts/db-wrapper.mjs\n",
   )
-  const nestedWorkflowErrors = await validateSupabaseMigrationLayout({
+  const nestedWorkflowErrors = await validateSupabaseWorkflowLayout({
     repoRoot: nestedWorkflowFixture,
   })
   assertIncludesErrorCode(nestedWorkflowErrors, "workflow_file_set_mismatch")
@@ -1752,7 +1755,7 @@ test("required DB push workflow의 실파일, exact command, 순서를 강제한
     "nested/wrapper.yaml",
   )
 
-  const symlinkDirectoryFixture = await createRepoFixture()
+  const symlinkDirectoryFixture = await createWorkflowFixture()
   const symlinkTargetDir = join(symlinkDirectoryFixture, ".github", "workflow-link-target")
   await mkdir(symlinkTargetDir)
   await writeFile(
@@ -1763,7 +1766,7 @@ test("required DB push workflow의 실파일, exact command, 순서를 강제한
     "../workflow-link-target",
     join(symlinkDirectoryFixture, ".github", "workflows", "nested-link"),
   )
-  const symlinkDirectoryErrors = await validateSupabaseMigrationLayout({
+  const symlinkDirectoryErrors = await validateSupabaseWorkflowLayout({
     repoRoot: symlinkDirectoryFixture,
   })
   assertIncludesErrorCode(symlinkDirectoryErrors, "workflow_file_set_mismatch")
@@ -1790,44 +1793,44 @@ test("required DB push workflow의 실파일, exact command, 순서를 강제한
   const movedVerifier = workflow.replace("        run: node scripts/verify-supabase-migration-layout.mjs", "        run: echo moved")
     + "\n  layout-only:\n    runs-on: ubuntu-latest\n    steps:\n      - run: node scripts/verify-supabase-migration-layout.mjs\n"
   assertIncludesErrorCode(await validateWorkflowFixture(movedVerifier), "db_push_workflow_static_preflight_layout_verifier_missing")
-  const externalPushFixture = await createRepoFixture()
+  const externalPushFixture = await createWorkflowFixture()
   await writeFile(join(externalPushFixture, ".github", "workflows", "other.yml"),
     "name: Other\non: workflow_dispatch\njobs:\n  writer:\n    runs-on: ubuntu-latest\n    steps:\n      - run: supabase db push --linked --include-all\n")
-  assertIncludesErrorCode(await validateSupabaseMigrationLayout({ repoRoot: externalPushFixture }), "isolated_ci_production_connection_forbidden")
+  assertIncludesErrorCode(await validateSupabaseWorkflowLayout({ repoRoot: externalPushFixture }), "isolated_ci_production_connection_forbidden")
 })
 
 
 test("required SQL review workflow의 실파일과 바이트를 fail-closed로 고정한다", async () => {
-  const missingWorkflowFixture = await createRepoFixture()
+  const missingWorkflowFixture = await createWorkflowFixture()
   await rm(join(missingWorkflowFixture, ".github", "workflows", "supabase-sql-review.yml"))
   assertIncludesErrorCode(
-    await validateSupabaseMigrationLayout({ repoRoot: missingWorkflowFixture }),
+    await validateSupabaseWorkflowLayout({ repoRoot: missingWorkflowFixture }),
     "required_sql_review_workflow_not_regular",
   )
 
-  const mutatedWorkflowFixture = await createRepoFixture()
+  const mutatedWorkflowFixture = await createWorkflowFixture()
   await appendFile(
     join(mutatedWorkflowFixture, ".github", "workflows", "supabase-sql-review.yml"),
     "\n# unreviewed SQL review workflow mutation\n",
   )
   assertIncludesErrorCode(
-    await validateSupabaseMigrationLayout({ repoRoot: mutatedWorkflowFixture }),
+    await validateSupabaseWorkflowLayout({ repoRoot: mutatedWorkflowFixture }),
     "required_sql_review_workflow_hash_mismatch",
   )
 })
 
 test("required Squawk config의 실파일과 바이트를 fail-closed로 고정한다", async () => {
-  const missingConfigFixture = await createRepoFixture()
+  const missingConfigFixture = await createWorkflowFixture()
   await rm(join(missingConfigFixture, ".squawk.toml"))
   assertIncludesErrorCode(
-    await validateSupabaseMigrationLayout({ repoRoot: missingConfigFixture }),
+    await validateSupabaseWorkflowLayout({ repoRoot: missingConfigFixture }),
     "required_squawk_config_not_regular",
   )
 
-  const mutatedConfigFixture = await createRepoFixture()
+  const mutatedConfigFixture = await createWorkflowFixture()
   await appendFile(join(mutatedConfigFixture, ".squawk.toml"), "\n# unreviewed Squawk mutation\n")
   assertIncludesErrorCode(
-    await validateSupabaseMigrationLayout({ repoRoot: mutatedConfigFixture }),
+    await validateSupabaseWorkflowLayout({ repoRoot: mutatedConfigFixture }),
     "required_squawk_config_hash_mismatch",
   )
 })

@@ -39,9 +39,12 @@ CLI exit0은 요약 출력 성공일 뿐 테스트 PASS나 gate 통과 코드가
 
 출력은 고정 상태·개수로 제한한다. 원문 로그/오류·경로/파일명·명령 인수·학생/직원 정보·임의JSON 필드는 출력하지 않는다. commit SHA처럼 보이는 값도 비밀일 수 있어 HEAD/지문 값 자체는 출력하지 않는다. 입력 파일은 root 내부의 고유 상대 tracked regular file만 지문을 읽는다. traversal·민감한 숨김경로·외부 symlink·비정규 파일은 차단한다. 로그는 고정11이름만 읽으며 symlink를 거절한다. JSON4MiB·개별파일16MiB 초과는 미확인/차단으로 남긴다.
 
-## 두 로컬 개선의 인수
+## PR193 전용 정적 검사의 기존 영수증
 
-1. `run-release-static-checks.mjs`: 승인된 범위의 실제 로컬 정적 명령을 값싼 gate부터 실행하고 원래 소스context·지문·완료 영수증을 남긴다. 모든 기존 필수검사를 유지한다.
-2. 이 읽기 도구: 그 영수증과 과거 legacy 기록을 현재 소스와 비교해 사람이 검토할 차이를 요약한다. 실행기나 안전관문의 성공판정을 대신하지 않는다.
+일반 변경은 [저장소 릴리스 절차](../../AGENTS.md#repository-change-and-release-process)의 `npm run verify:pr`부터 시작한다. `scripts/run-release-static-checks.mjs`는 PR193에서 검토한 고정 11개 로컬 명령을 빠른 실패 순서로 실행하는 도구다. 다른 릴리스의 검사 범위를 정하거나 운영 DB·호스팅 CI를 대신하지 않는다. [당시 실행 순서와 상세 원문](https://github.com/tipsedu2019/tips_dashboard/blob/9ecc600b6db43a713fa0e0ad953fc687b5f52e8c/docs/operations/local-static-preflight.md).
 
-좁은 기능 검증은 `node --test tests/validation-receipt-summary.test.mjs`다. 통합 도구 경계는 첫 개선의 `tests/release-static-preflight.test.mjs`와 함께 확인한다. 제품/고비용DBsuite를 실행하는 테스트가 아니다.
+- 승인된 명령 범위와 최종 clean 커밋에만 사용한다. `--root`, 40자리 `--base`·`--head`, 기존 절대 경로 `--squawk`, 저장소 밖의 새 `--output`을 명시한다. 승인된 Node·Squawk를 설치하거나 갱신하지 않는다.
+- 격리 마이그레이션은 `--review-head --require-final` 계획만 확인한다. `--execute`·`--authorized`로 바꾸지 않는다. 부모 자격 증명은 전달하지 않는다.
+- 실패 시 이후 명령은 실행하지 않는다. HEAD와 추적 파일 지문, 단계별 로그를 남기며 기존 영수증을 덮어쓰거나 다른 커밋에서 실행한 것처럼 고치지 않는다. 재개·격리 DB 실행·배포를 지원하지 않는다.
+
+좁은 검증: `node --test tests/release-static-preflight.test.mjs tests/validation-receipt-summary.test.mjs`. 임시 저장소와 모의 명령으로 입력·중단·영수증 경계를 확인하며, 제품/운영 DB/배포 통과로 해석하지 않는다.
