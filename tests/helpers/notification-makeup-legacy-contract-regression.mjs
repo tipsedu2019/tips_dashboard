@@ -9,6 +9,7 @@ import { act } from "react"
 
 import { modules, setup, button, row, id, stamp } from "./makeup-numbered-harness.mjs"
 import { buildNotificationAppLink } from "../../src/features/notifications/server/notification-app-deep-link.ts"
+import { MAKEUP_TABLE_TIMEOUT_MS } from "../../src/features/makeup-requests/makeup-request-loading.ts"
 import { createGoogleChatProvider } from "../../src/features/notifications/server/providers/google-chat-provider.ts"
 import { requireRegisteredNotificationExternalAttempt } from "../../src/features/notifications/server/external-attempt-gate.js"
 import { renderLegacyMakeupSnapshot } from "../../src/features/notifications/server/legacy-makeup-render-snapshot.ts"
@@ -296,49 +297,72 @@ async function setupNotificationMakeupWorkspace(t, initial) {
 }
 
 test("mounted create closes saved draft, refreshes the list and visibly warns after HTTP 200 failed count", async (t) => {
-  const p = await setupNotificationMakeupWorkspace(t, { search: "?view=approvalPending", clock: "2026-08-31T00:00:00Z" }), requests = []
-  t.mock.method(console, "warn", () => {})
-  t.mock.method(p.supabase.auth, "getSession", async () => ({ data: { session: { access_token: "test-only-session" } }, error: null }))
-  t.mock.method(globalThis, "fetch", async (url, init) => {
-    assert.equal(url, "/api/notifications/legacy/makeup")
-    requests.push(JSON.parse(init.body))
-    return new Response(JSON.stringify({ ok: true, sent: 0, deduped: 0, failed: 1 }))
+  // This test resolves synthetic reads explicitly. CPU time spent loading or
+  // rendering React is not simulated network latency. Only these read-deadline
+  // signals use the manual clock; user aborts, mutation and notification timers
+  // remain real, as do timeout checks in every other test.
+  const realAbortTimeout = AbortSignal.timeout
+  const virtualReadDeadlines = []
+  const manualReadDeadline = t.mock.method(AbortSignal, "timeout", (ms) => {
+    if (ms !== 8_000 && ms !== MAKEUP_TABLE_TIMEOUT_MS) return realAbortTimeout(ms)
+    const controller = new AbortController()
+    virtualReadDeadlines.push({ ms, controller })
+    return controller.signal
   })
-  await act(async () => p.finish(p.numbered()[0], 0))
-  await p.catalogs()
-  const rows = { ...catalogRows(), classroom_catalogs: [] }
-  const formTables = Object.keys(rows)
-  const readCount = (table) => p.requests.filter((request) => request.table === table).length
-  const openingOrdinals = formTables.map((table) => readCount(table) + 1)
-  await act(async () => button("휴보강 신청").click())
-  const formReads = await Promise.all(formTables.map((table, index) => p.waitFor(table, openingOrdinals[index])))
-  await act(async () => { for (const request of formReads) request.resolve({ data: rows[request.table], error: null }) })
-  await act(async () => p.observed.patch(() => ({ ...createInput })))
-  const submit = button("상신")
-  assert.ok(submit, "the create form must still be mounted")
-  assert.equal(submit.disabled, false, document.body.textContent)
-  const saveTables = formTables.filter((table) => table !== "classroom_catalogs")
-  const saveOrdinals = saveTables.map((table) => readCount(table) + 1)
-  const previousReads = p.numbered().length
-  await act(async () => submit.click())
-  const saveReads = await Promise.all(saveTables.map((table, index) => p.waitFor(table, saveOrdinals[index])))
-  await act(async () => { for (const request of saveReads) request.resolve({ data: rows[request.table], error: null }) })
-  const mutation = await p.waitFor("create_makeup_request_v2")
-  await act(async () => mutation.resolve({ data: { request: { id: id(900), ...mutation.args.p_input }, sourceEventId: id(901) }, error: null }))
-  const feedback = [...document.querySelectorAll('[role="alert"]')].find((element) => element.textContent.includes(WARNING))
-  assert.ok(feedback)
-  assert.match(feedback.textContent, /휴보강 신청서를 상신했습니다/u)
-  assert.equal(document.querySelector('[role="dialog"]'), null, "committed draft must close to prevent resaving")
-  assert.equal(p.observed.input.reason, "")
-  assert.ok(p.numbered().length > previousReads, "the committed list must refresh")
-  assert.equal(p.requests.filter((request) => request.name === "create_makeup_request_v2").length, 1)
-  await act(async () => p.finish(p.numbered().at(-1), 1, {
-    rows: [row(900, { className: "고1 영어", requestKind: "cancel_only" })],
-  }))
-  assert.match(document.body.textContent, /고1 영어/u, "the refreshed queue contains the committed request")
-  assert.ok(document.body.textContent.includes(WARNING), "list refresh must retain notification failure feedback")
-  assert.equal(p.requests.filter((request) => request.name === "create_makeup_request_v2").length, 1, "refresh must not retry the committed create")
-  assert.deepEqual(requests, [{ sourceEventId: id(901) }], "refresh must not retry the notification")
+  try {
+    const p = await setupNotificationMakeupWorkspace(t, { search: "?view=approvalPending", clock: "2026-08-31T00:00:00Z" }), requests = []
+    t.mock.method(console, "warn", () => {})
+    t.mock.method(p.supabase.auth, "getSession", async () => ({ data: { session: { access_token: "test-only-session" } }, error: null }))
+    t.mock.method(globalThis, "fetch", async (url, init) => {
+      assert.equal(url, "/api/notifications/legacy/makeup")
+      requests.push(JSON.parse(init.body))
+      return new Response(JSON.stringify({ ok: true, sent: 0, deduped: 0, failed: 1 }))
+    })
+    await act(async () => p.finish(p.numbered()[0], 0))
+    await p.catalogs()
+    const rows = { ...catalogRows(), classroom_catalogs: [] }
+    const formTables = Object.keys(rows)
+    const readCount = (table) => p.requests.filter((request) => request.table === table).length
+    const openingOrdinals = formTables.map((table) => readCount(table) + 1)
+    await act(async () => button("휴보강 신청").click())
+    const formReads = await Promise.all(formTables.map((table, index) => p.waitFor(table, openingOrdinals[index])))
+    assert.ok(formReads.every((request) => request.signal && !request.signal.aborted && request.retry === false))
+    await act(async () => { for (const request of formReads) request.resolve({ data: rows[request.table], error: null }) })
+    await act(async () => p.observed.patch(() => ({ ...createInput })))
+    const submit = button("상신")
+    assert.ok(submit, "the create form must still be mounted")
+    assert.equal(submit.disabled, false, document.body.textContent)
+    const saveTables = formTables.filter((table) => table !== "classroom_catalogs")
+    const saveOrdinals = saveTables.map((table) => readCount(table) + 1)
+    const previousReads = p.numbered().length
+    await act(async () => submit.click())
+    const saveReads = await Promise.all(saveTables.map((table, index) => p.waitFor(table, saveOrdinals[index])))
+    assert.ok(saveReads.every((request) => request.signal && !request.signal.aborted && request.retry === false))
+    await act(async () => { for (const request of saveReads) request.resolve({ data: rows[request.table], error: null }) })
+    const mutation = await p.waitFor("create_makeup_request_v2")
+    await act(async () => mutation.resolve({ data: { request: { id: id(900), ...mutation.args.p_input }, sourceEventId: id(901) }, error: null }))
+    const feedback = [...document.querySelectorAll('[role="alert"]')].find((element) => element.textContent.includes(WARNING))
+    assert.ok(feedback)
+    assert.match(feedback.textContent, /휴보강 신청서를 상신했습니다/u)
+    assert.equal(document.querySelector('[role="dialog"]'), null, "committed draft must close to prevent resaving")
+    assert.equal(p.observed.input.reason, "")
+    assert.ok(p.numbered().length > previousReads, "the committed list must refresh")
+    assert.equal(p.requests.filter((request) => request.name === "create_makeup_request_v2").length, 1)
+    await act(async () => p.finish(p.numbered().at(-1), 1, {
+      rows: [row(900, { className: "고1 영어", requestKind: "cancel_only" })],
+    }))
+    assert.match(document.body.textContent, /고1 영어/u, "the refreshed queue contains the committed request")
+    assert.ok(document.body.textContent.includes(WARNING), "list refresh must retain notification failure feedback")
+    assert.equal(p.requests.filter((request) => request.name === "create_makeup_request_v2").length, 1, "refresh must not retry the committed create")
+    assert.deepEqual(requests, [{ sourceEventId: id(901) }], "refresh must not retry the notification")
+    assert.ok(virtualReadDeadlines.some(({ ms }) => ms === 8_000))
+    assert.equal(virtualReadDeadlines.filter(({ ms }) => ms === MAKEUP_TABLE_TIMEOUT_MS).length, saveTables.length)
+  } finally {
+    manualReadDeadline.mock.restore()
+    for (const { controller } of virtualReadDeadlines) controller.abort()
+    assert.equal(AbortSignal.timeout, realAbortTimeout, "restore the real clock before other tests")
+    assert.ok(virtualReadDeadlines.every(({ controller }) => controller.signal.aborted), "dispose every virtual deadline")
+  }
 })
 
 test("mounted transition closes completed action and shows saved result plus notification warning without retry", async (t) => {
