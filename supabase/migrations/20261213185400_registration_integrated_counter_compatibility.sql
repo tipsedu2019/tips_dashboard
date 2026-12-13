@@ -1,4 +1,4 @@
--- UNASSIGNED LOCAL RELEASE CANDIDATE. DO NOT APPLY TO A SHARED DATABASE OR REGISTER IN A LEDGER.
+-- Phase A: HOLD until the authorized owner explicitly approves these exact release bytes. Verify the previously shipped #360 is present exactly once and never replay it; A precedes B, and both must be verified before newer web deployment.
 begin;
 -- Catalog-only fence: #360 must already be installed once, with its shipped shapes.
 do $pre_shipped_360$
@@ -1517,7 +1517,7 @@ notify pgrst,'reload schema';
 set local search_path to default;
 set local lock_timeout to default;
 set local statement_timeout to default;
--- ISOLATED EXPLORATION ONLY. This is ordered after versioned readers are installed.
+-- Legacy compatibility follows the versioned readers in the same Phase A transaction.
 set local lock_timeout='5s';
 set local statement_timeout='30s';
 set local search_path='';
@@ -1616,7 +1616,7 @@ notify pgrst,'reload schema';
 set local search_path to default;
 set local lock_timeout to default;
 set local statement_timeout to default;
--- ISOLATION ONLY. Bounded design prototype; do not use as release SQL.
+-- Phase A compatibility marker installation; retain its explicit lock and statement bounds.
 set local lock_timeout='5s';
 set local statement_timeout='30s';
 set local search_path='';
@@ -1754,7 +1754,7 @@ notify pgrst,'reload schema';
 set local search_path to default;
 set local lock_timeout to default;
 set local statement_timeout to default;
--- Isolation supplement. Existing active-manager/role checks and locks run first.
+-- History-guard supplement: existing active-manager/role checks and locks run first.
 set local search_path='';
 do $patch$
 declare
@@ -1776,7 +1776,7 @@ $patch$;
 set local search_path to default;
 set local lock_timeout to default;
 set local statement_timeout to default;
--- Isolated-only next bounded return-writer proof; remain nondeployable.
+-- Consultation return-writer compatibility; isolated proof does not authorize release.
 set local search_path='';
 create function pg_temp.marker_restore_swap(body text,old text,replacement text)
 returns text language plpgsql security invoker as $fn$
@@ -1829,7 +1829,7 @@ drop function pg_temp.marker_restore_swap(text,text,text);
 set local search_path to default;
 set local lock_timeout to default;
 set local statement_timeout to default;
--- Isolated exploration. Observation real UI + exact rollback still not authorized/proven.
+-- Waiting and observation return-writer compatibility; isolated proof does not certify hosted UI or authorize a live rollback.
 set local search_path='';
 create function dashboard_private.reattach_explicit_level_stage_marker_v2(p_task_id uuid,p_track_id uuid,p_revision integer)
 returns void language plpgsql volatile security invoker set search_path='' as $fn$
@@ -1914,7 +1914,7 @@ drop function pg_temp.marker_restore_swap(text,text,text);
 set local search_path to default;
 set local lock_timeout to default;
 set local statement_timeout to default;
--- Isolated candidate only. Install after the exact 7501 marker compatibility proof.
+-- The legacy result guard follows the compatible marker installation in this same Phase A transaction.
 set local lock_timeout='5s';
 set local statement_timeout='30s';
 set local search_path='';
@@ -1980,7 +1980,7 @@ $patch$;
 set local search_path to default;
 set local lock_timeout to default;
 set local statement_timeout to default;
--- Isolated candidate only. Install after the exact marker and legacy guard proof.
+-- Versioned result correction follows the marker and legacy result guard in this same Phase A transaction.
 set local lock_timeout='5s';
 set local statement_timeout='30s';
 set local search_path='';

@@ -1,4 +1,4 @@
--- Unassigned exact local validation follow-up. Never use before the forward file.
+-- Required phase B: HOLD until the authorized owner explicitly approves the pinned release bytes. Verify exact A committed and shipped #360 is present once; never replay #360 or deploy newer web before both phases are verified.
 begin;
 set local lock_timeout='5s';
 set local statement_timeout='120s';

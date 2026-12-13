@@ -2172,9 +2172,9 @@ test('atomic registration pins forward and mandatory low-lock validation without
  const pin=receiptProtocol.REGISTRATION_INTEGRATED_COUNTER_MIGRATION;
  const historical=receiptProtocol.REGISTRATION_CONSULTATION_DECLINE_MIGRATION;
  const manifest=JSON.parse(await readFile('supabase/test-baselines/dashboard-free-tier-v1.manifest.json'));
- assert.deepEqual(pin,{fileName:'20261213185400_registration_integrated_counter_compatibility.sql',status:'final',sha256:'e454ecdaffabe74380af0a66ddfb8583956cba24fb42816babbc0147245382d9'});
+ assert.deepEqual(pin,{fileName:'20261213185400_registration_integrated_counter_compatibility.sql',status:'final',sha256:'433442c3f07d952415c3f7fb013c6dacae02b58889e8904d4c04cd643146d82e'});
  const validation=receiptProtocol.REGISTRATION_INTEGRATED_VALIDATION_MIGRATION;
- assert.deepEqual(validation,{fileName:'20261213190014_registration_integrated_saved_facts_validation.sql',status:'final',sha256:'f8bf96e5e6ec86ad7171a4afa8cf960bd8604536e7fffb9bd6c4eed159f46548'});
+ assert.deepEqual(validation,{fileName:'20261213190014_registration_integrated_saved_facts_validation.sql',status:'final',sha256:'014f55f56e06d399fca1c9e4c12bd2c4d61bc3bdf6919b387c0554f096a3b4b8'});
  assert.deepEqual(manifest.orderedNewMigrations.slice(-3),[historical,pin,validation]);
  assert.equal(hash(await readFile('supabase/migrations/'+validation.fileName)),validation.sha256);
  assert.equal(hash(await readFile('supabase/migrations/'+pin.fileName)),pin.sha256);

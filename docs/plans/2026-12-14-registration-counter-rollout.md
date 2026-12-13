@@ -4,12 +4,12 @@ Base is 7fa05604d134f9b475b1dfc4199187cd2072ac16. The two exact
 canonical local files must be applied in this order and never replayed:
 
 1. 20261213185400_registration_integrated_counter_compatibility.sql
-   SHA-256 e454ecdaffabe74380af0a66ddfb8583956cba24fb42816babbc0147245382d9.
+   SHA-256 433442c3f07d952415c3f7fb013c6dacae02b58889e8904d4c04cd643146d82e.
    One atomic forward transaction installs the compatible V1/V2
    behaviors. It pins the exact validated predecessor CHECKs and the
    exact new pending CHECKs; the latter enforce every new write.
 2. 20261213190014_registration_integrated_saved_facts_validation.sql
-   SHA-256 f8bf96e5e6ec86ad7171a4afa8cf960bd8604536e7fffb9bd6c4eed159f46548.
+   SHA-256 014f55f56e06d399fca1c9e4c12bd2c4d61bc3bdf6919b387c0554f096a3b4b8.
    Separate mandatory low-lock validation of precisely those two CHECKs.
    No newer web deploy, opt-in, or approval before both phases are
    confirmed and their validated metadata and protected workflow pass.

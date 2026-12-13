@@ -280,8 +280,8 @@ export const PUBLIC_CLASSES_SUMMARY_SCALAR_MIGRATION=Object.freeze({"fileName":"
 export const INDEPENDENT_APP_SESSION_BRIDGE_MIGRATION=Object.freeze({"fileName":"20261207020000_independent_app_session_bridge.sql","status":"final","sha256":"e554421ed5cb9f757b9653e157f6319dc1fe6bb0c64d335041b4c52e939fd698"});
 export const RETEST_CENTRAL_COHORT_MIGRATION=Object.freeze({fileName:'20261207132000_retest_central_cohort.sql',status:'final',sha256:'799fae7e5a0c6d16f08d4c56d67b5ef6874b5ab3fa63131a697aa9c4686e21ce'});
 export const REGISTRATION_CONSULTATION_DECLINE_MIGRATION=Object.freeze({fileName:'20261212104000_registration_consultation_decline_progress.sql',status:'final',sha256:'eee58712117fa32a1905505da27b93e03cf95c0fc7d9277b7c3f89b4ad03b156'});
-export const REGISTRATION_INTEGRATED_COUNTER_MIGRATION=Object.freeze({fileName:'20261213185400_registration_integrated_counter_compatibility.sql',status:'final',sha256:'e454ecdaffabe74380af0a66ddfb8583956cba24fb42816babbc0147245382d9'});
-export const REGISTRATION_INTEGRATED_VALIDATION_MIGRATION=Object.freeze({fileName:'20261213190014_registration_integrated_saved_facts_validation.sql',status:'final',sha256:'f8bf96e5e6ec86ad7171a4afa8cf960bd8604536e7fffb9bd6c4eed159f46548'});
+export const REGISTRATION_INTEGRATED_COUNTER_MIGRATION=Object.freeze({fileName:'20261213185400_registration_integrated_counter_compatibility.sql',status:'final',sha256:'433442c3f07d952415c3f7fb013c6dacae02b58889e8904d4c04cd643146d82e'});
+export const REGISTRATION_INTEGRATED_VALIDATION_MIGRATION=Object.freeze({fileName:'20261213190014_registration_integrated_saved_facts_validation.sql',status:'final',sha256:'014f55f56e06d399fca1c9e4c12bd2c4d61bc3bdf6919b387c0554f096a3b4b8'});
 export const REGISTRATION_CONSULTATION_PROGRESS_MIGRATIONS=Object.freeze([
  Object.freeze({fileName:'20261209163000_registration_consultation_progress.sql',status:'final',sha256:'126f100960e54065c7e61a5fbe43277ef54e209969820d4fa49de547c2d2cb5f'}),
  Object.freeze({fileName:'20261209163001_validate_registration_consultation_progress.sql',status:'final',sha256:'412ec4531c2df84e1c5becf8591908cefa160c8412b5acee5530ff9e9fa38d27'}),
