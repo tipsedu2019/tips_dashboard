@@ -1401,10 +1401,6 @@ export async function validateSupabaseMigrationLayout({ repoRoot = defaultRepoRo
   const quarantineDir = join(resolvedRoot, QUARANTINE_RELATIVE_PATH)
   const quarantineTestsDir = join(quarantineDir, "tests")
   const activeDir = join(resolvedRoot, ACTIVE_RELATIVE_PATH)
-  const workflowsDir = join(resolvedRoot, WORKFLOWS_RELATIVE_PATH)
-  const requiredWorkflowPath = join(workflowsDir, REQUIRED_DB_PUSH_WORKFLOW)
-  const requiredSqlReviewWorkflowPath = join(workflowsDir, REQUIRED_SQL_REVIEW_WORKFLOW)
-  const requiredSquawkConfigPath = join(resolvedRoot, REQUIRED_SQUAWK_CONFIG)
   const manifestPath = join(quarantineDir, "manifest.json")
   const quarantineReadmePath = join(quarantineDir, "README.md")
   const scienceMigrationPath = join(activeDir, SCIENCE_MIGRATION_FILE)
@@ -1773,6 +1769,18 @@ export async function validateSupabaseMigrationLayout({ repoRoot = defaultRepoRo
     }
   }
 
+  errors.push(...await validateSupabaseWorkflowLayout({ repoRoot: resolvedRoot }))
+
+  return errors
+}
+
+export async function validateSupabaseWorkflowLayout({ repoRoot = defaultRepoRoot } = {}) {
+  const errors = []
+  const resolvedRoot = resolve(repoRoot)
+  const workflowsDir = join(resolvedRoot, WORKFLOWS_RELATIVE_PATH)
+  const requiredWorkflowPath = join(workflowsDir, REQUIRED_DB_PUSH_WORKFLOW)
+  const requiredSqlReviewWorkflowPath = join(workflowsDir, REQUIRED_SQL_REVIEW_WORKFLOW)
+  const requiredSquawkConfigPath = join(resolvedRoot, REQUIRED_SQUAWK_CONFIG)
   const workflowsStat = await statKind(workflowsDir)
   if (!workflowsStat?.isDirectory()) {
     addError(errors, "workflow_directory_not_regular", relative(resolvedRoot, workflowsDir))
