@@ -95,14 +95,27 @@ select is((select count(*)::integer from dashboard_private.notification_events w
   'Denied status-only attempt and enrollment facts do not emit subject completion');
 set local role authenticated;
 insert into subject_results select 'registered',public.set_registration_workflow_status_v1(
-  (v->>'trackId')::uuid,'registered',(v->>'workflowRevision')::integer,'subject-register') from subject_results where k='enrollment';
+  (v->>'trackId')::uuid,'registered',2,'subject-register') from subject_results where k='enrollment';
 insert into subject_results select 'replayed',public.set_registration_workflow_status_v1(
-  (v->>'trackId')::uuid,'registered',(v->>'workflowRevision')::integer,'subject-register') from subject_results where k='enrollment';
+  (v->>'trackId')::uuid,'registered',2,'subject-register') from subject_results where k='enrollment';
 insert into subject_results select 'unchanged',public.set_registration_workflow_status_v1(
-  (v->>'trackId')::uuid,'registered',(v->>'workflowRevision')::integer,'subject-nochange') from subject_results where k='registered';
+  (v->>'trackId')::uuid,'registered',3,'subject-nochange') from subject_results where k='registered';
 reset role;
 select is((select count(*)::integer from dashboard_private.notification_events where event_key='registration.subject_registration_completed'),1,
   'A real transition to registered emits once through canonical source recording');
+select is((
+  select jsonb_build_object(
+    'responseStatus', r.v->>'workflowStatus', 'responseRevision', r.v->'workflowRevision',
+    'storedStatus', t.workflow_status, 'storedRevision', t.workflow_revision,
+    'payloadRevision', e.payload->'workflow_revision')
+  from subject_results r
+  join public.ops_registration_subject_tracks t on t.id=(r.v->>'trackId')::uuid
+  join dashboard_private.notification_events e
+    on e.event_key='registration.subject_registration_completed'
+      and e.source_id=r.v->'sourceEventIds'->>0
+  where r.k='registered'
+), '{"responseStatus":"registered","responseRevision":3,"storedStatus":"registered","storedRevision":3,"payloadRevision":3}'::jsonb,
+  'Completing factual enrollment advances exactly once to registered revision three everywhere');
 select is((select v->'sourceEventIds' from subject_results where k='registered'),(select v->'sourceEventIds' from subject_results where k='replayed'),
   'Status request replay returns the exact original notification source');
 select is((select v->'sourceEventIds' from subject_results where k='unchanged'),'[]'::jsonb,'Saving the same status creates no second source');
@@ -244,7 +257,7 @@ select ok(has_function_privilege('service_role','public.get_ops_task_legacy_disp
 -- Exercise the final canonical revalidator with a real claimed delivery row.
 -- The route remains legacy-owned in production; this is a local contract probe.
 update public.ops_registration_subject_tracks set workflow_status='registered',
-  workflow_revision=(select (v->>'workflowRevision')::integer from subject_results where k='registered')
+  workflow_revision=3
 where id=(select (v->'tracks'->0->>'id')::uuid from subject_results where k='case');
 insert into public.google_chat_webhook_settings(channel,webhook_url,connection_state)
 values('english','https://chat.googleapis.com/v1/spaces/fixture-room/messages?key=local&token=local','legacy_active')
