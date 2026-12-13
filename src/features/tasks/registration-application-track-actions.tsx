@@ -44,6 +44,7 @@ import {
   reopenRegistrationTrack,
   resolveRegistrationMigrationReview,
   routeRegistrationInquiry,
+  saveRegistrationConsultationApplication,
   saveRegistrationConsultationResult,
   saveRegistrationWaitingDetails,
   type OpsRegistrationCaseDetail,
@@ -63,14 +64,14 @@ import {
 export { getRegistrationIdentityEditLock } from "./registration-track-model.js"
 import { getRegistrationPersistenceErrorMessage } from "./registration-workflow.js"
 import { RegistrationSelect } from "./registration-select"
+import { registrationClassStatusLabel } from "./registration-class-options"
 import { RegistrationClassSelect } from "./registration-class-select"
 import { RegistrationSaveButton } from "./registration-save-button"
+import { RegistrationRequiredGuide } from "./registration-required-guide"
 import type { RegistrationCustomerMessageTarget } from "./registration-customer-message-contract"
 
 import {
-  getRegistrationWaitingKindOptions,
   REGISTRATION_WAITING_LABELS,
-  REGISTRATION_WORKFLOW_STATUS_LABELS,
 } from "./registration-workflow-status.js"
 
 export function isRegistrationDirectorCatalogRefreshError(message: string) {
@@ -158,11 +159,10 @@ function RegistrationTransitionConfirmDialog({
 }
 
 export type RegistrationTrackDirectorSectionHandle = {
-  savePending: () => Promise<boolean>
+  saveApplication: (mode: "phone" | "visit", consultation: OpsRegistrationConsultation | null) => Promise<boolean>
 }
 
 export const RegistrationTrackDirectorSection = forwardRef<RegistrationTrackDirectorSectionHandle, {
-  detail: OpsRegistrationCaseDetail
   track: OpsRegistrationTrackSummary
   permissions: ActionPermissions
   directorOptions: OpsProfileOption[]
@@ -174,9 +174,9 @@ export const RegistrationTrackDirectorSection = forwardRef<RegistrationTrackDire
   onReload: (preferredTrackId?: string) => void | Promise<void>
   onWarning: (message: string) => void
   onDirtyChange?: (dirty: boolean) => void
-  sharedSave: boolean
+  applicationLocked: boolean
+  onReadyChange: (ready: boolean) => void
 }>(function RegistrationTrackDirectorSection({
-  detail,
   track,
   permissions,
   directorOptions,
@@ -188,7 +188,8 @@ export const RegistrationTrackDirectorSection = forwardRef<RegistrationTrackDire
   onReload,
   onWarning,
   onDirtyChange,
-  sharedSave,
+  applicationLocked,
+  onReadyChange,
 }, ref) {
   const activeDirectorProfileIds = useMemo(
     () => new Set(teacherOptions.map((teacher) => teacher.profileId).filter(Boolean)),
@@ -224,54 +225,55 @@ export const RegistrationTrackDirectorSection = forwardRef<RegistrationTrackDire
   const [catalogRefreshing, setCatalogRefreshing] = useState(false)
   const requestKeysRef = useRef(new Map<string, string>())
 
-  const canEdit = permissions.canManage
+  const canEdit = permissions.canManage && !applicationLocked
   const currentOptionMissing = Boolean(
     track.directorProfileId && !availableDirectors.some((profile) => profile.id === track.directorProfileId),
   )
-  const selectedDirectorIsAvailable = !directorProfileId
-    || availableDirectors.some((profile) => profile.id === directorProfileId)
+  const selectedDirectorIsAvailable = Boolean(directorProfileId)
+    && availableDirectors.some((profile) => profile.id === directorProfileId)
   const directorSelectorLocked = refreshPending
+  const ready = canEdit && selectedDirectorIsAvailable && !manualDirectorConflictAttempt && !refreshPending
+  useEffect(() => { onReadyChange(ready) }, [onReadyChange, ready])
   useOwnedDirtyState(
     Boolean(manualDirectorConflictAttempt) || (!directorSelectorLocked && directorProfileId !== serverDirectorProfileId),
     onDirtyChange,
   )
 
-  async function saveManualDirector(): Promise<boolean> {
-    if (directorProfileId === serverDirectorProfileId) return true
-    if (!canEdit || !selectedDirectorIsAvailable || savingManual || refreshPending) return false
-    const logicalKey = `registration-director-manual:${track.id}:${directorProfileId || "unassigned"}:${detail.commonRevision}`
+  async function saveApplication(mode: "phone" | "visit", consultation: OpsRegistrationConsultation | null) {
+    if (!ready || savingManual || (consultation && consultation.trackId !== track.id)) return false
+    const request = {
+      trackId: track.id, mode, directorProfileId,
+      expectedWorkflowRevision: track.workflowRevision,
+      expectedDirectorProfileId: track.directorProfileId,
+      expectedConsultationId: consultation?.id ?? null,
+      expectedConsultationUpdatedAt: consultation?.updatedAt ?? null,
+    }
+    const logicalKey = JSON.stringify(request)
     const attemptedDirector = {
       profileId: directorProfileId,
       label: availableDirectors.find((profile) => profile.id === directorProfileId)?.label || "미지정",
     }
     let requestKey = requestKeysRef.current.get(logicalKey)
     if (!requestKey) {
-      requestKey = createRegistrationMutationRequestKey("registration-director-manual", track.id)
+      requestKey = createRegistrationMutationRequestKey("registration-consultation-application", track.id)
       requestKeysRef.current.set(logicalKey, requestKey)
     }
     setSavingManual(true)
     try {
-      await assignRegistrationTrackDirector({
-        trackId: track.id,
-        directorProfileId: directorProfileId || null,
-        assignmentSource: "manual",
-        ruleKey: null,
-        expectedCommonRevision: detail.commonRevision,
-        requestKey,
-      })
+      await saveRegistrationConsultationApplication({ ...request, requestKey })
       onDirtyChange?.(false)
       requestKeysRef.current.delete(logicalKey)
       setManualDirectorConflictAttempt(null)
     } catch (error) {
-      const message = errorMessage(error, "상담 책임자를 저장하지 못했습니다.")
-      if (message.includes("registration_common_revision_conflict")) {
+      const message = errorMessage(error, "상담 신청을 저장하지 못했습니다.")
+      if (message.includes("registration_common_revision_conflict") || message.includes("refresh_required")) {
         requestKeysRef.current.delete(logicalKey)
         const comparison = beginRegistrationConflictComparison(attemptedDirector)
         setManualDirectorConflictAttempt(comparison)
         try {
-          await onReload(track.id)
+          await onReload()
           setManualDirectorConflictAttempt(settleRegistrationConflictComparison(comparison, { succeeded: true }))
-          onWarning("다른 사용자가 상담 책임자를 변경했습니다. 내 선택과 최신 저장 담당자를 비교하세요.")
+          onWarning("상담 정보가 변경되었습니다. 최신 저장 내용을 확인해 주세요.")
         } catch {
           const refreshMessage = "다른 사용자의 변경을 감지했지만 최신 정보를 다시 불러오지 못했습니다."
           setManualDirectorConflictAttempt(settleRegistrationConflictComparison(comparison, { succeeded: false, error: refreshMessage }))
@@ -291,7 +293,7 @@ export const RegistrationTrackDirectorSection = forwardRef<RegistrationTrackDire
       return false
     }
     try {
-      await onReload(track.id)
+      await onReload()
       setRefreshPending(false)
     } catch {
       setRefreshPending(true)
@@ -302,17 +304,13 @@ export const RegistrationTrackDirectorSection = forwardRef<RegistrationTrackDire
     return true
   }
 
-  const saveManualDirectorRef = useRef(saveManualDirector)
-  saveManualDirectorRef.current = saveManualDirector
-  useImperativeHandle(ref, () => ({
-    savePending: () => saveManualDirectorRef.current(),
-  }), [])
+  useImperativeHandle(ref, () => ({ saveApplication }))
 
   async function retryDirectorRefresh() {
     if (!refreshPending || refreshRetrying) return
     setRefreshRetrying(true)
     try {
-      await onReload(track.id)
+      await onReload()
       setRefreshPending(false)
       setManualDirectorConflictAttempt((current) => current
         ? settleRegistrationConflictComparison(current, { succeeded: true })
@@ -347,7 +345,7 @@ export const RegistrationTrackDirectorSection = forwardRef<RegistrationTrackDire
 
   return (
     <section
-      data-registration-consultation-director-field={sharedSave ? "shared-save" : ""}
+      data-registration-consultation-director-field=""
       className="grid min-w-0 gap-2"
       aria-label={`${track.subject} 상담 책임자`}
     >
@@ -375,10 +373,12 @@ export const RegistrationTrackDirectorSection = forwardRef<RegistrationTrackDire
         </Alert>
       ) : null}
       <Label className="grid min-w-0 gap-1.5">
-        <span>상담 책임자</span>
+        <span>상담 책임자 <span aria-hidden="true">*</span><span className="sr-only">필수 입력</span></span>
         {canEdit ? (
           <RegistrationSelect
             aria-label={`${track.subject} 상담 책임자 선택`}
+            required
+            aria-required="true"
             value={directorProfileId}
             placeholder="미지정"
             options={[
@@ -402,6 +402,11 @@ export const RegistrationTrackDirectorSection = forwardRef<RegistrationTrackDire
           <span className="flex h-9 items-center text-sm font-medium text-foreground">{track.directorName || "담당자 지정 필요"}</span>
         )}
       </Label>
+      {canEdit && !selectedDirectorIsAvailable && !refreshPending ? (
+        <RegistrationRequiredGuide fields={[
+          { label: "상담 책임자", ready: false, selector: 'button[role="combobox"]' },
+        ]} />
+      ) : null}
       {directorCatalogStatus === "loading" ? (
         <span role="status" className="text-xs text-muted-foreground">담당자 정보 확인 중</span>
       ) : null}
@@ -534,7 +539,7 @@ function useSubmissionKeys(): SubmissionKeys {
       const logicalKey = `${kind}:${entityId}`
       const current = keysRef.current.get(logicalKey)
       if (current) return current
-      const next = createRegistrationMutationRequestKey(kind, entityId)
+      const next = createRegistrationMutationRequestKey(kind)
       keysRef.current.set(logicalKey, next)
       return next
     },
@@ -725,15 +730,10 @@ function InquiryStageEditor({
 }
 
 export function RegistrationWaitingDetailsEditor({
-  track,
-  permissions,
-  classOptions,
-  onReload,
-  onWarning,
-  onDirtyChange,
-  onOpenCustomerMessage,
+  track, target, permissions, classOptions, onReload, onWarning, onDirtyChange, onOpenCustomerMessage,
 }: {
-  track: OpsRegistrationTrackSummary
+  track: OpsRegistrationTrackSummary | OpsRegistrationObservationTrackSummary
+  target?: "waiting" | "waiting_current"
   permissions: ActionPermissions
   classOptions: OpsClassOption[]
   onReload: () => void | Promise<void>
@@ -741,77 +741,58 @@ export function RegistrationWaitingDetailsEditor({
   onDirtyChange?: (dirty: boolean) => void
   onOpenCustomerMessage?: (target: RegistrationCustomerMessageTarget) => void
 }) {
-  const savedWaitingDetails = getRegistrationWaitingDetailsDraft(track)
-  const savedWaitingKind = savedWaitingDetails.waitingKind
-  const savedClassId = savedWaitingDetails.classId
-  const savedRetakeDecision = savedWaitingDetails.retakeDecision
-  const savedWaitingPersisted = savedWaitingDetails.persisted
-  const progressWaitingKind: RegistrationWaitingKind = track.workflowStatus === "waiting_current_class" ? "current_class"
-    : track.workflowStatus === "waiting_new_class" ? "current_term_opening"
-    : track.workflowStatus === "waiting_next_opening" ? "next_term_opening" : ""
-  const initialWaitingKind = progressWaitingKind || savedWaitingKind
-  const initialClassId = initialWaitingKind === "current_class" && savedWaitingKind === "current_class" ? savedClassId : ""
-  const [waitingKind, setWaitingKind] = useState<RegistrationWaitingKind>(initialWaitingKind)
-  const [classId, setClassId] = useState(initialClassId)
+  const saved = getRegistrationWaitingDetailsDraft(track)
+  const currentClass = target ? target === "waiting_current" : track.workflowStatus === "waiting_current_class"
+  const waitingKind = currentClass ? "current_class"
+    : track.workflowStatus === "waiting_next_opening" || saved.waitingKind === "next_term_opening"
+      ? "next_term_opening" : "current_term_opening"
+  const label = REGISTRATION_WAITING_LABELS[waitingKind]
+  const matchesSaved = saved.waitingKind === waitingKind
+  const initialClassId = currentClass && matchesSaved ? saved.classId : ""
+  const [draft, setDraft] = useState<{ classId: string; revision: number } | null>(null)
   const [saving, setSaving] = useState(false)
   const [refreshPending, setRefreshPending] = useState(false)
-  const [validationError, setValidationError] = useState("")
-  const sectionRef = useRef<HTMLElement | null>(null)
   const submissionKeys = useSubmissionKeys()
-  const waitingDirty = !refreshPending && (
-    (waitingKind !== initialWaitingKind || classId !== initialClassId)
-    && (waitingKind !== savedWaitingKind || classId !== savedClassId)
-  )
-  const savedWaitingComplete = isRegistrationWaitingMessageSourceComplete(track) && savedWaitingKind === initialWaitingKind
-  const needsValidWaitingDetails = Boolean(progressWaitingKind && !savedWaitingComplete
-    && (progressWaitingKind !== "current_class" || classId))
-  const customerMessageBlocked = waitingDirty || saving || refreshPending || !savedWaitingComplete
+  const classId = draft?.classId ?? initialClassId
+  const waitingDirty = !refreshPending && classId !== initialClassId
+  const staleDraft = waitingDirty && draft?.revision !== track.workflowRevision
+  const savedWaitingComplete = matchesSaved && isRegistrationWaitingMessageSourceComplete(track)
+  const bookingActive = track.observationCurrentStatus === "scheduled"
+    || (track.observationCurrentStatus === "attended_feedback_pending" && track.workflowStatus !== "observation_completed")
+  const allowed = permissions.canManage && !track.migrationReviewRequired && !bookingActive && [
+    "inquiry", "level_test_requested", "level_test_completed", "consultation_requested", "consultation_completed",
+    "waiting_current_class", "waiting_new_class", "waiting_next_opening", "observation_completed",
+  ].includes(track.workflowStatus)
+  const activeClasses = classOptions.filter((item) => item.subject === track.subject && registrationClassStatusLabel(item.status) === "개강")
+  const ready = !currentClass || activeClasses.some((item) => item.id === classId)
   useOwnedDirtyState(waitingDirty, onDirtyChange)
 
-  async function saveWaitingDetails(next = {
-    waitingKind,
-    classId,
-    retakeDecision: savedRetakeDecision,
-  }) {
-    if (saving || refreshPending || !permissions.canManage) return
-    const clearing = !next.waitingKind && !next.classId && !next.retakeDecision
-    if (!clearing && (!next.waitingKind || (next.waitingKind === "current_class" && !next.classId))) {
-      setValidationError("대기 종류와 필요한 수업을 선택하세요.")
-      focusFirstInvalid(sectionRef.current, next.waitingKind ? `[aria-label="${track.subject} 수업 선택"]` : `[aria-label="${track.subject} 대기 종류"]`)
-      return
+  async function saveWaitingDetails(clear = false) {
+    if (saving || refreshPending || staleDraft || !allowed) return
+    if (clear ? !savedWaitingComplete : !ready || (savedWaitingComplete && !waitingDirty)) return
+    const request: Omit<Parameters<typeof saveRegistrationWaitingDetails>[0], "requestKey"> = {
+      trackId: track.id,
+      waitingKind: clear ? "" as const : waitingKind,
+      classId: clear ? "" : classId,
+      retakeDecision: clear ? "" as const : saved.retakeDecision,
+      expectedWorkflowRevision: draft?.revision ?? track.workflowRevision,
     }
     const kind = "registration-waiting-details"
-    const requestKey = submissionKeys.getOrCreate(kind, track.id)
+    const key = JSON.stringify(request)
+    const requestKey = submissionKeys.getOrCreate(kind, key)
     setSaving(true)
     try {
-      await saveRegistrationWaitingDetails({
-        trackId: track.id,
-        waitingKind: next.waitingKind,
-        classId: next.waitingKind === "current_class" ? next.classId : "",
-        retakeDecision: next.retakeDecision,
-        requestKey,
-      })
-      submissionKeys.clear(kind, track.id)
+      await saveRegistrationWaitingDetails({ ...request, requestKey })
+      submissionKeys.clear(kind, key)
+      setDraft(null)
       onDirtyChange?.(false)
       setRefreshPending(true)
-      try {
-        await onReload()
-        setRefreshPending(false)
-      } catch {
-        onWarning(COMMITTED_REFRESH_ERROR)
-      }
+      await retryRefresh()
     } catch (error) {
       onWarning(errorMessage(error, "대기 정보를 저장하지 못했습니다."))
     } finally {
       setSaving(false)
     }
-  }
-
-  async function clearWaitingDetails() {
-    setWaitingKind(progressWaitingKind)
-    setClassId("")
-    setValidationError("")
-    await saveWaitingDetails({ waitingKind: "", classId: "", retakeDecision: "" })
   }
 
   async function retryRefresh() {
@@ -820,78 +801,57 @@ export function RegistrationWaitingDetailsEditor({
       await onReload()
       setRefreshPending(false)
     } catch {
-      onWarning("최신 내용을 불러오지 못했습니다. 잠시 후 다시 시도하세요.")
+      onWarning(COMMITTED_REFRESH_ERROR)
     } finally {
       setSaving(false)
     }
   }
 
   return (
-    <section ref={sectionRef} data-registration-action-owner={`${track.subject}:waiting-close`} className="grid min-w-0 gap-3" aria-label={`${track.subject} 대기 처리`}>
-      <h3 className="text-sm font-semibold">{track.subject} 대기 정보</h3>
+    <section data-registration-action-owner={`${track.subject}:${waitingKind}`} className="grid min-w-0 gap-3" aria-label={`${track.subject} ${label}`}>
       <RegistrationRefreshRecovery pending={refreshPending} retrying={saving} onRetry={() => void retryRefresh()} ownerLabel={track.subject} />
-      {permissions.canManage && !refreshPending ? (
-        <>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {progressWaitingKind ? (
-              <div className="grid gap-1 text-sm">
-                <span className="text-xs text-muted-foreground">대기 구분</span>
-                <span className="font-medium">{REGISTRATION_WAITING_LABELS[progressWaitingKind]}</span>
-                {progressWaitingKind === "current_class" && !classId ? (
-                  <span className="text-xs text-muted-foreground">대기할 현재 수업을 선택해 주세요.</span>
-                ) : null}
-              </div>
-            ) : (
-              <RegistrationSelect
-                aria-label={`${track.subject} 대기 종류`}
-                className="h-9"
-                value={waitingKind}
-                placeholder="대기 종류 선택"
-                options={getRegistrationWaitingKindOptions(waitingKind)}
-                onValueChange={(value) => setWaitingKind(value as RegistrationWaitingKind)}
-                disabled={saving}
-              />
-            )}
-            {waitingKind === "current_class" ? <SubjectClassSelect subject={track.subject} value={classId} onChange={setClassId} classOptions={classOptions} disabled={saving} /> : null}
-          </div>
-          <div className="border-t border-border/60 pt-3">
-          <div className="flex flex-wrap justify-end gap-2">
-            <RegistrationSaveButton
-              type="button"
-              dirty={waitingDirty || needsValidWaitingDetails}
-              saving={saving}
-              blocked={refreshPending}
-              actionLabel="대기 정보 저장"
-              cleanLabel={savedWaitingPersisted ? "저장됨" : "입력 없음"}
-              aria-label={`${track.subject} 대기 정보 저장`}
-              onClick={() => void saveWaitingDetails()}
-            />
-            {savedWaitingPersisted || waitingDirty ? (
-              <Button
-                type="button"
-                variant="outline"
-                disabled={saving || refreshPending}
-                size="form"
-                onClick={() => void clearWaitingDetails()}
-              >
-                입력 지우기
-              </Button>
-            ) : null}
-            <Button
-              type="button"
-              size="form"
-              variant="outline"
-              disabled={customerMessageBlocked}
-              title={customerMessageBlocked ? "대기 정보를 저장한 뒤 알림톡을 보낼 수 있습니다." : undefined}
-              onClick={() => onOpenCustomerMessage?.({ messageKind: "waiting_notice", sourceId: track.id })}
-            >
+      {!refreshPending && currentClass ? (
+        <div className="grid gap-2">
+          <SubjectClassSelect subject={track.subject} value={classId} classOptions={activeClasses}
+            disabled={!allowed || saving || staleDraft}
+            onChange={(value) => setDraft(value === initialClassId ? null : {classId: value, revision: track.workflowRevision})}
+          />
+          {allowed && !staleDraft ? <RegistrationRequiredGuide fields={[
+            {label: "현재수강반", ready, selector: `[aria-label="${track.subject} 수업 선택"]`},
+          ]} /> : null}
+        </div>
+      ) : null}
+      {staleDraft ? (
+        <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          저장된 대기 정보가 변경되었습니다.
+          <Button type="button" size="form" variant="outline" onClick={() => setDraft(null)}>최신 정보 사용</Button>
+        </div>
+      ) : null}
+      {!refreshPending && allowed ? (
+        <div className="flex flex-wrap justify-end gap-2">
+          <RegistrationSaveButton
+            type="button"
+            dirty={waitingDirty || !savedWaitingComplete}
+            saving={saving}
+            blocked={!ready || staleDraft}
+            actionLabel={`${label} 저장`}
+            aria-label={`${track.subject} ${label} 저장`}
+            onClick={() => void saveWaitingDetails()}
+          />
+          {waitingDirty || savedWaitingComplete ? (
+            <Button type="button" size="form" variant="outline" disabled={saving || staleDraft}
+              onClick={() => waitingDirty ? setDraft(null) : void saveWaitingDetails(true)}>
+              {waitingDirty ? "변경 취소" : "대기 취소"}
+            </Button>
+          ) : null}
+          {savedWaitingComplete && onOpenCustomerMessage ? (
+            <Button type="button" size="form" variant="outline" disabled={waitingDirty || saving || refreshPending}
+              onClick={() => onOpenCustomerMessage({ messageKind: "waiting_notice", sourceId: track.id })}>
               대기 안내 알림톡
             </Button>
-          </div>
-          </div>
-        </>
-      ) : !refreshPending ? <p className="text-sm text-muted-foreground">관리 권한이 있는 사용자만 대기 정보를 저장할 수 있습니다.</p> : null}
-      {validationError ? <p role="alert" className="text-xs text-destructive">{validationError}</p> : null}
+          ) : null}
+        </div>
+      ) : !refreshPending ? <p className="text-sm text-muted-foreground">{savedWaitingComplete ? "저장됨" : "현재 대기 신청을 변경할 수 없습니다."}</p> : null}
     </section>
   )
 }
@@ -1110,7 +1070,8 @@ export function RegistrationEnrollmentTrackEditor({
 type ConsultationProgressSection = "waiting" | "observation" | "registration"
 type ConsultationResultSaved = {trackId: string; section: ConsultationProgressSection}
 const PROTECTED_CONSULTATION_WORKFLOW_STAGES = new Set([
-  "observation_feedback_pending", "observation_completed",
+  "waiting_current_class", "waiting_new_class", "waiting_next_opening", "enrollment_requested",
+  "observation_requested", "observation_booking_pending", "observation_feedback_pending", "observation_completed",
   "payment_in_progress", "registered", "not_registered", "inquiry_only",
 ])
 
@@ -1136,11 +1097,7 @@ export function RegistrationConsultationOutcomeEditor({
   onProgressSaved,
 }: RegistrationConsultationOutcomeEditorProps): JSX.Element {
   type Outcome = OpsRegistrationConsultation["outcome"] | ""
-  type Draft = { outcome: Outcome; waitingKind: RegistrationWaitingKind; note: string; outcomeChoiceTouched: boolean; revision: number | null }
-  const savedWaitingKind: RegistrationWaitingKind =
-    track.workflowStatus === "waiting_current_class" ? "current_class"
-    : track.workflowStatus === "waiting_new_class" ? "current_term_opening"
-    : track.workflowStatus === "waiting_next_opening" ? "next_term_opening" : ""
+  type Draft = { outcome: Outcome; note: string; outcomeChoiceTouched: boolean; revision: number | null; updatedAt: string }
   const protectedStage = PROTECTED_CONSULTATION_WORKFLOW_STAGES.has(track.workflowStatus)
   const observationFactHidden = track.observationSummaryVisible === false
   const bookingBlocksOtherOutcomes = Boolean(track.observationCurrentStatus && track.observationCurrentStatus !== "canceled")
@@ -1149,14 +1106,19 @@ export function RegistrationConsultationOutcomeEditor({
       || (outcome === "observation" && (track.observationCurrentStatus === "scheduled" || track.workflowStatus === "observation_requested")))
   }
   const [storedDraft, setDraft] = useState<Draft | null>(null)
+  const [resultError, setResultError] = useState("")
+  const resultErrorRef = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (resultError) resultErrorRef.current?.scrollIntoView({ block: "nearest" })
+  }, [resultError])
   const draft = storedDraft?.revision != null ? storedDraft : {
     outcome: consultation.outcome || "",
-    waitingKind: savedWaitingKind,
     note: storedDraft?.note ?? consultation.note ?? "",
     outcomeChoiceTouched: false,
     revision: null,
+    updatedAt: consultation.updatedAt,
   } satisfies Draft
-  const { outcome, waitingKind, note } = draft
+  const { outcome, note } = draft
   const [saving, setSaving] = useState(false)
   const [refreshPending, setRefreshPending] = useState(false)
   const submissionKeys = useSubmissionKeys()
@@ -1167,17 +1129,16 @@ export function RegistrationConsultationOutcomeEditor({
       savedNote: consultation.note,
       draftNote: candidate.note,
       canEdit: editable,
-      savedWaitingKind,
-      draftWaitingKind: candidate.waitingKind,
       outcomeChoiceTouched: candidate.outcomeChoiceTouched,
       workflowStatus: track.workflowStatus,
       allowProgressSelection: canChooseOutcome(candidate.outcome),
     })
   }
   const saveState = evaluateDraft(draft)
-  const staleDraft = draft.revision !== null && draft.revision !== track.workflowRevision
+  const staleDraft = draft.revision !== null && (draft.revision !== track.workflowRevision || draft.updatedAt !== consultation.updatedAt)
   const blockedOutcome = outcome !== (consultation.outcome || "") && !canChooseOutcome(outcome)
   function updateDraft(patch: Partial<Draft>) {
+    setResultError("")
     const candidate = { ...draft, ...patch }
     const revision = evaluateDraft(candidate).dirty ? draft.revision ?? track.workflowRevision : null
     setDraft({ ...candidate, revision, outcomeChoiceTouched: revision !== null && candidate.outcomeChoiceTouched })
@@ -1189,36 +1150,40 @@ export function RegistrationConsultationOutcomeEditor({
   function finishRefresh() {
     const focus = progressFocusRef.current
     progressFocusRef.current = null
+    setDraft(null)
     if (focus) onProgressSaved?.(focus)
   }
 
   async function submit() {
-    if (!saveState.canSave || staleDraft || blockedOutcome || saving || refreshPending) return
+    if (consultation.trackId !== track.id || !saveState.canSave || staleDraft || blockedOutcome || saving || refreshPending) return
     const expectedWorkflowRevision = draft.revision ?? track.workflowRevision
-    const normalizedDraft = JSON.stringify({ consultationId: consultation.id, outcome, note, waitingKind, applyProgress: saveState.applyProgress, revision: expectedWorkflowRevision, consultationUpdatedAt: consultation.updatedAt })
+    const normalizedDraft = JSON.stringify({ consultationId: consultation.id, outcome, note, applyProgress: saveState.applyProgress, revision: expectedWorkflowRevision, consultationUpdatedAt: consultation.updatedAt })
     const kind = "consultation-progress-v3"
     const requestKey = submissionKeys.getOrCreate(kind, normalizedDraft)
+    setResultError("")
     setSaving(true)
     try {
       const receipt = await saveRegistrationConsultationResult({
         consultationId: consultation.id,
         outcome: outcome || null,
         note,
-        waitingKind,
+        waitingKind: "",
         applyProgress: saveState.applyProgress,
         classId: "",
         expectedWorkflowRevision,
         expectedConsultationUpdatedAt: consultation.updatedAt,
         requestKey,
       })
+      if (receipt.trackId !== track.id || receipt.consultationId !== consultation.id) {
+        throw new Error("상담 저장 결과가 일치하지 않습니다. 최신 내용을 확인해 주세요.")
+      }
       const plan = saveState.plan
-      if (plan?.section && receipt.trackId === track.id && (receipt.workflowStatus === plan.status
-        || (plan.section === "observation" && receipt.workflowStatus === "observation_requested"))) {
+      if (plan?.section && receipt.workflowStatus === plan.status) {
         progressFocusRef.current = {trackId: receipt.trackId, section: plan.section}
       }
     } catch (error) {
       const message = errorMessage(error, "상담 결과를 저장하지 못했습니다.")
-      onWarning(message.includes("registration_access_denied")
+      setResultError(message.includes("registration_access_denied")
         ? "상담 결과를 저장할 권한이 없습니다."
         : message.includes("registration_observation_transition_requires_action")
           ? "청강을 취소 또는 미진행으로 마감한 뒤 상담 결과를 변경해 주세요."
@@ -1262,8 +1227,7 @@ export function RegistrationConsultationOutcomeEditor({
   }
 
   return (
-    <section data-registration-action-owner={`${subject}:consultation-outcome-save`} className="grid gap-4 border-t pt-4" aria-label={subject + " 상담 결과"}>
-      <h4 className="text-sm font-semibold">상담 완료</h4>
+    <section data-registration-action-owner={`${subject}:consultation-outcome-save`} className="grid gap-4" aria-label={subject + " 상담 결과"}>
 
       {refreshPending ? (
         <Alert className="border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
@@ -1275,7 +1239,7 @@ export function RegistrationConsultationOutcomeEditor({
       ) : (
         <>
           <fieldset className="grid gap-1.5">
-            <legend className="mb-1.5 text-xs font-medium text-muted-foreground">상담 결과</legend>
+            <legend className="mb-1.5 text-xs font-medium text-muted-foreground">상담 결과 <span aria-hidden="true">*</span><span className="sr-only">필수 입력</span></legend>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
               {CONSULTATION_OUTCOME_OPTIONS.map((option) => (
                 <Button
@@ -1293,47 +1257,31 @@ export function RegistrationConsultationOutcomeEditor({
               ))}
             </div>
           </fieldset>
-          {outcome === "waiting" && canChooseOutcome("waiting") ? (
-            <fieldset className="grid gap-2">
-              <legend className="mb-1 text-xs font-medium text-muted-foreground">대기 구분</legend>
-              <div className="grid grid-cols-2 gap-2">
-                {getRegistrationWaitingKindOptions(waitingKind).map((option) => (
-                  <Button key={option.value} type="button"
-                    aria-label={`${subject} ${option.label}`} aria-pressed={waitingKind === option.value}
-                    disabled={saving || !saveState.editable}
-                    variant={waitingKind === option.value ? "default" : "outline"}
-                    className={cn("min-h-11", selectionToggleClassName(waitingKind === option.value))}
-                    onClick={() => {
-                      if (waitingKind !== option.value) updateDraft({waitingKind: option.value, outcomeChoiceTouched: true})
-                    }}>
-                    {option.label}
-                  </Button>
-                ))}
-              </div>
-            </fieldset>
-          ) : null}
-          {saveState.needsWaitingKind || saveState.plan || protectedStage || bookingBlocksOtherOutcomes || observationFactHidden ? (
-            <p role="status" className="text-xs leading-relaxed text-muted-foreground">
-              {protectedStage || observationFactHidden
-                ? "이미 다음 단계가 시작되어 상담 내용만 수정할 수 있어요."
-                : saveState.needsWaitingKind
-                  ? "현재반 대기 또는 개강반 대기를 선택해 주세요."
-                  : saveState.plan
-                    ? `저장하면 진행상태가 ‘${REGISTRATION_WORKFLOW_STATUS_LABELS[saveState.plan.status]}’로 바뀝니다.${saveState.plan.section === "observation" ? " 청강 예약은 다음 화면에서 저장해 주세요." : saveState.plan.section === "registration" ? " 다음 화면에서 등록 정보를 입력해 주세요. 등록이 확정되는 것은 아니에요." : ""}`
-                    : "진행 중인 청강이 있어요. 다른 상담 결과를 선택하려면 청강부터 마감해 주세요."}
+          {protectedStage || bookingBlocksOtherOutcomes || observationFactHidden ? (
+            <p role="status" className="text-xs leading-relaxed text-muted-foreground">이미 다음 단계가 시작되어 상담 내용만 수정할 수 있어요.</p>
+          ) : saveState.plan?.section ? (
+            <p role="status" className="text-xs text-muted-foreground">
+              상담 완료 후 {saveState.plan.section === "observation" ? "청강 수업과 회차를" : saveState.plan.section === "registration" ? "등록 수업과 시작 일정을" : "대기 정보를"} 따로 저장해 주세요.
             </p>
+          ) : saveState.plan?.status === "not_registered" ? (
+            <p role="status" className="text-xs text-muted-foreground">저장하면 이 과목은 미등록으로 종료됩니다.</p>
           ) : null}
           <div className="grid gap-1.5">
-            <Label htmlFor={`${subject}-consultation-note`}>상담 내용</Label>
+            <Label htmlFor={`${subject}-consultation-note`}>상담 내용 <span aria-hidden="true">*</span><span className="sr-only">필수 입력</span></Label>
             <Textarea
               id={`${subject}-consultation-note`}
               value={note}
               onChange={(event) => updateDraft({note: event.target.value})}
+              required
               placeholder="상담 내용"
               rows={6}
               disabled={saving || !saveState.editable}
             />
           </div>
+          {saveState.editable ? <RegistrationRequiredGuide fields={[
+            { label: "상담 결과", ready: Boolean(outcome) || !canChooseOutcome(""), selector: 'fieldset button[aria-pressed]:not(:disabled)' },
+            { label: "상담 내용", ready: !saveState.needsNote, selector: "textarea" },
+          ]} /> : null}
           {!saveState.editable && consultation.status !== "completed" ? (
             <p className="text-xs text-muted-foreground">상담 책임자만 결과와 내용을 수정할 수 있습니다.</p>
           ) : null}
@@ -1343,7 +1291,12 @@ export function RegistrationConsultationOutcomeEditor({
               <Button type="button" size="sm" variant="outline" onClick={() => setDraft(null)}>새 상태로 다시 입력</Button>
             </div>
           ) : null}
-          <div className="flex justify-end">
+          {resultError ? <p ref={resultErrorRef} role="alert" className="break-words text-sm text-destructive">{resultError}</p> : null}
+          <div className="flex justify-end gap-2">
+            {saveState.dirty && !staleDraft && !blockedOutcome ? (
+              <Button type="button" size="form" variant="outline" disabled={saving}
+                onClick={() => { setDraft(null); setResultError("") }}>결과 입력 취소</Button>
+            ) : null}
             <RegistrationSaveButton
               type="button"
               data-registration-primary-action={`${subject}:consultation-outcome-save`}
@@ -1647,7 +1600,7 @@ export function RegistrationMigrationReviewEditor({
             ...nextConflict,
             comparison: settleRegistrationConflictComparison(nextConflict.comparison, { succeeded: true }),
           })
-          onWarning("다른 사용자가 상담 책임자를 변경했습니다. 내 선택과 최신 저장 담당자를 비교하세요.")
+          onWarning("상담 정보가 변경되었습니다. 최신 저장 내용을 확인해 주세요.")
         } catch {
           const refreshMessage = "다른 사용자의 변경을 감지했지만 최신 정보를 다시 불러오지 못했습니다."
           onConflictStateChange({

@@ -32,7 +32,7 @@ export function RegistrationListToolbar({ search, actions, feedback, consultatio
   feedback?: ReactNode
   consultationScope?: {
     value: "mine" | "all"
-    counts: { mine: number; all: number }
+    counts: { mine: number; all: number } | null
     onChange: (scope: "mine" | "all") => void
   }
 }) {
@@ -48,11 +48,11 @@ export function RegistrationListToolbar({ search, actions, feedback, consultatio
               variant={consultationScope.value === scope ? "secondary" : "ghost"}
               size="sm"
               aria-pressed={consultationScope.value === scope}
-              aria-label={`${scope === "mine" ? "내 담당" : "전체 담당"} ${consultationScope.counts[scope]}건`}
+              aria-label={`${scope === "mine" ? "내 담당" : "전체 담당"}${consultationScope.counts ? ` ${consultationScope.counts[scope]}건` : ""}`}
               onClick={() => consultationScope.onChange(scope)}
             >
               {scope === "mine" ? "내 담당" : "전체 담당"}
-              <span aria-hidden="true" className="text-xs tabular-nums text-muted-foreground">{consultationScope.counts[scope]}</span>
+              {consultationScope.counts ? <span aria-hidden="true" className="text-xs tabular-nums text-muted-foreground">{consultationScope.counts[scope]}</span> : null}
             </Button>
           ))}
         </div>

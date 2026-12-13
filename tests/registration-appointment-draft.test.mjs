@@ -155,3 +155,20 @@ test("처리 상태 안전 게이트는 두 runtime marker와 최근 성공 work
     watchdogHeartbeat: { kind: "watchdog", phase: "failed", createdAt: "2026-07-17T02:59:30.000Z" },
   }, now), false)
 })
+
+test("level-result draft keeps its original attempt version across passive refresh", () => {
+  const original = "0"
+  const refreshed = "9007199254740993"
+  const capture = registrationAppointmentDraft.captureRegistrationLevelResultDraft
+  const typed = capture(undefined, "https://example.invalid/a b", original)
+  const retyped = capture(typed, "https://example.invalid/copy paste", refreshed)
+  assert.deepEqual(retyped, { materialLink: "https://example.invalid/copy paste", expectedResultWriteRevision: original })
+  assert.equal(registrationAppointmentDraft.getRegistrationResultLinkHref(retyped.materialLink), "https://example.invalid/copy%20paste")
+  assert.equal(capture(capture(undefined, "draft", null), "retained draft", refreshed).expectedResultWriteRevision, null)
+  assert.equal(capture(undefined, "fresh edit", refreshed).expectedResultWriteRevision, refreshed)
+  const version = registrationAppointmentDraft.getRegistrationLevelResultWriteRevision
+  assert.equal(version("9223372036854775807"), "9223372036854775807")
+  assert.equal(version("9223372036854775808"), null)
+  assert.equal(version(9007199254740993), null)
+  assert.equal(version("00"), null)
+})

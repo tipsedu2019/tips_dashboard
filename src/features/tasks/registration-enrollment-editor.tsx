@@ -16,8 +16,10 @@ import { Label } from "@/components/ui/label"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Textarea } from "@/components/ui/textarea"
 
+import { dispatchRegistrationSubjectNotificationSources } from "./registration-consultation-notification.js"
 import { RegistrationAdmissionChecklist } from "./registration-admission-progress"
 import { RegistrationSelect } from "./registration-select"
+import { RegistrationRequiredGuide } from "./registration-required-guide"
 import { RegistrationClassSelect } from "./registration-class-select"
 import { registrationDefaultTextbookIds } from "./registration-class-options"
 import { RegistrationTextbookSelect } from "./registration-textbook-select"
@@ -57,6 +59,7 @@ import {
   loadRegistrationEnrollmentStartObservation,
   saveRegistrationEnrollmentDetails,
   setRegistrationAdmissionChecklistItem,
+  setRegistrationWorkflowStatus,
   type OpsRegistrationAdmissionBatch,
   type OpsRegistrationEnrollment,
   type OpsRegistrationTrackSummary,
@@ -675,6 +678,7 @@ export function RegistrationEnrollmentEditor({
   }
 
   function selectStartSession(clientKey: string, option: RegistrationEnrollmentStartOption) {
+    setRowsValidationError("")
     observationDefaultEligibleClientKeysRef.current.delete(clientKey)
     setDraftRows((current) => current.map((row) => (
       row.clientKey === clientKey
@@ -777,6 +781,7 @@ export function RegistrationEnrollmentEditor({
     const payloadFingerprint = JSON.stringify({ rows, snapshot })
     const logicalId = `${track.id}:${payloadFingerprint}`
     const requestKey = submissionKeys.getOrCreate("enrollment-rows", logicalId)
+    setRowsValidationError("")
     mutationInFlightRef.current = true
     setSaving(true)
     onWarning("")
@@ -800,10 +805,9 @@ export function RegistrationEnrollmentEditor({
       await reloadCommitted({ kind: "rows" })
     } catch (error) {
       if (!isCurrentEditableScope()) return
-      onWarning(getRegistrationEnrollmentStartSaveErrorMessage(
-        error,
-        "수업 정보를 저장하지 못했습니다.",
-      ))
+      const message = getRegistrationEnrollmentStartSaveErrorMessage(error, "수업 정보를 저장하지 못했습니다.")
+      setRowsValidationError(message)
+      onWarning(message)
     } finally {
       mutationInFlightRef.current = false
       setSaving(false)
@@ -896,6 +900,12 @@ export function RegistrationEnrollmentEditor({
           observationOption
           && row.classStartSourceObservationId === observationOption.sourceObservationId,
         )
+        const awaitingTextbookDefaults = Boolean(
+          row.classId && textbookDefaultOwnersRef.current.get(row.clientKey) === row.classId && !detail,
+        )
+        const textbookDefaultsUnavailable = awaitingTextbookDefaults
+          && classDetailById[row.classId] === null
+          && !loadingClassIds.has(row.classId)
         const linkedTextbookIds = detail?.textbookIds
           || subjectClasses.find((classItem) => classItem.id === row.classId)?.textbookIds
           || []
@@ -919,7 +929,11 @@ export function RegistrationEnrollmentEditor({
                 label={`${track.subject} 수업 ${index + 1} 교재 선택`}
                 values={row.textbookIds}
                 options={linkedTextbooks}
+                emptyLabel={awaitingTextbookDefaults
+                  ? textbookDefaultsUnavailable ? "현재 사용 교재 확인 실패" : "현재 사용 교재 확인 중"
+                  : undefined}
                 onValuesChange={(values) => {
+                  if (awaitingTextbookDefaults) return
                   textbookDefaultOwnersRef.current.delete(row.clientKey)
                   setRowsValidationError("")
                   updateRow(row.clientKey, {
@@ -928,7 +942,7 @@ export function RegistrationEnrollmentEditor({
                     textbookExplicitlyCleared: values.length === 0,
                   })
                 }}
-                disabled={!canEditRows || saving || !row.classId}
+                disabled={!canEditRows || saving || !row.classId || awaitingTextbookDefaults}
               />
             </div>
             <Label className="grid gap-1.5">
@@ -988,6 +1002,15 @@ export function RegistrationEnrollmentEditor({
         )
       })}
 
+      {canEditRows && !saving ? <RegistrationRequiredGuide fields={draftRows.length === 0
+        ? [{label: "수업 추가", ready: false, selector: `[aria-label="${track.subject} 수업 추가"]`}]
+        : draftRows.flatMap((row, index) => [
+          {label: `수업 ${index + 1}`, ready: Boolean(row.classId), selector: `[aria-label="${track.subject} 수업 ${index + 1} 선택"]`},
+          ...(row.classId && classDetailById[row.classId] ? [{
+            label: `수업 ${index + 1} 시작 일정`, ready: Boolean(row.classStartSessionKey && row.classStartDate),
+            selector: `[aria-label="${track.subject} 수업 ${index + 1} 시작 일정 선택"]`,
+          }] : []),
+        ])} /> : null}
       {canEditRows ? (
         <div className="flex flex-col gap-2 sm:flex-row sm:justify-between">
           <Button type="button" size="form" data-registration-primary-action={`${track.subject}:enrollment-row-add`} aria-label={`${track.subject} 수업 추가`} variant="outline" onClick={addRow} disabled={saving}>
@@ -1111,6 +1134,13 @@ export function RegistrationEnrollmentEditor({
 }
 
 export type RegistrationAdmissionPanelProps = {
+  completion?: {
+    track: OpsRegistrationTrackSummary
+    hasEnrollment: boolean
+    hasUnsavedChanges: () => boolean
+    notificationToken: string
+    reload: (preferredTrackId?: string) => void | Promise<void>
+  }
   taskId: string
   checklist: RegistrationAdmissionChecklistState
   permissions: RegistrationManagementPermissions
@@ -1119,6 +1149,7 @@ export type RegistrationAdmissionPanelProps = {
 }
 
 export function RegistrationAdmissionPanel({
+  completion,
   taskId,
   checklist,
   permissions,
@@ -1126,6 +1157,8 @@ export function RegistrationAdmissionPanel({
   onWarning,
 }: RegistrationAdmissionPanelProps) {
   const submissionKeys = useSubmissionKeys()
+  const [confirming, setConfirming] = useState(false)
+  const confirmationLock = useRef(false)
   const [currentChecklist, setCurrentChecklist] = useState(checklist)
   const [savingItems, setSavingItems] = useState<Set<RegistrationAdmissionChecklistItem>>(
     () => new Set(),
@@ -1135,11 +1168,51 @@ export function RegistrationAdmissionPanel({
     setCurrentChecklist(checklist)
   }, [checklist])
 
+  // The checklist belongs to the whole case. Only an explicit subject
+  // confirmation may create a completion receipt for the selected track.
+  async function confirmSubjectAdmission() {
+    if (!completion || !permissions.canManage || permissions.readOnly || confirmationLock.current
+      || savingItems.size || !currentChecklist.registrationCompleted || !completion.hasEnrollment) return
+    const { track, notificationToken, reload } = completion
+    if (track.taskId !== taskId || track.migrationReviewRequired
+      || !["enrollment_requested", "payment_in_progress"].includes(track.workflowStatus)) return
+    if (completion.hasUnsavedChanges()) {
+      onWarning("작성 중인 내용을 저장하거나 취소한 뒤 진행해 주세요.")
+      return
+    }
+    confirmationLock.current = true
+    setConfirming(true)
+    const entity = track.id + ":" + track.workflowRevision
+    const key = submissionKeys.getOrCreate("subject-admission", entity)
+    let saved = false
+    try {
+      const receipt = await setRegistrationWorkflowStatus({
+        trackId: track.id, workflowStatus: "registered",
+        expectedWorkflowRevision: track.workflowRevision, requestKey: key,
+      })
+      if (receipt.trackId !== track.id || receipt.workflowStatus !== "registered"
+        || receipt.workflowRevision !== track.workflowRevision + 1) throw new Error("registration_completion_receipt_invalid")
+      saved = true
+      submissionKeys.clear("subject-admission", entity)
+      if (receipt.sourceEventIds.length > 0) {
+        const delivery = await dispatchRegistrationSubjectNotificationSources(receipt.sourceEventIds, notificationToken)
+        if (delivery.failedSourceEventIds.length) onWarning("등록 상태를 저장했습니다. 과목팀 알림 전달 결과를 확인해 주세요.")
+      }
+    } catch {
+      onWarning(saved ? "등록 상태를 저장했습니다. 과목팀 알림 전달 결과를 확인해 주세요."
+        : "등록 처리를 확인하지 못했습니다. 최신 내용을 확인해 주세요.")
+    } finally {
+      try { await reload() } catch { onWarning("최신 내용을 다시 불러와 주세요.") }
+      confirmationLock.current = false
+      setConfirming(false)
+    }
+  }
+
   async function setChecklistItem(
     item: RegistrationAdmissionChecklistItem,
     checked: boolean,
   ) {
-    if (!permissions.canManage || savingItems.has(item)) return
+    if (!permissions.canManage || permissions.readOnly || confirming || savingItems.has(item)) return
 
     const previousChecked = currentChecklist[item]
     const entityId = `${taskId}:${item}:${checked}`
@@ -1188,10 +1261,18 @@ export function RegistrationAdmissionPanel({
       </div>
       <RegistrationAdmissionChecklist
         checklist={currentChecklist}
-        editable={permissions.canManage}
+        editable={permissions.canManage && !permissions.readOnly && !confirming}
         savingItems={savingItems}
         onCheckedChange={(item, checked) => void setChecklistItem(item, checked)}
       />
+      {completion?.hasEnrollment && permissions.canManage && !permissions.readOnly && currentChecklist.registrationCompleted
+        && !completion.track.migrationReviewRequired
+        && ["enrollment_requested", "payment_in_progress"].includes(completion.track.workflowStatus) ? (
+        <div className="flex justify-end">
+          <Button type="button" size="form" disabled={confirming || savingItems.size > 0}
+            onClick={() => void confirmSubjectAdmission()}>{completion.track.subject} 입학 처리 확정</Button>
+        </div>
+      ) : null}
     </section>
   )
 }

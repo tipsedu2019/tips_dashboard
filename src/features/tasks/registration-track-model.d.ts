@@ -536,13 +536,11 @@ export function getRegistrationEnrollmentTextbookIds(row?: { textbookId?: string
 
 
 export function getRegistrationConsultationProgressSaveState(input?: Parameters<typeof getRegistrationConsultationOutcomeSaveState>[0] & {
-  draftWaitingKind?: string
-  savedWaitingKind?: string
   outcomeChoiceTouched?: boolean
   workflowStatus?: string
   allowProgressSelection?: boolean
 }): ReturnType<typeof getRegistrationConsultationOutcomeSaveState> & {
   applyProgress: boolean
-  needsWaitingKind: boolean
+  needsNote: boolean
   plan: ReturnType<typeof import("./registration-workflow-status.js").getRegistrationConsultationProgressPlan>
 }

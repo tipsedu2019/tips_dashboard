@@ -139,12 +139,15 @@ export function canCancelRegistrationSharedAppointment(
   const requiredTrackStatus = kind === "level_test"
     ? "level_test_scheduled"
     : "visit_consultation_scheduled"
-  const trackStatusById = new Map(tracks.map((track) => [String(track?.id || ""), track?.status]))
+  const requiredWorkflowStatus = kind === "level_test" ? "level_test_requested" : "consultation_requested"
+  const eligible = new Set(tracks.filter((track) => track?.id && (
+    track.status === requiredTrackStatus || track.workflowStatus === requiredWorkflowStatus
+  )).map((track) => track.id))
 
   return activities.some((activity) => (
     activity?.appointmentId === appointmentId
-    && activity?.status === "scheduled"
-    && trackStatusById.get(String(activity?.trackId || "")) === requiredTrackStatus
+    && (activity.status === "scheduled" || (kind === "level_test" && activity.status === "in_progress"))
+    && eligible.has(activity.trackId)
   ))
 }
 
@@ -815,8 +818,8 @@ export function getRegistrationActiveConsultation(input = {}) {
   return (Array.isArray(input.consultations) ? input.consultations : [])
     .filter((consultation) => (
       enrollmentText(consultation?.trackId) === trackId
-      && ((consultation?.mode === "phone" && consultation?.status === "waiting")
-        || (consultation?.mode === "visit" && consultation?.status === "scheduled"))
+      && ["phone", "visit"].includes(consultation?.mode)
+      && ["waiting", "scheduled"].includes(consultation?.status)
     ))
     .sort((left, right) => (
       enrollmentText(right?.updatedAt || right?.createdAt)
@@ -843,21 +846,30 @@ export function getRegistrationConsultationOutcomeSaveState(input = {}) {
   }
 }
 
-// Fact-only note edits must not change a newer independent workflow stage.
+// Outcome selection can finish consultation, but cannot replace a later fact.
+// Legacy note corrections preserve the original outcome, including null.
+const CONSULTATION_PROGRESS_STAGES = new Set([
+  "inquiry", "level_test_requested", "level_test_completed",
+  "consultation_requested", "consultation_completed",
+])
+
 export function getRegistrationConsultationProgressSaveState(input = {}) {
   const base = getRegistrationConsultationOutcomeSaveState(input)
   const changedOutcome = (input.savedOutcome || "") !== (input.draftOutcome || "")
-  const plan = getRegistrationConsultationProgressPlan({outcome: input.draftOutcome, waitingKind: input.draftWaitingKind})
-  const waitingChanged = input.outcomeChoiceTouched && input.draftOutcome === "waiting" && Boolean(input.draftWaitingKind)
-    && input.draftWaitingKind !== input.savedWaitingKind
-  const selectedDifferentStage = input.outcomeChoiceTouched && plan && plan.status !== input.workflowStatus
-  const applyProgress = input.allowProgressSelection !== false
-    && Boolean(changedOutcome || waitingChanged || selectedDifferentStage)
-  const needsWaitingKind = applyProgress && input.draftOutcome === "waiting" && !plan
+  const allowsOutcome = input.allowProgressSelection !== false
+    && (!input.workflowStatus || CONSULTATION_PROGRESS_STAGES.has(input.workflowStatus))
+  const plan = getRegistrationConsultationProgressPlan({ outcome: input.draftOutcome })
+  const applyProgress = Boolean(allowsOutcome && plan && (changedOutcome
+    || (input.outcomeChoiceTouched && plan.status !== input.workflowStatus)))
   const dirty = base.dirty || applyProgress
-  return {...base, dirty, canSave:base.editable && dirty && !needsWaitingKind && (Boolean(input.draftOutcome) || (!input.savedOutcome && !applyProgress)),
-    label:dirty ? "상담 결과 저장" : base.label,
-    applyProgress, needsWaitingKind, plan:applyProgress ? plan : null}
+  const needsNote = !enrollmentText(input.draftNote)
+  const validResult = allowsOutcome ? Boolean(plan) : !changedOutcome
+  return {
+    ...base, dirty,
+    canSave: base.editable && dirty && validResult && !needsNote,
+    label: dirty ? "상담 결과 저장" : base.label,
+    applyProgress, needsNote, plan: applyProgress ? plan : null,
+  }
 }
 
 export function shouldRenderRegistrationConsultationOutcome(input = {}) {
@@ -883,7 +895,7 @@ export function getRegistrationActionPermissions(input = {}) {
   const canCompleteOwnConsultation = Boolean(
     ownsConsultation
     && ((consultation?.mode === "phone" && consultation?.status === "waiting")
-      || (consultation?.mode === "visit" && consultation?.status === "scheduled")),
+      || (consultation?.mode === "visit" && ["waiting", "scheduled"].includes(consultation?.status))),
   )
   return {
     canManage,

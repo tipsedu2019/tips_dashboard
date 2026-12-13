@@ -8,6 +8,7 @@ import ts from "typescript";
 import { getRegistrationWorkflowStatusFromLegacyTrack } from "../src/features/tasks/registration-workflow-status.js";
 import { createOpsTaskPageStatsCache, getOpsTaskPageStatsScope } from "../src/features/tasks/ops-task-page-stats-cache.ts";
 import { startOpsTaskPageSupplementLoad } from "../src/features/tasks/ops-task-page-supplement.ts";
+import { isTerminalOpsTaskPage, usesOpsTaskNoTerminalCounts } from "../src/features/tasks/ops-terminal-views.ts";
 
 const serviceSource = await readFile(
   new URL("../src/features/tasks/ops-task-service.ts", import.meta.url),
@@ -173,6 +174,8 @@ function loadOpsTaskPageStatsSupplementWithMocks(mocks, registration = false) {
     [exportName],
     {
       opsTaskPageStatsCache: { load: (_key, loader) => loader() },
+      isTerminalOpsTaskPage,
+      usesOpsTaskNoTerminalCounts,
       startOpsTaskPageSupplementLoad,
       probeRegistrationSubjectTrackRuntime: async () => ({ enabled: true }),
       text: (value) => String(value || "").trim(),
@@ -405,6 +408,14 @@ test("task stats supplement combines caller cancellation with the exact bounded 
   });
 });
 
+const expectedStatsRpc = {
+  general: "get_ops_task_list_stats_v1",
+  word_retest: "get_ops_task_list_stats_v1",
+  registration: "get_ops_task_list_stats_v2",
+  transfer: "get_ops_task_list_stats_v2",
+  withdrawal: "get_ops_task_list_stats_v2",
+};
+
 function controlledStatsSupplement(registration = false, { abortSignal = AbortSignal } = {}) {
   const requests = [];
   const start = loadOpsTaskPageStatsSupplementWithMocks({
@@ -412,12 +423,16 @@ function controlledStatsSupplement(registration = false, { abortSignal = AbortSi
     AbortSignal: abortSignal,
     supabase: {
       rpc(name, args) {
-        assert.equal(name, "get_ops_task_list_stats_v1");
+        assert.ok(Object.hasOwn(expectedStatsRpc, args.p_type), `unreviewed stats route: ${args.p_type}`);
+        assert.equal(name, expectedStatsRpc[args.p_type], args.p_type);
         const response = Promise.withResolvers();
         const request = {
           ...response,
           name,
           args,
+          succeed(data) {
+            response.resolve({ data: name === "get_ops_task_list_stats_v2" ? data : [data], error: null });
+          },
           signal: null,
           abortSignal(signal) { request.signal = signal; return request; },
           retry(enabled) { assert.equal(enabled, false); return request; },
@@ -452,7 +467,7 @@ test(`${registration ? "registration" : "general"} stats supplement replacement 
   assert.equal(requests[1].signal.aborted, false);
   requests[0].resolve({ data: null, error: new Error("canceled") });
   assert.equal(await first, undefined);
-  requests[1].resolve({ data: [{ total: 2 }], error: null });
+  requests[1].succeed({ total: 2 });
   assert.equal((await second).total, 2);
   assert.equal((await start(new AbortController().signal)).total, 2);
   assert.equal(requests.length, 2, "completed results remain shared across owners");
@@ -465,12 +480,12 @@ test("stats supplement does not reuse a canceled owner's late successful result"
   const first = start(owner.signal);
   await Promise.resolve();
   owner.abort();
-  requests[0].resolve({ data: [{ total: 900 }], error: null });
+  requests[0].succeed({ total: 900 });
   await first;
   const second = start(new AbortController().signal);
   await Promise.resolve();
   assert.equal(requests.length, 2);
-  requests[1].resolve({ data: [{ total: 2 }], error: null });
+  requests[1].succeed({ total: 2 });
   assert.equal((await second).total, 2);
 });
 
@@ -486,9 +501,9 @@ test("stats supplement preserves same-owner deduplication and separates live own
   const sharedSecond = start(ownerB.signal);
   await Promise.resolve();
   assert.equal(requests.length, 2);
-  requests[1].resolve({ data: [{ total: 2 }], error: null });
+  requests[1].succeed({ total: 2 });
   assert.deepEqual((await Promise.all([second, sharedSecond])).map((stats) => stats.total), [2, 2]);
-  requests[0].resolve({ data: [{ total: 900 }], error: null });
+  requests[0].succeed({ total: 900 });
   assert.deepEqual((await Promise.all([first, shared])).map((stats) => stats.total), [900, 900]);
   assert.equal((await start(new AbortController().signal)).total, 2);
   assert.equal(requests.length, 2);
@@ -520,12 +535,12 @@ for (const taskType of ["transfer", "withdrawal"]) {
       await Promise.resolve();
       assert.equal(requests.length, 2, "failed aggregate reads must not satisfy the stats cache");
       assert.deepEqual(requests[1].args, requests[0].args);
-      requests[1].resolve({ data: [recoveredStats(5)], error: null });
+      requests[1].succeed(recoveredStats(5));
       assert.equal((await retry).total, 5);
       assert.equal((await start(new AbortController().signal, options)).total, 5);
       assert.equal(requests.length, 2, "only the successful recovery is cached");
       assert.deepEqual(notices, [[]], "recovery and cache hits do not repeat the failed-read notice");
-      assert.ok(requests.every((request) => request.name === "get_ops_task_list_stats_v1"), "stats recovery never requests a primary page or a write");
+      assert.ok(requests.every((request) => request.name === "get_ops_task_list_stats_v2"), "stats recovery never requests a primary page or a write");
     });
   }
 
@@ -541,7 +556,7 @@ for (const taskType of ["transfer", "withdrawal"]) {
       onError: (...args) => notices.push(args),
     }), undefined);
     assert.deepEqual(notices, [[]]);
-    assert.deepEqual(calls, ["get_ops_task_list_stats_v1"]);
+    assert.deepEqual(calls, ["get_ops_task_list_stats_v2"]);
     assert.equal(await start({ filters: { taskType }, viewerId: "viewer-a" }), undefined,
       "omitting the optional callback preserves the existing fulfilled undefined contract");
   });
@@ -552,7 +567,7 @@ for (const taskType of ["transfer", "withdrawal"]) {
     const options = { filters: { taskType }, onError: (...args) => notices.push(args) };
     const pending = start(new AbortController().signal, options);
     await Promise.resolve();
-    requests[0].resolve({ data: [recoveredStats(0)], error: null });
+    requests[0].succeed(recoveredStats(0));
     const stats = await pending;
     assert.deepEqual(JSON.parse(JSON.stringify(stats)), recoveredStats(0));
     assert.equal((await start(new AbortController().signal, options)).total, 0);
@@ -571,9 +586,8 @@ for (const taskType of ["transfer", "withdrawal"]) {
       owner.abort();
       assert.equal(requests[0].signal.aborted, true);
       if (outcome === "rejection") requests[0].reject(new Error("synthetic canceled stats read"));
-      else requests[0].resolve(outcome === "rpc-error"
-        ? { data: null, error: { code: "57014", message: "synthetic canceled stats read" } }
-        : { data: [recoveredStats(900)], error: null });
+      else if (outcome === "rpc-error") requests[0].resolve({ data: null, error: { code: "57014", message: "synthetic canceled stats read" } });
+      else requests[0].succeed(recoveredStats(900));
       const result = await pending;
       if (outcome !== "success") assert.equal(result, undefined);
       assert.deepEqual(notices, []);
@@ -581,7 +595,7 @@ for (const taskType of ["transfer", "withdrawal"]) {
       const replacement = start(new AbortController().signal, options);
       await Promise.resolve();
       assert.equal(requests.length, 2, "a canceled owner's response cannot populate the cache");
-      requests[1].resolve({ data: [recoveredStats(2)], error: null });
+      requests[1].succeed(recoveredStats(2));
       assert.equal((await replacement).total, 2);
       assert.deepEqual(notices, []);
     });
@@ -616,6 +630,90 @@ for (const taskType of ["transfer", "withdrawal"]) {
     assert.equal(requests.length, 1);
   });
 }
+
+test("word retest keeps its V1 counted aggregate and exact cancellation controls", async () => {
+  const { start, requests } = controlledStatsSupplement();
+  const signal = new AbortController().signal;
+  const filters = { taskType: "word_retest", queue: "assistant", search: "", statuses: [] };
+  const pending = start(signal, { filters });
+  await Promise.resolve();
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].name, "get_ops_task_list_stats_v1");
+  assert.deepEqual(JSON.parse(JSON.stringify(requests[0].args)), { p_type: "word_retest", p_filters: filters });
+  requests[0].succeed(recoveredStats(6));
+  assert.equal((await pending).total, 6);
+});
+
+for (const [taskType, view] of [
+  ["registration", "registered"], ["registration", "not_registered"],
+  ["registration", "inquiry_only"], ["registration", "completed"],
+  ["transfer", "closed"], ["withdrawal", "closed"],
+]) {
+  test(`${taskType}/${view} stats reject counted or unavailable data and preserve authoritative V2 null totals`, async () => {
+    const { start, requests } = controlledStatsSupplement();
+    const owner = new AbortController();
+    const notices = [];
+    const filters = { taskType, view, search: "", statuses: [] };
+    const options = { filters, onError: (...args) => notices.push(args) };
+
+    const missing = start(owner.signal, options);
+    await Promise.resolve();
+    requests[0].resolve({ data: null, error: { code: "PGRST202", message: "synthetic missing V2" } });
+    assert.equal(await missing, undefined);
+    assert.equal(requests.length, 1, "never fall back to a whole-history V1 count");
+
+    const stale = start(owner.signal, options);
+    await Promise.resolve();
+    requests[1].succeed(recoveredStats(44));
+    assert.equal(await stale, undefined, "a counted reply cannot be treated as authoritative terminal data");
+
+    const retry = start(owner.signal, options);
+    await Promise.resolve();
+    const liveCounts = taskType === "registration" ? { inquiry: 0, consultation_requested: 3 } : { applicant: 3, operations: 0 };
+    const payload = {
+      ...recoveredStats(null),
+      byView: liveCounts,
+      facets: { teacher: [{ value: "fixture-teacher", label: "Synthetic teacher", count: null }] },
+    };
+    requests[2].succeed(payload);
+    assert.deepEqual(JSON.parse(JSON.stringify(await retry)), payload);
+    assert.deepEqual(JSON.parse(JSON.stringify(await start(new AbortController().signal, options))), payload);
+    assert.deepEqual(notices, [[], []]);
+    assert.deepEqual(requests.map(({ name }) => name), Array(3).fill("get_ops_task_list_stats_v2"));
+    for (const request of requests) {
+      assert.deepEqual(JSON.parse(JSON.stringify(request.args)), { p_type: taskType, p_filters: filters });
+    }
+  });
+}
+
+test("fresh registration consultation pairs validate actual V2 counters rather than coerce null or reuse cached values", async () => {
+  const { start, requests } = controlledStatsSupplement(true);
+  const owner = new AbortController();
+  const filters = { taskType: "registration", view: "consultation_requested", consultationOwnerId: null };
+  const load = (freshRegistrationPage) => start(owner.signal, { filters, freshRegistrationPage });
+  const counted = (total, consultationMine, consultationAll) => ({
+    ...recoveredStats(total), byView: { consultation_requested: consultationAll },
+    metrics: { consultationMine, consultationAll },
+  });
+
+  const stale = load(false);
+  await Promise.resolve();
+  requests[0].succeed(counted(44, 3, 4));
+  assert.equal((await stale).total, 44);
+  for (const [index, payload] of [counted(null, 0, 2), counted(2, null, 2), counted(2, 3, 2)].entries()) {
+    const invalid = load(true);
+    await Promise.resolve();
+    assert.equal(requests.length, index + 2, "fresh page must not use the settled aggregate");
+    requests[index + 1].succeed(payload);
+    assert.equal(await invalid, undefined, "unproven counts cannot become a zero badge");
+  }
+  const fresh = load(true);
+  await Promise.resolve();
+  assert.equal(requests.length, 5);
+  requests[4].succeed(counted(2, 0, 2));
+  assert.deepEqual(JSON.parse(JSON.stringify(await fresh)), counted(2, 0, 2));
+  assert.ok(requests.every(({ name }) => name === "get_ops_task_list_stats_v2"));
+});
 
 // Withdrawal status/other-live-roster preservation is now exercised against the
 // authoritative SQL core in withdrawal_last_lesson_release_test.sql and
@@ -1766,6 +1864,7 @@ test("task page stats expose authoritative sibling counts metrics and bounded fi
     "export async function loadOpsTaskPage",
   );
   assert.match(statsReader, /rpc\("get_ops_task_list_stats_v1"/);
+  assert.match(statsReader, /rpc\("get_ops_task_list_stats_v2"/);
   assert.match(statsReader, /byView:/);
   assert.match(statsReader, /metrics:/);
   assert.match(statsReader, /facets:/);

@@ -13,6 +13,7 @@ import {
 
 import {
   buildRegistrationAppointmentCalendarItems,
+  isExactOffsetTimestamp,
   type RegistrationAppointmentCalendarItem,
   type RegistrationAppointmentCalendarLoadInput,
   type RegistrationAppointmentCalendarRow,
@@ -41,6 +42,7 @@ import type {
   RegistrationSchoolCatalogStatus,
 } from "./ops-task-service"
 import type { RegistrationInitialWorkflowPayload } from "./registration-intake-workflow"
+import { getRegistrationLevelResultWriteRevision, getRegistrationResultLinkHref } from "./registration-appointment-draft"
 import { normalizeRegistrationLevelTestPlace } from "./registration-level-test-place.ts"
 import {
   probeRegistrationIntakeWorkflowRuntime as probeRegistrationIntakeWorkflowRuntimeFromDatabase,
@@ -147,6 +149,7 @@ export type OpsRegistrationTrackStatus =
 export type OpsRegistrationWorkflowStatus =
   | "inquiry"
   | "level_test_requested"
+  | "level_test_completed"
   | "consultation_requested"
   | "consultation_completed"
   | "observation_booking_pending"
@@ -163,6 +166,7 @@ export type OpsRegistrationWorkflowStatus =
 const OPS_REGISTRATION_WORKFLOW_STATUSES: readonly OpsRegistrationWorkflowStatus[] = [
   "inquiry",
   "level_test_requested",
+  "level_test_completed",
   "consultation_requested",
   "consultation_completed",
   "observation_booking_pending",
@@ -323,6 +327,7 @@ export type OpsRegistrationLevelTest = {
   startedAt: string | null
   completedAt: string | null
   materialLink: string | null
+  resultWriteRevision?: string | null
 }
 
 export type OpsRegistrationConsultation = {
@@ -880,11 +885,12 @@ export type RegistrationMeasure = {
 
 type QueryMetrics = {
   queryCount: number
+  deniedAdmissionRead?: object
   detailObservation?: RegistrationDetailObserver
   detailSignal?: AbortSignal
 }
 
-type QueryResult = { data: unknown; error: unknown; count?: number | null }
+type QueryResult = { data: unknown; error: unknown; count?: number | null; status?: number }
 type QueryBuilder = PromiseLike<QueryResult> & {
   abortSignal: (signal: AbortSignal) => QueryBuilder
   retry: (enabled: boolean) => QueryBuilder
@@ -1564,6 +1570,7 @@ function mapLevelTest(row: Row): OpsRegistrationLevelTest {
     startedAt: nullableText(value(row, "started_at", "startedAt")),
     completedAt: nullableText(value(row, "completed_at", "completedAt")),
     materialLink: nullableText(value(row, "material_link", "materialLink")),
+    resultWriteRevision: getRegistrationLevelResultWriteRevision(value(row, "result_write_revision", "resultWriteRevision")),
   }
 }
 
@@ -2180,6 +2187,82 @@ export function createRegistrationMutationRequestKey(kind: string, entityId = ""
   return `${text(kind)}:${text(entityId) || "new"}:${crypto.randomUUID()}`
 }
 
+export type RegistrationReadOnlyLevelTest = {
+  scheduledAt: string
+  completedAt: string
+  place: string
+  materialLink: string
+}
+
+export type RegistrationLevelTestRead = {
+  taskId: string
+  trackId: string
+  subject: RegistrationSubject
+  workflowRevision: number
+  viewerId: string
+  viewerRole: "admin" | "staff"
+  onMessageDenied: (facts: RegistrationReadOnlyLevelTest) => void
+}
+
+// The numbered row identifies the selected revision. Neither parent history nor
+// a shared appointment identifies which subject and attempt produced a result.
+// The versioned list reads the same revision-bound latest-attempt marker in SQL.
+function resolveExplicitLevelTestStage(row: Row): Row {
+  if (row.workflow_status !== "level_test_requested" || !Array.isArray(row.active_level_tests)
+    || !Array.isArray(row.level_test_history) || !Number.isSafeInteger(row.workflow_revision)
+    || Number(row.workflow_revision) < 1) return row
+  const candidates = [...rows(row.active_level_tests), ...rows(row.level_test_history)]
+  if (candidates.length !== row.active_level_tests.length + row.level_test_history.length
+    || candidates.some((attempt) => attempt.track_id !== row.id
+      || !Number.isSafeInteger(attempt.attempt_number) || Number(attempt.attempt_number) < 1)
+    || new Set(candidates.map((attempt) => attempt.attempt_number)).size !== candidates.length) return row
+  const latest = candidates.sort((a, b) => Number(b.attempt_number) - Number(a.attempt_number))[0]
+  if (!latest || latest.status !== "completed" || !text(latest.completed_at)
+    || !getRegistrationResultLinkHref(text(latest.material_link))
+    || latest.level_stage_v2_revision !== row.workflow_revision) return row
+  return { ...row, workflow_status: "level_test_completed" }
+}
+
+function readCompletedLevelTest(
+  target: RegistrationLevelTestRead,
+  parent: Row,
+  tracks: Row[],
+  appointments: Row[],
+): RegistrationReadOnlyLevelTest | null {
+  if (parent.type !== "registration" || parent.id !== target.taskId
+    || (Array.isArray(parent.ops_registration_details) && parent.ops_registration_details.length !== 1)
+    || firstRow(parent.ops_registration_details)?.task_id !== target.taskId) return null
+  const matches = tracks.filter(row => row.id === target.trackId)
+  const track = matches[0]
+  if (matches.length !== 1 || track.task_id !== target.taskId || track.subject !== target.subject
+    || !parseAcademicSubject(track.subject) || track.workflow_status !== "level_test_completed"
+    || !Number.isSafeInteger(target.workflowRevision) || target.workflowRevision < 1
+    || track.workflow_revision !== target.workflowRevision
+    || !Array.isArray(track.active_level_tests) || track.active_level_tests.length !== 0
+    || !Array.isArray(track.level_test_history)) return null
+  // The detail query orders history by descending attempt number. A newer
+  // cancellation, active attempt or ambiguous maximum must hide older links.
+  const history = rows(track.level_test_history)
+  const latest = history[0]
+  if (!latest || history.length !== track.level_test_history.length || latest.status !== "completed"
+    || typeof latest.id !== "string" || !UUID_PATTERN.test(latest.id)
+    || typeof latest.appointment_id !== "string" || !UUID_PATTERN.test(latest.appointment_id)
+    || history.some((row, index) => row.track_id !== target.trackId
+      || !Number.isSafeInteger(row.attempt_number) || Number(row.attempt_number) < 1
+      || (index > 0 && (row.id === latest.id || Number(row.attempt_number) >= Number(latest.attempt_number))))) return null
+  const bookings = appointments.filter(row => row.id === latest.appointment_id)
+  const booking = bookings[0]
+  if (bookings.length !== 1 || booking.task_id !== target.taskId || booking.kind !== "level_test"
+    || (booking.status !== "scheduled" && booking.status !== "completed")) return null
+  const place = typeof booking.place === "string" && normalizeRegistrationLevelTestPlace(booking.place)
+  const scheduledAt = booking.scheduled_at
+  const completedAt = latest.completed_at
+  const materialLink = latest.material_link
+  if (!place || !isExactOffsetTimestamp(scheduledAt) || !isExactOffsetTimestamp(completedAt)
+    || typeof materialLink !== "string" || !getRegistrationResultLinkHref(materialLink)) return null
+  return { scheduledAt, completedAt, place, materialLink }
+}
+
 function missingSchemaError(error: unknown) {
   if (!error || typeof error !== "object") return false
   const code = "code" in error ? text(error.code).toUpperCase() : ""
@@ -2305,10 +2388,10 @@ export function createRegistrationTrackService(
     string,
     OpsRegistrationCaseDetail | OpsRegistrationObservationCaseDetail
   >()
-  const detailInFlight = new Map<
-    string,
-    Promise<OpsRegistrationCaseDetail | OpsRegistrationObservationCaseDetail>
-  >()
+  const detailInFlight = new Map<string, {
+    request: Promise<OpsRegistrationCaseDetail | OpsRegistrationObservationCaseDetail>
+    readers: RegistrationLevelTestRead[]
+  }>()
   const detailEpochs = new Map<string, number>()
   const optionCache = new Map<string, { data: OpsRegistrationWorkspaceOptionData; expiresAt: number }>()
   const optionInFlight = new Map<string, Promise<OpsRegistrationWorkspaceOptionData>>()
@@ -2390,8 +2473,15 @@ export function createRegistrationTrackService(
       const request = signal && typeof builder.abortSignal === "function"
         ? builder.abortSignal(signal)
         : builder
-      const { data, error } = await request
-      if (error) throw error
+      const { data, error, status } = await request
+      if (error) {
+        if (kind === "admission_message" && status === 403 && typeof error === "object"
+          && "code" in error && error.code === "42501"
+          && "message" in error && error.message === "permission denied for table ops_registration_messages") {
+          metrics.deniedAdmissionRead = error
+        }
+        throw error
+      }
       ok = true
       return rows(data)
     } finally {
@@ -2739,7 +2829,7 @@ export function createRegistrationTrackService(
   function loadCaseDetail(
     taskId: string,
     viewerId: string,
-    loadOptions: { force?: boolean; observationAware: true },
+    loadOptions: { force?: boolean; observationAware: true; levelTestRead?: RegistrationLevelTestRead },
   ): Promise<OpsRegistrationObservationCaseDetail>
   function loadCaseDetail(
     taskId: string,
@@ -2749,7 +2839,7 @@ export function createRegistrationTrackService(
   function loadCaseDetail(
     taskId: string,
     viewerId: string,
-    loadOptions: { force?: boolean; observationAware?: boolean } = {},
+    loadOptions: { force?: boolean; observationAware?: boolean; levelTestRead?: RegistrationLevelTestRead } = {},
   ): Promise<OpsRegistrationCaseDetail | OpsRegistrationObservationCaseDetail> {
     const safeTaskId = text(taskId)
     const safeViewerId = requireViewerId(viewerId)
@@ -2763,7 +2853,17 @@ export function createRegistrationTrackService(
     const cached = detailCache.get(cacheKey)
     if (cached) return measure("registration:case-detail", true, async () => cached)
     const pending = detailInFlight.get(cacheKey)
-    if (pending) return pending
+    const readers = pending?.readers ?? []
+    const target = loadOptions.levelTestRead
+    if (observationAware && target && target.taskId === safeTaskId && target.viewerId === safeViewerId
+      && (target.viewerRole === "staff" || target.viewerRole === "admin")
+      && (!readers.length || readers[0].viewerRole === target.viewerRole)) {
+      readers.push({ ...target })
+    }
+    if (pending) return pending.request
+    // A task may have several openers, each with its own subject and revision.
+    // Share the request, but never reuse one opener's projection for another.
+    let readDeniedFacts: ((reader: RegistrationLevelTestRead) => RegistrationReadOnlyLevelTest | null) | undefined
     const generation = cacheGeneration
     const requestEpoch = detailEpochs.get(cacheKey) || 0
 
@@ -2855,7 +2955,7 @@ export function createRegistrationTrackService(
         observation?.watchDeadline("tracks", deadline)
         return queryRows(
           client.from("ops_registration_subject_tracks")
-            .select("id,task_id,subject,pipeline_status,director_profile_id,director_assignment_source,director_assignment_rule_key,waiting_kind,level_test_retake_decision,migration_review_required,stage_entered_at,updated_at,workflow_status,workflow_revision,workflow_status_entered_at,waiting_detail_kind,waiting_detail_class_id,waiting_detail_retake_decision,enrollment_detail_rows,observation_return_workflow_status,observation_attempt_count,director:profiles!ops_registration_subject_tracks_director_profile_id_fkey(id,name),active_level_tests:ops_registration_level_tests(id,track_id,appointment_id,attempt_number,status,started_at,completed_at,material_link),level_test_history:ops_registration_level_tests(id,track_id,appointment_id,attempt_number,status,started_at,completed_at,material_link),active_consultations:ops_registration_consultations(id,track_id,appointment_id,mode,status,director_profile_id,ready_at,ready_source,completed_at,outcome,note,created_at,updated_at),consultation_history:ops_registration_consultations(id,track_id,appointment_id,mode,status,director_profile_id,ready_at,ready_source,completed_at,outcome,note,created_at,updated_at)")
+            .select("id,task_id,subject,pipeline_status,director_profile_id,director_assignment_source,director_assignment_rule_key,waiting_kind,level_test_retake_decision,migration_review_required,stage_entered_at,updated_at,workflow_status,workflow_revision,workflow_status_entered_at,waiting_detail_kind,waiting_detail_class_id,waiting_detail_retake_decision,enrollment_detail_rows,observation_return_workflow_status,observation_attempt_count,director:profiles!ops_registration_subject_tracks_director_profile_id_fkey(id,name),active_level_tests:ops_registration_level_tests(id,track_id,appointment_id,attempt_number,status,started_at,completed_at,material_link,result_write_revision:result_write_revision::text,level_stage_v2_revision),level_test_history:ops_registration_level_tests(id,track_id,appointment_id,attempt_number,status,started_at,completed_at,material_link,result_write_revision:result_write_revision::text,level_stage_v2_revision),active_consultations:ops_registration_consultations(id,track_id,appointment_id,mode,status,director_profile_id,ready_at,ready_source,completed_at,outcome,note,created_at,updated_at),consultation_history:ops_registration_consultations(id,track_id,appointment_id,mode,status,director_profile_id,ready_at,ready_source,completed_at,outcome,note,created_at,updated_at)")
             .eq("task_id", safeTaskId)
             .is("archived_at", null)
             .in("active_level_tests.status", ["scheduled", "in_progress"])
@@ -2952,8 +3052,8 @@ export function createRegistrationTrackService(
         queryCustomerReminderSummaries(safeTaskId, metrics),
         loadOpenBatchRows(),
         loadBatchHistoryRows(),
-      ]
-      const trackRowsRequest = loadActiveTrackRows()
+      ] as const
+      const trackRowsRequest = loadActiveTrackRows().then((trackRows) => trackRows.map(resolveExplicitLevelTestStage))
       let phaseOneFailure: { error: unknown } | undefined
       const phaseOneRequest = Promise.all([parentRowRequest, ...otherRowsRequests, trackRowsRequest])
         .then(
@@ -3000,7 +3100,22 @@ export function createRegistrationTrackService(
             },
           )
         const phaseOneResult = await phaseOneRequest
-        if (!phaseOneResult.ok) throw phaseOneResult.error
+        if (!phaseOneResult.ok) {
+          if (readers.length && metrics.deniedAdmissionRead && metrics.deniedAdmissionRead === phaseOneResult.error) {
+            // Only observe requests already issued for this authenticated detail.
+            // Keep the failure, abort/epoch rules and cache separate from the four display fields.
+            const [scheduled, history, events, , reminders, openBatches, batchHistory] = otherRowsRequests
+            await Promise.all([
+              parentRowRequest, trackRowsRequest, scheduled, history, dependentRowsRequest,
+              events, reminders, openBatches, batchHistory,
+            ]).then(([parent, tracks, current, previous, dependent]) => {
+              if (signal?.aborted || (dependentRowsStarted && !dependent.ok)) return
+              const bookings = [...current.rows, ...previous]
+              readDeniedFacts = reader => readCompletedLevelTest(reader, parent, tracks, bookings)
+            }, () => undefined)
+          }
+          throw phaseOneResult.error
+        }
         const phaseOne = phaseOneResult.phaseOne
         const [
           parentRow,
@@ -3157,7 +3272,10 @@ export function createRegistrationTrackService(
         )
         const tracks = trackRows.map((row) => {
           const summary = summaryByTrackId.get(text(value(row, "id")))
-          if (summary) return summary
+          if (summary) return {
+            ...summary,
+            workflowStatus: registrationObservationTrackWorkflowStatus(row),
+          }
           if (rowNeedsRegistrationObservationSummary(row)) {
             throw new Error("registration_observation_summary_invalid")
           }
@@ -3194,9 +3312,20 @@ export function createRegistrationTrackService(
         return result
       })
       .finally(() => {
-        if (detailInFlight.get(cacheKey) === request) detailInFlight.delete(cacheKey)
+        if (detailInFlight.get(cacheKey)?.request !== request) return
+        detailInFlight.delete(cacheKey)
+        if (!readDeniedFacts) return
+        for (const reader of readers) {
+          if (generation !== cacheGeneration || requestEpoch !== (detailEpochs.get(cacheKey) || 0)) break
+          try {
+            const facts = readDeniedFacts(reader)
+            if (facts) reader.onMessageDenied(facts)
+          } catch {
+            // A detached reader must not change the original rejection or block other readers.
+          }
+        }
       })
-    detailInFlight.set(cacheKey, request)
+    detailInFlight.set(cacheKey, { request, readers })
     return request
   }
 
@@ -3946,13 +4075,27 @@ export function createRegistrationTrackService(
     status: "completed" | "absent" | "canceled"
     materialLink: string
     requestKey: string
+    expectedResultWriteRevision?: string
   }): Promise<RegistrationLevelTestResultSaveResponse> {
-    const result = await callRpc<Row>("save_registration_level_test_result_v1", {
-      p_attempt_id: input.attemptId,
-      p_status: input.status,
-      p_material_link: input.status === "completed" ? input.materialLink.trim() : null,
-      p_request_key: requireRequestKey(input.requestKey),
-    })
+    const guarded = input.expectedResultWriteRevision !== undefined
+    const expected = getRegistrationLevelResultWriteRevision(input.expectedResultWriteRevision)
+    const canonical = guarded ? getRegistrationResultLinkHref(input.materialLink) : null
+    if (guarded && (expected === null || input.status !== "completed" || !canonical)) {
+      throw new Error("registration_level_test_fact_refresh_required")
+    }
+    const result = guarded
+      ? await callRpc<Row>("save_registration_level_test_result_v2", {
+        p_attempt_id: input.attemptId,
+        p_material_link: canonical,
+        p_expected_result_write_revision: expected,
+        p_request_key: requireRequestKey(input.requestKey),
+      })
+      : await callRpc<Row>("save_registration_level_test_result_v1", {
+        p_attempt_id: input.attemptId,
+        p_status: input.status,
+        p_material_link: input.status === "completed" ? input.materialLink.trim() : null,
+        p_request_key: requireRequestKey(input.requestKey),
+      })
     const status = text(value(result, "status"))
     if (!( ["completed", "absent", "canceled"] as const).includes(status as "completed" | "absent" | "canceled")) {
       throw new Error("registration_level_test_result_response_invalid")
@@ -3995,6 +4138,56 @@ export function createRegistrationTrackService(
       consultation: mapConsultation(value(result as unknown as Row, "consultation") as Row),
       track: mapTrack(value(result as unknown as Row, "track") as Row),
     }
+  }
+
+  async function saveRegistrationConsultationApplication(input: {
+    trackId: string
+    mode: "phone" | "visit"
+    directorProfileId: string
+    expectedDirectorProfileId: string | null
+    expectedWorkflowRevision: number
+    expectedConsultationId: string | null
+    expectedConsultationUpdatedAt: string | null
+    requestKey: string
+  }): Promise<OpsRegistrationConsultation> {
+    const result = await callRpc<Row>("save_registration_consultation_application_v1", {
+      p_track_id: input.trackId,
+      p_mode: input.mode,
+      p_director_profile_id: input.directorProfileId,
+      p_expected_director_profile_id: input.expectedDirectorProfileId,
+      p_expected_workflow_revision: input.expectedWorkflowRevision,
+      p_expected_consultation_id: input.expectedConsultationId,
+      p_expected_consultation_updated_at: input.expectedConsultationUpdatedAt,
+      p_request_key: requireRequestKey(input.requestKey),
+    })
+    const saved = mapConsultation(result)
+    if (!saved.id || !saved.updatedAt || saved.trackId !== input.trackId
+      || saved.directorProfileId !== input.directorProfileId || result.mode !== input.mode
+      || (result.status !== "waiting" && result.status !== "scheduled")
+      || value(result, "workflow_status", "workflowStatus") !== "consultation_requested") {
+      throw new Error("registration_consultation_application_response_invalid")
+    }
+    return saved
+  }
+
+  async function cancelRegistrationConsultationApplication(input: {
+    trackId: string
+    consultationId: string
+    expectedWorkflowRevision: number
+    expectedConsultationUpdatedAt: string
+    requestKey: string
+  }): Promise<OpsRegistrationConsultation> {
+    const saved = mapConsultation(await callRpc<Row>("cancel_registration_consultation_application_v1", {
+      p_track_id: input.trackId,
+      p_consultation_id: input.consultationId,
+      p_expected_workflow_revision: input.expectedWorkflowRevision,
+      p_expected_consultation_updated_at: input.expectedConsultationUpdatedAt,
+      p_request_key: requireRequestKey(input.requestKey),
+    }))
+    if (saved.id !== input.consultationId || saved.trackId !== input.trackId || saved.status !== "canceled") {
+      throw new Error("registration_consultation_cancellation_response_invalid")
+    }
+    return saved
   }
 
   async function saveRegistrationConsultationDetails(input: {
@@ -4170,15 +4363,22 @@ export function createRegistrationTrackService(
     waitingKind: RegistrationWaitingKind
     classId: string
     retakeDecision: "" | "required" | "not_required"
+    expectedWorkflowRevision: number
     requestKey: string
   }): Promise<RegistrationWaitingDetailsSaveResponse> {
-    const result = await callRpc<Row>("save_registration_waiting_details_v2", {
+    const result = await callRpc<Row>("save_registration_waiting_details_v3", {
       p_track_id: input.trackId,
+      p_expected_workflow_revision: input.expectedWorkflowRevision,
       p_waiting_kind: input.waitingKind || null,
       p_class_id: normalizeUuid(input.classId),
       p_retake_decision: input.retakeDecision || null,
       p_request_key: requireRequestKey(input.requestKey),
     })
+    if (text(value(result, "track_id", "trackId")) !== input.trackId
+      || waitingKind(value(result, "waiting_kind", "waitingKind")) !== input.waitingKind
+      || nullableText(value(result, "class_id", "classId")) !== normalizeUuid(input.classId)) {
+      throw new Error("registration_waiting_details_response_invalid")
+    }
     return {
       trackId: text(value(result, "track_id", "trackId")),
       waitingKind: waitingKind(value(result, "waiting_kind", "waitingKind")),
@@ -4566,6 +4766,8 @@ export function createRegistrationTrackService(
     saveRegistrationLevelTestResult,
     closeRegistrationLevelTestTrack,
     completeRegistrationConsultation,
+    saveRegistrationConsultationApplication,
+    cancelRegistrationConsultationApplication,
     saveRegistrationConsultationDetails,
     saveRegistrationConsultationResult,
     saveRegistrationPhoneConsultation,
@@ -4744,7 +4946,7 @@ export function toObservationAwareCaseDetail(
 export function loadRegistrationCaseDetail(
   taskId: string,
   viewerId: string,
-  options: { force?: boolean; observationAware: true },
+  options: { force?: boolean; observationAware: true; levelTestRead?: RegistrationLevelTestRead },
 ): Promise<OpsRegistrationObservationCaseDetail>
 export function loadRegistrationCaseDetail(
   taskId: string,
@@ -4754,7 +4956,7 @@ export function loadRegistrationCaseDetail(
 export function loadRegistrationCaseDetail(
   taskId: string,
   viewerId: string,
-  options: { force?: boolean; observationAware?: boolean } = {},
+  options: { force?: boolean; observationAware?: boolean; levelTestRead?: RegistrationLevelTestRead } = {},
 ): Promise<OpsRegistrationCaseDetail | OpsRegistrationObservationCaseDetail> {
   const fixture = loadRegistrationSubjectTrackFixtureCase(taskId)
   if (fixture) {
@@ -4769,6 +4971,7 @@ export function loadRegistrationCaseDetail(
     ? defaultRegistrationTrackService.loadCaseDetail(taskId, viewerId, {
         ...loadOptions,
         observationAware: true,
+        levelTestRead: options.levelTestRead,
       })
     : defaultRegistrationTrackService.loadCaseDetail(taskId, viewerId, loadOptions)
 }
@@ -4957,6 +5160,22 @@ export function completeRegistrationConsultation(
   return defaultRegistrationTrackService.completeRegistrationConsultation(input)
 }
 
+export function cancelRegistrationConsultationApplication(
+  input: Parameters<typeof defaultRegistrationTrackService.cancelRegistrationConsultationApplication>[0],
+) {
+  const fixture = executeRegistrationSubjectTrackFixtureAction<OpsRegistrationConsultation>("cancelRegistrationConsultationApplication", input)
+  if (fixture) return fixture
+  return defaultRegistrationTrackService.cancelRegistrationConsultationApplication(input)
+}
+
+export function saveRegistrationConsultationApplication(
+  input: Parameters<typeof defaultRegistrationTrackService.saveRegistrationConsultationApplication>[0],
+) {
+  const fixture = executeRegistrationSubjectTrackFixtureAction<OpsRegistrationConsultation>("saveRegistrationConsultationApplication", input)
+  if (fixture) return fixture
+  return defaultRegistrationTrackService.saveRegistrationConsultationApplication(input)
+}
+
 export function saveRegistrationConsultationDetails(
   input: Parameters<typeof defaultRegistrationTrackService.saveRegistrationConsultationDetails>[0],
 ): Promise<RegistrationConsultationDetailsSaveResponse> {
@@ -4968,6 +5187,10 @@ export function saveRegistrationConsultationDetails(
 export function saveRegistrationConsultationResult(
   input: Parameters<typeof defaultRegistrationTrackService.saveRegistrationConsultationResult>[0],
 ) {
+  const fixture = executeRegistrationSubjectTrackFixtureAction<Awaited<ReturnType<typeof defaultRegistrationTrackService.saveRegistrationConsultationResult>>>(
+    "saveRegistrationConsultationResult", input,
+  )
+  if (fixture) return fixture
   return defaultRegistrationTrackService.saveRegistrationConsultationResult(input)
 }
 

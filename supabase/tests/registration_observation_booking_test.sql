@@ -1201,13 +1201,27 @@ select throws_ok(
 );
 set local role authenticated;
 
-select lives_ok(
-  $$select public.set_registration_workflow_status_v1(
-    '99100000-0000-4000-8000-000000000166',
-    'enrollment_requested', 1, 'manual-status-with-active-observation'
-  )$$,
-  'manual registration status remains editable despite an active observation'
-);
+-- The predecessor intentionally allowed a manual status change without saved
+-- enrollment facts. The integrated contract instead rejects this exact action;
+-- neither version may modify the observation or create enrollment side effects.
+select case
+  when pg_catalog.to_regprocedure('public.save_registration_level_test_result_v2(uuid,text,bigint,text)') is not null
+  then throws_ok(
+    $$select public.set_registration_workflow_status_v1(
+      '99100000-0000-4000-8000-000000000166',
+      'enrollment_requested', 1, 'manual-status-with-active-observation'
+    )$$,
+    '23514', 'registration_workflow_fact_required',
+    'integrated registration rejects status-only enrollment with an active observation'
+  )
+  else lives_ok(
+    $$select public.set_registration_workflow_status_v1(
+      '99100000-0000-4000-8000-000000000166',
+      'enrollment_requested', 1, 'manual-status-with-active-observation'
+    )$$,
+    'predecessor manual status remains editable despite an active observation'
+  )
+end;
 
 select is(
   (
@@ -1238,8 +1252,13 @@ select is(
       on appointment.id = observation.appointment_id
     where track.id = '99100000-0000-4000-8000-000000000166'
   ),
-  '{"workflowStatus":"enrollment_requested","workflowRevision":2,"attempts":1,"observationStatus":"scheduled","observationRevision":1,"appointmentStatus":"scheduled","notificationRevision":1,"decision":null,"enrollments":0,"admissionBatches":0}'::jsonb,
-  'manual status editing leaves observation, notification, admission, and enrollment facts unchanged'
+  '{"attempts":1,"observationStatus":"scheduled","observationRevision":1,"appointmentStatus":"scheduled","notificationRevision":1,"decision":null,"enrollments":0,"admissionBatches":0}'::jsonb ||
+  case
+    when pg_catalog.to_regprocedure('public.save_registration_level_test_result_v2(uuid,text,bigint,text)') is not null
+    then '{"workflowStatus":"consultation_completed","workflowRevision":1}'::jsonb
+    else '{"workflowStatus":"enrollment_requested","workflowRevision":2}'::jsonb
+  end,
+  'the versioned status contract preserves observation, appointment, admission, and enrollment facts'
 );
 
 select ok(

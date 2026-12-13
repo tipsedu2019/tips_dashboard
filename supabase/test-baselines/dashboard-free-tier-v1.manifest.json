@@ -1131,6 +1131,16 @@
       "sha256": "94ae3cad21a41b5b5d5f7b914976116c5f1453c82886170ea803cd1b96f4cb7c"
     },
     {
+      "fileName": "20261213185400_registration_integrated_counter_compatibility.sql",
+      "status": "final",
+      "sha256": "433442c3f07d952415c3f7fb013c6dacae02b58889e8904d4c04cd643146d82e"
+    },
+    {
+      "fileName": "20261213190014_registration_integrated_saved_facts_validation.sql",
+      "status": "final",
+      "sha256": "014f55f56e06d399fca1c9e4c12bd2c4d61bc3bdf6919b387c0554f096a3b4b8"
+    },
+    {
       "fileName": "20261214041800_desk_handoff_retention_schedule.sql",
       "status": "final",
       "sha256": "9003cadcc3077075cf5763e2b32743208cf9d66bac5fb8f091d8897dcaefb91f"

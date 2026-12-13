@@ -2313,22 +2313,44 @@ test("function ACL reconciliation rejects unscoped roles and non-execute privile
 
 test("PostgreSQL 17 isolated migration prerequisite creates one exact row and rejects preexisting state", async (t) => {
   const prerequisite = await readFile(new URL("../scripts/fixtures/dashboard-free-tier-migration-prerequisites.sql", import.meta.url), "utf8");
+  const historical = await readFile(new URL("../supabase/migrations/20260801091000_registration_status_independent_appointments.sql", import.meta.url), "utf8");
+  const start = "create function public.save_registration_level_test_result_v1(\n";
+  const end = "grant execute on function public.save_registration_level_test_result_v1(uuid, text, text, text) to authenticated;";
+  assert.equal(historical.split(start).length, 2);
+  assert.equal(historical.split(end).length, 2);
+  const wrapper = start + historical.split(start)[1].split(end)[0] + end;
   await withPostgres17(t, ({ psql }) => {
     const table = psql(`
+      create function dashboard_private.save_registration_level_test_result_impl(uuid,text,text,text)
+        returns jsonb language sql as $$ select '{}'::jsonb $$;
+      grant usage on schema dashboard_private to postgres;
+      alter default privileges for role postgres in schema public revoke execute on functions from anon, authenticated, service_role;
+      set role postgres;
       create table public.class_schedule_sync_groups (
         id uuid primary key,
         name text not null,
         sort_order integer not null,
         is_default boolean not null
       );
+      ${wrapper}
+      reset role;
     `);
     assert.equal(table.status, 0, table.stderr);
 
-    const applied = psql(prerequisite);
+    const applied = psql("set role postgres;\n" + prerequisite);
     assert.equal(applied.status, 0, applied.stderr);
     const exact = psql("select id::text, name, sort_order, is_default from public.class_schedule_sync_groups;");
     assert.equal(exact.status, 0, exact.stderr);
     assert.equal(exact.stdout.trim(), "00000000-0000-4000-8000-000000000001|Isolated schema contract default period|0|t");
+    const wrapperAcl = () => psql(`
+      select proacl::text,prosecdef,encode(sha256(convert_to(pg_get_functiondef(oid),'UTF8')),'hex')
+      from pg_proc where oid='public.save_registration_level_test_result_v1(uuid,text,text,text)'::regprocedure;
+    `);
+    const approvedCatalog = "{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}|f|737feac6ed9a9e5986cf0036453151588a7bd5f0344a607e9915c54cd22d119d";
+    const appliedCatalog = wrapperAcl();
+    assert.equal(appliedCatalog.status, 0, appliedCatalog.stderr);
+    assert.equal(appliedCatalog.stdout.trim(), approvedCatalog);
+
 
     const existing = psql(`
       truncate public.class_schedule_sync_groups;
@@ -2336,12 +2358,26 @@ test("PostgreSQL 17 isolated migration prerequisite creates one exact row and re
       values ('00000000-0000-4000-8000-000000000002', 'Existing row', 7, false);
     `);
     assert.equal(existing.status, 0, existing.stderr);
-    const rejected = psql(prerequisite);
+    const rejected = psql("set role postgres;\n" + prerequisite);
     assert.notEqual(rejected.status, 0);
     assert.match(rejected.stderr, /isolated_supabase_db_prerequisite_state_not_empty/u);
     const preserved = psql("select id::text, name, sort_order, is_default from public.class_schedule_sync_groups;");
     assert.equal(preserved.status, 0, preserved.stderr);
     assert.equal(preserved.stdout.trim(), "00000000-0000-4000-8000-000000000002|Existing row|7|f");
+    const unexpectedGrant = psql(`
+      begin;
+      set local role postgres;
+      truncate public.class_schedule_sync_groups;
+      grant execute on function public.save_registration_level_test_result_v1(uuid,text,text,text) to anon;
+      ${prerequisite}
+      rollback;
+    `);
+    assert.notEqual(unexpectedGrant.status, 0);
+    assert.match(unexpectedGrant.stderr, /isolated_registration_legacy_acl_predecessor_drift/u);
+    assert.equal(wrapperAcl().stdout.trim(), approvedCatalog);
+    assert.equal(psql("select id::text, name, sort_order, is_default from public.class_schedule_sync_groups;").stdout.trim(),
+      "00000000-0000-4000-8000-000000000002|Existing row|7|f");
+
   });
 });
 
@@ -2424,6 +2460,25 @@ test("isolated schema repair pins every copied historical source and only restor
   assert.match(repair, /create table dashboard_private\.notification_template_compliance_audits/u);
   assert.match(repair, /registration_customer_solapi_live_evidence_valid_v1/u);
   assert.doesNotMatch(repair, /\b(?:insert|update|delete|merge|copy|truncate)\b/iu);
+});
+
+test("isolated prerequisite reconciles only the unchanged registration V1 result wrapper ACL", async () => {
+  const fixture = await readFile(new URL("../scripts/fixtures/dashboard-free-tier-migration-prerequisites.sql", import.meta.url), "utf8");
+  const body = fixture.split("do $isolated_legacy_level_result_acl$\n")[1]?.split("\n$isolated_legacy_level_result_acl$;")[0];
+  assert.ok(body, "expected exactly scoped isolated fixture DO block");
+  assert.match(body, /name='Isolated schema contract default period'/u);
+  assert.match(body, /pg_get_userbyid\(proowner\)='postgres'[\s\S]*?not prosecdef and proconfig=array\['search_path=""'\]/u);
+  assert.match(body, /737feac6ed9a9e5986cf0036453151588a7bd5f0344a607e9915c54cd22d119d/u);
+  assert.match(body, /\{postgres=X\/postgres,authenticated=X\/postgres,service_role=X\/postgres\}/u);
+  assert.match(body, /v_acl not in \('\{postgres=X\/postgres,authenticated=X\/postgres\}', v_deployed_acl\)/u);
+  assert.match(body, /has_function_privilege\('anon',v_oid,'EXECUTE'\)/u);
+  assert.match(body, /isolated_registration_legacy_acl_predecessor_drift/u);
+  assert.match(body, /isolated_registration_legacy_acl_parity_failed/u);
+  assert.deepEqual(
+    body.match(/^\s*grant [^;]+;/gmu)?.map((line) => line.trim()),
+    ["grant execute on function public.save_registration_level_test_result_v1(uuid,text,text,text) to service_role;"],
+  );
+  assert.doesNotMatch(body, /alter default privileges|grant option|create or replace function|security definer|grant .* all functions/iu);
 });
 
 test("notification drain repair removes only the invalid qualification and dead helper", async () => {

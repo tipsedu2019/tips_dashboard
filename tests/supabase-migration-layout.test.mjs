@@ -33,7 +33,7 @@ const activeDir = join(repoRoot, "supabase", "migrations")
 const quarantineDir = join(repoRoot, "supabase", "pending-migrations", "notification-cutover")
 const requiredWorkflowPath = join(repoRoot, ".github", "workflows", "supabase-db-push.yml")
 const fixtureRoots = new Set()
-const REQUIRED_DB_PUSH_WORKFLOW_SHA256 = "409c21e302c90725861efa4a40cf7c1322534fc2a91ef1e7a9fe2b018e7a1435"
+const REQUIRED_DB_PUSH_WORKFLOW_SHA256 = "7dee68ff75ad51e6052cc5b23cada9e719bf463dadbefd55ae05a6cb19e177c8"
 const APPROVED_MANUAL_PRODUCTION_WORKFLOW = "approved-ai-agent-production-install.yml"
 const APPROVED_MANUAL_PRODUCTION_WORKFLOW_SHA256 =
   "2cedf3b78913b374b345f00ca77cb5306392df193fe31b51ddc6d63c1a313fb6"
@@ -41,7 +41,7 @@ const APPROVED_INHERITANCE_PRODUCTION_WORKFLOW = "approved-inheritance-hotfix-pr
 const APPROVED_INHERITANCE_PRODUCTION_WORKFLOW_SHA256 =
   "7405183339ea4f8de97e7c7660ad0a9a5552820b32da2bae88217f20fe852f5f"
 const POSTDEPLOY_READONLY_SQL_SHA256 =
-  "0f2a932ee2d471b0fc889915a424a09b905c1d18180ef29824afdb24a69f2343"
+  "630b39b6778da2c0b36261d0419057590091fb0f8bc73ff3e2964b8122bae1cb"
 const ADMISSION_ORDER_INDEPENDENCE_MIGRATION =
   "20260824182043_registration_admission_order_independence.sql"
 const ADMISSION_ORDER_INDEPENDENCE_MIGRATION_SHA256 =
@@ -108,6 +108,12 @@ const EXPECTED_CI_SQL_TESTS = Object.freeze([
   "supabase/tests/ops_task_numbered_pages_test.sql",
   "supabase/tests/ops_task_source_plan_budget_test.sql",
   "supabase/tests/active_registration_workflow_sqlstate_contract_test.sql",
+  "supabase/tests/registration_consultation_saved_facts_counter_test.sql",
+  "supabase/tests/registration_integrated_level_counter_test.sql",
+  "supabase/tests/registration_integrated_level_role_contract_test.sql",
+  "supabase/tests/registration_integrated_level_read_contract_test.sql",
+  "supabase/tests/registration_integrated_waiting_count_test.sql",
+  "supabase/tests/registration_integrated_constraints_validated_test.sql",
   "supabase/tests/registration_teacher_feedback_request_retirement_test.sql",
   "supabase/tests/registration_observation_status_independence_test.sql",
   "supabase/tests/registration_observation_booking_test.sql",
@@ -1475,9 +1481,9 @@ test("required PR workflows keep draft-open, synchronize and reopen checks witho
 test("approved manual production workflow requires its exact path and complete reviewed bytes", async () => {
   const workflowDir = join(repoRoot, ".github", "workflows")
   for (const [name, expectedHash] of [
-    ["free-tier-guardrails.yml", "6bf9d90186c1b72ac2efbd762e4518d8f83ba60b807f2d38608f23e9b206b09a"],
+    ["free-tier-guardrails.yml", "f3611bbdfc65795813998334e451a42d55e53d16d1c63cd0522a4fd5739e7b04"],
     ["supabase-db-push.yml", REQUIRED_DB_PUSH_WORKFLOW_SHA256],
-    ["supabase-sql-review.yml", "f4e8c8138949c46261ced72582a44576034bef44b8a4d08e2e0a8d49f1e8b650"],
+    ["supabase-sql-review.yml", "c0c6a40d887053477c555b303d5512a3970136471faebfde66950ad5d3a36d0d"],
     [APPROVED_MANUAL_PRODUCTION_WORKFLOW, APPROVED_MANUAL_PRODUCTION_WORKFLOW_SHA256],
     [APPROVED_INHERITANCE_PRODUCTION_WORKFLOW, APPROVED_INHERITANCE_PRODUCTION_WORKFLOW_SHA256],
   ]) {
@@ -2170,6 +2176,36 @@ test("catalog literal changes still fail the pinned hash while executable change
   }
 })
 
+test("postdeploy gates each exact compatibility writer on the same complete registration phase", async () => {
+  const source = await readFile(join(repoRoot, "supabase/tests/active_registration_workflow_postdeploy_readonly.sql"), "utf8")
+  const bridge = source.slice(source.indexOf("registration_bridge_pins("), source.indexOf("\nselect (\n"))
+  assert.match(bridge, /when f[.]absent and c[.]legacy_exact and a[.]absent and t[.]absent then 'legacy'/u)
+  assert.match(bridge, /when f[.]exact and c[.]final_exact and a[.]exact and t[.]exact\s+and exists \(select 1 from pg_catalog[.]pg_class[^)]*relrowsecurity\)\s+then 'integrated'/u)
+  assert.match(bridge, /else 'incomplete'/u)
+  for (const required of [
+    "public.save_registration_waiting_details_v3(uuid,text,uuid,text,integer,text)",
+    "public.save_registration_level_test_result_v2(uuid,text,bigint,text)",
+    "public.list_ops_task_numbered_page_v2(text,jsonb,integer,integer)",
+    "public.get_ops_task_list_stats_v2(text,jsonb)",
+    "advance_level_result_write_revision_v1()", "pin_registration_level_test_result_revision",
+    "constraint_row.convalidated", "not acl.is_grantable",
+    "not pg_catalog.has_function_privilege('anon', procedure.oid, 'EXECUTE')",
+    "not pg_catalog.has_column_privilege('authenticated', a.attrelid, a.attnum, 'UPDATE')",
+  ]) assert.ok(bridge.includes(required), `missing complete-phase predicate: ${required}`)
+  for (const [name, historical, integrated] of [
+    ["waiting_details_private", "e25a4e2a7d6f802c71bd5f11751e57aac96419229ba258c5a63cd66ca759faef", "684a38a1b01f64d1721917abc83ec0aa5123702fb46e127182fd74aba09c3008"],
+    ["level_test_result_private", "b0616eaa5a3df1c7c30a7e5af8f15b86054c0b2919647483c202951e636ca64a", "51735240ce89b1b7d99c567bcae599e01368818b588dcad64b3b24a6edb06f78"],
+  ]) {
+    const start = source.indexOf(`or (function_key = '${name}' and (`)
+    assert.ok(start >= 0)
+    const clause = source.slice(start, source.indexOf("\n      or (function_key", start + 3))
+    assert.match(clause, /case \(select phase from registration_bridge_phase\)/u)
+    assert.ok(clause.split("when 'integrated'")[0].includes(historical))
+    assert.ok(clause.split("when 'integrated'")[1].includes(integrated))
+    assert.match(clause, /else true\s+end/u, "mixed or incomplete generation must be rejected")
+  }
+})
+
 test("postdeploy search_path predicate treats NULL proconfig as a contract failure", async () => {
   const sql = await readFile(
     join(
@@ -2462,7 +2498,7 @@ async function assertPinnedPostdeployPredicates(source, requiredPredicates) {
   assert.deepEqual(await validateSupabaseMigrationLayout({ repoRoot: fixtureRoot }), [])
 }
 
-test("isolated main·PR는 기존 회귀와 데스크 SQL 2개를 정확히 포함한다 (main 110개·27 probe, PR 124개·29 probe)", async () => {
+test("isolated main·PR는 기존 회귀와 데스크 SQL 2개를 정확히 포함한다 (main 116개·27 probe, PR 130개·29 probe)", async () => {
   const main = await readFile(requiredWorkflowPath, "utf8")
   const pr = await readFile(join(repoRoot, ".github/workflows/supabase-sql-review.yml"), "utf8")
   for (const [workflow, kind] of [[main, "main"], [pr, "pr"]]) {

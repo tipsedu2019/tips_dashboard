@@ -20,6 +20,7 @@ import type {
   OpsRegistrationConsultation,
   OpsRegistrationEnrollment,
   OpsRegistrationLevelTest,
+  OpsRegistrationObservationTrackSummary,
   OpsRegistrationTrackEvent,
   OpsRegistrationTrackStatus,
   OpsRegistrationTrackSummary,
@@ -115,6 +116,10 @@ export const REGISTRATION_SUBJECT_TRACK_FIXTURE_ACTIONS = [
   "completeRegistrationLevelTestAttempt",
   "saveRegistrationLevelTestResult",
   "closeRegistrationLevelTestTrack",
+  "saveRegistrationConsultationApplication",
+  "cancelRegistrationConsultationApplication",
+  "saveRegistrationConsultationResult",
+  "saveRegistrationWaitingDetails",
   "saveRegistrationConsultationDetails",
   "completeRegistrationConsultation",
   "saveRegistrationPhoneConsultation",
@@ -272,6 +277,7 @@ export type RegistrationSubjectTrackFixtureState = {
   }
   subjectCapabilities: RegistrationSubjectCapability[]
   caseDetails: Record<string, OpsRegistrationCaseDetail>
+  waitingReturns?: Record<string, OpsRegistrationObservationTrackSummary["workflowStatus"]>
   classDetails: Record<string, OpsRegistrationClassDetail>
   viewers: Record<RegistrationSubjectTrackFixtureViewerKey, RegistrationSubjectTrackFixtureViewer>
   samples: Array<{ name: string; taskId: string }>
@@ -1935,7 +1941,7 @@ function caseDetail(input: {
     attachments: [],
     tracks: input.tracks,
     appointments: input.appointments || [],
-    levelTests: input.levelTests || [],
+    levelTests: (input.levelTests || []).map((attempt) => ({ ...attempt, resultWriteRevision: attempt.resultWriteRevision ?? "0" })),
     consultations: input.consultations || [],
     admissionBatches: input.admissionBatches || [],
     enrollments: input.enrollments || [],
@@ -1986,6 +1992,7 @@ function classOption(input: {
     label: input.label,
     meta: `${input.subject} · 고1`,
     subject: input.subject,
+    status: input.id === "fixture-class-eng-special" ? "개강 준비" : "수강",
     grade: "고1",
     teacher: teacherBySubject[input.subject],
     room: roomBySubject[input.subject],
@@ -2009,6 +2016,9 @@ function buildFixtureCases() {
     track({ id: "fixture-track-dual-english", taskId: dualTaskId, subject: "영어", status: "level_test_scheduled" }),
     track({ id: "fixture-track-dual-math", taskId: dualTaskId, subject: "수학", status: "level_test_scheduled" }),
   ]
+  // This case models the manager's complete, empty observation tuple. Keep the
+  // remaining fixture cases available to exercise the concealed-summary guard.
+  for (const selected of dualTracks) selected.observationSummaryVisible = true
   const dualTask = taskTemplate({ id: dualTaskId, studentName: "합성인물02", subject: "영어, 수학", tracks: dualTracks })
   const dualAppointment: OpsRegistrationAppointment = {
     id: "fixture-appointment-dual-test",
@@ -2465,7 +2475,7 @@ export function createRegistrationSubjectTrackFixtureState(): RegistrationSubjec
   const caseDetails = buildFixtureCases()
   for (const detail of Object.values(caseDetails)) {
     projectFixturePhoneReadiness(detail)
-    projectFixtureVisitSchedule(detail)
+    projectFixtureAppointmentSchedules(detail)
     detail.task.registrationTracks = detail.tracks
   }
   const workspaceData: OpsTaskWorkspaceData = {
@@ -2715,8 +2725,22 @@ function projectFixturePhoneReadiness(detail: OpsRegistrationCaseDetail) {
   }
 }
 
-function projectFixtureVisitSchedule(detail: OpsRegistrationCaseDetail) {
+function projectFixtureAppointmentSchedules(detail: OpsRegistrationCaseDetail) {
   for (const selected of detail.tracks) {
+    const activeTest = detail.levelTests
+      .filter(attempt => attempt.trackId === selected.id && ["scheduled", "in_progress"].includes(attempt.status))
+      .sort((left, right) => right.attemptNumber - left.attemptNumber || right.id.localeCompare(left.id))
+      .map(attempt => detail.appointments.find(item => (
+        item.id === attempt.appointmentId && item.kind === "level_test" && item.status === "scheduled"
+      )))
+      .find(Boolean)
+    delete selected.levelTestScheduledAt
+    delete selected.levelTestPlace
+    if (activeTest) {
+      selected.levelTestScheduledAt = activeTest.scheduledAt
+      selected.levelTestPlace = activeTest.place
+    }
+
     const activeVisit = detail.consultations
       .filter((item) => (
         item.trackId === selected.id
@@ -2747,8 +2771,9 @@ function projectFixtureVisitSchedule(detail: OpsRegistrationCaseDetail) {
 }
 
 function syncCase(state: RegistrationSubjectTrackFixtureState, detail: OpsRegistrationCaseDetail) {
+  for (const attempt of detail.levelTests) attempt.resultWriteRevision ??= "0"
   projectFixturePhoneReadiness(detail)
-  projectFixtureVisitSchedule(detail)
+  projectFixtureAppointmentSchedules(detail)
   detail.task.registrationTracks = detail.tracks
   detail.task.subject = detail.tracks.map((item) => item.subject).join(", ")
   detail.task.updatedAt = FIXTURE_NOW
@@ -2813,6 +2838,46 @@ function reconcileFixtureCurrentClassWait(
 function asText(payload: Record<string, unknown>, key: string) {
   return String(payload[key] || "")
 }
+
+function setFixtureSavedStage(
+  selected: OpsRegistrationTrackSummary | OpsRegistrationObservationTrackSummary,
+  status: OpsRegistrationObservationTrackSummary["workflowStatus"],
+) {
+  if (selected.workflowStatus === status) return
+  selected.workflowStatus = status
+  selected.workflowRevision += 1
+  selected.workflowStatusEnteredAt = FIXTURE_NOW
+}
+
+function latestFixtureConsultation(detail: OpsRegistrationCaseDetail, trackId: string) {
+  return detail.consultations.filter(item => item.trackId === trackId && item.status !== "canceled")
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id.localeCompare(a.id))[0]
+}
+
+function fixtureLevelStage(detail: OpsRegistrationCaseDetail, trackId: string): OpsRegistrationWorkflowStatus {
+  const attempt = detail.levelTests.filter(item => item.trackId === trackId).sort((a,b) => b.attemptNumber - a.attemptNumber)[0]
+  const appointment = detail.appointments.find(item => item.id === attempt?.appointmentId && item.kind === "level_test")
+  if (appointment && attempt?.status === "completed" && /^https?:\/\/[^/?#\s]+/i.test(attempt.materialLink ?? "") && attempt.completedAt) {
+    return "level_test_completed"
+  }
+  return appointment?.status === "scheduled" && appointment.scheduledAt && appointment.place?.trim()
+    && ["scheduled", "in_progress"].includes(attempt.status) ? "level_test_requested" : "inquiry"
+}
+
+function fixtureWaitingReturn(detail: OpsRegistrationCaseDetail, trackId: string): OpsRegistrationWorkflowStatus {
+  const consultation = latestFixtureConsultation(detail, trackId)
+  if (consultation?.status === "completed" && consultation.outcome && consultation.note?.trim()) return "consultation_completed"
+  if (consultation?.directorProfileId && ["waiting", "scheduled"].includes(consultation.status)) return "consultation_requested"
+  return fixtureLevelStage(detail, trackId)
+}
+
+function checkFixtureStage(selected: OpsRegistrationTrackSummary, payload: Record<string, unknown>) {
+  if (selected.workflowRevision !== payload.expectedWorkflowRevision) throw new Error("registration_workflow_status_refresh_required")
+}
+
+const FIXTURE_LEVEL_STAGES = ["inquiry", "level_test_requested", "level_test_completed"]
+const FIXTURE_APPLICATION_STAGES = [...FIXTURE_LEVEL_STAGES, "consultation_requested"]
+const FIXTURE_COMPLETION_STAGES = [...FIXTURE_APPLICATION_STAGES, "consultation_completed"]
 
 function transitionResult(track: OpsRegistrationTrackSummary) {
   return {
@@ -4002,9 +4067,16 @@ export function reduceRegistrationSubjectTrackFixture(
           const previousAttempts = detail.levelTests.filter((item) => item.trackId === trackId)
           const active = previousAttempts.find((item) => item.appointmentId === appointment?.id && item.status === "scheduled")
           if (!active) detail.levelTests.push({ id: nextId(state, "attempt"), trackId, appointmentId: appointment.id, attemptNumber: Math.max(0, ...previousAttempts.map((item) => item.attemptNumber)) + 1, status: "scheduled", startedAt: null, completedAt: null, materialLink: null })
+          if (appointment.scheduledAt && appointment.place && FIXTURE_LEVEL_STAGES.includes(selected.workflowStatus)) {
+            setFixtureSavedStage(selected, "level_test_requested")
+          }
         } else {
-          const current = detail.consultations.find((item) => item.trackId === trackId && item.mode === "visit" && item.status === "scheduled")
-          if (current) current.appointmentId = appointment.id
+          const current = detail.consultations.find((item) => item.trackId === trackId && item.mode === "visit" && ["waiting", "scheduled"].includes(item.status))
+          if (current) {
+            current.appointmentId = appointment.id
+            current.status = "scheduled"
+            current.updatedAt = new Date(Date.parse(current.updatedAt) + 1).toISOString()
+          }
           else {
             detail.consultations.forEach((item) => {
               if (item.trackId === trackId && item.mode === "phone" && item.status === "waiting") {
@@ -4116,9 +4188,31 @@ export function reduceRegistrationSubjectTrackFixture(
       const detail = requireCase(findCaseByAttemptId(state, asText(payload, "attemptId")), "attempt_not_found")
       const attempt = requireCase(detail.levelTests.find((item) => item.id === payload.attemptId), "attempt_not_found")
       const selected = requireCase(detail.tracks.find((item) => item.id === attempt.trackId), "track_not_found")
+      const materialLink = payload.status === "completed" ? asText(payload, "materialLink") : null
+      if (payload.expectedResultWriteRevision !== undefined) {
+        if (payload.status !== "completed" || payload.expectedResultWriteRevision !== attempt.resultWriteRevision
+          || attempt.status === "absent" || attempt.status === "canceled"
+          || detail.levelTests.some(item => item.trackId === attempt.trackId && item.attemptNumber > attempt.attemptNumber)) {
+          throw new Error("registration_level_test_fact_refresh_required")
+        }
+        if (attempt.status === "completed" && materialLink === attempt.materialLink) {
+          result = { attemptId: attempt.id, trackId: selected.id, status: attempt.status, materialLink }
+          break
+        }
+      }
+      if (payload.status === "completed" && !/^https?:\/\/[^/?#\s]+(?:[/?#]\S*)?$/i.test(materialLink || "")) {
+        throw new Error("registration_level_test_result_invalid")
+      }
+      const changed = attempt.status !== payload.status || attempt.materialLink !== materialLink || !attempt.completedAt
       attempt.status = payload.status as OpsRegistrationLevelTest["status"]
-      attempt.materialLink = payload.status === "completed" ? asText(payload, "materialLink") : null
+      attempt.materialLink = materialLink
       attempt.completedAt ||= FIXTURE_NOW
+      if (changed) attempt.resultWriteRevision = String(BigInt(attempt.resultWriteRevision ?? "0") + BigInt(1))
+      if (FIXTURE_LEVEL_STAGES.includes(selected.workflowStatus)
+        && !detail.levelTests.some(item => item.trackId === selected.id && item.attemptNumber > attempt.attemptNumber)) {
+        if (attempt.status === "completed") setFixtureSavedStage(selected, "level_test_completed")
+        if (attempt.status === "absent" || attempt.status === "canceled") setFixtureSavedStage(selected, "inquiry")
+      }
       syncCase(state, detail)
       result = {
         attemptId: attempt.id,
@@ -4135,6 +4229,120 @@ export function reduceRegistrationSubjectTrackFixture(
       selected.stageEnteredAt = FIXTURE_NOW
       syncCase(state, detail)
       result = transitionResult(selected)
+      break
+    }
+    case "saveRegistrationConsultationApplication": {
+      const detail = requireCase(findCaseByTrackId(state, asText(payload, "trackId")), "track_not_found")
+      const selected = requireCase(detail.tracks.find(item => item.id === payload.trackId), "track_not_found")
+      checkFixtureStage(selected, payload)
+      const mode = payload.mode
+      if ((mode !== "phone" && mode !== "visit") || !payload.directorProfileId) throw new Error("registration_consultation_application_invalid")
+      const owner = state.optionData.profiles.find(item => item.id === payload.directorProfileId)
+      if (!owner || (selected.subject === "과학" ? owner.id !== FIXTURE_DIRECTORS.과학.profileId : owner.role !== "admin")
+        || !state.optionData.teachers.some(item => item.profileId === owner.id)) throw new Error("registration_director_not_allowed")
+      const previous = latestFixtureConsultation(detail, selected.id)
+      if ((previous?.id ?? null) !== payload.expectedConsultationId
+        || (previous?.updatedAt ?? null) !== payload.expectedConsultationUpdatedAt
+        || selected.directorProfileId !== payload.expectedDirectorProfileId) throw new Error("registration_consultation_fact_refresh_required")
+      if (previous?.appointmentId && mode !== "visit") throw new Error("registration_consultation_appointment_requires_action")
+      if (previous?.status === "completed" || !FIXTURE_APPLICATION_STAGES.includes(selected.workflowStatus)) {
+        throw new Error("registration_consultation_progress_locked")
+      }
+      const consultation: OpsRegistrationConsultation = {
+        id: previous?.id ?? nextId(state, "consultation"), trackId: selected.id, appointmentId: previous?.appointmentId ?? null,
+        mode, status: previous?.status ?? "waiting", directorProfileId: owner.id,
+        readyAt: mode === "phone" ? previous?.readyAt ?? FIXTURE_NOW : null,
+        readySource: mode === "phone" ? previous?.readySource ?? "inquiry" : null, completedAt: null, outcome: null, note: previous?.note ?? null,
+        createdAt: previous?.createdAt ?? FIXTURE_NOW,
+        updatedAt: previous ? new Date(Date.parse(previous.updatedAt) + 1).toISOString() : FIXTURE_NOW,
+      }
+      if (previous) Object.assign(previous, consultation)
+      else detail.consultations.push(consultation)
+      selected.directorProfileId = owner.id
+      selected.directorName = owner.label
+      setFixtureSavedStage(selected, "consultation_requested")
+      syncCase(state, detail)
+      result = consultation
+      break
+    }
+    case "cancelRegistrationConsultationApplication": {
+      const detail = requireCase(findCaseByTrackId(state, asText(payload, "trackId")), "track_not_found")
+      const selected = requireCase(detail.tracks.find(item => item.id === payload.trackId), "track_not_found")
+      checkFixtureStage(selected, payload)
+      const consultation = latestFixtureConsultation(detail, selected.id)
+      if (!consultation || consultation.id !== payload.consultationId || consultation.updatedAt !== payload.expectedConsultationUpdatedAt
+        || consultation.status !== "waiting" || consultation.appointmentId || selected.workflowStatus !== "consultation_requested") {
+        throw new Error("registration_consultation_fact_refresh_required")
+      }
+      consultation.status = "canceled"
+      consultation.updatedAt = new Date(Date.parse(consultation.updatedAt) + 1).toISOString()
+      setFixtureSavedStage(selected, fixtureLevelStage(detail, selected.id))
+      syncCase(state, detail)
+      result = consultation
+      break
+    }
+    case "saveRegistrationConsultationResult": {
+      const detail = requireCase(findCaseByConsultationId(state, asText(payload, "consultationId")), "consultation_not_found")
+      const consultation = requireCase(detail.consultations.find(item => item.id === payload.consultationId), "consultation_not_found")
+      const selected = requireCase(detail.tracks.find(item => item.id === consultation.trackId), "track_not_found")
+      checkFixtureStage(selected, payload)
+      if (consultation !== latestFixtureConsultation(detail, selected.id)
+        || consultation.updatedAt !== payload.expectedConsultationUpdatedAt
+        || (!payload.applyProgress && consultation.outcome !== payload.outcome)) throw new Error("registration_consultation_fact_refresh_required")
+      const note = asText(payload, "note").trim()
+      const outcome = payload.outcome as OpsRegistrationConsultation["outcome"]
+      if (!note || (payload.applyProgress && !["undecided", "waiting", "observation", "enrollment", "not_registered"].includes(outcome || ""))) {
+        throw new Error("registration_consultation_result_invalid")
+      }
+      if (payload.applyProgress) {
+        if (!FIXTURE_COMPLETION_STAGES.includes(selected.workflowStatus)) throw new Error("registration_consultation_progress_locked")
+        consultation.status = "completed"
+        consultation.completedAt ||= FIXTURE_NOW
+        consultation.outcome = outcome
+        const visit = detail.appointments.find(item => item.id === consultation.appointmentId)
+        if (visit && !detail.consultations.some(item => item.appointmentId === visit.id && item.status === "scheduled")) visit.status = "completed"
+        setFixtureSavedStage(selected, outcome === "not_registered" ? "not_registered" : "consultation_completed")
+      }
+      consultation.note = note
+      consultation.updatedAt = new Date(Date.parse(consultation.updatedAt) + 1).toISOString()
+      syncCase(state, detail)
+      result = { consultationId: consultation.id, trackId: selected.id, note, outcome, waitingKind: null,
+        workflowStatus: selected.workflowStatus, workflowRevision: selected.workflowRevision, preparedEnrollmentId: null }
+      break
+    }
+    case "saveRegistrationWaitingDetails": {
+      const detail = requireCase(findCaseByTrackId(state, asText(payload, "trackId")), "track_not_found")
+      const selected = requireCase(detail.tracks.find(item => item.id === payload.trackId), "track_not_found")
+      checkFixtureStage(selected, payload)
+      const kind = asText(payload, "waitingKind") as OpsRegistrationTrackSummary["waitingDetailKind"]
+      const classId = asText(payload, "classId")
+      if (kind === "current_class" && !classId) throw new Error("registration_current_class_required")
+      if (classId && !state.optionData.classes.some(item => item.id === classId && item.subject === selected.subject
+        && ["수강", "개강", "수업 진행 중"].includes(item.status || ""))) {
+        throw new Error("registration_class_subject_mismatch")
+      }
+      if (!["", "current_class", "current_term_opening", "next_term_opening"].includes(kind)
+        || (kind !== "current_class" && classId) || (!kind && payload.retakeDecision)) throw new Error("registration_waiting_kind_invalid")
+      const waiting = selected.workflowStatus.startsWith("waiting_")
+      if ((!waiting && (!kind || ![...FIXTURE_COMPLETION_STAGES, "observation_completed"].includes(selected.workflowStatus)))
+        || selected.migrationReviewRequired || selected.observationCurrentId) {
+        throw new Error("registration_waiting_progress_locked")
+      }
+      const origins: NonNullable<RegistrationSubjectTrackFixtureState["waitingReturns"]> = state.waitingReturns ??= {}
+      if (!waiting) origins[selected.id] = selected.workflowStatus
+      selected.waitingDetailKind = kind
+      selected.waitingDetailClassId = classId || null
+      selected.waitingDetailRetakeDecision = payload.retakeDecision as OpsRegistrationTrackSummary["waitingDetailRetakeDecision"]
+      const target = !kind
+        ? origins[selected.id] === "observation_completed" ? "observation_completed" : fixtureWaitingReturn(detail, selected.id)
+        : kind === "current_class" ? "waiting_current_class"
+        : kind === "next_term_opening" ? "waiting_next_opening" : "waiting_new_class"
+      if (!kind) delete origins[selected.id]
+      if (selected.workflowStatus === target) selected.workflowRevision += 1
+      else setFixtureSavedStage(selected, target)
+      syncCase(state, detail)
+      result = { trackId: selected.id, waitingKind: kind || null, classId: classId || null, retakeDecision: selected.waitingDetailRetakeDecision || null,
+        workflowStatus: selected.workflowStatus, workflowRevision: selected.workflowRevision }
       break
     }
     case "saveRegistrationConsultationDetails": {
@@ -4318,7 +4526,7 @@ export function reduceRegistrationSubjectTrackFixture(
       if (selectedTrack) selectedTrack.enrollmentDetailRows = rows
       const statusChanged = command.type === "saveRegistrationEnrollmentDetails"
         && !selectedTrack.migrationReviewRequired && rows.length > 0
-        && ["inquiry", "level_test_requested", "consultation_requested", "consultation_completed",
+        && [...FIXTURE_COMPLETION_STAGES,
           "waiting_current_class", "waiting_new_class", "waiting_next_opening", "observation_requested",
           "observation_feedback_pending", "observation_completed"].includes(selectedTrack.workflowStatus)
         && rows.every((row) => row.classStartDate && row.classStartSessionKey && row.classStartSession)

@@ -152,6 +152,39 @@ as $$
   );
 $$;
 
+-- Exercise the historical contract on pre-bridge databases and the fact-first
+-- contract on bridged ones. A partially installed bridge must never select the
+-- historical expectations. The same packet is used by transactional preflight.
+create temporary table registration_level_result_contract on commit drop as
+select
+  pg_catalog.to_regprocedure('public.save_registration_level_test_result_v2(uuid,text,bigint,text)') is not null as guarded,
+  pg_catalog.to_regprocedure('dashboard_private.effective_level_test_stage_v2(uuid,uuid,text,integer)') is not null as resolver,
+  (select pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.pg_get_functiondef(oid),'UTF8')),'hex')
+    from pg_catalog.pg_proc
+    where oid=pg_catalog.to_regprocedure('dashboard_private.save_registration_level_test_result_impl(uuid,text,text,text)'))
+    ='b0616eaa5a3df1c7c30a7e5af8f15b86054c0b2919647483c202951e636ca64a' as historical_writer,
+  (
+    select count(*)::integer from pg_catalog.pg_attribute
+    where attrelid='public.ops_registration_level_tests'::regclass and not attisdropped
+      and attname in ('result_write_revision','level_stage_v2_revision')
+      and atttypid='bigint'::regtype
+  ) as bridge_fields,
+  (
+    select count(*)::integer from pg_catalog.pg_attribute
+    where attrelid='public.ops_registration_level_tests'::regclass and not attisdropped
+      and attname in ('result_write_revision','level_stage_v2_revision')
+  ) as present_fields;
+grant select on registration_level_result_contract to authenticated;
+do $test_contract$
+begin
+  if not exists (
+    select from registration_level_result_contract
+    where (guarded and resolver and bridge_fields=2 and present_fields=2)
+       or (not guarded and not resolver and present_fields=0 and historical_writer)
+  ) then raise exception 'partial registration result bridge in reconciliation fixture'; end if;
+end
+$test_contract$;
+
 create temporary table registration_level_result_cases(
   case_key text primary key,
   payload jsonb not null
@@ -433,9 +466,17 @@ select is(
   'explicit booking and data-only result save leave manual registration status projections unchanged'
 );
 
--- A fresh request key is an intentional correction, not an idempotent replay.
--- Link-only edits keep the derived parent revision stable; terminal status
--- corrections update the parent in both directions.
+-- Preserve the historical fresh-key correction behavior on the pre-bridge
+-- database. On the bridge these same unversioned requests must all fail closed:
+-- a fresh key alone is not authority to overwrite or demote a recorded result.
+create temporary table registration_level_result_before_correction on commit drop as
+select to_jsonb(a) as attempt, to_jsonb(p) as appointment, to_jsonb(t) as track
+from registration_level_result_ids ids
+join public.ops_registration_level_tests a on a.id=ids.attempt_id
+join public.ops_registration_appointments p on p.id=ids.appointment_id
+join public.ops_registration_subject_tracks t on t.id=ids.track_id
+where ids.case_key='single_completed';
+
 insert into registration_level_result_calls(case_key, invocation, result)
 select
   ids.case_key,
@@ -462,7 +503,7 @@ select is(
   ),
   'true:https://drive.invalid/registration-level-result/completed-edited:completed:2',
   'fresh-key completed link edit commits without changing the derived parent revision'
-);
+) from registration_level_result_contract where not guarded;
 
 insert into registration_level_result_calls(case_key, invocation, result)
 select
@@ -489,7 +530,7 @@ select is(
   ),
   'true:canceled:3',
   'fresh-key completed to canceled correction updates the derived parent once'
-);
+) from registration_level_result_contract where not guarded;
 
 insert into registration_level_result_calls(case_key, invocation, result)
 select
@@ -516,7 +557,78 @@ select is(
   ),
   'true:completed:4',
   'fresh-key canceled to completed correction updates the derived parent once'
-);
+) from registration_level_result_contract where not guarded;
+
+select is(
+  (select jsonb_agg(result order by invocation) from registration_level_result_calls
+    where case_key='single_completed'
+      and invocation in ('completed_link_edit','completed_to_canceled','canceled_to_completed')),
+  (select jsonb_agg(jsonb_build_object('ok',false,'sqlstate','23514',
+     'error','registration_level_test_fact_refresh_required')) from generate_series(1,3)),
+  'guarded V1 rejects unversioned link, demotion, and follow-up requests with the exact refresh error'
+) from registration_level_result_contract where guarded;
+
+select ok(
+  (select (to_jsonb(a),to_jsonb(p),to_jsonb(t)) is not distinct from
+          (before.attempt,before.appointment,before.track)
+    from registration_level_result_ids ids
+    join public.ops_registration_level_tests a on a.id=ids.attempt_id
+    join public.ops_registration_appointments p on p.id=ids.appointment_id
+    join public.ops_registration_subject_tracks t on t.id=ids.track_id
+    cross join registration_level_result_before_correction before
+    where ids.case_key='single_completed')
+  and (select sum(pg_temp.registration_level_result_receipt_count(
+       '10000000-0000-4000-8000-000000007251',request_key))=0
+       from (values ('level-result-parent-completed-link-edit'),
+                    ('level-result-parent-completed-to-canceled'),
+                    ('level-result-parent-canceled-to-completed')) rejected(request_key)),
+  'rejected V1 writes change no child, appointment, workflow row, or durable receipt'
+) from registration_level_result_contract where guarded;
+
+-- PL/pgSQL resolves the new calls only on the guarded schema, so running this
+-- packet against the prior real database still checks all original positives.
+do $guarded_result_correction$
+declare
+  ids registration_level_result_ids%rowtype;
+  a public.ops_registration_level_tests%rowtype;
+  receipt jsonb;
+  link constant text := 'https://drive.invalid/registration-level-result/completed-edited';
+  v_error jsonb;
+begin
+  if not (select guarded from registration_level_result_contract) then return; end if;
+  select * into strict ids from registration_level_result_ids where case_key='single_completed';
+  select * into strict a from public.ops_registration_level_tests where id=ids.attempt_id;
+  if (a.result_write_revision,a.level_stage_v2_revision) is distinct from row(1::bigint,3::bigint) then
+    raise exception 'first completed result did not write the exact new revision and marker';
+  end if;
+  receipt:=public.save_registration_level_test_result_v2(ids.attempt_id,link,1,'level-result-parent-v2-link-edit');
+  set constraints all immediate;
+  set constraints all deferred;
+  begin
+    perform public.save_registration_level_test_result_v2(ids.attempt_id,'https://drive.invalid/stale',1,'level-result-parent-v2-stale');
+  exception when check_violation then
+    v_error:=jsonb_build_object('state',sqlstate,'error',sqlerrm);
+  end;
+  if v_error is distinct from '{"state":"23514","error":"registration_level_test_fact_refresh_required"}'::jsonb
+     or pg_temp.registration_level_result_receipt_count('10000000-0000-4000-8000-000000007251','level-result-parent-v2-stale')<>0 then
+    raise exception 'stale V2 edit was not denied without a receipt';
+  end if;
+  if public.save_registration_level_test_result_v2(ids.attempt_id,link,1,'level-result-parent-v2-link-edit') is distinct from receipt
+    or pg_temp.registration_level_result_receipt_count('10000000-0000-4000-8000-000000007251','level-result-parent-v2-link-edit')<>1 then
+    raise exception 'current V2 link edit receipt was not replayed exactly once';
+  end if;
+  if (select to_jsonb(current_attempt) from public.ops_registration_level_tests current_attempt where id=ids.attempt_id)
+       is distinct from (to_jsonb(a) || jsonb_build_object('material_link',link,'result_write_revision',2))
+    or (select to_jsonb(p) from public.ops_registration_appointments p where id=ids.appointment_id)
+       is distinct from (select appointment from registration_level_result_before_correction)
+    or (select to_jsonb(t) from public.ops_registration_subject_tracks t where id=ids.track_id)
+       is distinct from (select track from registration_level_result_before_correction) then
+    raise exception 'current V2 correction changed anything beyond its link and result revision';
+  end if;
+end
+$guarded_result_correction$;
+select pass('current V2 correction commits and replays exactly; stale V2 does not change its parent or saved facts')
+from registration_level_result_contract where guarded;
 
 -- Sole absent child is a completed appointment (non-canceled terminal child).
 insert into registration_level_result_calls(case_key, invocation, result)
@@ -622,6 +734,16 @@ select is(
   'scheduled:1',
   'first terminal child leaves shared appointment scheduled at the same revision'
 );
+
+select is(
+  (select jsonb_build_array(a.status,t.workflow_status,t.workflow_revision,to_jsonb(a)->'level_stage_v2_revision')
+   from registration_level_result_ids ids
+   join public.ops_registration_level_tests a on a.id=ids.attempt_id
+   join public.ops_registration_subject_tracks t on t.id=ids.track_id
+   where ids.case_key='shared_terminal' and ids.subject='수학'),
+  '["scheduled","level_test_requested",2,null]'::jsonb,
+  'first terminal child does not alter its scheduled sibling or sibling revision'
+) from registration_level_result_contract where guarded;
 
 -- Same request key must replay without writing a second result event or changing
 -- the appointment revision.
@@ -852,7 +974,35 @@ select is(
     from registration_level_result_workflow_baselines baseline
   ),
   'level-test result saves leave every track workflow status and revision unchanged'
-);
+) from registration_level_result_contract where not guarded;
+
+create or replace function pg_temp.registration_level_result_effective_state(
+  p_track_id uuid,p_task_id uuid,p_state text,p_revision integer
+) returns text language plpgsql stable as $effective$
+begin
+  return dashboard_private.effective_level_test_stage_v2(p_track_id,p_task_id,p_state,p_revision);
+end
+$effective$;
+
+select is(
+  (select jsonb_agg(jsonb_build_array(ids.case_key,ids.subject,t.workflow_status,t.workflow_revision,
+     to_jsonb(a)->'level_stage_v2_revision',
+     pg_temp.registration_level_result_effective_state(t.id,ids.task_id,t.workflow_status,t.workflow_revision))
+     order by ids.case_key,ids.subject collate "C")
+   from registration_level_result_ids ids
+   join public.ops_registration_subject_tracks t on t.id=ids.track_id
+   join public.ops_registration_level_tests a on a.id=ids.attempt_id),
+  (select jsonb_agg(jsonb_build_array(case_key,subject,stored,revision,marker,effective)
+          order by case_key,subject collate "C")
+    from (values
+      ('single_completed','영어','level_test_requested',3,3,'level_test_completed'),
+      ('single_absent','영어','inquiry',3,null,'inquiry'),
+      ('single_canceled','영어','inquiry',3,null,'inquiry'),
+      ('shared_terminal','영어','level_test_requested',3,3,'level_test_completed'),
+      ('shared_terminal','수학','inquiry',3,null,'inquiry')
+    ) expected(case_key,subject,stored,revision,marker,effective)),
+  'guarded level-test writes advance each fact exactly once with the exact V1 scalar and V2 derived stage'
+) from registration_level_result_contract where guarded;
 
 select is(
   pg_temp.registration_level_result_artifact_counts(),

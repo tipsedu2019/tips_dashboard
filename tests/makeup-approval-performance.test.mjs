@@ -30,7 +30,7 @@ for (const timezone of ['UTC', 'Asia/Seoul']) test(`issue241 follow-up: unverifi
 for (const timezone of ['UTC', 'Asia/Seoul']) test(`issue241: list and detail keep Seoul times without fetching collision data in ${timezone}`, async t => {
   const previous = process.env.TZ; process.env.TZ = timezone;
   t.after(() => { if (previous === undefined) delete process.env.TZ; else process.env.TZ = previous; });
-  const p = await setupWorkspace(t, { search: '?view=makeupPending' });
+  const p = await setupWorkspace(t, { search: '?view=makeupPending', numberedVersion: 2 });
   const request = row(241, { status: 'makeup_pending', className: '합성 보강', makeupStartAt: '2026-11-14T09:00:00Z', makeupEndAt: '2026-11-14T11:00:00Z' });
   await act(async () => p.finish(p.numbered()[0], 1, { rows: [request] }));
   assert.match(document.body.textContent, /2026-11-14 18:00 - 2026-11-14 20:00/);
@@ -100,7 +100,7 @@ for (const [startAt, endAt] of [
   ['2026-11-14T09:00:00Z', '2026-11-14T11:00:00Z'],
   ['2026-11-14T18:00:00+09:00', '2026-11-14T20:00:00+09:00'],
 ]) test(`issue241: mounted workspace renders ${startAt} without a reservation lookup`, async t => {
-  const p = await setupWorkspace(t, { search: '?view=makeupPending' });
+  const p = await setupWorkspace(t, { search: '?view=makeupPending', numberedVersion: 2 });
   const request = row(241, { status: 'makeup_pending', makeupStartAt: startAt, makeupEndAt: endAt, makeupSlots: [] });
   await act(async () => p.finish(p.numbered()[0], 1, { rows: [request] }));
   assert.match(document.body.textContent, /2026-11-14 18:00 - 2026-11-14 20:00/);

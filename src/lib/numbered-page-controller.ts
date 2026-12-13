@@ -1,4 +1,4 @@
-import { normalizePage, validatePageSize, type DataTablePageSize, type NumberedPage } from "./numbered-pagination.ts";
+import { normalizePage, validatePageSize, type DataTablePageSize, type NumberedPageResult } from "./numbered-pagination.ts";
 
 export type NumberedPageRequest = { scope: string; page: number; pageSize: DataTablePageSize };
 export type NumberedPageLoadRequest = NumberedPageRequest & {
@@ -13,6 +13,7 @@ export type NumberedPageSnapshot<T> = {
   page: number;
   pageSize: DataTablePageSize;
   totalCount: number | null;
+  hasNextPage?: boolean;
   rows: T[];
   loading: boolean;
   error: unknown;
@@ -26,7 +27,7 @@ export function isNumberedPagePermissionError(error: unknown) {
 }
 
 export function createNumberedPageController<T>({ loadPage, onChange }: {
-  loadPage: (request: NumberedPageLoadRequest) => Promise<NumberedPage<T>>;
+  loadPage: (request: NumberedPageLoadRequest) => Promise<NumberedPageResult<T>>;
   onChange: (snapshot: NumberedPageSnapshot<T>) => void;
 }) {
   let snapshot: NumberedPageSnapshot<T> = {
@@ -60,13 +61,28 @@ export function createNumberedPageController<T>({ loadPage, onChange }: {
       let page = await loadPage(loadRequest(target.page));
       invocation++;
       if (!current()) return;
-      const lastPage = Math.max(1, Math.ceil(page.totalCount / target.pageSize));
-      if (page.rows.length === 0 && target.page > lastPage) {
-        page = await loadPage(loadRequest(lastPage));
-        invocation++;
-        if (!current()) return;
-        if (page.rows.length === 0 && page.page > Math.max(1, Math.ceil(page.totalCount / target.pageSize))) {
-          throw new Error("Page range changed again; retry the request.");
+      if (page.totalCount === null) {
+        if (page.rows.length === 0 && target.page > 1) {
+          // A remembered or just-deleted terminal page may no longer exist.
+          // Recover once, without attempting to compute the final page.
+          const fallbackPage = snapshot.scope === target.scope && snapshot.page < target.page
+            ? snapshot.page : 1;
+          page = await loadPage(loadRequest(fallbackPage));
+          invocation++;
+          if (!current()) return;
+          if (page.rows.length === 0 && fallbackPage > 1) {
+            throw new Error("Page range changed again; retry the request.");
+          }
+        }
+      } else {
+        const lastPage = Math.max(1, Math.ceil(page.totalCount / target.pageSize));
+        if (page.rows.length === 0 && target.page > lastPage) {
+          page = await loadPage(loadRequest(lastPage));
+          invocation++;
+          if (!current()) return;
+          if (page.totalCount !== null && page.rows.length === 0 && page.page > Math.max(1, Math.ceil(page.totalCount / target.pageSize))) {
+            throw new Error("Page range changed again; retry the request.");
+          }
         }
       }
       requested = { ...target, page: page.page };

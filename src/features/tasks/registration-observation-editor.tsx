@@ -15,6 +15,7 @@ import {
 import { Label } from "@/components/ui/label"
 
 import { RegistrationSelect } from "./registration-select"
+import { RegistrationRequiredGuide } from "./registration-required-guide"
 import { RegistrationClassSelect } from "./registration-class-select"
 import type { OpsClassOption } from "./ops-task-service"
 import type {
@@ -55,7 +56,9 @@ export function getRegistrationObservationBookingRoute(input: {
     || input.workflowStatus !== input.detailWorkflowStatus
     || input.workflowRevision !== input.detailWorkflowRevision) return "stale"
   if (input.hasCurrentBooking) return "legacy"
-  if (input.workflowStatus !== "observation_booking_pending") return "legacy"
+  if (!["inquiry", "level_test_requested", "level_test_completed", "consultation_requested",
+    "observation_booking_pending", "consultation_completed", "observation_completed",
+    "waiting_current_class", "waiting_new_class", "waiting_next_opening"].includes(input.workflowStatus)) return "legacy"
   return Number.isInteger(input.workflowRevision) && input.workflowRevision > 0 ? "strict" : "stale"
 }
 
@@ -420,6 +423,9 @@ export type RegistrationObservationEditorProps = {
   observationRevision: number | null
   appointmentNotificationRevision: number | null
   detail: RegistrationObservationManagerDetail
+  completionSaving?: boolean
+  completionDraftDirty?: boolean
+  onSavingChange?: (saving: boolean) => void
   classCatalog?: readonly OpsClassOption[]
   deepLinkedAttempt?: RegistrationObservationAttempt | null
   actions: RegistrationObservationActions
@@ -465,6 +471,9 @@ export function RegistrationObservationEditor({
   observationRevision,
   appointmentNotificationRevision,
   detail,
+  completionSaving = false,
+  completionDraftDirty = false,
+  onSavingChange,
   classCatalog = [],
   deepLinkedAttempt = null,
   actions,
@@ -498,6 +507,7 @@ export function RegistrationObservationEditor({
     current === null
     || current.status === "scheduled"
   )
+  const bookingBlocked = completionSaving || completionDraftDirty
   const readOnly = Boolean(deepLinkedAttempt || (current && current.status !== "scheduled"))
   const [classId, setClassId] = useState(current?.classId || "")
   const [sessions, setSessions] = useState<readonly RegistrationObservationSessionOption[]>([])
@@ -512,8 +522,16 @@ export function RegistrationObservationEditor({
   const [committedCanonicalKey, setCommittedCanonicalKey] = useState("")
   const committedCanonicalKeyRef = useRef("")
   const mutationInFlightRef = useRef(false)
+  const savingCallbackRef = useRef(onSavingChange)
+  useEffect(() => { savingCallbackRef.current = onSavingChange }, [onSavingChange])
+  useEffect(() => () => {
+    if (!mutationInFlightRef.current) return
+    mutationInFlightRef.current = false
+    savingCallbackRef.current?.(false)
+  }, [])
   const requestKeysRef = useRef(new Map<string, string>())
   const saveDialogTriggerRef = useRef<HTMLButtonElement>(null)
+  const bookingEditorRef = useRef<HTMLDivElement>(null)
   const [saveConfirmOpen, setSaveConfirmOpen] = useState(false)
   const [receipt, setReceipt] = useState("")
   const [savedCustomerMessageTarget, setSavedCustomerMessageTarget] = useState<RegistrationCustomerMessageTarget | null>(null)
@@ -653,8 +671,9 @@ export function RegistrationObservationEditor({
     operation: () => Promise<RegistrationObservationMutationResult>,
     request: Readonly<{ scope: string; fingerprint: string; requestKey: string }>,
   ) {
-    if (mutationInFlightRef.current || committedCanonicalKeyRef.current === canonicalMutationKey) return
+    if (bookingBlocked || mutationInFlightRef.current || committedCanonicalKeyRef.current === canonicalMutationKey) return
     mutationInFlightRef.current = true
+    savingCallbackRef.current?.(true)
     setSaving(true)
     setMutationError("")
     setRefreshError("")
@@ -683,9 +702,29 @@ export function RegistrationObservationEditor({
       setMutationError(getRegistrationObservationUiErrorMessage(error, "청강 정보를 저장하지 못했습니다."))
       return null
     } finally {
-      mutationInFlightRef.current = false
-      setSaving(false)
+      if (mutationInFlightRef.current) {
+        mutationInFlightRef.current = false
+        savingCallbackRef.current?.(false)
+        setSaving(false)
+      }
     }
+  }
+
+  function discardBookingDraft() {
+    if (!navigationDirty || saving || mutationInFlightRef.current) return
+    if (classId !== (current?.classId || "")) {
+      setSessions([])
+      setSessionError("")
+    }
+    setClassId(current?.classId || "")
+    setSessionId(current ? sessionValue(current) : "")
+    setValidationAttempted(false)
+    setMutationError("")
+    setSaveConfirmOpen(false)
+    const editor = bookingEditorRef.current
+    const field = editor?.querySelector<HTMLElement>('button[aria-label="청강 수업"]:not(:disabled)')
+    const target = field || editor
+    target?.focus({ preventScroll: true })
   }
 
   function validateBooking() {
@@ -702,13 +741,13 @@ export function RegistrationObservationEditor({
   }
 
   function openSaveConfirmation() {
-    if (!validateBooking()) return
+    if (bookingBlocked || !validateBooking()) return
     setMutationError("")
     setSaveConfirmOpen(true)
   }
 
   async function saveBooking() {
-    if (!canBook || !bookingDirty || !validateBooking() || !selectedSession) return
+    if (!canBook || bookingBlocked || !bookingDirty || !validateBooking() || !selectedSession) return
     const pendingConsultationBooking = bookingRoute === "strict"
     const expectedBookingWorkflowRevision = workflowRevision
     const fingerprint = JSON.stringify({
@@ -800,16 +839,20 @@ export function RegistrationObservationEditor({
 
       {bookingRoute === "stale" && !deepLinkedAttempt ? <p role="status" className="text-sm text-muted-foreground">최신 청강 정보를 확인한 뒤 예약할 수 있어요.</p> : null}
       {canBook ? (
-        <div className="grid gap-3">
+        <div ref={bookingEditorRef} tabIndex={-1} className="grid gap-3">
+          {completionDraftDirty && !completionSaving ? (
+            <p role="status" className="text-sm text-muted-foreground">청강 결과 입력을 먼저 저장하거나 취소해 주세요.</p>
+          ) : null}
           <div className="grid gap-1.5">
             <RegistrationClassSelect
               label="청강 수업"
               value={classId}
               classes={classOptions}
-              disabled={saving || mutationCommitted}
+              disabled={bookingBlocked || saving || mutationCommitted}
               invalid={validationAttempted && !classId}
               describedBy={validationAttempted && !classId ? `registration-observation-class-error-${trackId}` : undefined}
               onValueChange={(value) => {
+                if (bookingBlocked) return
                 setClassId(value)
                 setSessionId("")
                 setSessions([])
@@ -832,8 +875,9 @@ export function RegistrationObservationEditor({
                 selectedLabel={selectedSession ? sessionLabel(selectedSession) : sessionId ? "선택한 회차 확인 필요" : undefined}
                 placeholder={sessionsLoading ? "불러오는 중" : "회차 선택"}
                 options={sessionOptions}
-                disabled={saving || mutationCommitted || sessionsLoading}
+                disabled={bookingBlocked || saving || mutationCommitted || sessionsLoading}
                 onValueChange={(value) => {
+                  if (bookingBlocked) return
                   setSessionId(value)
                   setMutationError("")
                 }}
@@ -855,9 +899,15 @@ export function RegistrationObservationEditor({
             </dl>
           ) : null}
 
+          {!bookingBlocked ? <RegistrationRequiredGuide panelId="registration-application-observation" fields={[
+            { label: "청강 수업", ready: Boolean(classId), selector: 'button[aria-label="청강 수업"], button[aria-label="수업 선택"]' },
+            ...(classId && !sessionsLoading ? [{ label: "청강 회차", ready: Boolean(selectedSession), selector: 'button[aria-label="청강 회차"]:not(:disabled)' }] : []),
+          ]} /> : null}
           <div className="flex flex-wrap justify-end gap-2 border-t border-border/60 pt-3">
-            <Button size="form" ref={saveDialogTriggerRef} type="button" onClick={openSaveConfirmation} disabled={saving || mutationCommitted || !bookingDirty || sessionsLoading}>{bookingDirty ? "청강 예약 저장" : "저장됨"}</Button>
-            {onOpenCustomerMessage ? (
+            {navigationDirty ? <Button type="button" size="form" variant="outline" disabled={saving}
+              onClick={discardBookingDraft}>예약 변경 취소</Button> : null}
+            <Button size="form" ref={saveDialogTriggerRef} type="button" onClick={openSaveConfirmation} disabled={bookingBlocked || saving || mutationCommitted || !bookingDirty || sessionsLoading || !selectedSession}>{bookingDirty ? "청강 예약 저장" : current ? "저장됨" : "청강 예약 저장"}</Button>
+            {onOpenCustomerMessage && !completionSaving ? (
               <Button
                 type="button"
                 size="form"
@@ -871,7 +921,7 @@ export function RegistrationObservationEditor({
                 청강 예약 안내 알림톡
               </Button>
             ) : null}
-            {current?.appointmentStatus === "scheduled" ? <Button type="button" size="form" variant="outline" onClick={() => void cancelBooking()} disabled={saving || mutationCommitted}>예약 취소</Button> : null}
+            {current?.appointmentStatus === "scheduled" ? <Button type="button" size="form" variant="outline" onClick={() => void cancelBooking()} disabled={bookingBlocked || saving || mutationCommitted}>예약 취소</Button> : null}
           </div>
         </div>
       ) : null}
@@ -901,7 +951,7 @@ export function RegistrationObservationEditor({
           {mutationError ? <p role="alert" className="text-sm text-destructive">{mutationError}</p> : null}
           <DialogFooter>
             <DialogClose asChild><Button type="button" variant="outline" disabled={saving || mutationCommitted}>돌아가기</Button></DialogClose>
-            <Button type="button" onClick={() => void saveBooking()} disabled={!canBook || saving || mutationCommitted || !bookingDirty}>{saving ? "저장 중" : "청강 예약 저장"}</Button>
+            <Button type="button" onClick={() => void saveBooking()} disabled={!canBook || bookingBlocked || saving || mutationCommitted || !bookingDirty}>{saving ? "저장 중" : "청강 예약 저장"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

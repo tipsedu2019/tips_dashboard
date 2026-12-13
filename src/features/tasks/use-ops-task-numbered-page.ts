@@ -6,7 +6,12 @@ import { createNumberedPageController, type NumberedPageSnapshot } from "@/lib/n
 import { getNumberedPagination, normalizePage, type DataTablePageSize } from "@/lib/numbered-pagination"
 import { supabase } from "@/lib/supabase"
 import { createOpsTaskNumberedReadService } from "./ops-task-numbered-service"
-import type { OpsTask, OpsTaskPageFilters } from "./ops-task-service"
+import { startOpsTaskPageStatsSupplementLoad, type OpsTask, type OpsTaskPageFilters, type OpsTaskPageStats } from "./ops-task-service"
+import { isTerminalRegistrationView } from "./ops-terminal-views"
+
+function pairsRegistrationStats(filters: OpsTaskPageFilters) {
+  return filters.taskType === "registration" && !isTerminalRegistrationView(filters.view)
+}
 
 const EMPTY: NumberedPageSnapshot<OpsTask> = {
   rows: [], page: 1, requestedPage: 1, pageSize: 10, totalCount: null, scope: null, loading: false, error: null,
@@ -31,7 +36,12 @@ export function useOpsTaskNumberedPage({ viewerId, viewerRole, filters, enabled,
   const actor = viewerId && viewerRole ? JSON.stringify([viewerId, viewerRole]) : ""
   const route = typeof window === "undefined" ? "" : window.location.pathname
   const scope = JSON.stringify({ actor, route, filters, pageSize: preference.pageSize })
-  const [display, setDisplay] = useState<{ actor: string; snapshot: NumberedPageSnapshot<OpsTask>; readScope: string | null }>({ actor: "", snapshot: EMPTY, readScope: null })
+  const [display, setDisplay] = useState<{
+    actor: string
+    snapshot: NumberedPageSnapshot<OpsTask>
+    readScope: string | null
+    registrationStats?: OpsTaskPageStats | null // undefined while pending, null after a failed read
+  }>({ actor: "", snapshot: EMPTY, readScope: null })
   const controllerRef = useRef<ReturnType<typeof createNumberedPageController<OpsTask>> | null>(null)
   const activeScope = useRef("")
   const scopeRef = useRef(scope)
@@ -52,12 +62,22 @@ export function useOpsTaskNumberedPage({ viewerId, viewerRole, filters, enabled,
     consumedRestoration.current = undefined
     resumeRequired.current = false
     if (!actor) return
+    let pending: { signal: AbortSignal; stats: Promise<OpsTaskPageStats | undefined> } | undefined
     const controller = createNumberedPageController<OpsTask>({
       loadPage: async ({ scope: requestScope, page, pageSize, signal }) => {
         if (!supabase) throw new Error("데이터 연결을 확인할 수 없습니다.")
         const request = JSON.parse(requestScope) as { actor: string; filters: OpsTaskPageFilters }
         const [requestViewerId] = JSON.parse(request.actor) as [string, string]
-        const result = await createOpsTaskNumberedReadService({ supabase }).readPage({ viewerId: requestViewerId, filters: request.filters, page, pageSize, signal })
+        const read = createOpsTaskNumberedReadService({ supabase }).readPage({ viewerId: requestViewerId, filters: request.filters, page, pageSize, signal })
+        // Only active registration pages have a total to reconcile. A range
+        // clamp shares the controller's signal and must not start a second count.
+        if (pairsRegistrationStats(request.filters) && pending?.signal !== signal) {
+          const stats = startOpsTaskPageStatsSupplementLoad({
+            viewerId: requestViewerId, filters: request.filters, signal, freshRegistrationPage: true,
+          })
+          pending = { signal, stats }
+        }
+        const result = await read
         if (!enabledRef.current || actorRef.current !== actor || scopeRef.current !== requestScope) throw new Error("Obsolete task page")
         return result
       },
@@ -70,8 +90,22 @@ export function useOpsTaskNumberedPage({ viewerId, viewerRole, filters, enabled,
           return
         }
         resumeRequired.current = false
-        setDisplay({ actor, snapshot, readScope: activeScope.current })
+        const readScope = activeScope.current
+        setDisplay((previous) => ({
+          actor, snapshot, readScope,
+          registrationStats: previous.actor === actor && previous.snapshot.rows === snapshot.rows ? previous.registrationStats : undefined,
+        }))
+        const supplement = pending
+        if (!snapshot.loading) pending = undefined
         if (!snapshot.loading && !snapshot.error && snapshot.scope === scopeRef.current) {
+          if (supplement && !supplement.signal.aborted) {
+            // Never wait for badges before accepting the page. Only that exact
+            // accepted read can publish them, even after a same-filter retry.
+            void supplement.stats.then((stats) => {
+              if (supplement.signal.aborted || !enabledRef.current || actorRef.current !== actor || scopeRef.current !== snapshot.scope) return
+              setDisplay((current) => current.snapshot === snapshot ? { ...current, registrationStats: stats ?? null } : current)
+            })
+          }
           onPageCommitRef.current?.({ scope: snapshot.scope, page: snapshot.page, pageSize: snapshot.pageSize })
         }
       },
@@ -112,6 +146,11 @@ export function useOpsTaskNumberedPage({ viewerId, viewerRole, filters, enabled,
     return goToPage(snapshot.scope === scope ? snapshot.page : 1)
   }, [actor, enabled, goToPage, preference.ready, retry, scope, snapshot.page, snapshot.scope])
   const setPageSizePreference = preference.setPreference
-  return { ...snapshot, requestedScope: scope, currentScopeError: display.readScope === scope ? snapshot.error : null, loading: Boolean(actor) && (!preference.ready || snapshot.loading || (snapshot.scope === null && !snapshot.error)),
-    goToPage, retry, refresh, invalidatePermission, setPageSizePreference }
+  const registrationStats = enabled && snapshot.scope === scope ? display.registrationStats : undefined
+  return {
+    ...snapshot, registrationStats, pairsRegistrationStats: pairsRegistrationStats(filters), requestedScope: scope,
+    currentScopeError: display.readScope === scope ? snapshot.error : null,
+    loading: Boolean(actor) && (!preference.ready || snapshot.loading || (snapshot.scope === null && !snapshot.error)),
+    goToPage, retry, refresh, invalidatePermission, setPageSizePreference,
+  }
 }

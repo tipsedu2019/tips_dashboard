@@ -4,8 +4,8 @@ export const REGISTRATION_STAGE_LABELS = Object.freeze({
 })
 
 export const REGISTRATION_WAITING_LABELS = Object.freeze({
-  current_class: "현재반 대기", current_term_opening: "개강반 대기",
-  next_term_opening: "개강반 대기",
+  current_class: "현재수강반 대기", current_term_opening: "개강예정반 대기",
+  next_term_opening: "개강예정반 대기",
 })
 
 export function getRegistrationWaitingKindOptions(currentKind = "") {
@@ -13,23 +13,20 @@ export function getRegistrationWaitingKindOptions(currentKind = "") {
   return [ "current_class", opening ].map((value) => ({ value, label: REGISTRATION_WAITING_LABELS[value] }))
 }
 
-export function getRegistrationConsultationProgressPlan({ outcome, waitingKind } = {}) {
-  if (outcome === "undecided") return { status: "consultation_completed", section: null }
-  if (outcome === "waiting") {
-    const status = waitingKind === "current_class" ? "waiting_current_class"
-      : waitingKind === "current_term_opening" ? "waiting_new_class"
-      : waitingKind === "next_term_opening" ? "waiting_next_opening" : null
-    return status ? { status, section: "waiting" } : null
-  }
-  if (outcome === "observation") return { status: "observation_booking_pending", section: "observation" }
-  if (outcome === "enrollment") return { status: "enrollment_requested", section: "registration" }
+// The section is a navigation hint. Only its own save can establish its facts.
+export function getRegistrationConsultationProgressPlan({ outcome } = {}) {
   if (outcome === "not_registered") return { status: "not_registered", section: null }
+  if (outcome === "undecided") return { status: "consultation_completed", section: null }
+  if (outcome === "waiting") return { status: "consultation_completed", section: "waiting" }
+  if (outcome === "observation") return { status: "consultation_completed", section: "observation" }
+  if (outcome === "enrollment") return { status: "consultation_completed", section: "registration" }
   return null
 }
 
 export const REGISTRATION_WORKFLOW_STATUSES = Object.freeze([
   "inquiry",
   "level_test_requested",
+  "level_test_completed",
   "consultation_requested",
   "consultation_completed",
   "waiting_current_class",
@@ -50,21 +47,22 @@ export const REGISTRATION_OBSERVATION_WORKFLOW_STATUSES = Object.freeze([
 ])
 
 export const REGISTRATION_OBSERVATION_TRACK_WORKFLOW_STATUSES = Object.freeze([
-  ...REGISTRATION_WORKFLOW_STATUSES.slice(0, 8),
-  "observation_booking_pending",
-  ...REGISTRATION_OBSERVATION_WORKFLOW_STATUSES.slice(1),
-  ...REGISTRATION_WORKFLOW_STATUSES.slice(8),
+  ...REGISTRATION_WORKFLOW_STATUSES.flatMap(status => status === "observation_requested"
+    ? ["observation_requested", "observation_booking_pending", "observation_feedback_pending", "observation_completed"]
+    : [status]),
 ])
 
-// One ordered contract for the top tabs and the editable progress menu.
+// One ordered contract for the top tabs and read-only progress labels.
 const STATUS_TABS = Object.freeze([
   ["inquiry", "문의", ["inquiry"]],
-  ["level_test", "레벨테스트", ["level_test_requested"]],
+  ["level_test_requested", "레벨테스트 신청", ["level_test_requested"]],
+  ["level_test_completed", "레벨테스트 완료", ["level_test_completed"]],
   ["consultation_requested", "상담 신청", ["consultation_requested"]],
   ["consultation_completed", "상담 완료", ["consultation_completed"]],
   ["waiting_opening", REGISTRATION_WAITING_LABELS.current_term_opening, ["waiting_new_class", "waiting_next_opening"]],
   ["waiting_current_class", REGISTRATION_WAITING_LABELS.current_class, ["waiting_current_class"]],
-  ["observation", "청강", ["observation_requested", "observation_booking_pending", "observation_feedback_pending", "observation_completed"]],
+  ["observation_requested", "청강 신청", ["observation_requested", "observation_booking_pending", "observation_feedback_pending"]],
+  ["observation_completed", "청강 완료", ["observation_completed"]],
   ["enrollment", "등록 신청", ["enrollment_requested"]],
   ["payment", "등록 진행 중", ["payment_in_progress"]],
   ["registered", "등록 완료", ["registered"]],
@@ -76,7 +74,8 @@ const TAB_BY_STATUS = new Map(STATUS_TABS.flatMap(([key, , statuses]) => statuse
 const LABEL_BY_TAB = new Map(REGISTRATION_WORKFLOW_VIEWS)
 export const REGISTRATION_WORKFLOW_STATUS_LABELS = Object.freeze({
   ...Object.fromEntries(STATUS_TABS.flatMap(([, label, statuses]) => statuses.map((status) => [status, label]))),
-  observation_feedback_pending: "원장 확인 대기",
+  observation_feedback_pending: "청강 결과 입력 필요",
+  observation_booking_pending: "청강 미예약",
   observation_completed: "청강 완료",
 })
 
@@ -85,14 +84,16 @@ export function getRegistrationWorkflowTabKey(status) {
 }
 
 export function getRegistrationWorkflowTabLabel(status) {
-  return LABEL_BY_TAB.get(getRegistrationWorkflowTabKey(status)) || "문의"
+  return REGISTRATION_WORKFLOW_STATUS_LABELS[text(status)] || LABEL_BY_TAB.get(getRegistrationWorkflowTabKey(status)) || "문의"
 }
 
 export function isRegistrationWorkflowListView(value) {
-  return value === "waiting" || value === "completed" || REGISTRATION_WORKFLOW_VIEWS.some(([key]) => key === value)
+  return value === "level_test" || value === "observation" || value === "waiting" || value === "completed" || REGISTRATION_WORKFLOW_VIEWS.some(([key]) => key === value)
 }
 
 export function getRegistrationListLayoutView(value) {
+  if (value === "observation_requested" || value === "observation_completed") return "observation"
+  if (value === "level_test_requested" || value === "level_test_completed") return "level_test"
   if (value === "waiting_opening" || value === "waiting_current_class") return "waiting"
   if (["registered", "not_registered", "inquiry_only"].includes(value)) return "completed"
   return value
@@ -101,6 +102,7 @@ export function getRegistrationListLayoutView(value) {
 const VIEW_BY_STATUS = Object.freeze({
   inquiry: "inquiry",
   level_test_requested: "level_test",
+  level_test_completed: "level_test",
   consultation_requested: "consultation_requested",
   consultation_completed: "consultation_completed",
   waiting_current_class: "waiting",
@@ -162,6 +164,7 @@ export function getRegistrationWorkflowStatusOptions(input = {}) {
   const role = text(input.viewerRole)
   if (role !== "admin" && role !== "staff") return []
   return STATUS_TABS.flatMap(([, , statuses]) => {
+    if (!REGISTRATION_WORKFLOW_STATUSES.includes(statuses[0])) return []
     const value = statuses.includes(input.currentStatus) && REGISTRATION_WORKFLOW_STATUSES.includes(input.currentStatus)
       ? input.currentStatus : statuses[0]
     return input.currentStatus === "observation_booking_pending" && value === "observation_requested"

@@ -1490,23 +1490,45 @@ test("actual management services and hook retain verified timeout and pagination
   }
 })
 
+function assertVersionedNumberedPageContract(inspect, base, page) {
+  for (const version of ["v1", "v2"]) {
+    const name = `${base}_${version}`
+    for (const size of ["10", "15", "20", "request.pageSize"]) {
+      assert.deepEqual(inspect(name, `{ p_page: ${page}, p_page_size: ${size} }`), [], `${name}: ${size}`)
+    }
+    for (const size of ["5", "30", "11", "0", "-1", "10.5", "null", '"10"']) {
+      assert.deepEqual(inspect(name, `{ p_page_size: ${size} }`), ["rpc_page_limit_invalid"], `${name}: ${size}`)
+    }
+    for (const args of ["{}", "{ p_limit: 10 }"]) {
+      assert.deepEqual(inspect(name, args), ["rpc_page_limit_missing"], `${name}: ${args}`)
+    }
+    for (const args of [
+      "{ ...request, p_page_size: 10 }",
+      "{ p_page_size: 10, ...request }",
+      "{ p_page_size: 10, p_page_size: 20 }",
+      "{ p_page_size: 10, [request.key]: 30 }",
+    ]) {
+      assert.deepEqual(inspect(name, args), ["rpc_page_limit_unresolved"], `${name}: ${args}`)
+    }
+    for (const [suffix, reason] of [
+      [".retry(false)", "list_abort_signal_missing"],
+      [".abortSignal(AbortSignal.timeout(9000)).retry(false)", "list_abort_signal_missing"],
+      [".abortSignal(AbortSignal.timeout(8000))", "list_retry_false_missing"],
+      [".abortSignal(AbortSignal.timeout(8000)).retry(true)", "list_retry_false_missing"],
+    ]) {
+      assert.deepEqual(inspect(name, "{ p_page_size: 10 }", suffix), [reason], `${name}: ${suffix}`)
+    }
+  }
+  assert.deepEqual(inspect(`${base}_v3`, "{ p_page_size: 10 }"), ["rpc_page_limit_missing"])
+}
+
 test("task numbered RPC allows only its proven strict 10/15/20 contract", () => {
   const inspect = (name, args, suffix = '.abortSignal(AbortSignal.timeout(8000)).retry(false)') => inspectQuerySurfaceSource({
     surface: "tasks", file: "src/features/tasks/numbered-fixture.ts",
     source: `async function load(client, request) { return client.rpc(${JSON.stringify(name)}, ${args})${suffix} }`,
   }).map((violation) => violation.reason)
-  for (const size of ["10", "15", "20", "request.pageSize"]) {
-    assert.deepEqual(inspect("list_ops_task_numbered_page_v1", `{ p_page: request.page, p_page_size: ${size} }`), [], size)
-  }
-  for (const size of ["5", "30", "11", "null", '"10"']) {
-    assert.deepEqual(inspect("list_ops_task_numbered_page_v1", `{ p_page_size: ${size} }`), ["rpc_page_limit_invalid"], size)
-  }
-  assert.deepEqual(inspect("list_ops_task_numbered_page_v1", "{}"), ["rpc_page_limit_missing"])
-  assert.deepEqual(inspect("list_ops_task_numbered_page_v1", "{ ...request, p_page_size: 10 }"), ["rpc_page_limit_unresolved"])
-  assert.deepEqual(inspect("list_ops_task_numbered_page_v2", "{ p_page_size: 10 }"), ["rpc_page_limit_missing"])
+  assertVersionedNumberedPageContract(inspect, "list_ops_task_numbered_page", "request.page")
   assert.deepEqual(inspect("list_ops_task_page_v2", "{ p_page_size: 10 }"), ["rpc_page_limit_missing"])
-  assert.ok(inspect("list_ops_task_numbered_page_v1", "{ p_page_size: 10 }", ".retry(false)").includes("list_abort_signal_missing"))
-  assert.ok(inspect("list_ops_task_numbered_page_v1", "{ p_page_size: 10 }", ".abortSignal(AbortSignal.timeout(8000))").includes("list_retry_false_missing"))
 })
 
 test("actual task numbered service retains timeout, retry and bounded RPC contracts", async () => {
@@ -1546,18 +1568,12 @@ test("makeup numbered RPC permits only final-proven sizes and exact detail/reser
     surface: "tasks", file: "src/features/makeup-requests/numbered-fixture.ts",
     source: `async function read(client, request) { return client.rpc(${JSON.stringify(name)}, ${args})${suffix} }`,
   }).map((item) => item.reason)
-  for (const size of ["10", "15", "20", "request.pageSize"]) assert.deepEqual(inspect("list_makeup_numbered_page_v1", `{p_page:11,p_page_size:${size}}`), [])
-  for (const size of ["5", "30", "null"]) assert.deepEqual(inspect("list_makeup_numbered_page_v1", `{p_page_size:${size}}`), ["rpc_page_limit_invalid"])
-  assert.deepEqual(inspect("list_makeup_numbered_page_v1", "{}"), ["rpc_page_limit_missing"])
-  assert.deepEqual(inspect("list_makeup_numbered_page_v1", "{...request,p_page_size:10}"), ["rpc_page_limit_unresolved"])
-  assert.deepEqual(inspect("list_makeup_numbered_page_v2", "{p_page_size:10}"), ["rpc_page_limit_missing"])
+  assertVersionedNumberedPageContract(inspect, "list_makeup_numbered_page", "11")
   for (const name of ["get_makeup_detail_v1", "get_makeup_reservation_context_v1"]) {
     assert.deepEqual(inspect(name, "{p_id:request.id}"), [])
     assert.deepEqual(inspect(name.replace("_v1", "_v2"), "{p_id:request.id}"), ["rpc_page_limit_missing"])
     assert.ok(inspect(name, "{}", ".retry(false)").includes("list_abort_signal_missing"))
   }
-  assert.ok(inspect("list_makeup_numbered_page_v1", "{p_page_size:10}", ".retry(false)").includes("list_abort_signal_missing"))
-  assert.ok(inspect("list_makeup_numbered_page_v1", "{p_page_size:10}", ".abortSignal(AbortSignal.timeout(8000))").includes("list_retry_false_missing"))
 })
 
 test("makeup effective occupancy permits only the exact SQL-bounded RPC and preserves transport controls", () => {

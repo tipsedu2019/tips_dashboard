@@ -194,7 +194,7 @@ function startOfWeekDateKey(dateKey: string) {
   return shiftDateKey(dateKey, -mondayOffset)
 }
 
-function isExactOffsetTimestamp(value: unknown): value is string {
+export function isExactOffsetTimestamp(value: unknown): value is string {
   if (typeof value !== "string") return false
   const match = OFFSET_TIMESTAMP_PATTERN.exec(value)
   if (!match) return false

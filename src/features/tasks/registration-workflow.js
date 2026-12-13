@@ -428,6 +428,7 @@ export function getRegistrationPersistenceErrorMessage(error, fallback = "저장
   if (message.includes("registration_fixture_forced_failure")) return "등록을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.";
   if (message.includes("registration_access_denied")) return "등록 정보를 저장할 권한이 없습니다.";
   if (message.toLowerCase().includes("upstream request timeout")) return "서버 응답이 지연되었습니다. 잠시 후 다시 시도해 주세요.";
+  if (message.includes("registration_level_test_fact_refresh_required")) return "다른 창에서 레벨테스트 결과가 변경되었습니다. 입력한 링크는 그대로 있습니다. 최신 결과를 확인한 뒤 다시 변경해 주세요.";
   if (message.includes("idempotency_key_reused")) return "입력 내용이 변경되었습니다. 다시 저장해 주세요.";
   return fallback;
 }

@@ -13,6 +13,7 @@ import { buildRegistrationSubjectHistory } from "../src/features/tasks/registrat
 
 import { parseAcademicSubject } from "../src/lib/academic-subject-registry.ts";
 import { normalizeRegistrationLevelTestPlace } from "../src/features/tasks/registration-level-test-place.ts";
+import { getRegistrationLevelResultWriteRevision } from "../src/features/tasks/registration-appointment-draft.ts";
 import {
   EMPTY_REGISTRATION_OBSERVATION_SUMMARY,
   normalizeRegistrationObservationSummary,
@@ -88,6 +89,7 @@ async function loadFactory(extraGlobals = {}) {
     clearTimeout,
     crypto: { randomUUID: () => "uuid-from-crypto" },
     normalizeRegistrationLevelTestPlace,
+    getRegistrationLevelResultWriteRevision,
     EMPTY_REGISTRATION_OBSERVATION_SUMMARY,
     normalizeRegistrationObservationSummary,
     loadRegistrationObservationFeedback,
@@ -2403,11 +2405,11 @@ test("case detail bounds the active subject-track read and disables automatic re
   assert.equal(tracks.columns.includes("*"), false);
   assert.match(
     tracks.columns,
-    /active_level_tests:ops_registration_level_tests\(id,track_id,appointment_id,attempt_number,status,started_at,completed_at,material_link\)/,
+    /active_level_tests:ops_registration_level_tests\(id,track_id,appointment_id,attempt_number,status,started_at,completed_at,material_link,result_write_revision:result_write_revision::text,level_stage_v2_revision\)/,
   );
   assert.match(
     tracks.columns,
-    /level_test_history:ops_registration_level_tests\(id,track_id,appointment_id,attempt_number,status,started_at,completed_at,material_link\)/,
+    /level_test_history:ops_registration_level_tests\(id,track_id,appointment_id,attempt_number,status,started_at,completed_at,material_link,result_write_revision:result_write_revision::text,level_stage_v2_revision\)/,
   );
   assert.match(
     tracks.columns,
@@ -5003,9 +5005,10 @@ test("waiting details use their dedicated nullable data-only RPC", async () => {
   const { createRegistrationTrackService } = await loadFactory();
   const harness = createClient({
     rpcHandler(name, args) {
-      assert.equal(name, "save_registration_waiting_details_v2");
+      assert.equal(name, "save_registration_waiting_details_v3");
       assert.deepEqual({ ...args }, {
         p_track_id: "track-1",
+        p_expected_workflow_revision: 2,
         p_waiting_kind: "current_class",
         p_class_id: "10000000-0000-4000-8000-000000000010",
         p_retake_decision: "required",
@@ -5021,6 +5024,7 @@ test("waiting details use their dedicated nullable data-only RPC", async () => {
     waitingKind: "current_class",
     classId: "10000000-0000-4000-8000-000000000010",
     retakeDecision: "required",
+    expectedWorkflowRevision: 2,
     requestKey: "waiting-details-request",
   });
 
@@ -5036,9 +5040,10 @@ test("waiting details persist an explicit clear as nullable RPC input", async ()
   const { createRegistrationTrackService } = await loadFactory();
   const harness = createClient({
     rpcHandler(name, args) {
-      assert.equal(name, "save_registration_waiting_details_v2");
+      assert.equal(name, "save_registration_waiting_details_v3");
       assert.deepEqual({ ...args }, {
         p_track_id: "track-1",
+        p_expected_workflow_revision: 2,
         p_waiting_kind: null,
         p_class_id: null,
         p_retake_decision: null,
@@ -5054,6 +5059,7 @@ test("waiting details persist an explicit clear as nullable RPC input", async ()
     waitingKind: "",
     classId: "",
     retakeDecision: "",
+    expectedWorkflowRevision: 2,
     requestKey: "waiting-clear-request",
   });
 
@@ -5852,4 +5858,65 @@ test("loadCaseDetail decodes registration_fact_saved and flat common/subject aud
   assert.equal(synced.eventType, "registration_subjects_synced");
   assert.equal(synced.payloadVersion, 2);
   assert.deepEqual(JSON.parse(JSON.stringify(synced.metadata.subjects)), ["영어", "수학"]);
+});
+
+test("revision-bound completed level detail preserves a browser-safe copied result URL", async () => {
+  const { getRegistrationLevelResultWriteRevision, getRegistrationResultLinkHref } = await import("../src/features/tasks/registration-appointment-draft.ts");
+  const { createRegistrationTrackService } = await loadFactory({ getRegistrationLevelResultWriteRevision, getRegistrationResultLinkHref });
+  const copiedUrl = "https://example.invalid/a\u00a0b";
+  assert.equal(getRegistrationResultLinkHref(copiedUrl), "https://example.invalid/a%C2%A0b");
+  for (const [materialLink, markerRevision, expectedStage] of [
+    [copiedUrl, 3, "level_test_completed"],
+    [copiedUrl, 2, "level_test_requested"],
+    ["file:///fixture/not-public", 3, "level_test_requested"],
+  ]) {
+    const previous = detailRows("ops_registration_subject_tracks").data[0];
+    const result = { ...previous.level_tests[0], material_link: materialLink, level_stage_v2_revision: markerRevision };
+    const harness = createClient({
+      queryHandler(query) {
+        if (query.table !== "ops_registration_subject_tracks") return detailRows(query.table);
+        return { data: [{
+          ...previous, pipeline_status: "waiting", waiting_kind: "current_class",
+          workflow_status: "level_test_requested", workflow_revision: 3,
+          active_level_tests: [], level_test_history: [result], active_consultations: [], consultation_history: [],
+        }], error: null };
+      },
+    });
+    const service = createRegistrationTrackService(harness.client, readyOptions());
+    const detail = await service.loadCaseDetail("task-1", "viewer-1");
+    assert.equal(detail.tracks[0].workflowStatus, expectedStage);
+    assert.equal(detail.tracks[0].waitingKind, "current_class");
+  }
+});
+
+test("guarded level result uses canonical href and the exact opening version without V1 fallback", async () => {
+  const { getRegistrationLevelResultWriteRevision, getRegistrationResultLinkHref } = await import("../src/features/tasks/registration-appointment-draft.ts");
+  const { createRegistrationTrackService } = await loadFactory({ getRegistrationLevelResultWriteRevision, getRegistrationResultLinkHref });
+  const expected = "9007199254740993";
+  const error = new Error("registration_level_test_fact_refresh_required");
+  let rpcCount = 0;
+  const harness = createClient({
+    rpcHandler(name, args) {
+      rpcCount += 1;
+      assert.equal(name, "save_registration_level_test_result_v2");
+      assert.deepEqual({ ...args }, {
+        p_attempt_id: "attempt-1",
+        p_material_link: "https://example.invalid/copy%20paste",
+        p_expected_result_write_revision: expected,
+        p_request_key: "guarded-result-request",
+      });
+      return rpcCount === 1
+        ? { data: { attemptId: "attempt-1", trackId: "track-1", status: "completed", materialLink: args.p_material_link }, error: null }
+        : { data: null, error };
+    },
+  });
+  const service = createRegistrationTrackService(harness.client, readyOptions());
+  const input = {
+    attemptId: "attempt-1", status: "completed", materialLink: "https://example.invalid/copy paste",
+    expectedResultWriteRevision: expected, requestKey: "guarded-result-request",
+  };
+  assert.equal((await service.saveRegistrationLevelTestResult(input)).materialLink, "https://example.invalid/copy%20paste");
+  await assert.rejects(service.saveRegistrationLevelTestResult(input), /registration_level_test_fact_refresh_required/);
+  await assert.rejects(service.saveRegistrationLevelTestResult({ ...input, expectedResultWriteRevision: "-1" }), /registration_level_test_fact_refresh_required/);
+  assert.equal(rpcCount, 2);
 });

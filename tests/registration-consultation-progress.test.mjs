@@ -6,14 +6,14 @@ import {
 } from '../src/features/tasks/registration-workflow-status.js'
 import {getRegistrationConsultationProgressSaveState as getRegistrationConsultationOutcomeSaveState} from '../src/features/tasks/registration-track-model.js'
 
-test('each consultation outcome has the intended progress and next input without completing enrollment',()=>{
+test('fact-first v1 keeps outcome intent at consultation completion until its next section is saved',()=>{
   const cases=[
     ['undecided','','consultation_completed',null],
-    ['waiting','current_class','waiting_current_class','waiting'],
-    ['waiting','current_term_opening','waiting_new_class','waiting'],
-    ['waiting','next_term_opening','waiting_next_opening','waiting'],
-    ['observation','','observation_booking_pending','observation'],
-    ['enrollment','','enrollment_requested','registration'],
+    ['waiting','current_class','consultation_completed','waiting'],
+    ['waiting','current_term_opening','consultation_completed','waiting'],
+    ['waiting','next_term_opening','consultation_completed','waiting'],
+    ['observation','','consultation_completed','observation'],
+    ['enrollment','','consultation_completed','registration'],
     ['not_registered','','not_registered',null],
   ]
   for(const [outcome,waitingKind,status,section] of cases){
@@ -21,25 +21,37 @@ test('each consultation outcome has the intended progress and next input without
     assert.deepEqual([plan?.status??null,plan?.section??null],[status,section])
   }
   assert.equal(getRegistrationWorkflowViewKey('observation_booking_pending'),'observation')
-  assert.equal(REGISTRATION_WORKFLOW_STATUS_LABELS.observation_booking_pending,'청강')
+  assert.equal(REGISTRATION_WORKFLOW_STATUS_LABELS.observation_booking_pending,'청강 미예약')
 })
 
-test('waiting subtype is needed only to advance; notes alone never choose it or regress status',()=>{
-  const base={canEdit:true,savedOutcome:'undecided',draftOutcome:'waiting'}
-  assert.equal(getRegistrationConsultationOutcomeSaveState({...base,draftWaitingKind:''}).canSave,false)
-  assert.equal(getRegistrationConsultationOutcomeSaveState({...base,draftWaitingKind:'current_class'}).canSave,true)
-  const corrected=getRegistrationConsultationOutcomeSaveState({canEdit:true,savedOutcome:'waiting',draftOutcome:'waiting',savedWaitingKind:'current_class',draftWaitingKind:'current_term_opening',outcomeChoiceTouched:true})
-  assert.equal(corrected.canSave,true)
+test('waiting subtype belongs to the later waiting editor and cannot change consultation on its own',()=>{
+  const base={canEdit:true,savedOutcome:'undecided',draftOutcome:'waiting',draftNote:'의사 확인'}
+  for (const draftWaitingKind of ['', 'current_class', 'current_term_opening', 'next_term_opening']) {
+    const state=getRegistrationConsultationOutcomeSaveState({...base,draftWaitingKind})
+    assert.equal(state.canSave,true)
+    assert.equal(state.applyProgress,true)
+    assert.deepEqual(state.plan,{status:'consultation_completed',section:'waiting'})
+  }
+  const missingNote=getRegistrationConsultationOutcomeSaveState({...base,draftWaitingKind:'current_class',draftNote:'  '})
+  assert.equal(missingNote.canSave,false)
+  assert.equal(missingNote.needsNote,true)
+  const corrected=getRegistrationConsultationOutcomeSaveState({
+    canEdit:true,workflowStatus:'consultation_completed',savedOutcome:'waiting',draftOutcome:'waiting',
+    savedNote:'의사 확인',draftNote:'의사 확인',savedWaitingKind:'current_class',draftWaitingKind:'current_term_opening',
+    outcomeChoiceTouched:true,
+  })
+  assert.equal(corrected.canSave,false)
+  assert.equal(corrected.applyProgress,false)
   const note=getRegistrationConsultationOutcomeSaveState({canEdit:true,savedOutcome:'waiting',draftOutcome:'waiting',savedNote:'이전',draftNote:'보완',draftWaitingKind:'',allowProgressSelection:false})
   assert.equal(note.canSave,true)
   assert.equal(note.applyProgress,false)
 })
 
-test('old opening status stays selectable as one alias; booking pending is not a manual target',()=>{
+test('the compatibility helper keeps one opening alias and excludes booking pending as a target',()=>{
   for(const currentStatus of ['waiting_next_opening','waiting_new_class','consultation_completed']){
     const opts=getRegistrationWorkflowStatusOptions({viewerRole:'staff',currentStatus})
-    assert.equal(opts.filter(x=>x.label==='개강반 대기').length,1)
-    assert.equal(opts.find(x=>x.label==='개강반 대기')?.value,currentStatus==='waiting_next_opening'?currentStatus:'waiting_new_class')
+    assert.equal(opts.filter(x=>x.label==='개강예정반 대기').length,1)
+    assert.equal(opts.find(x=>x.label==='개강예정반 대기')?.value,currentStatus==='waiting_next_opening'?currentStatus:'waiting_new_class')
     assert.ok(!opts.some(x=>x.value==='observation_booking_pending'))
   }
 })
@@ -66,12 +78,22 @@ test('protected consultation without an outcome can save only its first note',()
 
 
 test('saving a decline advances an active stage and explicitly reselecting repairs an existing mismatch',()=>{
-  const draft={canEdit:true,draftOutcome:'not_registered',workflowStatus:'consultation_completed'}
+  const draft={canEdit:true,draftOutcome:'not_registered',workflowStatus:'consultation_completed',savedNote:'합성',draftNote:'합성'}
   for(const savedOutcome of ['undecided', 'not_registered']){
     const state=getRegistrationConsultationOutcomeSaveState({...draft,savedOutcome,outcomeChoiceTouched:true})
     assert.equal(state.canSave,true)
     assert.equal(state.applyProgress,true)
     assert.deepEqual(state.plan,{status:'not_registered',section:null})
+    const incomplete=getRegistrationConsultationOutcomeSaveState({
+      ...draft,savedOutcome,outcomeChoiceTouched:true,draftNote:'  \t ',
+    })
+    assert.equal(incomplete.needsNote,true)
+    assert.equal(incomplete.canSave,false)
+    const payment=getRegistrationConsultationOutcomeSaveState({
+      ...draft,savedOutcome,outcomeChoiceTouched:true,workflowStatus:'payment_in_progress',allowProgressSelection:true,
+    })
+    assert.equal(payment.canSave,false)
+    assert.equal(payment.applyProgress,false)
   }
   const note=getRegistrationConsultationOutcomeSaveState({...draft,savedOutcome:'not_registered',draftNote:'메모만 수정'})
   assert.equal(note.canSave,true)
@@ -99,10 +121,10 @@ test('rendered consultation editor saves a previously selected decline once, wit
   let reloads=0
   const {RegistrationConsultationOutcomeEditor}=loadNotificationComponent('src/features/tasks/registration-application-track-actions.tsx',new Map([
     ['./registration-track-service',{setRegistrationTrackMutationCacheInvalidator(){},createRegistrationMutationRequestKey:()=> 'fixture-save-decline',
-      saveRegistrationConsultationResult:async(input)=>{calls.push(input);return {trackId:'track',workflowStatus:'not_registered'}}}],
+      saveRegistrationConsultationResult:async(input)=>{calls.push(input);return {trackId:'track',consultationId:'consultation',workflowStatus:'not_registered'}}}],
   ]))
   await act(async()=>root.render(createElement(RegistrationConsultationOutcomeEditor,{
-    subject:'영어',consultation:{id:'consultation',outcome:'not_registered',status:'completed',updatedAt:'2026-12-12T09:00:00Z',note:'합성'},
+    subject:'영어',consultation:{id:'consultation',trackId:'track',outcome:'not_registered',status:'completed',updatedAt:'2026-12-12T09:00:00Z',note:'합성'},
     track:{id:'track',workflowStatus:'consultation_completed',workflowRevision:7},editable:true,
     onReload:async()=>{reloads++},onWarning:message=>assert.fail(message),
     onProgressSaved:()=>assert.fail('decline does not navigate to a follow-up editor'),
@@ -115,6 +137,7 @@ test('rendered consultation editor saves a previously selected decline once, wit
   await act(async()=>save().click())
   assert.equal(calls.length,1)
   assert.equal(calls[0].outcome,'not_registered')
+  assert.equal(calls[0].note,'합성')
   assert.equal(calls[0].applyProgress,true)
   assert.equal(calls[0].expectedWorkflowRevision,7)
   assert.equal(reloads,1)

@@ -58,16 +58,30 @@ test("management notification readiness follows message facts without gating sta
   })
 })
 
-test("status save and explicit management notification are separate UI actions", async () => {
-  const editor = await readFile(new URL(
-    "src/features/tasks/registration-track-editor.tsx",
-    root,
-  ), "utf8")
-  const statusSave = editor.slice(editor.indexOf("async function changeWorkflowStatus"), editor.indexOf("const subjectPanelIdsByTrackId"))
-  const actions = await readFile(new URL("src/features/tasks/registration-management-notification-actions.tsx", root), "utf8")
-  const service = await readFile(new URL("src/features/tasks/registration-management-notification-preview-service.ts", root), "utf8")
-  assert.match(statusSave, /await setRegistrationWorkflowStatus/u)
-  assert.doesNotMatch(statusSave, /ensureRegistrationWorkflowNotificationSourceIds|dispatchRegistrationManagementNotificationSources/u)
+test("fact saves and explicit management notification are separate UI actions", async () => {
+  const [editor, trackActions, appointmentEditor, actions, service] = await Promise.all([
+    readFile(new URL("src/features/tasks/registration-track-editor.tsx", root), "utf8"),
+    readFile(new URL("src/features/tasks/registration-application-track-actions.tsx", root), "utf8"),
+    readFile(new URL("src/features/tasks/registration-appointment-editor.tsx", root), "utf8"),
+    readFile(new URL("src/features/tasks/registration-management-notification-actions.tsx", root), "utf8"),
+    readFile(new URL("src/features/tasks/registration-management-notification-preview-service.ts", root), "utf8"),
+  ])
+  const sliceSave = (source, start, end, anchor = 0) => {
+    const from = source.indexOf(start, anchor)
+    const to = source.indexOf(end, from + start.length)
+    assert.ok(anchor >= 0 && from >= 0 && to > from, `exact fact save scope: ${start}`)
+    return source.slice(from, to)
+  }
+  const factSaves = [
+    [sliceSave(trackActions, "async function saveApplication", "useImperativeHandle(ref"), /await saveRegistrationConsultationApplication/u],
+    [sliceSave(trackActions, "async function submit()", "async function retryRefresh()", trackActions.indexOf("function finishRefresh()")), /await saveRegistrationConsultationResult/u],
+    [sliceSave(appointmentEditor, "async function completeAttempt", "\n  return ("), /await saveRegistrationLevelTestResult/u],
+  ]
+  assert.doesNotMatch(editor, /changeWorkflowStatus|setRegistrationWorkflowStatus/u)
+  for (const [save, expectedWriter] of factSaves) {
+    assert.match(save, expectedWriter)
+    assert.doesNotMatch(save, /ensureRegistrationWorkflowNotificationSourceIds|dispatchRegistrationManagementNotificationSources|previewService\.confirm/u)
+  }
   assert.match(actions, /previewService.confirm/u)
   assert.match(actions, /dispatchRegistrationManagementNotificationSources/u)
   assert.match(actions, /hasUnsavedChanges/u)

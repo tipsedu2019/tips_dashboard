@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 
 import { cn } from "@/lib/utils"
+import { RegistrationRequiredGuide } from "./registration-required-guide"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { selectionToggleClassName } from "@/components/ui/control-styles"
@@ -31,7 +32,9 @@ import {
 import {
   compareRegistrationAppointmentDraft,
   getRegistrationAppointmentParticipantSubjects,
+  captureRegistrationLevelResultDraft,
   getRegistrationResultLinkHref,
+  type RegistrationLevelResultDraft,
   rebaseRegistrationAppointmentDraft,
   type RegistrationAppointmentConflict,
   type RegistrationAppointmentDraft,
@@ -52,6 +55,7 @@ type RegistrationAppointmentActivity = OpsRegistrationLevelTest | OpsRegistratio
 
 export type RegistrationAppointmentEditorProps = {
   kind: OpsRegistrationAppointment["kind"]
+  levelTestPart?: "booking" | "result"
   taskId: string
   studentName?: string
   eligibleTracks: OpsRegistrationTrackSummary[]
@@ -69,6 +73,7 @@ export type RegistrationAppointmentEditorProps = {
   onDirtyChange?: (dirty: boolean) => void
   onTrackDirtyChange?: (trackId: string, dirty: boolean) => void
   onBeforeSave?: () => boolean | Promise<boolean>
+  requireRelatedFacts?: boolean
   externalDirty?: boolean
   actionLabel?: string
   saveAriaLabel?: string
@@ -137,7 +142,7 @@ function useSubmissionKeys(scopeKey: string): SubmissionKeys {
       const logicalKey = `${scopeKey}:${kind}:${logicalDraft}`
       const current = persistedAppointmentSubmissionKeys.get(logicalKey)
       if (current) return current
-      const next = createRegistrationMutationRequestKey(kind, logicalDraft)
+      const next = createRegistrationMutationRequestKey(kind)
       persistedAppointmentSubmissionKeys.set(logicalKey, next)
       return next
     },
@@ -165,6 +170,7 @@ function useOwnedDirtyState(dirty: boolean, onDirtyChange?: (dirty: boolean) => 
 
 export function RegistrationAppointmentEditor({
   kind,
+  levelTestPart,
   taskId,
   studentName = "",
   eligibleTracks,
@@ -182,6 +188,7 @@ export function RegistrationAppointmentEditor({
   onDirtyChange,
   onTrackDirtyChange,
   onBeforeSave,
+  requireRelatedFacts = false,
   externalDirty = false,
   actionLabel = "예약 저장",
   saveAriaLabel = "",
@@ -189,7 +196,9 @@ export function RegistrationAppointmentEditor({
   onOpenCustomerMessage,
   canSendManagementNotification = false,
 }: RegistrationAppointmentEditorProps) {
-  const conflictScopeKey = `${taskId}:${kind}`
+  const showBooking = kind !== "level_test" || levelTestPart !== "result"
+  const showResult = kind === "level_test" && levelTestPart !== "booking"
+  const conflictScopeKey = JSON.stringify([taskId, kind, visibleTrackId, showBooking])
   const submissionKeys = useSubmissionKeys(conflictScopeKey)
   const trackById = useMemo(() => new Map(eligibleTracks.map((track) => [track.id, track])), [eligibleTracks])
   const matchingActivities = useMemo(() => activities.filter((activity) => (
@@ -206,7 +215,7 @@ export function RegistrationAppointmentEditor({
     kind,
     appointment,
     eligibleTracks,
-    currentActivities,
+    currentActivities.filter((activity) => !visibleTrackId || activity.trackId === visibleTrackId),
   )
   const editMode = getRegistrationAppointmentEditMode(currentActivities)
   const selectableTracks = getEligibleSharedAppointmentTracks(
@@ -219,7 +228,7 @@ export function RegistrationAppointmentEditor({
     ? currentActivities.map((activity) => activity.trackId)
     : selectableTracks.some((track) => track.id === initialTrackId)
       ? [initialTrackId]
-      : selectableTracks[0]?.id
+      : !subjectScoped && selectableTracks[0]?.id
         ? [selectableTracks[0].id]
         : []
 
@@ -253,13 +262,15 @@ export function RegistrationAppointmentEditor({
       : null
   ))
   const [showConflictComparison, setShowConflictComparison] = useState(Boolean(cachedConflictDraft && appointment))
-  const [draftLinks, setDraftLinks] = useState<Record<string, string>>({})
+  const [draftLinks, setDraftLinks] = useState<Record<string, RegistrationLevelResultDraft>>({})
   const [saving, setSaving] = useState(false)
   const [activitySavingId, setActivitySavingId] = useState("")
+  const [resultError, setResultError] = useState<{ activityId: string; message: string } | null>(null)
   const [refreshPending, setRefreshPending] = useState(false)
   const [trackRefreshPendingIds, setTrackRefreshPendingIds] = useState<Set<string>>(() => new Set())
   const [trackRefreshRetryingId, setTrackRefreshRetryingId] = useState("")
   const [validationError, setValidationError] = useState("")
+  const bookingErrorRef = useRef<HTMLParagraphElement>(null)
   const [pendingConfirmation, setPendingConfirmation] = useState(false)
   const [pendingCancellation, setPendingCancellation] = useState(false)
   const confirmationPending = Boolean(pendingConfirmation || pendingCancellation)
@@ -269,6 +280,10 @@ export function RegistrationAppointmentEditor({
   const [visitManagementNotificationSending, setVisitManagementNotificationSending] = useState(false)
   const [visitManagementNotificationSent, setVisitManagementNotificationSent] = useState(false)
   const latestConflictServerKey = useRef("")
+
+  useEffect(() => {
+    if (validationError && !confirmationPending) bookingErrorRef.current?.scrollIntoView({ block: "center" })
+  }, [validationError, confirmationPending])
 
   useEffect(() => {
     if (!pendingConfirmation && !pendingCancellation) return
@@ -340,6 +355,12 @@ export function RegistrationAppointmentEditor({
       .map((activity) => activity.id))
   }, [appointment, currentActivities, latestLevelTestActivityIds, matchingActivities])
 
+  const visibleResultActivities = matchingActivities.filter((activity) => "attemptNumber" in activity
+    && (!visibleTrackId || activity.trackId === visibleTrackId)
+    && displayActivityIds.has(activity.id)
+    && latestLevelTestActivityIds.has(activity.id)
+    && activity.status !== "canceled" && activity.status !== "absent")
+
   const appointmentDraft: RegistrationAppointmentDraft = {
     scheduledAt: toScheduledAt(scheduledAt),
     place: place.trim(),
@@ -409,7 +430,7 @@ export function RegistrationAppointmentEditor({
   useEffect(() => {
     setVisitManagementNotificationSent(false)
   }, [visitManagementNotificationIdentity])
-  useOwnedDirtyState(!readOnly && !mutationLocked && appointmentDirty, onDirtyChange)
+  useOwnedDirtyState(showBooking && !readOnly && !mutationLocked && appointmentDirty, onDirtyChange)
   const reportedTrackDirtyRef = useRef(new Set<string>())
   const onTrackDirtyChangeRef = useRef(onTrackDirtyChange)
   useEffect(() => {
@@ -421,7 +442,7 @@ export function RegistrationAppointmentEditor({
       for (const activity of matchingActivities) {
         if (!trackById.has(activity.trackId)) continue
         const linkDirty = "materialLink" in activity
-          && (draftLinks[activity.id] ?? activity.materialLink ?? "") !== (activity.materialLink ?? "")
+          && (draftLinks[activity.id]?.materialLink ?? activity.materialLink ?? "") !== (activity.materialLink ?? "")
         if (linkDirty) dirtyTrackIds.add(activity.trackId)
       }
     }
@@ -456,6 +477,9 @@ export function RegistrationAppointmentEditor({
   const appointmentParticipantSubjectLabel = appointmentParticipantSubjects.join("·")
     || eligibleTracks.map((track) => track.subject).join("·")
     || "과목"
+  const cancelSubjects = currentActivities
+    .filter((activity) => ["scheduled", "in_progress", "waiting"].includes(activity.status))
+    .map((activity) => trackLabels[activity.trackId]).filter(Boolean)
   const normalizedDraft = JSON.stringify({
     appointmentId: baseAppointmentId,
     expectedNotificationRevision,
@@ -663,6 +687,7 @@ export function RegistrationAppointmentEditor({
       }
       return
     }
+    setValidationError("")
     setPendingConfirmation(true)
   }
 
@@ -676,6 +701,7 @@ export function RegistrationAppointmentEditor({
         relatedFactsSaved = false
       }
     }
+    if (requireRelatedFacts && !relatedFactsSaved) return
     const kindKey = "registration-appointment"
     const requestKey = submissionKeys.getOrCreate(kindKey, normalizedDraft)
     let saved: RegistrationAppointmentMutationResponse
@@ -697,9 +723,11 @@ export function RegistrationAppointmentEditor({
         await handleRevisionConflict()
         return
       }
-      onWarning(relatedFactsSaved && externalDirty
+      const warning = relatedFactsSaved && externalDirty
         ? `담당자 정보는 저장되었지만 ${message}`
-        : message)
+        : message
+      if (kind === "level_test") setValidationError(warning)
+      else onWarning(warning)
       return
     }
     submissionKeys.clear(kindKey, normalizedDraft)
@@ -758,25 +786,34 @@ export function RegistrationAppointmentEditor({
 
   async function completeAttempt(activity: OpsRegistrationLevelTest) {
     if (readOnly || trackRefreshPendingIds.has(activity.trackId)) return
-    const materialLink = (draftLinks[activity.id] || activity.materialLink || "").trim()
+    if (!visibleResultActivities.some((item) => item.id === activity.id)) return
+    const draft = draftLinks[activity.id]
+    const materialLink = getRegistrationResultLinkHref(draft?.materialLink ?? activity.materialLink ?? "")
     const track = trackById.get(activity.trackId)
     if (!materialLink) {
-      onWarning(`[${track?.subject || "해당 과목"}] 결과 링크를 입력하세요.`)
+      onWarning(`[${track?.subject || "해당 과목"}] 유효한 결과 링크를 입력하세요.`)
       return
     }
-    const logicalDraft = `${activity.id}:completed:${materialLink}`
+    const expectedResultWriteRevision = draft ? draft.expectedResultWriteRevision : activity.resultWriteRevision
+    if (expectedResultWriteRevision == null) {
+      onWarning("최신 레벨테스트 결과를 확인한 뒤 다시 저장하세요. 입력한 링크는 그대로 남아 있습니다.")
+      return
+    }
+    const logicalDraft = JSON.stringify({ attemptId: activity.id, materialLink, expectedResultWriteRevision })
     const kindKey = "level-test-result"
     const requestKey = submissionKeys.getOrCreate(kindKey, logicalDraft)
+    setResultError(null)
     setActivitySavingId(activity.id)
     try {
       await saveRegistrationLevelTestResult({
         attemptId: activity.id,
         status: "completed",
         materialLink,
+        expectedResultWriteRevision,
         requestKey,
       })
     } catch (error) {
-      onWarning(errorMessage(error, "레벨테스트 결과를 저장하지 못했습니다."))
+      setResultError({activityId: activity.id, message: errorMessage(error, "레벨테스트 결과를 저장하지 못했습니다.")})
       setActivitySavingId("")
       return
     }
@@ -797,8 +834,9 @@ export function RegistrationAppointmentEditor({
       className={embedded
         ? "grid min-w-0 gap-4"
         : "grid min-w-0 gap-4 rounded-md border bg-background p-3"}
-      aria-label={kind === "level_test" ? "레벨테스트 예약" : "방문상담 예약"}
+      aria-label={kind === "level_test" ? (showBooking ? "레벨테스트 예약" : "레벨테스트 결과") : "방문상담 예약"}
     >
+      {showBooking ? <>
       <h3 className="text-sm font-semibold">{kind === "level_test" ? "레벨테스트 예약" : "방문상담 예약"}</h3>
 
       {conflict ? (
@@ -833,7 +871,6 @@ export function RegistrationAppointmentEditor({
           </AlertDescription>
         </Alert>
       ) : null}
-      {validationError ? <p role="alert" className="text-xs text-destructive">{validationError}</p> : null}
 
       {refreshPending ? (
         <Alert className="border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
@@ -879,7 +916,8 @@ export function RegistrationAppointmentEditor({
                   aria-label={`${appointmentParticipantSubjectLabel} 예약 장소 ${option}`}
                   aria-pressed={selectedPlace === option}
                   variant={selectedPlace === option ? "default" : "outline"}
-                  className={cn("h-9", selectionToggleClassName(selectedPlace === option))}
+                  size="form"
+                  className={selectionToggleClassName(selectedPlace === option)}
                   onClick={() => {
                     if (readOnly) return
                     setValidationError("")
@@ -897,6 +935,12 @@ export function RegistrationAppointmentEditor({
           </fieldset>
         </div>
 
+        {!readOnly ? <RegistrationRequiredGuide fields={[
+          { label: "예약 날짜·시각", ready: Boolean(toScheduledAt(scheduledAt)), selector: '[data-appointment-field="scheduled-at"] button' },
+          { label: "예약 장소", ready: Boolean(selectedPlace), selector: '[data-appointment-field="place"] button' },
+        ]} /> : null}
+
+        {validationError ? <p ref={bookingErrorRef} role="alert" className="break-words text-sm text-destructive">{validationError}</p> : null}
         <div className="flex flex-wrap justify-end gap-2 border-t border-border/60 pt-3">
           {canCancelAppointment ? (
             <Button
@@ -917,7 +961,7 @@ export function RegistrationAppointmentEditor({
             data-registration-primary-action={`${appointmentParticipantSubjectLabel}:appointment-save`}
             dirty={appointmentDirty || externalDirty}
             saving={saving}
-            blocked={readOnly || mutationLocked || confirmationPending || Boolean(conflict)}
+            blocked={!canSave}
             actionLabel={actionLabel}
             cleanLabel={appointment ? "저장됨" : "예약 정보를 입력하세요"}
             aria-label={saveAriaLabel || `${appointmentParticipantSubjectLabel} 예약 저장`}
@@ -1000,6 +1044,7 @@ export function RegistrationAppointmentEditor({
             <h4 id="registration-appointment-cancellation-title" className="font-semibold">
               {kind === "level_test" ? "레벨테스트 예약을 취소할까요?" : "방문상담 예약을 취소할까요?"}
             </h4>
+            {cancelSubjects.length > 1 ? <p className="text-sm font-medium">{cancelSubjects.join("·")} 예약이 함께 취소됩니다.</p> : null}
             <p className="text-sm">저장된 예약 사실만 취소합니다. 고객·관리 알림은 별도 명시 발송이며 자동으로 전송되지 않습니다.</p>
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               <Button type="button" size="form" variant="outline" onClick={() => setPendingCancellation(false)} disabled={readOnly || saving}>돌아가기</Button>
@@ -1009,12 +1054,16 @@ export function RegistrationAppointmentEditor({
         ) : null}
       </div>
 
-      {kind === "level_test" ? (
-        <div className="grid gap-3 border-t pt-4">
-          {matchingActivities.filter((activity) => !visibleTrackId || activity.trackId === visibleTrackId).map((activity) => {
-            if (!("attemptNumber" in activity) || !displayActivityIds.has(activity.id)) return null
+      </> : null}
+      {showResult ? (
+        <div className={cn("grid gap-3", showBooking && "border-t pt-4")}>
+          {visibleResultActivities.length === 0 ? (
+            <p className="text-sm text-muted-foreground">레벨테스트 신청을 저장하면 여기에서 결과를 입력할 수 있어요.</p>
+          ) : null}
+          {visibleResultActivities.map((activity) => {
+            if (!("attemptNumber" in activity)) return null
             const track = trackById.get(activity.trackId)
-            const materialLink = draftLinks[activity.id] ?? activity.materialLink ?? ""
+            const materialLink = draftLinks[activity.id]?.materialLink ?? activity.materialLink ?? ""
             const resultLinkHref = getRegistrationResultLinkHref(materialLink)
             const trackRefreshPending = trackRefreshPendingIds.has(activity.trackId)
             const resultDirty = materialLink !== (activity.materialLink || "")
@@ -1033,7 +1082,7 @@ export function RegistrationAppointmentEditor({
                     </AlertDescription>
                   </Alert>
                 ) : null}
-                <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+                <div className="grid min-w-0 gap-2 sm:col-start-2 sm:grid-cols-[minmax(0,1fr)_auto]">
                   <Label className="min-w-0">
                     <span className="sr-only">{track?.subject || "과목"} 레벨테스트 결과 링크</span>
                     <Input
@@ -1042,7 +1091,12 @@ export function RegistrationAppointmentEditor({
                       value={materialLink}
                       onChange={(event) => {
                         if (readOnly) return
-                        setDraftLinks((current) => ({ ...current, [activity.id]: event.target.value }))
+                        setResultError(null)
+                        const materialLink = event.target.value
+                        setDraftLinks((current) => ({
+                          ...current,
+                          [activity.id]: captureRegistrationLevelResultDraft(current[activity.id], materialLink, activity.resultWriteRevision),
+                        }))
                       }}
                       placeholder="https://chat.google.com/..."
                       disabled={readOnly || trackRefreshPending || activitySavingId === activity.id}
@@ -1065,13 +1119,21 @@ export function RegistrationAppointmentEditor({
                       type="button"
                       dirty={resultDirty}
                       saving={activitySavingId === activity.id}
-                      blocked={readOnly || trackRefreshPending || !materialLink.trim()}
+                      blocked={readOnly || trackRefreshPending || !resultLinkHref}
                       actionLabel="결과 저장"
                       cleanLabel={activity.materialLink ? "저장됨" : "결과 링크를 입력하세요"}
                       aria-label={`${track?.subject || "과목"} 레벨테스트 결과 저장`}
                       onClick={() => void completeAttempt(activity)}
                     />
                   </div>
+                  {resultError?.activityId === activity.id ? (
+                    <p role="alert" className="break-words text-sm text-destructive sm:col-span-2">{resultError.message}</p>
+                  ) : null}
+                  {!readOnly && !resultLinkHref ? (
+                    <div className="sm:col-span-2"><RegistrationRequiredGuide fields={[
+                      { label: "유효한 결과 링크", ready: false, selector: 'input[type="url"]' },
+                    ]} /></div>
+                  ) : null}
                 </div>
               </section>
             )

@@ -5,7 +5,6 @@ import { Children, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { selectionToggleClassName } from "@/components/ui/control-styles"
-import { RegistrationSelect } from "./registration-select"
 import { RegistrationManagementNotificationActions } from "./registration-management-notification-actions"
 import { supabase } from "@/lib/supabase"
 
@@ -69,8 +68,15 @@ import {
   type RegistrationTrackActionPermissions,
   type RegistrationTrackDirectorSectionHandle,
 } from "./registration-application-track-actions"
+import { RegistrationObservationCompletion } from "./registration-observation-completion"
 import { RegistrationAppointmentEditor } from "./registration-appointment-editor"
 import { RegistrationSaveButton } from "./registration-save-button"
+import {
+  expandRegistrationSaveFlow,
+  getRegistrationObservationDecision,
+  withRegistrationObservationAttendance,
+} from "./registration-save-flow"
+import { getRegistrationResultLinkHref } from "./registration-appointment-draft"
 import { clearRegistrationEnrollmentDrafts } from "./registration-enrollment-editor"
 import { RegistrationAdmissionPanel } from "./registration-enrollment-editor"
 import type {
@@ -113,28 +119,22 @@ import {
 } from "./registration-track-model.js"
 import {
   cancelRegistrationAppointment,
-  saveRegistrationConsultationDetails,
-  saveRegistrationPhoneConsultation,
+  cancelRegistrationConsultationApplication,
   syncRegistrationCaseSubjects,
-  setRegistrationWorkflowStatus,
   updateRegistrationCaseCommon,
   isOpsRegistrationWorkflowStatus,
   type OpsRegistrationAppointment,
   type OpsRegistrationCaseDetail,
   type OpsRegistrationObservationCaseDetail,
   type OpsRegistrationConsultation,
-  type OpsRegistrationWorkflowStatus,
   type RegistrationAppointmentMutationResponse,
 } from "./registration-track-service"
 import { createRegistrationObservationAsyncOwnership } from "./registration-workspace-route"
 import {
-  dispatchRegistrationSubjectNotificationSources,
   getRegistrationManagementNotificationReadiness,
 } from "./registration-consultation-notification.js"
 import {
   getRegistrationWorkflowViewKey,
-  getRegistrationWorkflowStatusOptions,
-  getRegistrationInlineWorkflowStatusOptions,
   getRegistrationWorkflowTabLabel,
   isRegistrationObservationWorkflowStatus,
 } from "./registration-workflow-status.js"
@@ -198,7 +198,7 @@ type TrackContext = {
   visitAppointment: OpsRegistrationAppointment | null
 }
 
-type RegistrationPlacementMode = "waiting" | "registration"
+type RegistrationPlacementMode = "waiting" | "waiting_current" | "registration"
 
 function errorMessage(error: unknown, fallback: string) {
   if (error instanceof Error && error.message) return error.message
@@ -223,7 +223,7 @@ function hasRegistrationTrackFrameContent({
   if (section === "admission") return false
   if (section === "inquiry") return track.migrationReviewRequired && reviewTrackId === track.id
   return section === "consultation"
-    || (section === "placement" && (placementMode === "waiting" || placementMode === "registration"))
+    || (section === "placement" && (placementMode === "waiting" || placementMode === "waiting_current" || placementMode === "registration"))
 }
 
 function getRegistrationTrackFocusPanelId(context: TrackContext) {
@@ -231,8 +231,8 @@ function getRegistrationTrackFocusPanelId(context: TrackContext) {
   const { currentSection } = context.state
   if (currentSection === "admission" || currentSection === "level_test") return null
   const panelSection = currentSection === "placement"
-    ? (track.workflowStatus?.startsWith("waiting_") || (!track.workflowStatus && track.status === "waiting")) ? "waiting" : "registration"
-    : currentSection
+    ? track.workflowStatus === "waiting_current_class" ? "waiting_current" : (track.workflowStatus?.startsWith("waiting_") || (!track.workflowStatus && track.status === "waiting")) ? "waiting" : "registration"
+    : currentSection === "consultation" && track.workflowStatus === "consultation_completed" ? "consultation-result" : currentSection
   return `registration-${panelSection}-${track.id}`
 }
 
@@ -244,6 +244,7 @@ function RegistrationTrackSectionFrame({
   placementMode,
   labelledByTrackId,
   displaySubject,
+  consultationResult = false,
 }: {
   section: RegistrationApplicationSectionKey
   context: TrackContext
@@ -252,15 +253,18 @@ function RegistrationTrackSectionFrame({
   placementMode?: RegistrationPlacementMode
   labelledByTrackId?: string
   displaySubject?: string
+  consultationResult?: boolean
 }) {
   const sectionState = context.state.sections[section]
   const workflowStatus = context.track.workflowStatus
-  const placementCurrent = placementMode === "waiting"
-    ? workflowStatus ? workflowStatus.startsWith("waiting_") : context.track.status === "waiting"
+  const placementCurrent = placementMode === "waiting_current" ? workflowStatus === "waiting_current_class" : placementMode === "waiting"
+    ? workflowStatus ? ["waiting_new_class", "waiting_next_opening"].includes(workflowStatus) : context.track.status === "waiting"
     : workflowStatus ? ["enrollment_requested", "not_registered"].includes(workflowStatus)
       : ["enrollment_decided", "enrollment_processing", "registered", "not_registered"].includes(context.track.status)
-  const displayCurrent = section === "placement" ? placementCurrent : sectionState.current
-  const panelSection = section === "placement" ? placementMode || "registration" : section
+  const displayCurrent = section === "placement" ? placementCurrent
+    : section === "consultation" ? workflowStatus === (consultationResult ? "consultation_completed" : "consultation_requested")
+    : sectionState.current
+  const panelSection = consultationResult ? "consultation-result" : section === "placement" ? placementMode || "registration" : section
   const visibleChildren = Children.toArray(children)
   const hasVisibleContent = visibleChildren.length > 0
   return (
@@ -273,7 +277,7 @@ function RegistrationTrackSectionFrame({
       data-registration-track-id={context.track.id}
       data-registration-subject={displaySubject || context.track.subject}
       data-registration-focus-track={selected ? labelledByTrackId || context.track.id : undefined}
-      data-registration-state={sectionState.current ? "current" : sectionState.editable ? "ready" : "locked"}
+      data-registration-state={displayCurrent ? "current" : sectionState.editable ? "ready" : "locked"}
       className={[
         "min-w-0 scroll-mt-52 lg:scroll-mt-40",
         hasVisibleContent ? "grid gap-3" : "py-1",
@@ -326,8 +330,9 @@ export function RegistrationApplication({
   const [migrationConflictRetrying, setMigrationConflictRetrying] = useState(false)
   const [migrationDirectorResetVersion, setMigrationDirectorResetVersion] = useState(0)
   const [migrationReviewResetVersion, setMigrationReviewResetVersion] = useState(0)
-  const [workflowStatusSaving, setWorkflowStatusSaving] = useState(false)
   const [observationDetail, setObservationDetail] = useState<RegistrationObservationManagerDetail | null>(null)
+  const [observationSaving, setObservationSaving] = useState(false)
+  const [observationBookingSavingTrackId, setObservationBookingSavingTrackId] = useState<string | null>(null)
   const [observationDetailLoading, setObservationDetailLoading] = useState(false)
   const [observationDetailError, setObservationDetailError] = useState("")
   const [observationFeedbackDetail, setObservationFeedbackDetail] = useState<RegistrationObservationFeedbackDetail | null>(null)
@@ -341,9 +346,13 @@ export function RegistrationApplication({
   const activeObservationRuntimeVersionRef = useRef(observationRuntime.runtimeVersion)
   const [consultationModeDrafts, setConsultationModeDrafts] = useState<Record<string, RegistrationConsultationMode>>({})
   const [consultationDirectorDirtyByTrackId, setConsultationDirectorDirtyByTrackId] = useState<Record<string, boolean>>({})
+  const [consultationReadyByTrackId, setConsultationReadyByTrackId] = useState<Record<string, boolean>>({})
+  const [draftConsultationIds, setDraftConsultationIds] = useState<ReadonlySet<string>>(() => new Set())
   const [consultationSharedSaving, setConsultationSharedSaving] = useState(false)
   const [consultationSwitchTarget, setConsultationSwitchTarget] = useState<{ taskId: string; trackId: string; appointmentId: string; revision: number } | null>(null)
-  const [consultationCancelTarget, setConsultationCancelTarget] = useState<{ taskId: string; trackId: string; consultationId: string } | null>(null)
+  const [consultationCancelTarget, setConsultationCancelTarget] = useState<{
+    taskId: string; trackId: string; consultationId: string; updatedAt: string; workflowRevision: number
+  } | null>(null)
   const activeConsultationDirectorRef = useRef<RegistrationTrackDirectorSectionHandle | null>(null)
   const dirtyKeysRef = useRef<Set<RegistrationApplicationDirtyKey>>(new Set())
   const dirtyProducersRef = useRef(new Map<RegistrationApplicationDirtyKey, Set<string>>())
@@ -423,13 +432,17 @@ export function RegistrationApplication({
     && canManageActiveObservation
   const activeObservationTrackIdRef = useRef(activeTrack?.id || null)
   const outcomeNavigationRoot = useRef<HTMLDivElement>(null)
-  const outcomeNavigationOwner = useRef({taskId: detail.task.id, trackId: activeTrackId})
-  outcomeNavigationOwner.current = {taskId: detail.task.id, trackId: activeTrackId}
+  const navigationVisit = useMemo(() => ({ taskId: detail.task.id, trackId: activeTrackId }), [detail.task.id, activeTrackId])
+  const outcomeNavigationOwner = useRef(navigationVisit)
+  useLayoutEffect(() => {
+    outcomeNavigationOwner.current = navigationVisit
+  }, [navigationVisit])
   const activeObservationTaskIdRef = useRef<string | null>(detail.task.id)
   const activeObservationDetail = canUseRegistrationObservationDetail({
     activeTrackId: activeTrack?.id || null,
     detailTrackId: observationDetail?.track.trackId || null,
-  }) ? observationDetail : null
+  }) && observationDetail?.track.taskId === detail.task.id
+    ? withRegistrationObservationAttendance(observationDetail) : null
   const observationWorkflowActionable = Boolean(
     activeTrack && canManageActiveObservation,
   )
@@ -447,7 +460,9 @@ export function RegistrationApplication({
     : ""
   // A visit has its own identity, even when a later visit has identical
   // task, subject, revision and viewer values (A → B → A).
-  const observationManagerVisit = useMemo(() => ({}), [
+  const observationManagerVisit = useMemo(() => ({
+    activeObservationManagerKey, activeObservationTrackId, taskId: detail.task.id, viewerId, runtimeVersion: observationRuntime.runtimeVersion,
+  }), [
     activeObservationManagerKey, activeObservationTrackId, detail.task.id, viewerId, observationRuntime.runtimeVersion,
   ])
   const currentObservationManagerVisit = useRef<object | null>(null)
@@ -455,6 +470,7 @@ export function RegistrationApplication({
     // Publish the committed snapshot only. A suspended render must not
     // displace the visible visit, and unmount retires it before microtasks.
     currentObservationManagerVisit.current = observationManagerVisit
+    const owner = observationManagerLoadOwnershipRef.current
     activeObservationManagerKeyRef.current = activeObservationManagerKey
     activeObservationViewerIdRef.current = viewerId || ""
     activeObservationRuntimeVersionRef.current = observationRuntime.runtimeVersion
@@ -467,7 +483,7 @@ export function RegistrationApplication({
       activeObservationViewerIdRef.current = ""
       activeObservationTrackIdRef.current = null
       activeObservationTaskIdRef.current = null
-      observationManagerLoadOwnershipRef.current.invalidate()
+      owner.invalidate()
     }
   }, [observationManagerVisit, activeObservationManagerKey, activeObservationTrackId,
     detail.task.id, viewerId, observationRuntime.runtimeVersion])
@@ -571,8 +587,7 @@ export function RegistrationApplication({
     onWarning("")
     // A strict booking advances the workflow revision. The revision-owned
     // effect loads manager detail for that new case snapshot, not the old one.
-    if (activeTrack.workflowStatus === "observation_booking_pending"
-      && result.operation === "book" && result.workflowStatus === "observation_requested"
+    if (result.operation === "book" && result.workflowStatus === "observation_requested"
       && result.workflowRevision > activeTrack.workflowRevision) {
       await onReload(refreshPlan.preferredTrackId)
       return
@@ -649,6 +664,9 @@ export function RegistrationApplication({
     onDirtyChangeRef.current?.(false)
   }, [detail.task.id])
   const observationDirtyKeysRef = useRef(new Set<RegistrationApplicationDirtyKey>())
+  const [observationDirtyKeys, setObservationDirtyKeys] = useState<ReadonlySet<RegistrationApplicationDirtyKey>>(
+    observationDirtyKeysRef.current,
+  )
   const setDirty = useCallback((key: RegistrationApplicationDirtyKey, dirty: boolean, producer: string = key) => {
     const producers = new Set(dirtyProducersRef.current.get(key) || [])
     if (dirty) producers.add(producer)
@@ -661,10 +679,16 @@ export function RegistrationApplication({
     onDirtyChangeRef.current?.(next.size > 0)
   }, [])
   const setObservationDirty = useCallback((key: RegistrationApplicationDirtyKey, dirty: boolean) => {
-    if (dirty) observationDirtyKeysRef.current.add(key)
-    else observationDirtyKeysRef.current.delete(key)
+    const next = updateRegistrationApplicationDirtyKeys(observationDirtyKeysRef.current, key, dirty)
+    if (next !== observationDirtyKeysRef.current) {
+      observationDirtyKeysRef.current = next
+      setObservationDirtyKeys(next)
+    }
     setDirty(key, dirty)
   }, [setDirty])
+  const observationBookingDraftDirty = observationDirtyKeys.has(`observation:booking-${activeTrackId}`)
+  const observationCompletionDraftDirty = observationDirtyKeys.has(`observation:completion-${activeTrackId}`)
+  const observationBookingSaving = Boolean(activeTrackId && observationBookingSavingTrackId === activeTrackId)
   useEffect(() => {
     setMigrationConflictState(null)
     setMigrationConflictRetrying(false)
@@ -672,6 +696,7 @@ export function RegistrationApplication({
     setMigrationReviewResetVersion(0)
     setConsultationModeDrafts({})
     setConsultationDirectorDirtyByTrackId({})
+    setConsultationReadyByTrackId({})
     setConsultationSharedSaving(false)
   }, [detail.task.id])
   useEffect(() => {
@@ -730,6 +755,13 @@ export function RegistrationApplication({
     setMigrationConflictState(null)
   }
 
+  const consultationsByTrackId = useMemo(() => new Map(orderedTracks.map((track) => {
+    const activeConsultation = getRegistrationActiveConsultation({trackId: track.id, consultations: detail.consultations})
+    const latestConsultation = activeConsultation ?? detail.consultations
+      .filter((item) => item.trackId === track.id && item.status === "completed")
+      .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt) || right.id.localeCompare(left.id))[0] ?? null
+    return [track.id, {activeConsultation, latestConsultation}] as const
+  })), [detail.consultations, orderedTracks])
   const permissionsByTrackId = useMemo(() => new Map(orderedTracks.map((track) => {
     if (!isOpsRegistrationWorkflowStatus(track.workflowStatus)) {
       const canManageObservation = canManageRegistrationObservationTrack({
@@ -743,25 +775,17 @@ export function RegistrationApplication({
         readOnly: !canManageObservation,
       } satisfies RegistrationTrackActionPermissions] as const
     }
-    const latestConsultation = detail.consultations
-      .filter((item) => item.trackId === track.id && item.status !== "canceled")
-      .sort((left, right) => right.createdAt.localeCompare(left.createdAt) || right.id.localeCompare(left.id))[0] || null
+    const latestConsultation = consultationsByTrackId.get(track.id)?.latestConsultation
     return [track.id, getRegistrationActionPermissions({ viewerId, viewerRole, track, activeConsultation: latestConsultation }) as RegistrationTrackActionPermissions]
-  })), [detail.consultations, orderedTracks, viewerId, viewerRole])
+  })), [consultationsByTrackId, orderedTracks, viewerId, viewerRole])
   const trackStates = orderedTracks.map((track) => getRegistrationApplicationTrackState({
     track,
     canManage: permissionsByTrackId.get(track.id)?.canManage || false,
     canCompleteConsultation: permissionsByTrackId.get(track.id)?.canCompleteConsultation || false,
   }))
   const trackContexts: TrackContext[] = genericTracks.map((track) => {
-    const activeConsultation = getRegistrationActiveConsultation({
-      trackId: track.id,
-      consultations: detail.consultations,
-    })
+    const { activeConsultation, latestConsultation } = consultationsByTrackId.get(track.id)!
     const visitConsultation = detail.consultations.find((item) => item.trackId === track.id && item.mode === "visit" && item.status === "scheduled") || null
-    const latestConsultation = detail.consultations
-      .filter((item) => item.trackId === track.id && item.status !== "canceled")
-      .sort((left, right) => right.createdAt.localeCompare(left.createdAt) || right.id.localeCompare(left.id))[0] || null
     return {
       track,
       permissions: permissionsByTrackId.get(track.id) || { canManage: false, canCompleteConsultation: false, readOnly: true },
@@ -972,14 +996,6 @@ export function RegistrationApplication({
     currentEnrollmentWindowComplete,
   )
   const focusedContext = trackContexts.find((context) => context.track.id === activeTrackId) || null
-  const workflowStatusOptions = activeTrack
-    ? getRegistrationWorkflowStatusOptions({
-      viewerId,
-      viewerRole,
-      directorProfileId: activeTrack.directorProfileId,
-      currentStatus: activeTrack.workflowStatus,
-    })
-    : []
   const notificationReadiness = getRegistrationManagementNotificationReadiness({
     workflowStatus: activeGenericTrack?.workflowStatus,
     studentName: detail.task.studentName,
@@ -987,34 +1003,6 @@ export function RegistrationApplication({
     schoolGrade: detail.task.registration?.schoolGrade,
     inquiryAt: detail.task.registration?.inquiryAt,
   })
-  async function changeWorkflowStatus(nextStatus: string) {
-    if (!canManageCase) return
-    if (!activeTrack || nextStatus === activeTrack.workflowStatus || workflowStatusSaving) return
-    const nextOption = workflowStatusOptions.find((option) => option.value === nextStatus)
-    if (!nextOption) return
-    setWorkflowStatusSaving(true)
-    onWarning("")
-    try {
-      const receipt = await setRegistrationWorkflowStatus({
-        trackId: activeTrack.id,
-        workflowStatus: nextOption.value as OpsRegistrationWorkflowStatus,
-        expectedWorkflowRevision: activeTrack.workflowRevision,
-        requestKey: `registration-workflow-status:${activeTrack.id}:${crypto.randomUUID()}`,
-      })
-      if (nextOption.value === "registered" && receipt.sourceEventIds.length > 0) {
-        const delivery = await dispatchRegistrationSubjectNotificationSources(receipt.sourceEventIds, notificationToken)
-        if (delivery.failedSourceEventIds.length > 0) onWarning("등록 상태를 저장했습니다. 과목팀 알림 전달 결과를 확인해 주세요.")
-      }
-      await onReload(activeTrack.id)
-    } catch (error) {
-      const diagnostic = error && typeof error === "object" && "message" in error ? String(error.message) : ""
-      onWarning(diagnostic.includes("registration_observation_booking_required")
-        ? "청강 수업과 회차를 선택해 예약을 저장한 뒤 청강 신청으로 변경하세요."
-        : errorMessage(error, "진행상태를 변경하지 못했습니다. 최신 정보를 확인해 주세요."))
-    } finally {
-      setWorkflowStatusSaving(false)
-    }
-  }
   const subjectPanelIdsByTrackId = Object.fromEntries(orderedTracks.map((track) => {
     const context = trackContexts.find((candidate) => candidate.track.id === track.id)
     if (!context) return [track.id, ["registration-application-observation"]] as const
@@ -1022,7 +1010,9 @@ export function RegistrationApplication({
       { section: "inquiry" as const, panel: "inquiry" as const, placementMode: undefined },
       { section: "level_test" as const, panel: "level_test" as const, placementMode: undefined },
       { section: "consultation" as const, panel: "consultation" as const, placementMode: undefined },
+      { section: "consultation" as const, panel: "consultation-result" as const, placementMode: undefined },
       { section: "placement" as const, panel: "waiting" as const, placementMode: "waiting" as const },
+      { section: "placement" as const, panel: "waiting_current" as const, placementMode: "waiting_current" as const },
       { section: "placement" as const, panel: "registration" as const, placementMode: "registration" as const },
     ].filter((candidate) => hasRegistrationTrackFrameContent({
       section: candidate.section,
@@ -1118,7 +1108,7 @@ export function RegistrationApplication({
   }
 
   function handleSubjectTabChange(trackId: string) {
-    if (trackId === activeTrackId) return
+    if (trackId === activeTrackId || observationSaving || observationBookingSaving || consultationSharedSaving) return
     const appointmentDirty = [...dirtyKeysRef.current].some((key) => (
       key.startsWith("level_test:") || key.startsWith("consultation:appointment-")
     ))
@@ -1141,16 +1131,17 @@ export function RegistrationApplication({
 
   function renderTrackActions(context: TrackContext, section: RegistrationApplicationSectionKey, placementMode?: RegistrationPlacementMode) {
     const { track, permissions } = context
-    if (section === "placement" && placementMode === "waiting") {
+    if (section === "placement" && (placementMode === "waiting" || placementMode === "waiting_current")) {
       return (
         <RegistrationWaitingDetailsEditor
-          key={`${track.id}:${track.workflowStatus}`}
-          track={track}
+          key={`${track.id}:${placementMode}`}
+          target={placementMode}
+          track={orderedTracks.find((item) => item.id === track.id) ?? track}
           permissions={permissions}
           classOptions={classOptions}
           onReload={onReload}
           onWarning={onWarning}
-          onDirtyChange={(dirty) => setDirty(`placement:track-${track.id}`, dirty)}
+          onDirtyChange={(dirty) => setDirty(`placement:track-${track.id}`, dirty, `${placementMode}:${track.id}`)}
           onOpenCustomerMessage={openCustomerMessage}
         />
       )
@@ -1185,7 +1176,7 @@ export function RegistrationApplication({
     setDirty(`consultation:track-${trackId}`, dirty, `director:${trackId}`)
   }
 
-  function renderTrackFrames(section: RegistrationApplicationSectionKey, placementMode?: RegistrationPlacementMode) {
+  function renderTrackFrames(section: RegistrationApplicationSectionKey, placementMode?: RegistrationPlacementMode, consultationResult = false) {
     return trackContexts
       .filter((context) => hasRegistrationTrackFrameContent({
         section,
@@ -1202,6 +1193,7 @@ export function RegistrationApplication({
           context={context}
           selected={sharedMigrationFrame ? Boolean(activeTrack?.migrationReviewRequired) : activeTrackId === context.track.id}
           placementMode={placementMode}
+          consultationResult={consultationResult}
           labelledByTrackId={sharedMigrationFrame ? activeTrack?.id || context.track.id : context.track.id}
           displaySubject={sharedMigrationFrame ? activeTrack?.subject || context.track.subject : context.track.subject}
         >
@@ -1242,10 +1234,9 @@ export function RegistrationApplication({
             />
           </>
         ) : null}
-        {section === "consultation" ? (
+        {section === "consultation" && !consultationResult ? (
           <RegistrationTrackDirectorSection
             ref={activeTrackId === context.track.id ? activeConsultationDirectorRef : undefined}
-            detail={genericDetail}
             track={context.track}
             permissions={context.permissions}
             directorOptions={directorOptions}
@@ -1257,17 +1248,20 @@ export function RegistrationApplication({
             onReload={onReload}
             onWarning={onWarning}
             onDirtyChange={(dirty) => setConsultationDirectorDirty(context.track.id, dirty)}
-            sharedSave
+            applicationLocked={resultInProgress || !canManageAppointments || !canApplyConsultation(orderedTracks.find((track) => track.id === context.track.id)?.workflowStatus || "")}
+            onReadyChange={(ready) => setConsultationReadyByTrackId((current) =>
+              current[context.track.id] === ready ? current : { ...current, [context.track.id]: ready }
+            )}
           />
         ) : null}
-        {renderTrackActions(context, section, placementMode)}
-        {context.latestConsultation && shouldRenderRegistrationConsultationOutcome({
+        {!consultationResult ? renderTrackActions(context, section, placementMode) : null}
+        {consultationResult && context.latestConsultation && shouldRenderRegistrationConsultationOutcome({
           section,
           consultation: context.latestConsultation,
           canEdit: Boolean(context.permissions.canManage || context.permissions.canCompleteConsultation || context.permissions.canEditConsultationResult),
         }) ? (
             <RegistrationConsultationOutcomeEditor
-              key={`consultation:${context.latestConsultation.id}:${context.latestConsultation.updatedAt}`}
+              key={`consultation:${context.latestConsultation.id}`}
               subject={context.track.subject}
               consultation={context.latestConsultation}
               track={orderedTracks.find((track) => track.id === context.track.id) ?? context.track}
@@ -1281,8 +1275,12 @@ export function RegistrationApplication({
                 window.requestAnimationFrame(() => {
                   if (!root.isConnected || outcomeNavigationRoot.current !== root) return
                   const current = outcomeNavigationOwner.current
-                  if (current.taskId !== taskId || current.trackId !== trackId) return
-                  const target = root.querySelector(`#registration-application-${section}`)
+                  if (current !== navigationVisit || current.taskId !== taskId || current.trackId !== trackId) return
+                  const candidates = section === "waiting" ? [
+                    "#registration-application-waiting_current[data-registration-state=\"current\"]",
+                    "#registration-application-waiting",
+                  ] : [`#registration-application-${section}`]
+                  const target = candidates.map((candidate) => root.querySelector(candidate)).find(Boolean)
                   target?.scrollIntoView({
                     block: "start",
                     behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
@@ -1290,7 +1288,17 @@ export function RegistrationApplication({
                   target?.querySelector<HTMLElement>("[data-registration-section-heading]")?.focus({preventScroll:true})
                 })
               }}
-              onDirtyChange={(dirty) => setDirty(`consultation:track-${context.track.id}`, dirty, `outcome:${context.latestConsultation?.id || context.track.id}`)}
+              onDirtyChange={(dirty) => {
+                const id = context.latestConsultation?.id || context.track.id
+                setDirty(`consultation:track-${context.track.id}`, dirty, `outcome:${id}`)
+                setDraftConsultationIds((current) => {
+                  if (current.has(id) === dirty) return current
+                  const next = new Set(current)
+                  if (dirty) next.add(id)
+                  else next.delete(id)
+                  return next
+                })
+              }}
             />
           ) : null}
         </RegistrationTrackSectionFrame>
@@ -1310,11 +1318,15 @@ export function RegistrationApplication({
   const activeVisitAppointment = activeVisitPlan
     ? detail.appointments.find((item) => item.id === activeVisitPlan.appointmentId) || null
     : null
-  const phoneConsultation = activeGenericTrack
-    ? detail.consultations.find((item) => (
-      item.trackId === activeGenericTrack.id && item.mode === "phone" && item.status !== "canceled"
-    )) || null
-    : null
+  const currentConsultation = focusedContext?.latestConsultation ?? null
+  const openConsultation = focusedContext?.activeConsultation ?? null
+  const unbookedConsultation = openConsultation && !openConsultation.appointmentId ? openConsultation : null
+  const canApplyConsultation = (status: string) => [
+    "inquiry", "level_test_requested", "level_test_completed", "consultation_requested",
+  ].includes(status)
+  const resultInProgress = Boolean(openConsultation && draftConsultationIds.has(openConsultation.id))
+  const applicationEditable = canManageAppointments && !resultInProgress && Boolean(activeTrack && canApplyConsultation(activeTrack.workflowStatus))
+  const applicationReady = applicationEditable && Boolean(activeTrackId && consultationReadyByTrackId[activeTrackId])
   const consultationSwitchPending = Boolean(consultationSwitchTarget
     && consultationSwitchTarget.taskId === detail.task.id
     && consultationSwitchTarget.trackId === activeTrackId
@@ -1323,7 +1335,9 @@ export function RegistrationApplication({
   const consultationCancelPending = Boolean(consultationCancelTarget
     && consultationCancelTarget.taskId === detail.task.id
     && consultationCancelTarget.trackId === activeTrackId
-    && consultationCancelTarget.consultationId === phoneConsultation?.id)
+    && consultationCancelTarget.workflowRevision === activeTrack?.workflowRevision
+    && consultationCancelTarget.consultationId === unbookedConsultation?.id
+    && consultationCancelTarget.updatedAt === unbookedConsultation.updatedAt)
   const activeConsultationMode = activeGenericTrack ? getRegistrationConsultationModeDraft({
     draftMode: consultationModeDrafts[activeGenericTrack.id] || null,
     savedMode: activeVisitAppointment
@@ -1337,7 +1351,13 @@ export function RegistrationApplication({
     : false
 
   function selectConsultationMode(mode: RegistrationConsultationMode) {
-    if (!canManageAppointments || !activeGenericTrack || !activeConsultationMode) return
+    if (!applicationEditable || !activeGenericTrack || !activeConsultationMode || consultationSharedSaving) return
+    if ([...dirtyKeysRef.current].some((key) => key.startsWith("consultation:appointment-"))) {
+      onWarning("예약 변경을 먼저 저장하거나 취소해 주세요.")
+      return
+    }
+    setConsultationSwitchTarget(null)
+    setConsultationCancelTarget(null)
     const next = getRegistrationConsultationModeDraft({
       draftMode: mode,
       savedMode: activeConsultationMode.savedMode,
@@ -1346,129 +1366,78 @@ export function RegistrationApplication({
     setDirty(`consultation:mode-${activeGenericTrack.id}`, next.dirty)
   }
 
-  async function saveActiveConsultationDirector() {
-    if (!canManageCase) return false
-    if (activeConsultationDirectorRef.current) {
-      return activeConsultationDirectorRef.current.savePending()
-    }
-    return true
+  const applicationDirty = Boolean(activeConsultationDirectorDirty || activeConsultationMode?.dirty
+    || !openConsultation?.directorProfileId || openConsultation.directorProfileId !== activeTrack?.directorProfileId
+    || activeWorkflowStatus !== "consultation_requested")
+
+  function clearSavedMode(trackId: string) {
+    setConsultationModeDrafts((current) => {
+      const next = { ...current }
+      delete next[trackId]
+      return next
+    })
+    setDirty(`consultation:mode-${trackId}`, false)
   }
 
-  async function trySaveActiveConsultationDirector() {
-    try {
-      return await saveActiveConsultationDirector()
-    } catch (error) {
-      onWarning(errorMessage(error, "담당자 정보를 저장하지 못했습니다."))
-      return false
-    }
-  }
-
-  async function savePhoneConsultation() {
-    if (!canManageCase || !activeGenericTrack || consultationSharedSaving) return
-    if (activeVisitAppointment) {
+  async function saveConsultationApplication() {
+    if (!applicationReady || !applicationDirty || !activeGenericTrack || !activeConsultationMode || consultationSharedSaving) return
+    if (activeVisitAppointment && activeConsultationMode.mode === "phone") {
       setConsultationSwitchTarget({ taskId: detail.task.id, trackId: activeGenericTrack.id, appointmentId: activeVisitAppointment.id, revision: activeVisitAppointment.notificationRevision })
       return
     }
     setConsultationSharedSaving(true)
-    const directorWasDirty = activeConsultationDirectorDirty
     try {
-      const directorSaved = await trySaveActiveConsultationDirector()
-      try {
-        await saveRegistrationPhoneConsultation({
-          trackId: activeGenericTrack.id,
-          requestKey: `registration-phone-consultation:${activeGenericTrack.id}:${crypto.randomUUID()}`,
-        })
-      } catch (error) {
-        onWarning(directorWasDirty && directorSaved
-          ? `담당자 정보는 저장되었지만 ${errorMessage(error, "전화상담 정보를 저장하지 못했습니다.")}`
-          : errorMessage(error, "전화상담 정보를 저장하지 못했습니다."))
-        return
-      }
-      setDirty(`consultation:mode-${activeGenericTrack.id}`, false)
-      let refreshFailed = false
-      try {
-        await onReload(activeGenericTrack.id)
-      } catch {
-        refreshFailed = true
-      }
-      const partialWarnings = [
-        ...(!directorSaved ? ["담당자 정보는 저장되지 않았습니다. 담당자를 입력한 뒤 관리 알림을 따로 보내세요."] : []),
-        ...(refreshFailed ? ["최신 내용을 다시 불러오지 못했습니다."] : []),
-      ]
-      if (partialWarnings.length > 0) {
-        onWarning(`전화상담은 저장되었습니다. ${partialWarnings.join(" ")}`)
-      }
+      const saved = await activeConsultationDirectorRef.current?.saveApplication(activeConsultationMode.mode, openConsultation)
+      if (saved && outcomeNavigationOwner.current.taskId === detail.task.id) clearSavedMode(activeGenericTrack.id)
     } finally {
-      setConsultationSharedSaving(false)
+      if (outcomeNavigationOwner.current.taskId === detail.task.id) setConsultationSharedSaving(false)
     }
   }
 
   async function confirmVisitToPhoneSwitch() {
-    if (!canManageAppointments || !activeGenericTrack || !activeVisitAppointment || !consultationSwitchPending || consultationSharedSaving) return
+    if (!canManageAppointments || resultInProgress || !activeGenericTrack || !activeVisitAppointment || !consultationSwitchPending || consultationSharedSaving) return
     setConsultationSharedSaving(true)
-    const directorWasDirty = activeConsultationDirectorDirty
     try {
-      const directorSaved = await trySaveActiveConsultationDirector()
-      let saved: RegistrationAppointmentMutationResponse
-      try {
-        saved = await cancelRegistrationAppointment({
-          appointmentId: activeVisitAppointment.id,
-          expectedNotificationRevision: activeVisitAppointment.notificationRevision,
-          reason: "전화상담으로 변경",
-          requestKey: `registration-appointment-switch-to-phone:${activeVisitAppointment.id}:${crypto.randomUUID()}`,
-        })
-      } catch (error) {
-        onWarning(directorWasDirty && directorSaved
-          ? `담당자 정보는 저장되었지만 ${errorMessage(error, "방문상담 예약을 취소하지 못했습니다.")}`
-          : errorMessage(error, "방문상담 예약을 취소하지 못했습니다."))
-        return
-      }
+      const saved = await cancelRegistrationAppointment({
+        appointmentId: activeVisitAppointment.id,
+        expectedNotificationRevision: activeVisitAppointment.notificationRevision,
+        reason: "전화상담으로 변경",
+        requestKey: `registration-appointment-switch-to-phone:${activeVisitAppointment.id}:${crypto.randomUUID()}`,
+      })
       setConsultationSwitchTarget(null)
-      let phoneSaved = false
-      try {
-        await saveRegistrationPhoneConsultation({
-          trackId: activeGenericTrack.id,
-          requestKey: `registration-phone-consultation:${activeGenericTrack.id}:${crypto.randomUUID()}`,
-        })
-        phoneSaved = true
-        setDirty(`consultation:mode-${activeGenericTrack.id}`, false)
-      } catch {
-        // The canceled visit remains committed and is reloaded below.
-      }
-      let refreshFailed = false
       try {
         await handleAppointmentSaved(saved)
+        onWarning("방문 예약이 취소되었습니다. 담당자를 확인하고 전화상담 신청을 저장해 주세요.")
       } catch {
-        refreshFailed = true
+        onWarning("방문 예약이 취소되었습니다. 최신 정보를 다시 불러온 뒤 전화상담 신청을 저장해 주세요.")
       }
-      const partialWarnings = [
-        ...(!phoneSaved ? ["전화상담 정보는 저장하지 못했습니다."] : []),
-        ...(!directorSaved ? ["담당자 정보는 저장되지 않았습니다. 담당자를 입력한 뒤 관리 알림을 따로 보내세요."] : []),
-        ...(refreshFailed ? ["최신 내용을 다시 불러오지 못했습니다."] : []),
-      ]
-      if (partialWarnings.length > 0) {
-        onWarning(`방문상담 예약은 취소되었습니다. ${partialWarnings.join(" ")}`)
-      }
+    } catch (error) {
+      onWarning(errorMessage(error, "방문상담 예약을 취소하지 못했습니다."))
     } finally {
       setConsultationSharedSaving(false)
     }
   }
 
-  async function confirmPhoneConsultationCancellation() {
-    if (!canManageCase || !phoneConsultation || !consultationCancelPending || consultationSharedSaving) return
+  async function confirmConsultationCancellation() {
+    if (!canManageCase || resultInProgress || !activeGenericTrack || !unbookedConsultation || !consultationCancelPending || consultationSharedSaving) return
     setConsultationSharedSaving(true)
     try {
-      await saveRegistrationConsultationDetails({
-        consultationId: phoneConsultation.id,
-        status: "canceled",
-        outcome: "",
-        note: phoneConsultation.note || "",
-        requestKey: `registration-phone-consultation-cancel:${phoneConsultation.id}:${crypto.randomUUID()}`,
+      await cancelRegistrationConsultationApplication({
+        trackId: unbookedConsultation.trackId,
+        consultationId: unbookedConsultation.id,
+        expectedWorkflowRevision: activeGenericTrack.workflowRevision,
+        expectedConsultationUpdatedAt: unbookedConsultation.updatedAt,
+        requestKey: `registration-consultation-cancel:${unbookedConsultation.id}:${crypto.randomUUID()}`,
       })
       setConsultationCancelTarget(null)
-      await onReload(phoneConsultation.trackId)
+      clearSavedMode(unbookedConsultation.trackId)
+      try {
+        await onReload()
+      } catch {
+        onWarning("상담 신청이 취소되었습니다. 최신 정보를 다시 불러와 주세요.")
+      }
     } catch (error) {
-      onWarning(errorMessage(error, "전화상담을 취소하지 못했습니다."))
+      onWarning(errorMessage(error, "상담을 취소하지 못했습니다."))
     } finally {
       setConsultationSharedSaving(false)
     }
@@ -1504,7 +1473,7 @@ export function RegistrationApplication({
         workflowRevision={activeGenericTrack.workflowRevision}
         viewerId={viewerId}
         sessionToken={notificationToken}
-        disabled={workflowStatusSaving || !notificationReadiness.ready}
+        disabled={!notificationReadiness.ready}
         hasUnsavedChanges={() => dirtyKeysRef.current.size > 0}
         onWarning={onWarning}
       />
@@ -1515,32 +1484,69 @@ export function RegistrationApplication({
       ) : null}
     </div>
   ) : null
-  const workflowView = getRegistrationWorkflowViewKey(activeGenericTrack?.workflowStatus)
-  const managementNotificationSection = workflowView === "level_test" ? "level_test"
+  const workflowView = getRegistrationWorkflowViewKey(activeWorkflowStatus)
+  const managementNotificationSection = activeWorkflowStatus === "level_test_completed" ? "level_test_result"
+    : activeWorkflowStatus === "consultation_completed" ? "consultation_result"
+    : activeWorkflowStatus === "waiting_current_class" ? "waiting_current"
+    : activeWorkflowStatus === "observation_completed" ? "observation_result"
+    : workflowView === "level_test" ? "level_test"
     : workflowView === "consultation_requested" || workflowView === "consultation_completed" ? "consultation"
     : workflowView === "waiting" ? "waiting"
     : workflowView === "observation" ? "observation"
     : workflowView === "enrollment" ? "registration"
     : workflowView === "payment" || workflowView === "completed" ? "admission"
     : "inquiry"
+  const activeLevelTestFact = detail.levelTests.filter((test) => test.trackId === activeTrackId)
+    .reduce<typeof detail.levelTests[number] | undefined>((latest, test) => !latest || test.attemptNumber > latest.attemptNumber ? test : latest, undefined)
+  const savedLevelBooking = activeLevelTestFact && detail.appointments.find((appointment) =>
+    appointment.id === activeLevelTestFact.appointmentId && appointment.kind === "level_test" && appointment.status !== "canceled")
+  const currentObservationSnapshot = activeObservationDetail && activeTrack
+    && activeObservationDetail.track.workflowRevision === activeTrack.workflowRevision
+    && activeObservationDetail.track.workflowStatus === activeTrack.workflowStatus
+  const decidedObservation = currentObservationSnapshot ? getRegistrationObservationDecision(activeObservationDetail) : null
+  const observationFact = currentObservationSnapshot ? activeObservationDetail.currentObservation ?? decidedObservation : null
+  const savedEnrollmentRows = activeGenericTrack?.enrollmentDetailRows?.length
+    ? activeGenericTrack.enrollmentDetailRows
+    : detail.enrollments.filter((row) => row.trackId === activeTrackId && ["planned", "enrolled"].includes(row.status))
+  const savedEnrollment = savedEnrollmentRows.length > 0 && savedEnrollmentRows.every((row) =>
+    row.classId && row.classStartDate && row.classStartSessionKey?.trim() && row.classStartSession?.trim())
   const progressSteps = activeGenericTrack
-    ? getRegistrationApplicationProgress(
+    ? expandRegistrationSaveFlow(getRegistrationApplicationProgress(
       activeGenericTrack.status,
       activeTrack?.waitingDetailKind || activeGenericTrack.waitingKind,
-      activeGenericTrack.workflowStatus,
-      focusedContext?.latestConsultation?.status === "completed",
-    )
+      activeWorkflowStatus,
+      currentConsultation?.status === "completed",
+    ), {
+      waitingKind: activeTrack?.waitingDetailKind,
+      waitingClassId: activeTrack?.waitingDetailClassId,
+      enrollmentRequested: savedEnrollment,
+      levelTestRequested: Boolean(savedLevelBooking?.scheduledAt && savedLevelBooking.place
+        && activeLevelTestFact && !["absent", "canceled"].includes(activeLevelTestFact.status)),
+      levelTestCompleted: activeLevelTestFact?.status === "completed" && Boolean(activeLevelTestFact.completedAt
+        && getRegistrationResultLinkHref(activeLevelTestFact.materialLink || "")),
+      consultationRequested: Boolean(currentConsultation?.mode && currentConsultation.directorProfileId),
+      consultationCompleted: currentConsultation?.status === "completed" && Boolean(currentConsultation.outcome && currentConsultation.note?.trim()),
+      observationRequested: Boolean(observationFact && observationFact.appointmentStatus !== "canceled"
+        && !["no_show", "canceled"].includes(observationFact.status) && observationFact.classId && observationFact.sessionKey),
+      observationCompleted: Boolean(decidedObservation && observationFact?.observationId === decidedObservation.observationId),
+    })
     : []
+  const currentStep = progressSteps.find(({ state }) => state === "current" || state === "terminal")
+  const statusLabel = activeWorkflowStatus === "registered" || activeWorkflowStatus === "observation_booking_pending"
+    || activeWorkflowStatus === "observation_feedback_pending"
+    ? getRegistrationWorkflowTabLabel(activeWorkflowStatus)
+    : observationDetailLoading && workflowView === "observation" ? "청강 확인 중"
+    : currentStep?.label ?? "이전 기록 · 정보 확인 필요"
   const sectionActions: RegistrationApplicationShellProps["sectionActions"] = {
     [managementNotificationSection]: managementNotificationActions,
-    consultation: canManageCase ? (
+    consultation: canManageCase && (notificationToken || managementNotificationSection === "consultation") ? (
       <>
         {managementNotificationSection === "consultation" ? managementNotificationActions : null}
-        <RegistrationVisitCancellationActions
+        {notificationToken ? <RegistrationVisitCancellationActions
           taskId={detail.task.id} sessionToken={notificationToken}
           refreshKey={`${detail.commonRevision}:${detail.task.updatedAt}:${detail.appointments.map((item) => `${item.id}:${item.status}:${item.notificationRevision}`).join("|")}`}
           onWarning={onWarning}
-        />
+        /> : null}
       </>
     ) : null,
   }
@@ -1565,7 +1571,7 @@ export function RegistrationApplication({
               tracks={orderedTracks.map((track) => ({
                 id: track.id,
                 subject: track.subject,
-                statusLabel: getRegistrationWorkflowTabLabel(track.workflowStatus),
+                statusLabel: track.id === activeTrackId ? statusLabel : getRegistrationWorkflowTabLabel(track.workflowStatus),
                 viewKey: getRegistrationWorkflowViewKey(track.workflowStatus),
               }))}
               value={activeTrackId}
@@ -1577,31 +1583,25 @@ export function RegistrationApplication({
                 <span aria-hidden="true" className="hidden h-5 w-px bg-border/80 sm:block" />
                 <div data-registration-workflow-status="" className="flex min-w-0 flex-1 items-center gap-2 sm:flex-none">
                   <span className="shrink-0 text-xs font-medium text-muted-foreground">진행상태</span>
-                  <RegistrationSelect
-                    aria-label={`${activeTrack.subject} 진행상태`}
-                    value={activeTrack.workflowStatus}
-                    disabled={!canManageCase || workflowStatusSaving || workflowStatusOptions.length === 0}
-                    onValueChange={(value) => void changeWorkflowStatus(value)}
-                    placeholder="진행상태 선택"
-                    className="w-full data-[size=default]:h-11 sm:w-44 sm:data-[size=default]:h-9"
-                    options={getRegistrationInlineWorkflowStatusOptions({ currentStatus: activeTrack.workflowStatus, viewerRole })}
-                  />
+                  <span role="status" aria-live="polite" className="truncate text-sm font-semibold text-foreground">{statusLabel}</span>
                 </div>
               </>
             ) : null}
           </div>
           {!scheduledAppointmentWindowComplete || !currentEnrollmentWindowComplete ? (
             <p role="alert" className="text-sm text-amber-700 dark:text-amber-300">
-              일부 예약 또는 등록 실행 이력이 조회 범위를 넘었습니다. 해당 실행 영역만 잠기며 기본정보와 진행상태는 계속 수정할 수 있습니다.
+              일부 예약 또는 등록 실행 이력이 조회 범위를 넘었습니다. 해당 실행 영역만 잠기며 기본정보는 계속 수정할 수 있습니다.
             </p>
           ) : null}
         </div>
       )}
       progressLabels={Object.fromEntries(progressSteps.map(({key,label}) => [key,label]))}
+      currentStep={currentStep?.key}
       progress={activeGenericTrack ? (
         <RegistrationApplicationProgressStepper
           subjectLabel={activeTrack?.subject}
           steps={progressSteps}
+          enabledKeys={progressSteps.filter(({key}) => observationWorkspaceAvailable || (key !== "observation" && key !== "observation_result")).map(({key}) => key)}
         />
       ) : null}
       sectionStates={openSectionStates}
@@ -1635,6 +1635,7 @@ export function RegistrationApplication({
             <RegistrationAppointmentEditor
               key={`level_test:${activeGenericTrack.id}:${activeLevelTestAppointment?.id || "new"}:${activeLevelTestAppointment?.notificationRevision ?? "new"}`}
               kind="level_test"
+              levelTestPart="booking"
               taskId={detail.task.id}
               studentName={detail.task.studentName}
               eligibleTracks={genericTracks}
@@ -1656,33 +1657,124 @@ export function RegistrationApplication({
           ) : null}
         </RegistrationApplicationLevelTestSection>
       )}
+      levelTestResult={(
+        <RegistrationApplicationLevelTestSection editable={openSectionStates.level_test.editable}>
+          {activeGenericTrack ? (
+            <RegistrationAppointmentEditor
+              key={`level_test:${activeGenericTrack.id}:${activeLevelTestAppointment?.id || "new"}:${activeLevelTestAppointment?.notificationRevision ?? "new"}`}
+              kind="level_test"
+              levelTestPart="result"
+              taskId={detail.task.id}
+              studentName={detail.task.studentName}
+              eligibleTracks={genericTracks}
+              initialTrackId={activeGenericTrack.id}
+              appointment={activeLevelTestAppointment}
+              activities={detail.levelTests}
+              readOnly={!canManageAppointments}
+              embedded
+              subjectScoped
+              visibleTrackId={activeGenericTrack.id}
+              onSaved={handleAppointmentSaved}
+              onWarning={onWarning}
+              onReload={onReload}
+              onTrackDirtyChange={(trackId, dirty) => setDirty(`level_test:track-${trackId}`, dirty)}
+            />
+          ) : null}
+        </RegistrationApplicationLevelTestSection>
+      )}
       consultation={(
         <RegistrationApplicationConsultationSection editable={openSectionStates.consultation.editable}>
           {activeGenericTrack && activeConsultationMode ? (
             <div className="grid gap-4">
+              <div className="grid min-w-0 grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] items-start gap-2 sm:grid-cols-2 sm:gap-3">
               <fieldset className="m-0 grid min-w-0 gap-1.5 border-0 p-0">
-                <legend className="mb-1.5 text-xs font-medium text-muted-foreground">상담 방식</legend>
+                <legend className="mb-1.5 text-xs font-medium text-muted-foreground">상담 방식 <span aria-hidden="true">*</span><span className="sr-only">필수 입력</span></legend>
                 <div role="group" aria-label={`${activeGenericTrack.subject} 상담 방식`} className="grid grid-cols-2 gap-2">
                   <Button
                     type="button"
                     aria-pressed={activeConsultationMode.mode === "phone"}
                     variant={activeConsultationMode.mode === "phone" ? "default" : "outline"}
-                    className={cn("h-9", selectionToggleClassName(activeConsultationMode.mode === "phone"))}
+                    size="form"
+                    className={cn("min-w-0 px-1 text-xs sm:px-3 sm:text-sm", selectionToggleClassName(activeConsultationMode.mode === "phone"))}
                     onClick={() => selectConsultationMode("phone")}
-                    disabled={!canManageAppointments || consultationSharedSaving}
+                    disabled={!applicationEditable || consultationSharedSaving}
                   >전화상담</Button>
                   <Button
                     type="button"
                     aria-pressed={activeConsultationMode.mode === "visit"}
                     variant={activeConsultationMode.mode === "visit" ? "default" : "outline"}
-                    className={cn("h-9", selectionToggleClassName(activeConsultationMode.mode === "visit"))}
+                    size="form"
+                    className={cn("min-w-0 px-1 text-xs sm:px-3 sm:text-sm", selectionToggleClassName(activeConsultationMode.mode === "visit"))}
                     onClick={() => selectConsultationMode("visit")}
-                    disabled={!canManageAppointments || consultationSharedSaving}
+                    disabled={!applicationEditable || consultationSharedSaving}
                   >방문상담</Button>
                 </div>
               </fieldset>
+                {renderTrackFrames("consultation")}
+              </div>
+              <div className="flex flex-wrap justify-end gap-2">
+                {unbookedConsultation ? (
+                  <Button
+                    type="button"
+                    size="form"
+                    variant="outline"
+                    disabled={resultInProgress || !canManageCase || consultationSharedSaving}
+                    onClick={() => {
+                      if (!canManageCase) return
+                      setConsultationCancelTarget({
+                        taskId: detail.task.id, trackId: activeGenericTrack.id,
+                        workflowRevision: activeGenericTrack.workflowRevision,
+                        consultationId: unbookedConsultation.id, updatedAt: unbookedConsultation.updatedAt,
+                      })
+                    }}
+                  >상담 취소</Button>
+                ) : null}
+                {applicationEditable ? (
+                  <RegistrationSaveButton
+                    type="button"
+                    dirty={applicationDirty}
+                    saving={consultationSharedSaving}
+                    blocked={!applicationReady || consultationSwitchPending || consultationCancelPending}
+                    actionLabel="상담 정보 저장"
+                    aria-label={`${activeGenericTrack.subject} 상담 정보 저장`}
+                    onClick={() => void saveConsultationApplication()}
+                  />
+                ) : null}
+              </div>
 
-              {activeConsultationMode.mode === "visit" ? (
+              {resultInProgress ? (
+                <p role="status" className="text-xs text-muted-foreground">상담 신청을 변경하려면 작성 중인 상담 결과를 먼저 저장하거나 취소해 주세요.</p>
+              ) : null}
+              {consultationSwitchPending ? (
+                <div role="alertdialog" aria-labelledby="registration-consultation-switch-title" className="grid gap-3 rounded-lg border border-blue-200 bg-blue-50 p-4 text-blue-950 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-100">
+                  <h4 id="registration-consultation-switch-title" className="font-semibold">방문상담 예약을 취소할까요?</h4>
+                  <p className="text-sm">예약 취소 후 전화상담 신청을 다시 저장해 주세요. 알림은 자동으로 전송되지 않습니다.</p>
+                  <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                    <Button type="button" variant="outline" disabled={!canManageCase || consultationSharedSaving} onClick={() => setConsultationSwitchTarget(null)}>돌아가기</Button>
+                    <Button type="button" disabled={resultInProgress || !canManageCase || consultationSharedSaving} onClick={() => void confirmVisitToPhoneSwitch()}>예약 취소</Button>
+                  </div>
+                </div>
+              ) : null}
+
+              {consultationCancelPending ? (
+                <div role="alertdialog" aria-labelledby="registration-phone-consultation-cancel-title" className="grid gap-3 rounded-lg border border-red-200 bg-red-50 p-4 text-red-950 dark:border-red-800/70 dark:bg-red-950/40 dark:text-red-100">
+                  <h4 id="registration-phone-consultation-cancel-title" className="font-semibold">상담 신청을 취소할까요?</h4>
+                  <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                    <Button type="button" variant="outline" disabled={!canManageCase || consultationSharedSaving} onClick={() => setConsultationCancelTarget(null)}>돌아가기</Button>
+                    <Button type="button" variant="destructive" disabled={resultInProgress || !canManageCase || consultationSharedSaving} onClick={() => void confirmConsultationCancellation()}>상담 취소</Button>
+                  </div>
+                </div>
+              ) : null}
+
+            </div>
+          ) : (
+            renderTrackFrames("consultation")
+          )}
+        </RegistrationApplicationConsultationSection>
+      )}
+      visitBooking={activeGenericTrack && activeConsultationMode?.mode === "visit"
+        && (activeVisitAppointment || (currentConsultation?.mode === "visit" && currentConsultation.status === "waiting"))
+        ? (
                 <RegistrationAppointmentEditor
                   key={`visit_consultation:${activeGenericTrack.id}:${activeVisitAppointment?.id || "new"}:${activeVisitAppointment?.notificationRevision ?? "new"}`}
                   kind="visit_consultation"
@@ -1692,19 +1784,13 @@ export function RegistrationApplication({
                   initialTrackId={activeGenericTrack.id}
                   appointment={activeVisitAppointment}
                   activities={detail.consultations.filter((item) => item.mode === "visit")}
-                  readOnly={!canManageAppointments}
+                  readOnly={resultInProgress || !canManageAppointments || activeConsultationDirectorDirty || consultationSharedSaving}
                   embedded
                   subjectScoped
                   visibleTrackId={activeGenericTrack.id}
-                  onSaved={async (saved) => {
-                    if (!canManageCase) return
-                    setDirty(`consultation:mode-${activeGenericTrack.id}`, false)
-                    await handleAppointmentSaved(saved)
-                  }}
-                  onBeforeSave={saveActiveConsultationDirector}
-                  externalDirty={activeConsultationDirectorDirty || activeConsultationMode.dirty}
-                  actionLabel="상담 정보 저장"
-                  saveAriaLabel={`${activeGenericTrack.subject} 상담 정보 저장`}
+                  onSaved={handleAppointmentSaved}
+                  actionLabel="방문 예약 저장"
+                  saveAriaLabel={`${activeGenericTrack.subject} 방문 예약 저장`}
                   onWarning={onWarning}
                   onReload={onReload}
                   notificationToken={notificationToken}
@@ -1713,58 +1799,11 @@ export function RegistrationApplication({
                   onOpenCustomerMessage={openCustomerMessage}
                   canSendManagementNotification={canManageAppointments}
                 />
-              ) : (
-                <div className="flex flex-wrap justify-end gap-2">
-                  {phoneConsultation ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={!canManageCase || consultationSharedSaving}
-                      onClick={() => {
-                        if (!canManageCase) return
-                        setConsultationCancelTarget({ taskId: detail.task.id, trackId: activeGenericTrack.id, consultationId: phoneConsultation.id })
-                      }}
-                    >상담 취소</Button>
-                  ) : null}
-                  <RegistrationSaveButton
-                    type="button"
-                    dirty={activeConsultationDirectorDirty || !phoneConsultation}
-                    saving={consultationSharedSaving}
-                    blocked={!canManageCase}
-                    actionLabel="상담 정보 저장"
-                    cleanLabel={phoneConsultation ? "저장됨" : "상담 정보 저장"}
-                    aria-label={`${activeGenericTrack.subject} 상담 정보 저장`}
-                    onClick={() => void savePhoneConsultation()}
-                  />
-                </div>
-              )}
-
-              {consultationSwitchPending ? (
-                <div role="alertdialog" aria-labelledby="registration-consultation-switch-title" className="grid gap-3 rounded-lg border border-blue-200 bg-blue-50 p-4 text-blue-950 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-100">
-                  <h4 id="registration-consultation-switch-title" className="font-semibold">전화상담으로 변경할까요?</h4>
-                  <p className="text-sm">기존 방문상담 예약 사실을 취소하고 전화상담 정보를 저장합니다. 알림은 자동으로 전송되지 않습니다.</p>
-                  <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-                    <Button type="button" variant="outline" disabled={!canManageCase || consultationSharedSaving} onClick={() => setConsultationSwitchTarget(null)}>돌아가기</Button>
-                    <Button type="button" disabled={!canManageCase || consultationSharedSaving} onClick={() => void confirmVisitToPhoneSwitch()}>전화상담으로 변경</Button>
-                  </div>
-                </div>
-              ) : null}
-
-              {consultationCancelPending ? (
-                <div role="alertdialog" aria-labelledby="registration-phone-consultation-cancel-title" className="grid gap-3 rounded-lg border border-red-200 bg-red-50 p-4 text-red-950 dark:border-red-800/70 dark:bg-red-950/40 dark:text-red-100">
-                  <h4 id="registration-phone-consultation-cancel-title" className="font-semibold">전화상담을 취소할까요?</h4>
-                  <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-                    <Button type="button" variant="outline" disabled={!canManageCase || consultationSharedSaving} onClick={() => setConsultationCancelTarget(null)}>돌아가기</Button>
-                    <Button type="button" variant="destructive" disabled={!canManageCase || consultationSharedSaving} onClick={() => void confirmPhoneConsultationCancellation()}>상담 취소</Button>
-                  </div>
-                </div>
-              ) : null}
-
-              {renderTrackFrames("consultation")}
-            </div>
-          ) : (
-            renderTrackFrames("consultation")
-          )}
+        ) : undefined}
+      consultationResult={(
+        <RegistrationApplicationConsultationSection editable={openSectionStates.consultation.editable}>
+          {renderTrackFrames("consultation", undefined, true)}
+          {!focusedContext?.latestConsultation ? <p className="text-sm text-muted-foreground">상담 신청을 먼저 저장하면 결과를 입력할 수 있어요.</p> : null}
         </RegistrationApplicationConsultationSection>
       )}
       waitingState={waitingState}
@@ -1777,19 +1816,11 @@ export function RegistrationApplication({
           ? <p className="text-sm text-muted-foreground">등록할 수업과 시작일을 확인해 저장해 주세요. 등록 완료는 별도입니다.</p>
           : undefined,
       }}
-      waiting={(
-        <RegistrationApplicationPlacementSection
-          editable={waitingState.editable}
-          fields={(
-            <div className="grid gap-3">
-              {renderTrackFrames("placement", "waiting")}
-            </div>
-          )}
-        />
-      )}
+      waiting={<RegistrationApplicationPlacementSection editable={waitingState.editable} fields={renderTrackFrames("placement", "waiting")} />}
+      waitingCurrent={<RegistrationApplicationPlacementSection editable={waitingState.editable} fields={renderTrackFrames("placement", "waiting_current")} />}
       observation={observationWorkspaceAvailable ? (
         activeTrack && activeObservationDetail ? (
-          activeFeedbackHistoryOnly ? activeObservationFeedbackPanel : (
+          activeFeedbackHistoryOnly ? <p className="text-sm text-muted-foreground">저장된 결과는 청강 완료에서 볼 수 있어요.</p> : (
             <RegistrationObservationEditor
               key={`${activeTrack.id}:${activeTrack.workflowStatus}:${activeTrack.workflowRevision}`}
               trackId={activeTrack.id}
@@ -1802,12 +1833,15 @@ export function RegistrationApplication({
                 ?? activeObservationDetail.currentObservation?.appointmentNotificationRevision
                 ?? null}
               detail={activeObservationDetail}
+              completionSaving={observationSaving}
+              completionDraftDirty={observationCompletionDraftDirty}
+              onSavingChange={(saving) => setObservationBookingSavingTrackId((current) =>
+                saving ? activeTrack.id : current === activeTrack.id ? null : current)}
               classCatalog={classOptions}
               deepLinkedAttempt={activeDeepLinkedAttempt}
               actions={registrationObservationActions}
               onSaved={handleObservationSaved}
               onOpenCustomerMessage={canManageCase ? openCustomerMessage : undefined}
-              feedbackPanel={activeObservationFeedbackPanel}
               onDirtyChange={(dirty) => setObservationDirty(`observation:booking-${activeTrack.id}`, dirty)}
             />
           )
@@ -1816,13 +1850,47 @@ export function RegistrationApplication({
         ) : observationDetailLoading ? (
           <p className="text-sm text-muted-foreground">청강 정보를 불러오는 중입니다.</p>
         ) : null
-      ) : null}
+      ) : activeDeepLinkedAttempt ? null : undefined}
+      observationResult={observationWorkspaceAvailable ? (
+        <>
+          {activeTrack && activeObservationDetail && observationFact && !observationFact.decisionKind && !activeDeepLinkedAttempt
+            && (observationFact.status === "scheduled" || observationFact.status === "attended_feedback_pending") ? (
+            <RegistrationObservationCompletion
+              key={`${activeTrack.id}:${activeTrack.workflowRevision}:${observationFact.observationId}:${observationFact.revision}`}
+              detail={activeObservationDetail}
+              disabled={!canManageCase || !canManageActiveObservation || !observationWorkspaceAvailable || observationDetailLoading
+                || activeObservationDetail.track.workflowRevision !== activeTrack.workflowRevision
+                || activeObservationDetail.track.workflowStatus !== activeTrack.workflowStatus}
+              bookingDraftDirty={observationBookingDraftDirty}
+              bookingSaving={observationBookingSaving}
+              onSavingChange={setObservationSaving}
+              classOptions={classOptions}
+              onSaved={() => onReload()}
+              onDirtyChange={(dirty) => setObservationDirty(`observation:completion-${activeTrack.id}`, dirty)}
+            />
+          ) : null}
+          {activeObservationFeedbackPanel}
+          {canManageCase && !activeDeepLinkedAttempt && decidedObservation && observationFact === decidedObservation
+            && activeObservationDetail?.latestDecisionObservation?.decisionNote?.trim() ? (
+              <p className="whitespace-pre-wrap break-words text-sm text-foreground">{activeObservationDetail.latestDecisionObservation.decisionNote}</p>
+            ) : null}
+          {!activeObservationFeedbackPanel && !observationFact && !observationDetailLoading
+            ? <p className="text-sm text-muted-foreground">청강 신청을 먼저 저장하면 결과를 입력할 수 있어요.</p> : null}
+        </>
+      ) : undefined}
       registration={registrationSection}
       admission={(
         <RegistrationApplicationAdmissionSection
           editable={openSectionStates.admission.editable}
           fields={(
             <RegistrationAdmissionPanel
+              completion={activeGenericTrack && activeTrack?.workflowStatus === activeGenericTrack.workflowStatus ? {
+                track: activeGenericTrack,
+                hasEnrollment: Boolean(savedEnrollment),
+                hasUnsavedChanges: () => dirtyKeysRef.current.size > 0,
+                notificationToken,
+                reload: onReload,
+              } : undefined}
               taskId={detail.task.id}
               checklist={detail.admissionChecklist}
               permissions={{ canManage: admissionEditable, readOnly: !admissionEditable }}

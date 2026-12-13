@@ -15,6 +15,8 @@ const EXACT_SCALAR_RPC_NAMES = new Set([
   // transport deadline and retry(false) remain mandatory.
   "withdrawal_last_lesson_release_runtime_version",
   "get_ops_task_list_stats_v1",
+  // Single aggregate object; active queues only for v2, no terminal tally.
+  "get_ops_task_list_stats_v2",
   "get_management_stats_v1",
   "list_management_filter_options_v1",
   "get_management_detail_v1",
@@ -167,10 +169,12 @@ const EXACT_NUMBERED_RPC_CONTRACTS = new Map([
   ["list_registration_visit_cancellations_v1", { parameter: "p_page_size", sizes: [10, 15, 20] }],
   ["list_management_numbered_page_v1", { parameter: "p_page_size", sizes: [10, 15, 20] }],
   ["list_ops_task_numbered_page_v1", { parameter: "p_page_size", sizes: [10, 15, 20] }],
+  ["list_ops_task_numbered_page_v2", { parameter: "p_page_size", sizes: [10, 15, 20] }],
   ["get_academic_curriculum_numbered_page_v1", { parameter: "p_page_size", sizes: [10, 15, 20] }],
   ["get_academic_curriculum_numbered_page_v2", { parameter: "p_page_size", sizes: [10, 15, 20] }],
   ["get_operations_class_schedule_numbered_page_v1", { parameter: "p_page_size", sizes: [10, 15, 20] }],
   ["list_makeup_numbered_page_v1", { parameter: "p_page_size", sizes: [10, 15, 20] }],
+  ["list_makeup_numbered_page_v2", { parameter: "p_page_size", sizes: [10, 15, 20] }],
   ["list_textbook_master_page_v1", { parameter: "p_page_size", sizes: [10, 15, 20] }],
   ["list_textbook_inventory_page_v1", { parameter: "p_page_size", sizes: [10, 15, 20] }],
   ["list_textbook_inventory_history_page_v1", { parameter: "p_page_size", sizes: [10, 15, 20] }],

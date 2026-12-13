@@ -9,7 +9,6 @@ import { DATA_TABLE_LAYOUT_CLASS_NAME } from "@/components/data-table/data-table
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 
-import { RegistrationSelect } from "./registration-select"
 import {
   canOpenRegistrationCaseListItem,
   getRegistrationCaseLevelTestAppointments,
@@ -18,13 +17,10 @@ import {
 } from "./registration-case-list-model"
 import { getRegistrationEnrollmentTextbookIds, getRegistrationSummaryActionPermissions } from "./registration-track-model.js"
 import type { OpsClassOption, OpsTextbookOption } from "./ops-task-service"
-import type { OpsRegistrationWorkflowStatus } from "./registration-track-service"
 import type { RegistrationObservationTrackWorkflowStatus } from "./registration-observation-model"
 import {
   REGISTRATION_WORKFLOW_STATUS_LABELS,
-  getRegistrationInlineWorkflowStatusOptions,
   getRegistrationListLayoutView,
-  isRegistrationObservationWorkflowStatus,
 } from "./registration-workflow-status.js"
 
 export type RegistrationCaseListProps = {
@@ -43,10 +39,6 @@ export type RegistrationCaseListProps = {
   onRememberRow?: (taskId: string, row: HTMLElement) => void
   onOpenCase?: (taskId: string) => void
   onEdit: (taskId: string, preferredTrackId: string) => void
-  onStatusChange: (
-    track: RegistrationCaseListViewItem["matchingTracks"][number],
-    nextStatus: OpsRegistrationWorkflowStatus,
-  ) => void
   canDelete: (item: RegistrationCaseListViewItem) => boolean
   onDelete: (item: RegistrationCaseListViewItem) => void
   onPreload?: () => void
@@ -181,59 +173,6 @@ function RegistrationTrackStatusBadge({ status }: { status: RegistrationObservat
   )
 }
 
-function RegistrationTrackStatusControl({
-  studentName,
-  track,
-  viewerId,
-  viewerRole,
-  disabled,
-  onStatusChange,
-}: {
-  studentName: string
-  track: RegistrationCaseListViewItem["matchingTracks"][number]
-  viewerId?: string | null
-  viewerRole?: RegistrationCaseListProps["viewerRole"]
-  disabled: boolean
-  onStatusChange: RegistrationCaseListProps["onStatusChange"]
-}) {
-  if (isRegistrationObservationWorkflowStatus(track.workflowStatus)
-    && track.workflowStatus !== "observation_requested") {
-    return <RegistrationTrackStatusBadge status={track.workflowStatus} />
-  }
-  const options = getRegistrationInlineWorkflowStatusOptions({
-    currentStatus: track.workflowStatus,
-    viewerId,
-    viewerRole,
-    directorProfileId: track.directorProfileId,
-  })
-  const canChange = options.some((option) => option.value !== track.workflowStatus)
-
-  if (!canChange) return <RegistrationTrackStatusBadge status={track.workflowStatus} />
-
-  return (
-    <div
-      onClick={(event) => event.stopPropagation()}
-      onKeyDown={(event) => event.stopPropagation()}
-    >
-      <RegistrationSelect
-        aria-label={`${track.subject} ${studentName} 진행상태`}
-        value={track.workflowStatus}
-        placeholder={REGISTRATION_WORKFLOW_STATUS_LABELS[track.workflowStatus]}
-        options={options}
-        disabled={disabled}
-        size="sm"
-        onValueChange={(value) => {
-          const nextStatus = options.find((option) => option.value === value)?.value
-          if (nextStatus
-            && nextStatus !== "observation_feedback_pending"
-            && nextStatus !== "observation_completed") onStatusChange(track, nextStatus)
-        }}
-        className="h-8 w-full min-w-0 border-transparent bg-muted/40 px-2 text-xs font-medium text-primary shadow-none hover:border-border/80 hover:bg-background focus-visible:ring-2 disabled:cursor-wait disabled:opacity-60"
-      />
-    </div>
-  )
-}
-
 function formatRegistrationCaseTime(value: string) {
   if (!value) return "미정"
   const date = new Date(value)
@@ -267,16 +206,12 @@ function RegistrationCaseCell({ label, children, cellRole }: { label: string; ch
 
 const RegistrationCaseProcessCells = memo(function RegistrationCaseProcessCells({
   item,
-  viewerId,
-  viewerRole,
-  disabled = false,
   classes = [],
   textbooks = [],
   classLabelById: providedClassLabelById,
   textbookLabelById: providedTextbookLabelById,
-  onStatusChange,
   cellRole,
-}: Pick<RegistrationCaseRowProps, "item" | "viewerId" | "viewerRole" | "disabled" | "classes" | "textbooks" | "classLabelById" | "textbookLabelById" | "onStatusChange" | "cellRole">) {
+}: Pick<RegistrationCaseRowProps, "item" | "classes" | "textbooks" | "classLabelById" | "textbookLabelById" | "cellRole">) {
   const registration = item.task.registration
   const student = <RegistrationCaseStudentIdentity
     studentName={item.studentName}
@@ -312,14 +247,7 @@ const RegistrationCaseProcessCells = memo(function RegistrationCaseProcessCells(
         {item.matchingTracks.map((track) => (
           <div key={track.trackId} data-registration-track-line={track.trackId} className="flex min-h-8 min-w-0 items-center gap-1.5">
             <span data-registration-subject-anchor className="shrink-0 rounded-md bg-primary/10 px-1.5 py-0.5 text-[11px] font-semibold text-primary">{track.subject}</span>
-            <RegistrationTrackStatusControl
-              studentName={item.studentName}
-              track={track}
-              viewerId={viewerId}
-              viewerRole={viewerRole}
-              disabled={disabled}
-              onStatusChange={onStatusChange}
-            />
+            <RegistrationTrackStatusBadge status={track.workflowStatus} />
           </div>
         ))}
       </div>
@@ -334,9 +262,23 @@ const RegistrationCaseProcessCells = memo(function RegistrationCaseProcessCells(
     <RegistrationCaseCell label="요청 사항" cellRole={cellRole}>{registration?.requestNote || "없음"}</RegistrationCaseCell>
   </>
 
-  if (item.viewKey === "level_test") {
+  if (getRegistrationListLayoutView(item.viewKey) === "level_test") {
     const levelTestAppointments = getRegistrationCaseLevelTestAppointments(item.matchingTracks)
-    const showSubjects = levelTestAppointments.length > 1
+    const completedInView = item.matchingTracks.some((track) => track.workflowStatus === "level_test_completed")
+    // Numbered rows may omit archived siblings and carry no parent attempt ID.
+    // Only the old, single-subject aggregate stores its facts on the parent.
+    const onlyTrack = item.tracks.length === 1 ? item.matchingTracks[0] : undefined
+    const levelDetail = onlyTrack?.track.legacy === true
+      && onlyTrack.track.taskId === item.taskId
+      && onlyTrack.trackId === `legacy:${item.taskId}:${onlyTrack.subject}`
+      && item.task.subject.trim() === onlyTrack.subject
+      && onlyTrack.workflowStatus === "level_test_requested"
+      && !onlyTrack.levelTestScheduledAt
+      && !onlyTrack.levelTestPlace
+      ? registration
+      : undefined
+    const missingPlace = completedInView ? "미확인" : "미정"
+    const showSubjects = levelTestAppointments.length > 1 || (completedInView && item.matchingTracks.length > 1)
     return <>
       <RegistrationCaseCell label="학생" cellRole={cellRole}>{student}</RegistrationCaseCell>
       {status}
@@ -347,17 +289,17 @@ const RegistrationCaseProcessCells = memo(function RegistrationCaseProcessCells(
               {showSubjects ? <RegistrationCasePill tone="primary">{appointment.subjects.join(" · ")}</RegistrationCasePill> : null}
               <span>예약 {formatRegistrationCaseTime(appointment.scheduledAt)}</span>
             </div>
-          )) : <span>예약 미정</span>}
-          {registration?.levelTestCompletedAt ? <span>완료 {formatRegistrationCaseTime(registration.levelTestCompletedAt)}</span> : null}
+          )) : <span>{completedInView ? "미확인" : "예약 미정"}</span>}
+          {levelDetail?.levelTestCompletedAt ? <span>완료 {formatRegistrationCaseTime(levelDetail.levelTestCompletedAt)}</span> : null}
         </div>
       </RegistrationCaseCell>
-      <RegistrationCaseCell label="장소" cellRole={cellRole}>{levelTestAppointments.length > 0 ? <div className="grid gap-1">{levelTestAppointments.map((appointment) => <div key={`${appointment.scheduledAt}:${appointment.place}`} className="flex min-w-0 flex-wrap items-center gap-1.5">{showSubjects ? <RegistrationCasePill tone="primary">{appointment.subjects.join(" · ")}</RegistrationCasePill> : null}<RegistrationCasePill>{appointment.place || "미정"}</RegistrationCasePill></div>)}</div> : <RegistrationCasePill>미정</RegistrationCasePill>}</RegistrationCaseCell>
+      <RegistrationCaseCell label="장소" cellRole={cellRole}>{levelTestAppointments.length > 0 ? <div className="grid gap-1">{levelTestAppointments.map((appointment) => <div key={`${appointment.scheduledAt}:${appointment.place}`} className="flex min-w-0 flex-wrap items-center gap-1.5">{showSubjects ? <RegistrationCasePill tone="primary">{appointment.subjects.join(" · ")}</RegistrationCasePill> : null}<RegistrationCasePill>{appointment.place || missingPlace}</RegistrationCasePill></div>)}</div> : <RegistrationCasePill>{missingPlace}</RegistrationCasePill>}</RegistrationCaseCell>
       <RegistrationCaseCell label="레벨테스트 결과" cellRole={cellRole}>
         <div className="grid min-w-0 justify-items-start gap-1">
-          {registration?.levelTestResult || !registration?.levelTestMaterialLink
-            ? <RegistrationCasePill tone={registration?.levelTestResult ? "primary" : "neutral"}>{registration?.levelTestResult || "미등록"}</RegistrationCasePill>
+          {levelDetail?.levelTestResult || !levelDetail?.levelTestMaterialLink
+            ? <RegistrationCasePill tone={levelDetail?.levelTestResult ? "primary" : "neutral"}>{levelDetail?.levelTestResult || (levelDetail ? "미등록" : "미확인")}</RegistrationCasePill>
             : null}
-          {registration?.levelTestMaterialLink ? <a href={registration.levelTestMaterialLink} target="_blank" rel="noreferrer" className="font-medium text-primary underline-offset-4 hover:underline" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>결과 링크 열기</a> : null}
+          {levelDetail?.levelTestMaterialLink ? <a href={levelDetail.levelTestMaterialLink} target="_blank" rel="noreferrer" className="font-medium text-primary underline-offset-4 hover:underline" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>결과 링크 열기</a> : null}
         </div>
       </RegistrationCaseCell>
     </>
@@ -400,11 +342,11 @@ const RegistrationCaseProcessCells = memo(function RegistrationCaseProcessCells(
     <RegistrationCaseCell label="진입 일시" cellRole={cellRole}>{trackLines((track) => <RegistrationCaseTrackValue track={track}>{formatRegistrationCaseTime(track.workflowStatusEnteredAt)}</RegistrationCaseTrackValue>)}</RegistrationCaseCell>
   </>
 
-  if (item.viewKey === "observation") return <>
+  if (getRegistrationListLayoutView(item.viewKey) === "observation") return <>
     <RegistrationCaseCell label="학생" cellRole={cellRole}>{student}</RegistrationCaseCell>
     <RegistrationCaseCell label="상태" cellRole={cellRole}>{trackLines((track) => {
       const summary = getRegistrationObservationListSummary(track)
-      return <RegistrationCaseTrackValue track={track} anchor><RegistrationCasePill tone={summary.label === "원장 확인 대기" ? "warning" : "primary"}>{summary.label}</RegistrationCasePill></RegistrationCaseTrackValue>
+      return <RegistrationCaseTrackValue track={track} anchor><RegistrationCasePill tone={summary.label === "청강 결과 입력 필요" ? "warning" : "primary"}>{summary.label}</RegistrationCasePill></RegistrationCaseTrackValue>
     })}</RegistrationCaseCell>
     <RegistrationCaseCell label="예약 일시" cellRole={cellRole}>{trackLines((track) => {
       const summary = getRegistrationObservationListSummary(track)
@@ -474,14 +416,11 @@ function RegistrationCaseActions({
 
 export function RegistrationCaseListRow({
   item,
-  viewerId,
-  viewerRole,
   disabled,
   classes,
   textbooks,
   classLabelById,
   textbookLabelById,
-  onStatusChange,
   canDelete,
   onDelete,
   cellRole,
@@ -497,14 +436,10 @@ export function RegistrationCaseListRow({
     <RegistrationCaseTrackLayout.Provider value={trackLayoutValue}>
       <RegistrationCaseProcessCells
         item={item}
-        viewerId={viewerId}
-        viewerRole={viewerRole}
-        disabled={disabled}
         classes={classes}
         textbooks={textbooks}
         classLabelById={classLabelById}
         textbookLabelById={textbookLabelById}
-        onStatusChange={onStatusChange}
         cellRole={cellRole}
       />
       {showActionColumn ? <RegistrationCaseActions item={item} disabled={disabled} canDelete={canDelete} onDelete={onDelete} cellRole={cellRole} /> : null}
@@ -528,7 +463,6 @@ export function RegistrationCaseList({
   onOpenCase,
   onRememberRow,
   onEdit,
-  onStatusChange,
   canDelete: canDeleteTrackedCase,
   onDelete,
   onPreload,
@@ -558,7 +492,7 @@ export function RegistrationCaseList({
       onOpenCase?.(item.taskId)
       return
     }
-    const targetTrack = item.viewKey === "observation"
+    const targetTrack = getRegistrationListLayoutView(item.viewKey) === "observation"
       ? item.matchingTracks.find((track) => track.observationSummaryVisible) || item.representativeTrack
       : item.representativeTrack
     if (!targetTrack) return
@@ -626,7 +560,7 @@ export function RegistrationCaseList({
                   onPointerEnter={entryAvailable && onPreload ? onPreload : undefined}
                   onFocus={entryAvailable && onPreload ? onPreload : undefined}
                 >
-                  <RegistrationCaseListRow item={item} viewerId={viewerId} viewerRole={viewerRole} disabled={disabled} classes={classes} textbooks={textbooks} classLabelById={classLabelById} textbookLabelById={textbookLabelById} onOpen={onOpen} onEdit={onEdit} onStatusChange={onStatusChange} canDelete={canDelete} onDelete={onDelete} cellRole="cell" showActionColumn={showActionColumn} />
+                  <RegistrationCaseListRow item={item} viewerId={viewerId} viewerRole={viewerRole} disabled={disabled} classes={classes} textbooks={textbooks} classLabelById={classLabelById} textbookLabelById={textbookLabelById} onOpen={onOpen} onEdit={onEdit} canDelete={canDelete} onDelete={onDelete} cellRole="cell" showActionColumn={showActionColumn} />
                 </div>
               )
             })}

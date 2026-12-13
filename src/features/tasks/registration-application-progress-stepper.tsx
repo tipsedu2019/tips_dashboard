@@ -6,8 +6,8 @@ import { Check, ChevronRight, Circle, CircleDot, Minus, X } from "lucide-react"
 
 import type {
   RegistrationApplicationProgressState,
-  RegistrationApplicationProgressStep,
 } from "./registration-application-model"
+import type { RegistrationSaveFlowStep } from "./registration-save-flow"
 
 const PROGRESS_STATE_PRESENTATION = {
   reached: {
@@ -56,8 +56,8 @@ export function RegistrationApplicationProgressStepper({
   enabledKeys,
   subjectLabel,
 }: {
-  steps: readonly RegistrationApplicationProgressStep[]
-  enabledKeys?: readonly RegistrationApplicationProgressStep["key"][]
+  steps: readonly RegistrationSaveFlowStep[]
+  enabledKeys?: readonly RegistrationSaveFlowStep["key"][]
   subjectLabel?: string
 }) {
   const listRef = useRef<HTMLOListElement>(null)
@@ -73,8 +73,9 @@ export function RegistrationApplicationProgressStepper({
     else if (currentBounds.right > listBounds.right) list.scrollLeft += currentBounds.right - listBounds.right
   }, [currentKey])
 
-  function moveToSection(key: RegistrationApplicationProgressStep["key"]) {
-    const target = document.getElementById(`registration-application-${key}`)
+  function moveToSection(key: RegistrationSaveFlowStep["key"]) {
+    const target = listRef.current?.closest("[data-registration-application-mode]")
+      ?.querySelector<HTMLElement>(`#registration-application-${key}`)
     if (target instanceof HTMLDetailsElement) target.open = true
     target?.querySelector<HTMLElement>("[data-registration-section-heading]")?.focus({ preventScroll: true })
     target?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" })
@@ -87,7 +88,7 @@ export function RegistrationApplicationProgressStepper({
           {subjectLabel}
         </span>
       ) : null}
-      <ol ref={listRef} aria-label="과목별 등록 진행 상황" className="tips-scroll-strip flex min-w-0 flex-1 items-center gap-1 overflow-x-auto pb-0.5">
+      <ol ref={listRef} aria-label="과목별 등록 진행 상황" className="tips-scroll-strip flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overscroll-x-contain pb-0.5">
         {steps.map((step, index) => {
           const presentation = PROGRESS_STATE_PRESENTATION[step.state]
           const Icon = presentation.Icon
@@ -107,7 +108,7 @@ export function RegistrationApplicationProgressStepper({
               <button
                 type="button"
                 aria-label={enabled ? `${step.label} 섹션으로 이동` : `${step.label}: 저장 후 사용 가능`}
-                aria-controls={`registration-application-${step.key}`}
+                aria-controls={enabled ? `registration-application-${step.key}` : undefined}
                 className={`flex min-h-[var(--touch-target-height)] items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-left transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-[32px] [@media(any-pointer:coarse)]:min-h-12 [@media(any-pointer:coarse)]:min-w-12 ${presentation.className}`}
                 disabled={!enabled}
                 onClick={enabled ? () => moveToSection(step.key) : undefined}
