@@ -122,22 +122,24 @@ async function loadMountedObservationEditor() {
     if (local) return local
     throw new Error(`unhandled observation editor runtime import: ${specifier}`)
   }
-  const classSelectFileName = new URL("src/features/tasks/registration-class-select.tsx", root)
-  const classSelectOutput = ts.transpileModule(await readFile(classSelectFileName, "utf8"), {
-    compilerOptions: {
-      esModuleInterop: true,
-      jsx: ts.JsxEmit.ReactJSX,
-      module: ts.ModuleKind.CommonJS,
-      target: ts.ScriptTarget.ES2022,
-    },
-    fileName: classSelectFileName.pathname,
-  }).outputText
-  const classSelectModule = { exports: {} }
-  const classSelectFactory = vm.runInThisContext(`(function(require, module, exports) {${classSelectOutput}\n})`, {
-    filename: classSelectFileName.pathname,
-  })
-  classSelectFactory(runtimeRequire, classSelectModule, classSelectModule.exports)
-  localModules.set("./registration-class-select", classSelectModule.exports)
+  for (const entry of ["registration-class-select", "registration-required-guide"]) {
+    const dependencyFile = new URL(`src/features/tasks/${entry}.tsx`, root)
+    const output = ts.transpileModule(await readFile(dependencyFile, "utf8"), {
+      compilerOptions: {
+        esModuleInterop: true,
+        jsx: ts.JsxEmit.ReactJSX,
+        module: ts.ModuleKind.CommonJS,
+        target: ts.ScriptTarget.ES2022,
+      },
+      fileName: dependencyFile.pathname,
+    }).outputText
+    const dependency = { exports: {} }
+    const load = vm.runInThisContext(`(function(require, module, exports) {${output}\n})`, {
+      filename: dependencyFile.pathname,
+    })
+    load(runtimeRequire, dependency, dependency.exports)
+    localModules.set(`./${entry}`, dependency.exports)
+  }
   const factory = vm.runInThisContext(`(function(require, module, exports) {${output}\n})`, {
     filename: fileName.pathname,
   })
@@ -411,19 +413,21 @@ test("historical attempt status outranks a receipt retained by the same track ed
   }), "예약 필요")
 })
 
-test("application shell places observation after waiting and immediately before registration", async () => {
+test("application shell places booking and result after waiting and before registration", async () => {
   const source = await readSource("src/features/tasks/registration-application-shell.tsx")
-  const match = source.match(/const SECTION_ORDER = \[([\s\S]*?)\] as const/)
+  const match = source.match(/const APPLICATION_UI_SECTION_ORDER = \[([\s\S]*?)\] as const/)
 
   assert.ok(match, "shell must publish one exact section order")
   assert.deepEqual(
     [...match[1].matchAll(/"([^"]+)"/g)].map((item) => item[1]),
-    ["inquiry", "levelTest", "consultation", "waiting", "observation", "registration", "admission"],
+    ["inquiry", "level_test", "level_test_result", "consultation", "visit_booking", "consultation_result",
+      "waiting", "waiting_current", "observation", "observation_result", "registration", "admission"],
   )
+  assert.match(source, /observation: "observation",\s+observation_result: "observationResult"/)
   assert.match(
     source,
-    /APPLICATION_UI_SECTION_ORDER\.filter\(\(section\) => section !== "observation" \|\| props\.observation !== undefined\)/,
-    "runtime0 and concealed detail must keep the legacy consultation-to-registration shell",
+    /APPLICATION_UI_SECTION_ORDER\.filter\(\(section\) => props\[SECTION_CONTENT_KEY\[section\]\] !== undefined\)/,
+    "runtime0 and concealed detail must omit unavailable observation sections",
   )
 })
 
@@ -995,14 +999,19 @@ test("track editor loads one bounded feedback DTO only for an owned visible pane
   assert.match(loadEffect, /activeObservationRuntimeVersionRef/)
   assert.equal((source.match(/loadRegistrationObservationFeedback\(/g) || []).length, 1)
   assert.match(source, /<RegistrationObservationFeedbackPanel/)
-  assert.match(source, /feedbackPanel=\{/)
   assert.match(source, /observationSummaryVisible: true/)
   assert.match(source, /canManageActiveObservation/)
-  assert.match(
-    source,
-    /activeFeedbackHistoryOnly\s*\? activeObservationFeedbackPanel\s*:\s*\(/,
-    "terminal decisions must mount the history panel without reopening the booking editor",
-  )
+  const bookingStart = source.indexOf("observation={observationWorkspaceAvailable")
+  const resultStart = source.indexOf("observationResult={observationWorkspaceAvailable", bookingStart)
+  const registrationStart = source.indexOf("registration={registrationSection}", resultStart)
+  assert.ok(bookingStart >= 0 && resultStart > bookingStart && registrationStart > resultStart)
+  const bookingSection = source.slice(bookingStart, resultStart)
+  const resultSection = source.slice(resultStart, registrationStart)
+  assert.match(bookingSection, /activeFeedbackHistoryOnly\s*\? <p[\s\S]*?청강 완료[\s\S]*?: \(\s*<RegistrationObservationEditor/)
+  assert.doesNotMatch(bookingSection, /activeObservationFeedbackPanel|feedbackPanel=/)
+  assert.match(resultSection, /\{activeObservationFeedbackPanel\}/)
+  assert.doesNotMatch(resultSection, /<RegistrationObservationEditor/,
+    "the read-only terminal history is separate from the booking editor")
   assert.doesNotMatch(loadEffect, /parentPhone|studentPhone|schoolName|inquiry|registrationTracks/)
 })
 
@@ -1018,7 +1027,14 @@ test("booking route fails closed on mixed status, revision, or subject snapshots
   assert.equal(route({...pending, detailWorkflowRevision: 5}), "stale")
   assert.equal(route({...pending, workflowStatus: "enrollment_requested"}), "stale")
   assert.equal(route({...pending, detailTrackId: "other"}), "stale")
-  assert.equal(route({...pending, workflowStatus: "consultation_completed", detailWorkflowStatus: "consultation_completed"}), "legacy")
+  const consultationComplete = {...pending, workflowStatus: "consultation_completed", detailWorkflowStatus: "consultation_completed"}
+  assert.equal(route(consultationComplete), "strict", "a first booking saves its fact and advances in the same writer")
+  assert.equal(route({...consultationComplete, hasCurrentBooking: true}), "legacy", "rescheduling retains its exact-appointment writer")
+  assert.equal(route({...consultationComplete, workflowRevision: 0, detailWorkflowRevision: 0}), "stale")
+  const sql = await readSource("supabase/migrations/20261213185400_registration_integrated_counter_compatibility.sql")
+  const strictBooking = sql.slice(sql.indexOf("-- Only the strict booking entry point"), sql.indexOf("booking_stage_origin=previous_status"))
+  assert.match(strictBooking, /save_registration_pending_observation_booking_v1_impl[\s\S]*?'consultation_completed'/)
+  assert.match(strictBooking, /save_registration_observation_booking_v1_impl\([\s\S]*?p_expected_workflow_revision/)
 })
 
 test("consultation progress in an open application starts a revision-owned manager read", async () => {
@@ -1058,5 +1074,5 @@ test("consultation progress in an open application starts a revision-owned manag
   const source = await readSource("src/features/tasks/registration-track-editor.tsx")
   assert.match(source, /const activeObservationManagerKey = [\s\S]*?getRegistrationObservationManagerLoadKey\(\{[\s\S]*?workflowStatus: activeTrack\.workflowStatus,[\s\S]*?workflowRevision: activeTrack\.workflowRevision,/)
   assert.match(source, /void loadRegistrationObservationManagerDetail[\s\S]*?\}, \[\s*activeObservationManagerKey,/)
-  assert.match(source, /if \(activeTrack\.workflowStatus === "observation_booking_pending"[\s\S]*?result\.workflowRevision > activeTrack\.workflowRevision\) \{\s*await onReload\(refreshPlan\.preferredTrackId\)\s*return\s*\}/)
+  assert.match(source, /if \(result\.operation === "book" && result\.workflowStatus === "observation_requested"\s*&& result\.workflowRevision > activeTrack\.workflowRevision\) \{\s*await onReload\(refreshPlan\.preferredTrackId\)\s*return\s*\}/)
 })

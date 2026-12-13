@@ -282,8 +282,21 @@ for (const operation of ["resubmit", "transition", "approval"]) test(`actual ${o
   assert.equal(operation === "approval" ? requests.filter((request) => request.url === "/api/makeup-requests/approve").length : harness.rpcCalls.length, 1)
 })
 
+async function setupNotificationMakeupWorkspace(t, initial) {
+  const page = await setup(t, { ...initial, numberedVersion: 2 })
+  const initialRequest = page.numbered()[0]
+  assert.ok(initialRequest, "the mounted workspace must read its active queue through numbered V2")
+  assert.equal(initialRequest.args.p_filters.view, new URLSearchParams(initial.search).get("view"))
+  t.after(() => assert.equal(
+    page.requests.filter((request) => request.name === "list_makeup_numbered_page_v1").length,
+    0,
+    "notification post-processing must not fall back to the legacy list read",
+  ))
+  return page
+}
+
 test("mounted create closes saved draft, refreshes the list and visibly warns after HTTP 200 failed count", async (t) => {
-  const p = await setup(t, { search: "?view=approvalPending", clock: "2026-08-31T00:00:00Z" }), requests = []
+  const p = await setupNotificationMakeupWorkspace(t, { search: "?view=approvalPending", clock: "2026-08-31T00:00:00Z" }), requests = []
   t.mock.method(console, "warn", () => {})
   t.mock.method(p.supabase.auth, "getSession", async () => ({ data: { session: { access_token: "test-only-session" } }, error: null }))
   t.mock.method(globalThis, "fetch", async (url, init) => {
@@ -291,16 +304,25 @@ test("mounted create closes saved draft, refreshes the list and visibly warns af
     requests.push(JSON.parse(init.body))
     return new Response(JSON.stringify({ ok: true, sent: 0, deduped: 0, failed: 1 }))
   })
-  await act(async () => p.finish(p.numbered()[0]))
+  await act(async () => p.finish(p.numbered()[0], 0))
   await p.catalogs()
-  const dialogStart = p.requests.length
+  const rows = { ...catalogRows(), classroom_catalogs: [] }
+  const formTables = Object.keys(rows)
+  const readCount = (table) => p.requests.filter((request) => request.table === table).length
+  const openingOrdinals = formTables.map((table) => readCount(table) + 1)
   await act(async () => button("휴보강 신청").click())
-  const rows = catalogRows()
-  await act(async () => { for (const request of p.requests.slice(dialogStart).filter((request) => request.table)) request.resolve({ data: rows[request.table] || [], error: null }) })
+  const formReads = await Promise.all(formTables.map((table, index) => p.waitFor(table, openingOrdinals[index])))
+  await act(async () => { for (const request of formReads) request.resolve({ data: rows[request.table], error: null }) })
   await act(async () => p.observed.patch(() => ({ ...createInput })))
-  const before = p.requests.length, previousReads = p.numbered().length
-  await act(async () => button("상신").click())
-  await act(async () => { for (const request of p.requests.slice(before).filter((request) => request.table)) request.resolve({ data: rows[request.table] || [], error: null }) })
+  const submit = button("상신")
+  assert.ok(submit, "the create form must still be mounted")
+  assert.equal(submit.disabled, false, document.body.textContent)
+  const saveTables = formTables.filter((table) => table !== "classroom_catalogs")
+  const saveOrdinals = saveTables.map((table) => readCount(table) + 1)
+  const previousReads = p.numbered().length
+  await act(async () => submit.click())
+  const saveReads = await Promise.all(saveTables.map((table, index) => p.waitFor(table, saveOrdinals[index])))
+  await act(async () => { for (const request of saveReads) request.resolve({ data: rows[request.table], error: null }) })
   const mutation = await p.waitFor("create_makeup_request_v2")
   await act(async () => mutation.resolve({ data: { request: { id: id(900), ...mutation.args.p_input }, sourceEventId: id(901) }, error: null }))
   const feedback = [...document.querySelectorAll('[role="alert"]')].find((element) => element.textContent.includes(WARNING))
@@ -310,13 +332,17 @@ test("mounted create closes saved draft, refreshes the list and visibly warns af
   assert.equal(p.observed.input.reason, "")
   assert.ok(p.numbered().length > previousReads, "the committed list must refresh")
   assert.equal(p.requests.filter((request) => request.name === "create_makeup_request_v2").length, 1)
-  assert.equal(requests.length, 1)
-  await act(async () => p.finish(p.numbered().at(-1)))
+  await act(async () => p.finish(p.numbered().at(-1), 1, {
+    rows: [row(900, { className: "고1 영어", requestKind: "cancel_only" })],
+  }))
+  assert.match(document.body.textContent, /고1 영어/u, "the refreshed queue contains the committed request")
   assert.ok(document.body.textContent.includes(WARNING), "list refresh must retain notification failure feedback")
+  assert.equal(p.requests.filter((request) => request.name === "create_makeup_request_v2").length, 1, "refresh must not retry the committed create")
+  assert.deepEqual(requests, [{ sourceEventId: id(901) }], "refresh must not retry the notification")
 })
 
 test("mounted transition closes completed action and shows saved result plus notification warning without retry", async (t) => {
-  const p = await setup(t, { search: "?view=refundPending" }), requests = []
+  const p = await setupNotificationMakeupWorkspace(t, { search: "?view=refundPending" }), requests = []
   t.mock.method(console, "warn", () => {})
   t.mock.method(p.supabase.auth, "getSession", async () => ({ data: { session: { access_token: "test-only-session" } }, error: null }))
   t.mock.method(globalThis, "fetch", async (url, init) => {
@@ -342,11 +368,11 @@ test("mounted transition closes completed action and shows saved result plus not
   assert.match(feedback.textContent, /환불완료 처리했습니다/u)
   assert.equal(document.querySelector('[role="dialog"]'), null)
   assert.equal(p.requests.filter((request) => request.name === "transition_makeup_request_v2").length, 1)
-  assert.equal(requests.length, 1)
+  assert.deepEqual(requests, [{ sourceEventId: id(901) }])
 })
 
 test("mounted resubmit closes the committed revision and exposes notification warning without a second mutation", async (t) => {
-  const p = await setup(t, { search: "?view=mine", clock: "2026-08-31T00:00:00Z", auth: { user: { id: id(801), name: "담당" } } }), requests = []
+  const p = await setupNotificationMakeupWorkspace(t, { search: "?view=mine", clock: "2026-08-31T00:00:00Z", auth: { user: { id: id(801), name: "담당" } } }), requests = []
   const detail = row(900, { status: "revision_requested", classId: id(600), requestKind: "cancel_only", cancelDate: "2026-09-01", makeupSlots: [], makeupStartAt: "", makeupEndAt: "", makeupClassroom: "" })
   t.mock.method(console, "warn", () => {})
   t.mock.method(p.supabase.auth, "getSession", async () => ({ data: { session: { access_token: "test-only-session" } }, error: null }))
@@ -381,11 +407,11 @@ test("mounted resubmit closes the committed revision and exposes notification wa
   assert.equal(document.querySelector('[role="dialog"]'), null)
   assert.equal(p.observed.input.reason, "")
   assert.equal(p.requests.filter((request) => request.name === "transition_makeup_request_v2").length, 1)
-  assert.equal(requests.length, 1)
+  assert.deepEqual(requests, [{ sourceEventId: id(901) }])
 })
 
 test("mounted approval closes the committed approval and shows notification warning without resaving or resending", async (t) => {
-  const p = await setup(t, { search: "?view=approvalPending" }), requests = []
+  const p = await setupNotificationMakeupWorkspace(t, { search: "?view=approvalPending" }), requests = []
   // Positive subject-director capability is supplied by the server DTO. The
   // ordinary admin role alone no longer authorizes this approval regression.
   const detail = row(900, { canDecideSubject: true, classId: id(600), requestKind: "cancel_only", cancelDate: "2026-09-01", makeupSlots: [], makeupStartAt: "", makeupEndAt: "", makeupClassroom: "" })
@@ -412,7 +438,9 @@ test("mounted approval closes the committed approval and shows notification warn
   assert.match(feedback.textContent, /결재 승인 후 보강대기로 이동했습니다/u)
   assert.equal(document.querySelector('[role="dialog"]'), null)
   assert.equal(requests.filter((request) => request.url === "/api/makeup-requests/approve").length, 1)
-  assert.equal(requests.filter((request) => request.url === "/api/notifications/legacy/makeup").length, 1)
+  assert.deepEqual(requests.filter((request) => request.url === "/api/notifications/legacy/makeup"), [
+    { url: "/api/notifications/legacy/makeup", body: { sourceEventId: id(901) } },
+  ])
   assert.equal(p.requests.some((request) => request.name === "transition_makeup_request_v2"), false)
 })
 
