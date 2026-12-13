@@ -2216,7 +2216,7 @@ function resolveExplicitLevelTestStage(row: Row): Row {
     || new Set(candidates.map((attempt) => attempt.attempt_number)).size !== candidates.length) return row
   const latest = candidates.sort((a, b) => Number(b.attempt_number) - Number(a.attempt_number))[0]
   if (!latest || latest.status !== "completed" || !text(latest.completed_at)
-    || !/^https?:\/\/[^/?#\s]+([/?#][^\s]*)?$/iu.test(text(latest.material_link))
+    || !getRegistrationResultLinkHref(text(latest.material_link))
     || latest.level_stage_v2_revision !== row.workflow_revision) return row
   return { ...row, workflow_status: "level_test_completed" }
 }
