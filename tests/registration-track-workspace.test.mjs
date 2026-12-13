@@ -783,11 +783,11 @@ test("registration application shell separates waiting and registration in fixed
   const shell = await readFile(new URL("../src/features/tasks/registration-application-shell.tsx", import.meta.url), "utf8")
   const inquiry = await readFile(new URL("../src/features/tasks/registration-application-inquiry-section.tsx", import.meta.url), "utf8")
 
-  const sectionOrder = shell.match(/const SECTION_ORDER = \[([\s\S]*?)\] as const/)
+  const sectionOrder = shell.match(/const APPLICATION_UI_SECTION_ORDER = \[([\s\S]*?)\] as const/)
   assert.ok(sectionOrder)
   const keys = Array.from(sectionOrder[1].matchAll(/"([a-zA-Z_]+)"/g), ([, key]) => key === "levelTest" ? "level_test" : key)
-  assert.deepEqual(keys, ["inquiry", "level_test", "consultation", "waiting", "observation", "registration", "admission"])
-  assert.match(shell, /const SECTION_TITLES = Object\.fromEntries\(getRegistrationApplicationProgress\("inquiry"\)/)
+  assert.deepEqual(keys, ["inquiry", "level_test", "level_test_result", "consultation", "visit_booking", "consultation_result", "waiting", "waiting_current", "observation", "observation_result", "registration", "admission"])
+  assert.match(shell, /const SECTION_TITLES: Record<[\s\S]*?\.\.\.Object\.fromEntries\(getRegistrationApplicationProgress\("inquiry"\)/)
   assert.match(shell, /aria-disabled/)
   assert.match(shell, /editable/)
   assert.match(shell, /isRegistrationApplicationSectionContentDisabled/)
@@ -832,18 +832,23 @@ test("waiting and registration summaries omit unexplained duplicate fields", asy
   assert.match(source, /placementMode === "registration"/)
 })
 
-test("saved registration keeps the status selector and uses progress only for section navigation", async () => {
+test("saved registration announces fact-backed status and progress only navigates its sections", async () => {
   const detail = await readFile(new URL("../src/features/tasks/registration-track-editor.tsx", import.meta.url), "utf8")
-
-  assert.match(detail, /aria-label=\{`\$\{activeTrack\.subject\} 진행상태`\}/)
+  const stepper = await readFile(new URL("../src/features/tasks/registration-application-progress-stepper.tsx", import.meta.url), "utf8")
+  const status = sourceBetween(detail, 'data-registration-workflow-status=""', "sectionStates={openSectionStates}")
   assert.equal((detail.match(/data-registration-workflow-status=/g) || []).length, 1)
-  assert.doesNotMatch(detail, /changeObservationWorkflowStatus/)
-  assert.doesNotMatch(detail, /registrationObservationActions\.withdrawRegistrationObservation/)
-  assert.doesNotMatch(detail, /registrationObservationActions\.enterRegistrationObservation/)
-  assert.match(detail, /await setRegistrationWorkflowStatus\(/)
-  assert.match(detail, /<RegistrationApplicationProgressStepper/)
-  assert.match(detail, /const progressSteps = activeGenericTrack\s*\? getRegistrationApplicationProgress\(\s*activeGenericTrack.status,\s*activeTrack\?\.waitingDetailKind \|\| activeGenericTrack.waitingKind,\s*activeGenericTrack.workflowStatus,/)
-  assert.match(detail, /steps=\{progressSteps\}/)
+  assert.match(status, /role="status" aria-live="polite"[^>]*>\{statusLabel\}/)
+  assert.doesNotMatch(status, /<RegistrationSelect|<select\b|onValueChange/)
+  assert.doesNotMatch(detail, /changeObservationWorkflowStatus|setRegistrationWorkflowStatus|registrationObservationActions\.(?:withdraw|enter)RegistrationObservation/)
+  assert.match(detail, /expandRegistrationSaveFlow\(getRegistrationApplicationProgress\([\s\S]*?activeWorkflowStatus/)
+  for (const fact of ["savedLevelBooking", "currentConsultation", "savedEnrollment", "decidedObservation"]) {
+    assert.match(sourceBetween(detail, "const progressSteps =", "const currentStep ="), new RegExp(fact))
+  }
+  assert.match(status, /<RegistrationApplicationProgressStepper[\s\S]*?subjectLabel=\{activeTrack\?\.subject\}[\s\S]*?steps=\{progressSteps\}/)
+  assert.match(stepper, /aria-controls=\{enabled \? `registration-application-\$\{step\.key\}`/)
+  assert.match(stepper, /onClick=\{enabled \? \(\) => moveToSection\(step\.key\)/)
+  assert.match(stepper, /target\?\.scrollIntoView/)
+  assert.doesNotMatch(stepper, /WorkflowStatus|dispatch|requestKey|\.rpc\(/)
 })
 
 test("new registration owns only the inquiry subject picker before subject journeys begin", async () => {
@@ -907,7 +912,10 @@ test("top progress and actionable editors replace duplicate read-only detail fie
   assert.doesNotMatch(detail, /RegistrationTrackSectionValues/)
   assert.doesNotMatch(detail, /RegistrationTrackStageEditor/)
   assert.match(detail, /RegistrationWaitingDetailsEditor/)
-  assert.equal((detail.match(/<RegistrationAppointmentEditor/g) || []).length, 2)
+  assert.equal((detail.match(/<RegistrationAppointmentEditor/g) || []).length, 3)
+  assert.match(detail, /levelTest=\{\([\s\S]*?<RegistrationAppointmentEditor[\s\S]*?levelTestPart="booking"/)
+  assert.match(detail, /levelTestResult=\{\([\s\S]*?<RegistrationAppointmentEditor[\s\S]*?levelTestPart="result"/)
+  assert.match(detail, /visitBooking=\{[\s\S]*?<RegistrationAppointmentEditor[\s\S]*?kind="visit_consultation"/)
   assert.match(detail, /RegistrationEnrollmentTrackEditor/)
   assert.doesNotMatch(initialPlan, /시험 시작·완료 상태|ReadonlyInitialField/)
   assert.doesNotMatch(initialPlan, /결과 링크|전화상담 대기 기준일시|상담 결과/)
@@ -1137,7 +1145,7 @@ test("registration detail keeps every workflow section visible in one continuous
   assert.match(shell, /id=\{`registration-application-\$\{section\}`\}/)
   assert.match(shell, /<section[\s\S]*?<h3[\s\S]*?\{title\}[\s\S]*?<\/h3>[\s\S]*?\{children\}[\s\S]*?<\/section>/)
   assert.match(shell, /title=\{props.progressLabels\?\.\[section\] \|\| SECTION_TITLES\[section\]\}/)
-  assert.match(shell, /lg:grid-cols-\[7rem_minmax\(0,1fr\)\]/)
+  assert.match(shell, /lg:grid-cols-\[8\.5rem_minmax\(0,1fr\)\]/)
   assert.match(shell, /sticky -top-6/)
   assert.doesNotMatch(shell, /SECTION_INDEX|01|02|03|04|05|06/)
   assert.doesNotMatch(shell, /Collapsible|ChevronDown|data-\[state=closed\]:hidden|<details\b|<summary\b/)
@@ -1262,9 +1270,12 @@ test("registration create keeps only actionable fields visible and controls dash
 test("waiting and registration track panels keep unique ids under one subject switcher", async () => {
   const detail = await readFile(new URL("../src/features/tasks/registration-track-editor.tsx", import.meta.url), "utf8")
 
-  assert.match(detail, /const panelSection = section === "placement"[\s\S]*?placementMode/)
+  assert.match(detail, /const panelSection = consultationResult \? "consultation-result" : section === "placement" \? placementMode/)
   assert.match(detail, /id=\{`registration-\$\{panelSection\}-\$\{context\.track\.id\}`\}/)
-  assert.match(detail, /panel: "waiting"[\s\S]*?placementMode: "waiting"/)
+  assert.match(detail, /panel: "waiting" as const, placementMode: "waiting"/)
+  assert.match(detail, /panel: "waiting_current" as const, placementMode: "waiting_current"/)
+  assert.match(detail, /panel: "consultation-result"/)
+  assert.match(detail, /const panelSection = currentSection === "placement"[\s\S]*?return `registration-\$\{panelSection\}-\$\{track\.id\}`/)
   assert.match(detail, /panel: "registration"[\s\S]*?placementMode: "registration"/)
   assert.match(detail, /filter\(\(candidate\) => hasRegistrationTrackFrameContent/)
   assert.doesNotMatch(detail, /panel: "admission"/)
@@ -1552,7 +1563,7 @@ test("case list renders application-scoped desktop and mobile rows", async () =>
   assert.doesNotMatch(source, /data-registration-inline-editor|행 편집/);
   assert.match(source, /className=\{embedded \? "min-w-0" : DATA_TABLE_LAYOUT_CLASS_NAME\}/);
   assert.doesNotMatch(source, /md:hidden|md:block/);
-  assert.match(source, /const targetTrack = item\.viewKey === "observation"[\s\S]*?item\.matchingTracks\.find\(\(track\) => track\.observationSummaryVisible\)[\s\S]*?: item\.representativeTrack/);
+  assert.match(source, /const targetTrack = getRegistrationListLayoutView\(item\.viewKey\) === "observation"[\s\S]*?item\.matchingTracks\.find\(\(track\) => track\.observationSummaryVisible\)[\s\S]*?: item\.representativeTrack/);
   assert.match(source, /if \(!targetTrack\) return/);
   assert.match(source, /onEdit\(item\.taskId, targetTrack\.trackId\)[\s\S]*?onOpen\(item\.taskId, targetTrack\.trackId\)/);
   assert.match(source, /break-words \[overflow-wrap:anywhere\]/);
@@ -1576,11 +1587,18 @@ test("level-test list uses only active canonical appointment values", async () =
   const source = await readListSource();
   const levelTestCells = sourceBetween(
     source,
-    'if (item.viewKey === "level_test")',
+    'if (getRegistrationListLayoutView(item.viewKey) === "level_test")',
     'if (item.viewKey === "consultation_requested")',
   );
 
-  assert.match(levelTestCells, /getRegistrationCaseLevelTestAppointments/);
+  assert.match(levelTestCells, /getRegistrationCaseLevelTestAppointments\(item\.matchingTracks\)/);
+  const legacyFallback = sourceBetween(levelTestCells, "const levelDetail =", "const missingPlace");
+  for (const guard of [/onlyTrack\?\.track\.legacy === true/, /onlyTrack\.track\.taskId === item\.taskId/,
+    /onlyTrack\.trackId === `legacy:\$\{item\.taskId\}:\$\{onlyTrack\.subject\}`/,
+    /item\.task\.subject\.trim\(\) === onlyTrack\.subject/, /onlyTrack\.workflowStatus === "level_test_requested"/,
+    /!onlyTrack\.levelTestScheduledAt/, /!onlyTrack\.levelTestPlace/]) assert.match(legacyFallback, guard);
+  assert.match(levelTestCells, /item\.tracks\.length === 1 \? item\.matchingTracks\[0\] : undefined/);
+  assert.match(levelTestCells, /formatRegistrationCaseTime\(appointment\.scheduledAt\)/);
   assert.match(levelTestCells, /"미정"/);
   assert.doesNotMatch(levelTestCells, /registration\?\.levelTestAt|registration\?\.levelTestPlace|stageEnteredAt|workflowStatusEnteredAt/);
 });
@@ -1666,76 +1684,47 @@ test("unbatched enrollment drafts may omit a schedule without gating the admissi
   assert.doesNotMatch(checklistBlock, /먼저 완료|입학 처리 전에/)
 })
 
-test("case list keeps the Notion-like workflow status editable in place without a parallel quick-action path", async () => {
+test("case list displays subject-owned status and opens one contextual detail without direct workflow mutation", async () => {
   const source = await readListSource();
   const workspace = await readWorkspaceSource();
-
-  assert.match(source, /getRegistrationSummaryActionPermissions/);
-  assert.match(source, /getRegistrationInlineWorkflowStatusOptions/);
-  assert.match(source, /<RegistrationSelect/);
-  assert.match(source, /aria-label=\{`\$\{track\.subject\} \$\{studentName\} 진행상태`\}/);
-  assert.match(source, /if \(isRegistrationObservationWorkflowStatus\(track\.workflowStatus\)[\s\S]*?track\.workflowStatus !== "observation_requested"[\s\S]*?return <RegistrationTrackStatusBadge/);
-  assert.match(source, /onValueChange=\{\(value\) => \{[\s\S]*?const nextStatus = options\.find\(\(option\) => option\.value === value\)\?\.value[\s\S]*?nextStatus !== "observation_feedback_pending"[\s\S]*?nextStatus !== "observation_completed"[\s\S]*?onStatusChange\(track, nextStatus\)/);
-  assert.doesNotMatch(source, /value as OpsRegistrationWorkflowStatus/);
-  assert.match(source, /event\.stopPropagation\(\)/);
-  assert.match(source, /onOpen\(item\.taskId, targetTrack\.trackId\)/);
-  assert.match(source, /onEdit\(item\.taskId, targetTrack\.trackId\)/);
-  assert.doesNotMatch(source, /onAction|complete_consultation|전화상담 완료/);
-  assert.doesNotMatch(source, /getRegistrationActionPermissions/);
-  assert.doesNotMatch(source, /\.consultations/);
-  assert.match(
-    source,
-    /permissions\.canManage[\s\S]*?onEdit\(item\.taskId, targetTrack\.trackId\)[\s\S]*?else onOpen\(item\.taskId, targetTrack\.trackId\)/,
-    "one contextual open action should replace duplicate detail and management buttons",
-  );
-  assert.match(workspace, /await setRegistrationWorkflowStatus\(\{/);
-  assert.match(workspace, /expectedWorkflowRevision: track\.workflowRevision/);
-  assert.match(workspace, /onStatusChange=\{\(track, workflowStatus\)/);
+  const status = sourceBetween(source, "const status = (", 'if (item.viewKey === "inquiry"');
+  const open = sourceBetween(source, "const openRegistrationCase =", "const handleRegistrationCaseKeyDown");
+  const listProps = sourceBetween(workspace, "<RegistrationCaseList", "emptyAction=");
+  assert.match(status, /item\.matchingTracks\.map/);
+  assert.match(status, /data-registration-subject-anchor[\s\S]*?\{track\.subject\}/);
+  assert.match(status, /<RegistrationTrackStatusBadge status=\{track\.workflowStatus\}/);
+  assert.doesNotMatch(status, /<RegistrationSelect|<select\b|<button|on(?:Click|ValueChange)|getRegistrationInlineWorkflowStatusOptions/);
+  assert.match(open, /if \(!canOpenItem\(item\)\) return/);
+  assert.match(open, /getRegistrationSummaryActionPermissions\(\{\s*viewerId,\s*viewerRole,\s*track: targetTrack\.track/);
+  assert.match(open, /if \(permissions\.canManage\) onEdit\(item\.taskId, targetTrack\.trackId\)\s*else onOpen\(item\.taskId, targetTrack\.trackId\)/);
+  assert.doesNotMatch(source, /onStatusChange|setRegistrationWorkflowStatus|onAction|complete_consultation|전화상담 완료|\.consultations/);
+  assert.match(listProps, /onEdit=\{\(taskId, trackId\) => void editRegistrationTrack\(taskId, trackId\)/);
+  assert.match(listProps, /onOpen=\{\(taskId, trackId\) => void openRegistrationTrack\(taskId, trackId\)/);
+  assert.doesNotMatch(listProps, /onStatusChange|setRegistrationWorkflowStatus/);
 });
 
-test("inline requested-observation status preserves role and historical-target boundaries", async () => {
-  const source = await readListSource()
-  const controlSource = "function RegistrationTrackStatusControl(" + sourceBetween(source, "function RegistrationTrackStatusControl(", "function formatRegistrationCaseTime(")
-  const statusModel = await import("../src/features/tasks/registration-workflow-status.js")
-  const output = ts.transpileModule(`${controlSource}\nmodule.exports = RegistrationTrackStatusControl`, {
-    fileName: "registration-inline-status.tsx",
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
-  }).outputText
-  const loadedModule = { exports: {} }
-  const Badge = () => null
-  vm.runInNewContext(output, {
-    ...statusModel,
-    RegistrationSelect,
-    RegistrationTrackStatusBadge: Badge,
-    module: loadedModule,
-    exports: loadedModule.exports,
-    require,
-  })
-  const control = loadedModule.exports
+test("requested and historical observation rows show their own status without giving any role a status writer", async () => {
+  const source = await readListSource();
+  const open = sourceBetween(source, "const openRegistrationCase =", "const handleRegistrationCaseKeyDown");
+  const badge = sourceBetween(source, "function RegistrationTrackStatusBadge", "function formatRegistrationCaseTime");
+  const model = await import("../src/features/tasks/registration-case-list-model.ts");
+  const statuses = ["observation_requested", "observation_feedback_pending", "observation_completed"];
   for (const viewerRole of ["admin", "staff", "teacher", "assistant", null]) {
-    const calls = []
-    const track = { trackId: "synthetic-track", subject: "영어", workflowStatus: "observation_requested", directorProfileId: null }
-    const view = control({ studentName: "합성 학생", track, viewerRole, disabled: false, onStatusChange: (...args) => calls.push(args) })
-    if (viewerRole !== "admin" && viewerRole !== "staff") {
-      assert.equal(view.type, Badge)
-      assert.deepEqual(calls, [])
-      continue
+    for (const workflowStatus of statuses) {
+      const track = { trackId: "synthetic-track", subject: "영어", workflowStatus, directorProfileId: null };
+      const access = registrationTrackModel.getRegistrationSummaryActionPermissions({ viewerRole, track });
+      assert.equal(access.canManage, viewerRole === "admin" || viewerRole === "staff");
+      assert.equal(access.canOpenConsultationCompletion, false);
+      assert.equal(model.canOpenRegistrationCaseListItem({ viewKey: "observation", matchingTracks: [track] }), true);
+      assert.equal(model.canOpenRegistrationCaseListItem({ viewKey: "observation", matchingTracks: [] }), false);
+      assert.ok(getRegistrationWorkflowTabLabel(workflowStatus));
     }
-    const props = view.props.children.props
-    assert.equal(props.value, "observation_requested")
-    assert.equal(props.options.filter((item) => item.value === "observation_requested").length, 1)
-    for (const historicStatus of ["observation_feedback_pending", "observation_completed"]) {
-      assert.equal(props.options.some((item) => item.value === historicStatus), false)
-      props.onValueChange(historicStatus)
-      const historicView = control({ studentName: "합성 학생", track: { ...track, workflowStatus: historicStatus }, viewerRole, disabled: false, onStatusChange: (...args) => calls.push(args) })
-      assert.equal(historicView.type, Badge)
-    }
-    assert.equal(calls.length, 0)
-    props.onValueChange("enrollment_requested")
-    assert.equal(calls.length, 1)
-    assert.equal(calls[0][0], track)
-    assert.equal(calls[0][1], "enrollment_requested")
   }
+  assert.match(open, /getRegistrationListLayoutView\(item\.viewKey\) === "observation"[\s\S]*?item\.matchingTracks\.find\(\(track\) => track\.observationSummaryVisible\)/);
+  assert.match(open, /if \(!targetTrack\) return/);
+  assert.match(badge, /REGISTRATION_WORKFLOW_STATUS_LABELS\[status\]/);
+  assert.doesNotMatch(badge, /<button|<select|onClick|onValueChange|onStatusChange/);
+  assert.doesNotMatch(source, /getRegistrationInlineWorkflowStatusOptions|setRegistrationWorkflowStatus/);
 })
 
 test("workspace derives tab counts from application cases before filtering the selected view", async () => {
@@ -1804,17 +1793,17 @@ test("registration deep links preserve task, track, and appointment ids and clea
   assert.match(source, /deepLinkedTask\.type !== "registration" && \(deepLinkedTrackId \|\| deepLinkedAppointmentId\)[\s\S]*?syncTaskDeepLink\(deepLinkedTaskId, null\)/);
 });
 
-test("inline status changes reload the list after the optimistic interaction boundary", async () => {
+test("saving registration facts reloads canonical detail and list without an inline status mutation or a stale owner", async () => {
   const source = await readWorkspaceSource();
-
-  assert.match(source, /const handleRegistrationWorkflowStatusChange = useCallback/);
-  assert.match(source, /track\.workflowStatus === workflowStatus/);
-  assert.match(source, /createRegistrationMutationRequestKey\("registration-workflow-status", track\.trackId\)/);
-  assert.match(source, /setRegistrationWorkflowStatus\(\{/);
-  assert.match(source, /expectedWorkflowRevision: track\.workflowRevision/);
-  assert.match(source, /await reload\(true, false\)/);
-  assert.match(source, /진행상태를 변경하지 못했습니다/);
-  assert.doesNotMatch(source, /handleRegistrationTrackAction|RegistrationCaseListAction/);
+  const reload = sourceBetween(source, "const reloadRegistrationCaseDetail =", "const closeRegistrationApplicationHost");
+  const list = sourceBetween(source, "<RegistrationCaseList", "emptyAction=");
+  assert.match(source, /onReload=\{reloadRegistrationCaseDetail\}/);
+  assert.match(reload, /preferredTrackId \|\| selectedRegistrationTrackIdRef\.current/);
+  assert.match(reload, /const selectionKey = `\$\{taskId\}:\$\{currentTrackId\}`/);
+  assert.match(reload, /await Promise\.all\(\[\s*loadRegistrationCaseForWorkspace\(taskId, true\),\s*reload\(true, false\),\s*\]\)[\s\S]*?if \(registrationTrackSelectionRef\.current !== selectionKey\) return[\s\S]*?setRegistrationCaseDetail\(detail\)/);
+  assert.match(reload, /registrationObservationLoadOwnershipRef\.current\.owns\(/);
+  assert.doesNotMatch(list, /onStatusChange|setRegistrationWorkflowStatus|RegistrationCaseListAction/);
+  assert.doesNotMatch(source, /handleRegistrationWorkflowStatusChange|handleRegistrationTrackAction/);
 });
 
 test("track editor shows common information once and subject-scoped navigation", async () => {
@@ -2050,7 +2039,7 @@ test("saved and create applications share the intake shell while saved detail ow
 test("saved application keeps exception actions in their owning sections", async () => {
   const source = await readRegistrationApplicationSource()
   const inquiry = sourceBetween(source, "inquiry={(\n", "levelTest={(\n")
-  const waiting = sourceBetween(source, "waiting={(\n", "observation={observationWorkspaceAvailable")
+  const waiting = sourceBetween(source, "waiting={<RegistrationApplicationPlacementSection", "observation={observationWorkspaceAvailable")
   const observation = sourceBetween(source, "observation={observationWorkspaceAvailable", "registration={registrationSection}")
   const registration = sourceBetween(source, "const registrationSection = (", "\n\n  return (")
   const admission = sourceBetween(source, "admission={(\n", "<RegistrationAlimtalkPreviewDialog")
@@ -2058,6 +2047,8 @@ test("saved application keeps exception actions in their owning sections", async
   assert.match(source, /RegistrationMigrationReviewEditor/)
   assert.match(inquiry, /renderTrackFrames\("inquiry"\)/)
   assert.match(waiting, /renderTrackFrames\("placement", "waiting"\)/)
+  assert.match(waiting, /waitingCurrent=\{<RegistrationApplicationPlacementSection[\s\S]*?renderTrackFrames\("placement", "waiting_current"\)/)
+  assert.match(observation, /observationResult=\{observationWorkspaceAvailable[\s\S]*?<RegistrationObservationCompletion[\s\S]*?bookingDraftDirty=\{observationBookingDraftDirty\}/)
   assert.match(registration, /renderTrackFrames\("placement", "registration"\)/)
   assert.match(observation, /<RegistrationObservationEditor/)
   assert.doesNotMatch(observation, /RegistrationEnrollmentTrackEditor|RegistrationAdmissionPanel/)
@@ -3324,18 +3315,21 @@ test("mounted observation child loads reject A-B-A and passive overwrites", asyn
   }
 })
 
-test("canonical track detail may recommend directors but persists only an explicit nullable selection", async () => {
+test("canonical consultation persists only an explicit eligible director under the opened subject and revision", async () => {
   const editor = await readRegistrationApplicationSource()
   const workspace = await readWorkspaceSource()
   const director = sourceBetween(editor, "export const RegistrationTrackDirectorSection", "const REGISTRATION_HISTORY_DATE_FORMATTER")
-  const manualSave = sourceBetween(director, "async function saveManualDirector", "const saveManualDirectorRef")
+  const manualSave = sourceBetween(director, "async function saveApplication", "useImperativeHandle(ref")
 
   assert.doesNotMatch(director, /resolveRegistrationTrackDirectorDefaults/)
   assert.match(editor, /permissions\.canManage/)
-  assert.match(manualSave, /assignRegistrationTrackDirector\(\{/)
-  assert.match(manualSave, /directorProfileId: directorProfileId \|\| null/)
-  assert.match(manualSave, /assignmentSource: "manual"/)
-  assert.doesNotMatch(manualSave, /!directorProfileId/)
+  assert.match(director, /const canEdit = permissions\.canManage && !applicationLocked/)
+  assert.match(director, /const selectedDirectorIsAvailable = Boolean\(directorProfileId\)[\s\S]*?availableDirectors\.some\(\(profile\) => profile\.id === directorProfileId\)/)
+  assert.match(director, /const ready = canEdit && selectedDirectorIsAvailable && !manualDirectorConflictAttempt && !refreshPending/)
+  assert.match(manualSave, /if \(!ready \|\| savingManual \|\| \(consultation && consultation\.trackId !== track\.id\)\) return false/)
+  assert.match(manualSave, /trackId: track\.id, mode, directorProfileId,\s*expectedWorkflowRevision: track\.workflowRevision,\s*expectedDirectorProfileId: track\.directorProfileId,\s*expectedConsultationId: consultation\?\.id \?\? null,\s*expectedConsultationUpdatedAt: consultation\?\.updatedAt \?\? null/)
+  assert.match(manualSave, /saveRegistrationConsultationApplication\(\{ \.\.\.request, requestKey \}\)/)
+  assert.doesNotMatch(manualSave, /assignRegistrationTrackDirector|directorProfileId \|\| null|setRegistrationWorkflowStatus/)
   assert.match(director, /\{ value: "", label: "미지정" \}/)
   assert.doesNotMatch(director, /applyAutomaticDefaults|automaticActions|automaticSaving|clear_default/)
   assert.match(workspace, /directorCatalogStatus=/)
@@ -3376,13 +3370,17 @@ test("canonical registration mutation closures fail closed outside management ro
     readRegistrationApplicationSource(),
     readFile(new URL("../src/features/tasks/registration-management-notification-actions.tsx", import.meta.url), "utf8"),
   ])
-  const workflowStatus = sourceBetween(application, "async function changeWorkflowStatus", "const subjectPanelIdsByTrackId")
+  const consultationSave = sourceBetween(application, "async function saveConsultationApplication", "async function confirmVisitToPhoneSwitch")
   const managementNotification = sourceBetween(managementActions, "async function send()", "  return <div")
   const managementPreview = sourceBetween(managementActions, "async function loadPreview()", "async function send()")
   const saveInquiry = sourceBetween(application, "async function saveInquiry", "function handleSubjectTabChange")
 
-  assert.match(workflowStatus, /if \(!canManageCase\) return/)
-  assert.doesNotMatch(workflowStatus, /ensureRegistrationWorkflowNotification|dispatchRegistrationManagement|previewService\.confirm|\bsend\(/)
+  assert.doesNotMatch(application, /async function changeWorkflowStatus|setRegistrationWorkflowStatus\(/)
+  assert.match(application, /const canManageAppointments = canManageCase && scheduledAppointmentWindowComplete/)
+  assert.match(application, /const applicationEditable = canManageAppointments && !resultInProgress/)
+  assert.match(application, /const applicationReady = applicationEditable && Boolean\(activeTrackId && consultationReadyByTrackId\[activeTrackId\]\)/)
+  assert.match(consultationSave, /if \(!applicationReady \|\| !applicationDirty[\s\S]*?\) return/)
+  assert.doesNotMatch(consultationSave, /ensureRegistrationWorkflowNotification|dispatchRegistrationManagement|previewService\.confirm|\bsend\(/)
   assert.doesNotMatch(saveInquiry, /ensureRegistrationWorkflowNotification|dispatchRegistrationManagement|previewService\.confirm|\bsend\(/)
   assert.match(application, /canManageCase && activeGenericTrack && notificationReadiness\.eventKey \? \([\s\S]*?<RegistrationManagementNotificationActions/)
   assert.match(managementNotification, /if \(!preview\?\.canSend \|\| inFlight\.current \|\| currentGuards\.current\.disabled\) return/)
@@ -3395,7 +3393,7 @@ test("canonical registration mutation closures fail closed outside management ro
   assert.match(saveInquiry, /if \(!canManageCase\) throw new Error\("등록 정보를 수정할 권한이 없습니다\."\)/)
 })
 
-test("bounded execution windows never lock factual or status editing and only fence incomplete process collections", async () => {
+test("bounded execution windows leave inquiry facts editable and lock only incomplete process collections", async () => {
   const application = await readRegistrationApplicationSource()
   const subjectNavigation = sourceBetween(
     application,
@@ -3408,16 +3406,19 @@ test("bounded execution windows never lock factual or status editing and only fe
     "    return null",
   )
 
-  assert.match(application, /const scheduledAppointmentWindowComplete = !detail\.collectionWindows/)
-  assert.match(application, /const currentEnrollmentWindowComplete = !detail\.collectionWindows/)
+  assert.match(application, /const scheduledAppointmentWindowComplete = !detail\.collectionWindows\s*\|\| detail\.collectionWindows\.scheduledAppointments\.overflow === false/)
+  assert.match(application, /const currentEnrollmentWindowComplete = !detail\.collectionWindows\s*\|\| detail\.collectionWindows\.currentEnrollments\.overflow === false/)
   assert.match(application, /const canManageAppointments = canManageCase && scheduledAppointmentWindowComplete/)
   assert.match(application, /const admissionEditable = canManageCase && currentEnrollmentWindowComplete/)
-  assert.match(subjectNavigation, /기본정보와 진행상태는 계속 수정할 수 있습니다/)
+  assert.match(subjectNavigation, /해당 실행 영역만 잠기며 기본정보는 계속 수정할 수 있습니다/)
   assert.match(enrollmentAction, /permissions=\{currentEnrollmentWindowComplete[\s\S]*?readOnly: true/)
   assert.equal((application.match(/readOnly=\{!canManageAppointments\}/g) || []).length, 2)
   assert.equal((application.match(/canOpenCustomerMessage=\{canManageAppointments\}/g) || []).length, 2)
   assert.match(application, /permissions=\{\{ canManage: admissionEditable, readOnly: !admissionEditable \}\}/)
-  assert.match(application, /aria-label=\{`\$\{activeTrack\.subject\} 진행상태`\}[\s\S]*?disabled=\{!canManageCase/)
+  assert.match(application, /visitBooking=\{[\s\S]*?readOnly=\{resultInProgress \|\| !canManageAppointments \|\| activeConsultationDirectorDirty \|\| consultationSharedSaving\}/)
+  assert.match(application, /const applicationEditable = canManageAppointments && !resultInProgress/)
+  assert.match(subjectNavigation, /role="status" aria-live="polite"[^>]*>\{statusLabel\}/)
+  assert.doesNotMatch(subjectNavigation, /<RegistrationSelect|setRegistrationWorkflowStatus/)
   assert.match(application, /<RegistrationInquiryEditor[\s\S]*?canEdit=\{canManageCase\}/)
 })
 
@@ -3496,11 +3497,12 @@ test("level-test and consultation editors pass the manager-only lock into every 
     readFile(new URL("../src/features/tasks/registration-track-editor.tsx", import.meta.url), "utf8"),
     readRegistrationAppointmentEditorSource(),
   ])
-  const selectMode = sourceBetween(application, "function selectConsultationMode", "async function saveActiveConsultationDirector")
-  const saveDirector = sourceBetween(application, "async function saveActiveConsultationDirector", "async function savePhoneConsultation")
-  const savePhone = sourceBetween(application, "async function savePhoneConsultation", "async function confirmVisitToPhoneSwitch")
-  const switchToPhone = sourceBetween(application, "async function confirmVisitToPhoneSwitch", "async function confirmPhoneConsultationCancellation")
-  const cancelPhone = sourceBetween(application, "async function confirmPhoneConsultationCancellation", "const activeObservationFeedbackPanel")
+  const selectMode = sourceBetween(application, "function selectConsultationMode", "const applicationDirty")
+  const saveApplication = sourceBetween(application, "async function saveConsultationApplication", "async function confirmVisitToPhoneSwitch")
+  const switchToPhone = sourceBetween(application, "async function confirmVisitToPhoneSwitch", "async function confirmConsultationCancellation")
+  const cancelPhone = sourceBetween(application, "async function confirmConsultationCancellation", "const activeObservationFeedbackPanel")
+  const director = await readFile(new URL("../src/features/tasks/registration-application-track-actions.tsx", import.meta.url), "utf8")
+  const saveDirector = sourceBetween(director, "async function saveApplication", "useImperativeHandle(ref")
   const modeControls = sourceBetween(application, '<fieldset className="m-0 grid min-w-0 gap-1.5 border-0 p-0">', "</fieldset>")
   const saveAppointment = sourceBetween(appointment, "async function saveAppointment", "async function performSaveAppointment")
   const performAppointmentSave = sourceBetween(appointment, "async function performSaveAppointment", "function dismissAppointmentConfirmation")
@@ -3509,14 +3511,19 @@ test("level-test and consultation editors pass the manager-only lock into every 
 
   assert.match(application, /canManageRegistrationCase\(viewerRole\)/)
   assert.equal((application.match(/readOnly=\{!canManageAppointments\}/g) || []).length, 2)
-  assert.equal((modeControls.match(/disabled=\{!canManageAppointments \|\| consultationSharedSaving\}/g) || []).length, 2)
-  assert.match(application, /blocked=\{!canManageCase\}/)
-  for (const handler of [saveDirector, savePhone, cancelPhone]) {
-    assert.match(handler, /if \(!canManageCase/)
-  }
-  for (const handler of [selectMode, switchToPhone]) {
-    assert.match(handler, /if \(!canManageAppointments/)
-  }
+  assert.equal((modeControls.match(/disabled=\{!applicationEditable \|\| consultationSharedSaving\}/g) || []).length, 2)
+  assert.match(application, /const canManageAppointments = canManageCase && scheduledAppointmentWindowComplete/)
+  assert.match(application, /const applicationEditable = canManageAppointments && !resultInProgress/)
+  assert.match(application, /const applicationReady = applicationEditable && Boolean\(activeTrackId && consultationReadyByTrackId\[activeTrackId\]\)/)
+  assert.match(application, /blocked=\{!applicationReady \|\| consultationSwitchPending \|\| consultationCancelPending\}/)
+  assert.match(application, /readOnly=\{resultInProgress \|\| !canManageAppointments \|\| activeConsultationDirectorDirty \|\| consultationSharedSaving\}/)
+  assert.match(director, /const canEdit = permissions\.canManage && !applicationLocked/)
+  assert.match(director, /const ready = canEdit && selectedDirectorIsAvailable/)
+  assert.match(saveDirector, /if \(!ready \|\| savingManual \|\| \(consultation && consultation\.trackId !== track\.id\)\)/)
+  assert.match(saveApplication, /if \(!applicationReady \|\| !applicationDirty/)
+  assert.match(selectMode, /if \(!applicationEditable/)
+  assert.match(switchToPhone, /if \(!canManageAppointments \|\| resultInProgress[\s\S]*?\|\| !consultationSwitchPending/)
+  assert.match(cancelPhone, /if \(!canManageCase \|\| resultInProgress[\s\S]*?\|\| !consultationCancelPending/)
 
   assert.match(appointment, /readOnly\?: boolean/)
   assert.match(appointment, /readOnly = false/)
@@ -3525,7 +3532,9 @@ test("level-test and consultation editors pass the manager-only lock into every 
   }
   assert.match(appointment, /disabled=\{readOnly \|\| saving \|\| confirmationPending \|\| mutationLocked\}/)
   assert.match(appointment, /disabled=\{readOnly \|\| trackRefreshPending \|\| activitySavingId === activity\.id\}/)
-  assert.match(appointment, /blocked=\{readOnly \|\| trackRefreshPending \|\| !materialLink\.trim\(\)\}/)
+  assert.match(appointment, /blocked=\{readOnly \|\| trackRefreshPending \|\| !resultLinkHref\}/)
+  assert.match(saveLevelTestResult, /!visibleResultActivities\.some\(\(item\) => item\.id === activity\.id\)/)
+  assert.match(saveLevelTestResult, /if \(expectedResultWriteRevision == null\)[\s\S]*?return/)
 })
 
 test("mounted registration detail makes level-test, visit-consultation, and mode controls read-only for teachers and assistants", async () => {
@@ -3649,32 +3658,28 @@ test("mounted registration detail makes level-test, visit-consultation, and mode
   }
 })
 
-test("ordinary tracks expose one explicit nullable director fact editor", async () => {
+test("ordinary tracks expose one director draft with no standalone status or director save", async () => {
   const source = await readRegistrationApplicationSource()
   const director = sourceBetween(source, "export const RegistrationTrackDirectorSection", "const REGISTRATION_HISTORY_DATE_FORMATTER")
-  const manualSave = sourceBetween(source, "async function saveManualDirector", "const saveManualDirectorRef")
+  const save = sourceBetween(director, "async function saveApplication", "useImperativeHandle(ref")
   assert.match(source, /RegistrationTrackDirectorSection/)
-  assert.match(source, /상담 책임자/)
-  assert.doesNotMatch(director, /REGISTRATION_DIRECTOR_EDITABLE_STATUSES/)
-  assert.match(director, /const canEdit = permissions\.canManage/)
-  assert.doesNotMatch(source, /REGISTRATION_DIRECTOR_VISIBLE_STATUSES\.has\(context\.track\.status\)/)
-  assert.match(source, /assignmentSource:\s*"manual"/)
-  assert.match(source, /ruleKey:\s*null/)
-  assert.match(source, /registration_visit_reassign_requires_reschedule/)
-  assert.match(source, /방문상담 예약에서 담당 원장을 다시 확인하세요/)
+  assert.match(director, /aria-label=\{`\$\{track\.subject\} 상담 책임자 선택`\}/)
+  assert.match(director, /\{ value: "", label: "미지정" \}/)
+  assert.match(director, /const canEdit = permissions\.canManage && !applicationLocked/)
+  assert.match(director, /const selectedDirectorIsAvailable = Boolean\(directorProfileId\)[\s\S]*?availableDirectors\.some\(\(profile\) => profile\.id === directorProfileId\)/)
+  assert.match(director, /const ready = canEdit && selectedDirectorIsAvailable && !manualDirectorConflictAttempt && !refreshPending/)
+  assert.match(director, /directorDraft\.trackId === track\.id\s*&& directorDraft\.baselineProfileId === serverDirectorProfileId/)
+  assert.match(director, /activeDirectorProfileIds/)
+  assert.match(director, /teacherOptions\.map\(\(teacher\) => teacher\.profileId\)/)
+  assert.match(save, /expectedDirectorProfileId: track\.directorProfileId/)
+  assert.match(save, /registration_visit_reassign_requires_reschedule[\s\S]*?onOpenVisit\(track\.id\)[\s\S]*?방문상담 예약에서 담당 원장을 다시 확인하세요/)
+  assert.match(save, /requestKeysRef\.current\.delete\(logicalKey\)/)
   assert.match(source, /const activeVisitAppointment = activeVisitPlan/)
   assert.match(source, /onOpenVisit=\{handleSubjectTabChange\}/)
-  assert.match(source, /requestKeysRef\.current\.delete\(logicalKey\)/)
-  assert.match(source, /activeDirectorProfileIds/)
-  assert.match(source, /teacherOptions\.map\(\(teacher\) => teacher\.profileId\)/)
-  assert.match(source, /baselineProfileId === serverDirectorProfileId/)
-  assert.match(source, /const selectedDirectorIsAvailable = !directorProfileId\s*\|\| availableDirectors\.some\(\(profile\) => profile\.id === directorProfileId\)/)
-  assert.match(manualSave, /!selectedDirectorIsAvailable/)
-  assert.match(manualSave, /directorProfileId: directorProfileId \|\| null/)
-  assert.match(source, /RegistrationTrackDirectorSectionHandle/)
-  assert.match(source, /sharedSave/)
-  assert.doesNotMatch(director, />\s*담당 저장\s*</)
-  assert.doesNotMatch(director, /aria-label=\{`\$\{track\.subject\} 상담 책임자 저장`\}/)
+  assert.match(source, /ref=\{activeTrackId === context\.track\.id \? activeConsultationDirectorRef : undefined\}/)
+  assert.match(source, /activeConsultationDirectorRef\.current\?\.saveApplication\(activeConsultationMode\.mode, openConsultation\)/)
+  assert.doesNotMatch(director, /REGISTRATION_DIRECTOR_EDITABLE_STATUSES|>\s*담당 저장\s*<|assignRegistrationTrackDirector\(|setRegistrationWorkflowStatus\(/)
+  assert.doesNotMatch(source, /REGISTRATION_DIRECTOR_VISIBLE_STATUSES\.has\(context\.track\.status\)/)
 })
 
 test("consultation editor restores phone and visit choice with one shared save action", async () => {
@@ -3685,55 +3690,42 @@ test("consultation editor restores phone and visit choice with one shared save a
   assert.match(source, /aria-label=\{`\$\{activeGenericTrack\.subject\} 상담 방식`\}/)
   assert.match(source, />전화상담</)
   assert.match(source, />방문상담</)
-  assert.match(source, /onBeforeSave=\{saveActiveConsultationDirector\}/)
+  assert.match(source, /activeConsultationDirectorRef\.current\?\.saveApplication\(activeConsultationMode\.mode, openConsultation\)/)
   assert.match(source, /actionLabel="상담 정보 저장"/)
   assert.match(source, /aria-label=\{`\$\{activeGenericTrack\.subject\} 상담 정보 저장`\}/)
-  assert.match(source, /saveRegistrationPhoneConsultation\(\{/)
-  assert.match(source, /phoneConsultation/)
-  assert.match(source, /dirty=\{activeConsultationDirectorDirty \|\| !phoneConsultation\}/)
+  assert.match(source, /const applicationDirty = Boolean\(activeConsultationDirectorDirty \|\| activeConsultationMode\?\.dirty/)
+  assert.match(source, /dirty=\{applicationDirty\}[\s\S]*?blocked=\{!applicationReady \|\| consultationSwitchPending \|\| consultationCancelPending\}/)
+  assert.match(source, /if \(saved && outcomeNavigationOwner\.current\.taskId === detail\.task\.id\) clearSavedMode\(activeGenericTrack\.id\)/)
+  assert.doesNotMatch(source, /saveRegistrationPhoneConsultation\(|onBeforeSave=\{saveActiveConsultationDirector\}/)
   assert.match(source, /studentName=\{detail\.task\.studentName\}/)
   assert.doesNotMatch(source, />\s*담당 저장\s*</)
 })
 
-test("phone and visit facts save even when the related director save is incomplete", async () => {
-  const [application, appointment] = await Promise.all([
+test("consultation applications require saved director facts, and visit cancellation never writes a phone application", async () => {
+  const [application, appointment, director] = await Promise.all([
     readFile(new URL("../src/features/tasks/registration-track-editor.tsx", import.meta.url), "utf8"),
     readRegistrationAppointmentEditorSource(),
+    readFile(new URL("../src/features/tasks/registration-application-track-actions.tsx", import.meta.url), "utf8"),
   ])
-  const savePhone = sourceBetween(application, "async function savePhoneConsultation", "async function confirmVisitToPhoneSwitch")
-  const switchToPhone = sourceBetween(application, "async function confirmVisitToPhoneSwitch", "async function confirmPhoneConsultationCancellation")
+  const save = sourceBetween(application, "async function saveConsultationApplication", "async function confirmVisitToPhoneSwitch")
+  const switchToPhone = sourceBetween(application, "async function confirmVisitToPhoneSwitch", "async function confirmConsultationCancellation")
+  const directorSave = sourceBetween(director, "async function saveApplication", "useImperativeHandle(ref")
   const performAppointmentSave = sourceBetween(appointment, "async function performSaveAppointment", "function dismissAppointmentConfirmation")
-
-  assert.match(savePhone, /const directorSaved = await trySaveActiveConsultationDirector\(\)/)
-  assert.match(savePhone, /await saveRegistrationPhoneConsultation\(\{/)
-  assert.ok(
-    savePhone.indexOf("await saveRegistrationPhoneConsultation({")
-      > savePhone.indexOf("const directorSaved = await trySaveActiveConsultationDirector()"),
-  )
-  assert.doesNotMatch(savePhone, /if \(!directorSaved\) return/)
-  assert.match(savePhone, /전화상담은 저장되었습니다/)
-  assert.match(savePhone, /담당자 정보는 저장되지 않았습니다/)
-
-  assert.match(switchToPhone, /const directorSaved = await trySaveActiveConsultationDirector\(\)/)
-  assert.match(switchToPhone, /await cancelRegistrationAppointment\(\{/)
-  assert.match(switchToPhone, /await saveRegistrationPhoneConsultation\(\{/)
-  assert.ok(
-    switchToPhone.indexOf("await cancelRegistrationAppointment({")
-      < switchToPhone.indexOf("await saveRegistrationPhoneConsultation({"),
-    "visit cancellation must commit before the independent phone-consultation fact",
-  )
-  assert.match(switchToPhone, /방문상담 예약은 취소되었습니다/)
-  assert.match(switchToPhone, /전화상담 정보는 저장하지 못했습니다/)
-  assert.doesNotMatch(switchToPhone, /if \(!directorSaved\) return/)
-  assert.doesNotMatch(switchToPhone, /notificationTargets|sendRegistrationVisitNotificationTarget/)
-
-  assert.match(performAppointmentSave, /let relatedFactsSaved = true/)
-  assert.match(performAppointmentSave, /relatedFactsSaved = \(await onBeforeSave\(\)\) !== false/)
-  assert.match(performAppointmentSave, /await saveRegistrationSharedAppointment\(\{/)
-  assert.doesNotMatch(performAppointmentSave, /if \(onBeforeSave && !\(await onBeforeSave\(\)\)\) return/)
-  assert.match(performAppointmentSave, /예약은 저장되었습니다[\s\S]*담당자 정보는 저장되지 않았습니다/)
+  assert.match(director, /const ready = canEdit && selectedDirectorIsAvailable && !manualDirectorConflictAttempt && !refreshPending/)
+  assert.match(directorSave, /if \(!ready \|\| savingManual \|\| \(consultation && consultation\.trackId !== track\.id\)\) return false/)
+  assert.match(directorSave, /await saveRegistrationConsultationApplication\(\{ \.\.\.request, requestKey \}\)/)
+  assert.match(save, /if \(!applicationReady \|\| !applicationDirty/)
+  assert.match(save, /if \(activeVisitAppointment && activeConsultationMode\.mode === "phone"\) \{\s*setConsultationSwitchTarget\([\s\S]*?\)\s*return/)
+  assert.match(save, /await activeConsultationDirectorRef\.current\?\.saveApplication\(activeConsultationMode\.mode, openConsultation\)/)
+  assert.match(switchToPhone, /if \(!canManageAppointments \|\| resultInProgress[\s\S]*?!consultationSwitchPending/)
+  assert.match(switchToPhone, /await cancelRegistrationAppointment\(\{\s*appointmentId: activeVisitAppointment\.id,\s*expectedNotificationRevision: activeVisitAppointment\.notificationRevision/)
+  assert.match(switchToPhone, /setConsultationSwitchTarget\(null\)[\s\S]*?await handleAppointmentSaved\(saved\)/)
+  assert.doesNotMatch(switchToPhone, /saveRegistration(?:PhoneConsultation|ConsultationApplication)|notificationTargets|sendRegistrationVisitNotificationTarget/)
+  assert.match(application, /const consultationSwitchPending = Boolean\(consultationSwitchTarget[\s\S]*?taskId === detail\.task\.id[\s\S]*?trackId === activeTrackId[\s\S]*?appointmentId === activeVisitAppointment\?\.id[\s\S]*?revision === activeVisitAppointment\?\.notificationRevision/)
+  assert.match(application, /예약 취소 후 전화상담 신청을 다시 저장해 주세요\. 알림은 자동으로 전송되지 않습니다\./)
+  assert.match(application, /visitBooking=\{[\s\S]*?readOnly=\{resultInProgress \|\| !canManageAppointments \|\| activeConsultationDirectorDirty \|\| consultationSharedSaving\}/)
+  assert.match(performAppointmentSave, /if \(requireRelatedFacts && !relatedFactsSaved\) return[\s\S]*?await saveRegistrationSharedAppointment\(\{/)
   assert.doesNotMatch(application, /기존 방문상담 예약과 예정된 리마인드가 취소됩니다/)
-  assert.match(application, /기존 방문상담 예약 사실을 취소하고 전화상담 정보를 저장합니다\. 알림은 자동으로 전송되지 않습니다\./)
 })
 
 test("consultation outcome editor saves facts without admission or workflow execution", async () => {
@@ -3789,7 +3781,14 @@ test("대기 상세은 저장한 값이 없으면 비어 있는 입력 상태로
   assert.match(waiting, /getRegistrationWaitingDetailsDraft\(track\)/)
   assert.doesNotMatch(waiting, /\|\| "current_term_opening"/)
   assert.doesNotMatch(waiting, /\|\| "not_required"/)
-  assert.match(waiting, /cleanLabel=\{savedWaitingPersisted \? "저장됨" : "입력 없음"\}/)
+  assert.match(waiting, /const matchesSaved = saved\.waitingKind === waitingKind/)
+  assert.match(waiting, /const initialClassId = currentClass && matchesSaved \? saved\.classId : ""/)
+  assert.match(waiting, /const \[draft, setDraft\] = useState<[^\n]+>\(null\)/)
+  assert.match(waiting, /const classId = draft\?\.classId \?\? initialClassId/)
+  assert.match(waiting, /const ready = !currentClass \|\| activeClasses\.some\(\(item\) => item\.id === classId\)/)
+  assert.match(waiting, /blocked=\{!ready \|\| staleDraft\}/)
+  assert.match(waiting, /onClick=\{\(\) => void saveWaitingDetails\(\)\}/)
+  assert.doesNotMatch(waiting, /useEffect\([^\n]*saveWaitingDetails/)
 })
 
 test("migration review remains an attribution tool without blocking ordinary fact editors", async () => {
@@ -3822,7 +3821,9 @@ test("migration review remains an attribution tool without blocking ordinary fac
   assert.doesNotMatch(frameGate, /if \(track\.migrationReviewRequired\)/)
   assert.doesNotMatch(trackActions, /if \(track\.migrationReviewRequired\) return null/)
   assert.doesNotMatch(director, /permissions\.canManage && !track\.migrationReviewRequired/)
-  assert.match(source, /section === "consultation" \? \(/)
+  assert.match(frameGate, /return section === "consultation"/)
+  assert.match(source, /section === "consultation" && !consultationResult \? \([\s\S]*?<RegistrationTrackDirectorSection/)
+  assert.match(source, /<RegistrationInquiryEditor[\s\S]*?canEdit=\{canManageCase\}/)
 })
 
 test("subject removal is routed through the history-aware RPC", async () => {
