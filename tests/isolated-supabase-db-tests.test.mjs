@@ -2426,6 +2426,25 @@ test("isolated schema repair pins every copied historical source and only restor
   assert.doesNotMatch(repair, /\b(?:insert|update|delete|merge|copy|truncate)\b/iu);
 });
 
+test("isolated prerequisite reconciles only the unchanged registration V1 result wrapper ACL", async () => {
+  const fixture = await readFile(new URL("../scripts/fixtures/dashboard-free-tier-migration-prerequisites.sql", import.meta.url), "utf8");
+  const body = fixture.split("do $isolated_legacy_level_result_acl$\n")[1]?.split("\n$isolated_legacy_level_result_acl$;")[0];
+  assert.ok(body, "expected exactly scoped isolated fixture DO block");
+  assert.match(body, /name='Isolated schema contract default period'/u);
+  assert.match(body, /pg_get_userbyid\(proowner\)='postgres'[\s\S]*?not prosecdef and proconfig=array\['search_path=""'\]/u);
+  assert.match(body, /737feac6ed9a9e5986cf0036453151588a7bd5f0344a607e9915c54cd22d119d/u);
+  assert.match(body, /\{postgres=X\/postgres,authenticated=X\/postgres,service_role=X\/postgres\}/u);
+  assert.match(body, /v_acl not in \('\{postgres=X\/postgres,authenticated=X\/postgres\}', v_deployed_acl\)/u);
+  assert.match(body, /has_function_privilege\('anon',v_oid,'EXECUTE'\)/u);
+  assert.match(body, /isolated_registration_legacy_acl_predecessor_drift/u);
+  assert.match(body, /isolated_registration_legacy_acl_parity_failed/u);
+  assert.deepEqual(
+    body.match(/^\s*grant [^;]+;/gmu)?.map((line) => line.trim()),
+    ["grant execute on function public.save_registration_level_test_result_v1(uuid,text,text,text) to service_role;"],
+  );
+  assert.doesNotMatch(body, /alter default privileges|grant option|create or replace function|security definer|grant .* all functions/iu);
+});
+
 test("notification drain repair removes only the invalid qualification and dead helper", async () => {
   const migration = await readFile(
     new URL("../supabase/migrations/20260823212430_fix_notification_contract_drain_evidence.sql", import.meta.url),
