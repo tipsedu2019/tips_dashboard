@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
+import { withRpcQueryControls } from "./helpers/rpc-query-fixture.mjs";
+
 import { createManagementService } from "../src/features/management/management-service.js";
 
 const CLASS_ID = "10000000-0000-4000-8000-000000000201";
@@ -104,7 +106,7 @@ test("bulk close submits only status and does not resolve or rewrite schedule an
   await service.updateClass({
     id: CLASS_ID, status: "종강", name: "목록의 이전 이름",
     teacher: "목록의 이전 교사", schedule: "월 18:00-19:00", textbook_ids: ["textbook-1"],
-  }, { preserveTextbooks: true, resolveScheduleOwnership: true });
+  }, { bulkStatusOnly: true, resolveScheduleOwnership: true });
 
   assert.deepEqual(client.calls, [
     ["rpc", "update_class_operational_v1", {
@@ -242,3 +244,30 @@ test("the detail save flow does not rewrite removed period group memberships", a
 
   assert.doesNotMatch(pageSource, /replaceClassGroupMemberships/);
 });
+
+for (const status of ["개강 준비", "수강"]) {
+  for (const listedSchedule of ["화 17:30-18:30", "", undefined]) {
+    test(`bulk status ${status} does not own list schedule (${JSON.stringify(listedSchedule)}) or other class facts`, async () => {
+      const calls = [];
+      const service = createManagementService({
+        supabase: withRpcQueryControls({ async rpc(name, args) {
+          calls.push([name, args]);
+          if (name === "get_class_schedule_defaults_v1") return { data: { storageMode: "legacy" } };
+          return { data: { classRow: { id: CLASS_ID, status } } };
+        } }),
+        generateId: () => REQUEST_KEY,
+        probeRegistrationRuntime: async () => ({ mode: "ready" }),
+        refreshPublicClassesCache: async () => ({ status: "complete" }),
+      });
+      const record = {
+        id: CLASS_ID, status, name: "목록 이름", teacher: "목록 교사", room: "목록 강의실",
+        textbook_ids: [], textbook_usage: {},
+        ...(listedSchedule === undefined ? {} : { schedule: listedSchedule }),
+      };
+      await service.updateClass(record, { bulkStatusOnly: true, resolveScheduleOwnership: true });
+
+      assert.deepEqual(calls.filter(([name]) => name === "update_class_operational_v1").map(([, args]) => args.p_patch), [{ status }]);
+      assert.equal(calls.length, 1);
+    });
+  }
+}
