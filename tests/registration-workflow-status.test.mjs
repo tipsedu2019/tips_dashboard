@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import test from "node:test"
 
 const workflowStatusUrl = new URL(
@@ -10,7 +11,7 @@ async function loadWorkflowStatus() {
   return import(workflowStatusUrl)
 }
 
-test("registration workflow exposes observation statuses and the twelve-view order", async () => {
+test("fact-first v1 defines the fourteen-view order and keeps technical observation states", async () => {
   const {
     REGISTRATION_WORKFLOW_STATUSES,
     REGISTRATION_OBSERVATION_TRACK_WORKFLOW_STATUSES,
@@ -22,6 +23,7 @@ test("registration workflow exposes observation statuses and the twelve-view ord
   assert.deepEqual(REGISTRATION_WORKFLOW_STATUSES, [
     "inquiry",
     "level_test_requested",
+    "level_test_completed",
     "consultation_requested",
     "consultation_completed",
     "waiting_current_class",
@@ -35,21 +37,21 @@ test("registration workflow exposes observation statuses and the twelve-view ord
     "inquiry_only",
   ])
   assert.deepEqual(REGISTRATION_OBSERVATION_TRACK_WORKFLOW_STATUSES, [
-    ...REGISTRATION_WORKFLOW_STATUSES.slice(0, 8),
+    ...REGISTRATION_WORKFLOW_STATUSES.slice(0, 9),
     "observation_booking_pending",
     "observation_feedback_pending",
     "observation_completed",
-    ...REGISTRATION_WORKFLOW_STATUSES.slice(8),
+    ...REGISTRATION_WORKFLOW_STATUSES.slice(9),
   ])
   assert.equal(REGISTRATION_WORKFLOW_STATUS_LABELS.inquiry, "문의")
-  assert.equal(REGISTRATION_WORKFLOW_STATUS_LABELS.observation_requested, "청강")
+  assert.equal(REGISTRATION_WORKFLOW_STATUS_LABELS.observation_requested, "청강 신청")
   assert.equal(new Set(REGISTRATION_OBSERVATION_TRACK_WORKFLOW_STATUSES).size, REGISTRATION_OBSERVATION_TRACK_WORKFLOW_STATUSES.length)
   assert.equal(REGISTRATION_WORKFLOW_STATUS_LABELS.payment_in_progress, "등록 진행 중")
-  assert.equal(REGISTRATION_WORKFLOW_STATUS_LABELS.waiting_next_opening, "개강반 대기")
+  assert.equal(REGISTRATION_WORKFLOW_STATUS_LABELS.waiting_next_opening, "개강예정반 대기")
   assert.deepEqual(REGISTRATION_WORKFLOW_VIEWS, [
-    ["inquiry", "문의"], ["level_test", "레벨테스트"], ["consultation_requested", "상담 신청"],
-    ["consultation_completed", "상담 완료"], ["waiting_opening", "개강반 대기"],
-    ["waiting_current_class", "현재반 대기"], ["observation", "청강"], ["enrollment", "등록 신청"],
+    ["inquiry", "문의"], ["level_test_requested", "레벨테스트 신청"], ["level_test_completed", "레벨테스트 완료"], ["consultation_requested", "상담 신청"],
+    ["consultation_completed", "상담 완료"], ["waiting_opening", "개강예정반 대기"],
+    ["waiting_current_class", "현재수강반 대기"], ["observation_requested", "청강 신청"], ["observation_completed", "청강 완료"], ["enrollment", "등록 신청"],
     ["payment", "등록 진행 중"], ["registered", "등록 완료"], ["not_registered", "미등록"], ["inquiry_only", "문의만"],
   ])
   assert.equal(getRegistrationWorkflowViewKey("waiting_next_opening"), "waiting")
@@ -73,11 +75,11 @@ test("legacy technical tracks map deterministically without inventing consultati
   assert.notEqual(getRegistrationWorkflowStatusFromLegacyTrack({ status: "consultation_waiting" }), "consultation_completed")
 })
 
-test("workflow status is one property with the same choices for every authorized writer", async () => {
+test("legacy status-option compatibility still distinguishes authorized staff from teachers", async () => {
   const { getRegistrationWorkflowStatusOptions } = await loadWorkflowStatus()
 
   const allStatuses = [
-    "inquiry","level_test_requested","consultation_requested","consultation_completed",
+    "inquiry","level_test_requested","level_test_completed","consultation_requested","consultation_completed",
     "waiting_new_class","waiting_current_class","observation_requested","enrollment_requested",
     "payment_in_progress","registered","not_registered","inquiry_only",
   ]
@@ -135,7 +137,7 @@ test("generic workflow choices expose requested observation and retain historic 
   assert.equal(isRegistrationObservationWorkflowStatus("enrollment_requested"), false)
 })
 
-test("inline status choices retain the current value and expose the full property to authorized writers", async () => {
+test("the legacy inline-options helper still preserves current values and role restrictions", async () => {
   const { getRegistrationInlineWorkflowStatusOptions } = await loadWorkflowStatus()
 
   assert.deepEqual(
@@ -146,7 +148,7 @@ test("inline status choices retain the current value and expose the full propert
       directorProfileId: "director-1",
     }).map(({ value }) => value),
     [
-      "inquiry","level_test_requested","consultation_requested","consultation_completed",
+      "inquiry","level_test_requested","level_test_completed","consultation_requested","consultation_completed",
       "waiting_new_class","waiting_current_class","observation_requested","enrollment_requested",
       "payment_in_progress","registered","not_registered","inquiry_only",
     ],
@@ -163,17 +165,37 @@ test("inline status choices retain the current value and expose the full propert
   )
 })
 
-test("row status choices and top tabs share the requested order, even when the last status is selected", async () => {
-  const { REGISTRATION_WORKFLOW_VIEWS, getRegistrationInlineWorkflowStatusOptions, getRegistrationWorkflowTabKey } = await loadWorkflowStatus()
-  const labels = ["문의","레벨테스트","상담 신청","상담 완료","개강반 대기","현재반 대기","청강","등록 신청","등록 진행 중","등록 완료","미등록","문의만"]
+test("split tabs map historical facts without requiring a generic status editor", async () => {
+  const { REGISTRATION_WORKFLOW_VIEWS, getRegistrationInlineWorkflowStatusOptions, getRegistrationListLayoutView, getRegistrationWorkflowTabKey } = await loadWorkflowStatus()
+  const labels = ["문의","레벨테스트 신청","레벨테스트 완료","상담 신청","상담 완료","개강예정반 대기","현재수강반 대기","청강 신청","청강 완료","등록 신청","등록 진행 중","등록 완료","미등록","문의만"]
   assert.deepEqual(REGISTRATION_WORKFLOW_VIEWS.map(([,label]) => label), labels)
   for (const currentStatus of ["inquiry_only","waiting_next_opening","observation_booking_pending","observation_feedback_pending"]) {
     const options = getRegistrationInlineWorkflowStatusOptions({viewerRole:"admin",currentStatus})
-    assert.deepEqual(options.map(({label}) => label), labels)
+    assert.deepEqual(options.map(({label}) => label), labels.filter(label=>label!=="청강 완료"))
     assert.ok(options.some(({value})=>value===currentStatus))
   }
   assert.equal(getRegistrationWorkflowTabKey("waiting_new_class"),"waiting_opening")
   assert.equal(getRegistrationWorkflowTabKey("waiting_next_opening"),"waiting_opening")
   assert.equal(getRegistrationWorkflowTabKey("waiting_current_class"),"waiting_current_class")
   assert.equal(getRegistrationWorkflowTabKey("inquiry_only"),"inquiry_only")
+  for (const [status, tab, layout] of [
+    ["level_test_requested", "level_test_requested", "level_test"],
+    ["level_test_completed", "level_test_completed", "level_test"],
+    ["observation_requested", "observation_requested", "observation"],
+    ["observation_booking_pending", "observation_requested", "observation"],
+    ["observation_feedback_pending", "observation_requested", "observation"],
+    ["observation_completed", "observation_completed", "observation"],
+  ]) {
+    assert.equal(getRegistrationWorkflowTabKey(status), tab)
+    assert.equal(getRegistrationListLayoutView(tab), layout)
+  }
+  const source = name => readFileSync(new URL("../src/features/tasks/" + name, import.meta.url), "utf8")
+  const detail = source("registration-track-editor.tsx")
+  const list = source("registration-case-list.tsx")
+  assert.match(detail, /data-registration-workflow-status[\s\S]{0,450}role="status"[\s\S]{0,120}\{statusLabel\}/u)
+  assert.match(list, /<RegistrationTrackStatusBadge status=\{track\.workflowStatus\}/u)
+  // Retained compatibility functions are not shortcuts in the live row, detail, or workspace.
+  for (const section of [detail, list, source("ops-task-workspace.tsx")]) {
+    assert.doesNotMatch(section, /\b(?:changeWorkflowStatus|getRegistrationInlineWorkflowStatusOptions|setRegistrationWorkflowStatus|handleRegistrationWorkflowStatusChange)\b/u)
+  }
 })
