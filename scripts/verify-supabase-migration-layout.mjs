@@ -83,6 +83,11 @@ const ISOLATED_SQL_TESTS = Object.freeze([
   "supabase/tests/ops_task_numbered_pages_test.sql",
   "supabase/tests/ops_task_source_plan_budget_test.sql",
   "supabase/tests/active_registration_workflow_sqlstate_contract_test.sql",
+  "supabase/tests/registration_consultation_saved_facts_counter_test.sql",
+  "supabase/tests/registration_integrated_level_counter_test.sql",
+  "supabase/tests/registration_integrated_level_role_contract_test.sql",
+  "supabase/tests/registration_integrated_level_read_contract_test.sql",
+  "supabase/tests/registration_integrated_waiting_count_test.sql",
   "supabase/tests/registration_teacher_feedback_request_retirement_test.sql",
   "supabase/tests/registration_observation_status_independence_test.sql",
   "supabase/tests/registration_observation_booking_test.sql",
@@ -220,9 +225,9 @@ const AI_STATIC_TESTS = Object.freeze([
 
 // Pin the complete workflow so aliases, multiline expressions, indirection, and
 // step reordering cannot expand the isolated CI execution boundary.
-const REQUIRED_DB_PUSH_WORKFLOW_SHA256 = "c95097088cd7ed9337f9993f07707dc752ff70a56cc84dc5f040bde73126f49a"
+const REQUIRED_DB_PUSH_WORKFLOW_SHA256 = "24691653ef382b462402e754ec9009d84ea6ff02219f03c4d076281fece9c9b1"
 const REQUIRED_SQL_REVIEW_WORKFLOW_SHA256 =
-  "0a1c6b011d3fd0fdcce5d7927aab600521ea0d1a4c84f6d2bd62ef1369208ac1"
+  "e28259b56d485a7f5bd2ef14bc6e1bb2a091622d402c5f026fa0cd225e15b7b2"
 const REQUIRED_SQUAWK_CONFIG_SHA256 =
   "faca6a64c8daa98c8ffed72e0cf41c723756cc518e09ff753d754dcc846c4803"
 // This separately reviewed, owner-approved manual release is not isolated CI.
@@ -238,7 +243,7 @@ const DESIGN_TOKEN_WORKFLOW_SHA256 =
   "ead60ec7b0bd0f8a0a84414898e16e06d2c97db11a5a28d7ab1b5c8c0b5809eb"
 const ALLOWED_WORKFLOW_HASHES = Object.freeze([
   [DESIGN_TOKEN_WORKFLOW, DESIGN_TOKEN_WORKFLOW_SHA256],
-  ["free-tier-guardrails.yml", "a2fa9d1c1d95d52a8bcdfa69aafc65606e4e783f56d190f669ce6b32b93b6a9c"],
+  ["free-tier-guardrails.yml", "0f7ffcdc611f142b644964fc6bf5eaec6410bdc09799834cc0088033f1baef93"],
   [REQUIRED_DB_PUSH_WORKFLOW, REQUIRED_DB_PUSH_WORKFLOW_SHA256],
   [REQUIRED_SQL_REVIEW_WORKFLOW, REQUIRED_SQL_REVIEW_WORKFLOW_SHA256],
   [APPROVED_MANUAL_PRODUCTION_WORKFLOW, APPROVED_MANUAL_PRODUCTION_WORKFLOW_SHA256],

@@ -1109,6 +1109,11 @@
       "fileName": "20261212104000_registration_consultation_decline_progress.sql",
       "status": "final",
       "sha256": "eee58712117fa32a1905505da27b93e03cf95c0fc7d9277b7c3f89b4ad03b156"
+    },
+    {
+      "fileName": "20261213185400_registration_integrated_counter_compatibility.sql",
+      "status": "final",
+      "sha256": "b8bb657985d3000e1e266396ddb4a3e0997c9dd86637edee06e82afa3122337c"
     }
   ]
 }

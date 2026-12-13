@@ -102,6 +102,13 @@ jobs:
         run: node --test --experimental-strip-types tests/dashboard-conflict-interaction.test.mjs tests/ops-task-service-loading.test.mjs
       - name: Verify registration subject snapshots and inquiry recovery
         run: node --test --experimental-strip-types tests/registration-track-service.test.mjs tests/registration-track-workspace.test.mjs tests/registration-subject-navigation-safety.test.mjs tests/teacher-permission-retry.test.mjs
+      - name: Verify guarded registration result drafts and sibling observation interlocks
+        run: |
+          node --test --experimental-strip-types \
+            tests/registration-appointment-draft.test.mjs \
+            tests/registration-observation-sibling-drafts.test.mjs \
+            tests/registration-consultation-progress.test.mjs \
+            tests/registration-workflow-status.test.mjs
       - name: Verify notification settings drafts and atomic saves
         run: |
           node --test --experimental-strip-types \
