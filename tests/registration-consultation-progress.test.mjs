@@ -66,12 +66,22 @@ test('protected consultation without an outcome can save only its first note',()
 
 
 test('saving a decline advances an active stage and explicitly reselecting repairs an existing mismatch',()=>{
-  const draft={canEdit:true,draftOutcome:'not_registered',workflowStatus:'consultation_completed'}
+  const draft={canEdit:true,draftOutcome:'not_registered',workflowStatus:'consultation_completed',savedNote:'합성',draftNote:'합성'}
   for(const savedOutcome of ['undecided', 'not_registered']){
     const state=getRegistrationConsultationOutcomeSaveState({...draft,savedOutcome,outcomeChoiceTouched:true})
     assert.equal(state.canSave,true)
     assert.equal(state.applyProgress,true)
     assert.deepEqual(state.plan,{status:'not_registered',section:null})
+    const incomplete=getRegistrationConsultationOutcomeSaveState({
+      ...draft,savedOutcome,outcomeChoiceTouched:true,draftNote:'  \t ',
+    })
+    assert.equal(incomplete.needsNote,true)
+    assert.equal(incomplete.canSave,false)
+    const payment=getRegistrationConsultationOutcomeSaveState({
+      ...draft,savedOutcome,outcomeChoiceTouched:true,workflowStatus:'payment_in_progress',allowProgressSelection:true,
+    })
+    assert.equal(payment.canSave,false)
+    assert.equal(payment.applyProgress,false)
   }
   const note=getRegistrationConsultationOutcomeSaveState({...draft,savedOutcome:'not_registered',draftNote:'메모만 수정'})
   assert.equal(note.canSave,true)
@@ -99,10 +109,10 @@ test('rendered consultation editor saves a previously selected decline once, wit
   let reloads=0
   const {RegistrationConsultationOutcomeEditor}=loadNotificationComponent('src/features/tasks/registration-application-track-actions.tsx',new Map([
     ['./registration-track-service',{setRegistrationTrackMutationCacheInvalidator(){},createRegistrationMutationRequestKey:()=> 'fixture-save-decline',
-      saveRegistrationConsultationResult:async(input)=>{calls.push(input);return {trackId:'track',workflowStatus:'not_registered'}}}],
+      saveRegistrationConsultationResult:async(input)=>{calls.push(input);return {trackId:'track',consultationId:'consultation',workflowStatus:'not_registered'}}}],
   ]))
   await act(async()=>root.render(createElement(RegistrationConsultationOutcomeEditor,{
-    subject:'영어',consultation:{id:'consultation',outcome:'not_registered',status:'completed',updatedAt:'2026-12-12T09:00:00Z',note:'합성'},
+    subject:'영어',consultation:{id:'consultation',trackId:'track',outcome:'not_registered',status:'completed',updatedAt:'2026-12-12T09:00:00Z',note:'합성'},
     track:{id:'track',workflowStatus:'consultation_completed',workflowRevision:7},editable:true,
     onReload:async()=>{reloads++},onWarning:message=>assert.fail(message),
     onProgressSaved:()=>assert.fail('decline does not navigate to a follow-up editor'),
@@ -115,6 +125,7 @@ test('rendered consultation editor saves a previously selected decline once, wit
   await act(async()=>save().click())
   assert.equal(calls.length,1)
   assert.equal(calls[0].outcome,'not_registered')
+  assert.equal(calls[0].note,'합성')
   assert.equal(calls[0].applyProgress,true)
   assert.equal(calls[0].expectedWorkflowRevision,7)
   assert.equal(reloads,1)
