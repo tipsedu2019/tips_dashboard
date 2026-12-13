@@ -851,7 +851,7 @@ export function getRegistrationConsultationProgressSaveState(input = {}) {
   const waitingChanged = input.outcomeChoiceTouched && input.draftOutcome === "waiting" && Boolean(input.draftWaitingKind)
     && input.draftWaitingKind !== input.savedWaitingKind
   const selectedDifferentStage = input.outcomeChoiceTouched && plan && plan.status !== input.workflowStatus
-  const applyProgress = input.allowProgressSelection !== false && input.draftOutcome !== "not_registered"
+  const applyProgress = input.allowProgressSelection !== false
     && Boolean(changedOutcome || waitingChanged || selectedDifferentStage)
   const needsWaitingKind = applyProgress && input.draftOutcome === "waiting" && !plan
   const dirty = base.dirty || applyProgress

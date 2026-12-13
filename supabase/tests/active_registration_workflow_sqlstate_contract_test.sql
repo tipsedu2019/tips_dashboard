@@ -43,7 +43,7 @@ as $$
   where procedure.oid = p_function;
 $$;
 
-select plan(30);
+select plan(34);
 
 select ok(
   pg_catalog.to_regprocedure('public.set_registration_workflow_status_v1(uuid,text,integer,text)') is not null,
@@ -364,6 +364,46 @@ select is(
   true,
   'postdeploy exact empty search path boundary rejects NULL proconfig'
 );
+
+-- Exercise the actual v3 writer for a first explicit decline without
+-- changing the other existing SQLSTATE or historical privilege assertions.
+insert into auth.users(id, instance_id, aud, role, email, email_confirmed_at,
+  raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+values ('99430000-0000-4000-8000-000000000001','00000000-0000-0000-0000-000000000000',
+  'authenticated','authenticated','consultation-decline-ci@example.invalid',now(),
+  '{"provider":"email","providers":["email"]}'::jsonb,'{}'::jsonb,now(),now());
+insert into public.profiles(id, role, name, email)
+values ('99430000-0000-4000-8000-000000000001','admin','합성 관리자','consultation-decline-ci@example.invalid')
+on conflict (id) do update set role=excluded.role, name=excluded.name, email=excluded.email;
+insert into public.ops_tasks(id, title, type, status, priority, requested_by, student_name)
+values ('99430000-0000-4000-8000-000000000010','합성 상담','registration','requested','normal',
+  '99430000-0000-4000-8000-000000000001','합성 학생');
+insert into public.ops_registration_details(task_id)
+values ('99430000-0000-4000-8000-000000000010');
+insert into public.ops_registration_subject_tracks(id, task_id, subject, pipeline_status,
+  workflow_status, workflow_revision, workflow_status_entered_at)
+values ('99430000-0000-4000-8000-000000000020','99430000-0000-4000-8000-000000000010','영어',
+  'consultation_waiting','consultation_requested',1,now());
+insert into public.ops_registration_consultations(id, track_id, mode, status, ready_at, ready_source)
+values ('99430000-0000-4000-8000-000000000030','99430000-0000-4000-8000-000000000020','phone','waiting',now(),'inquiry');
+create temp table registration_decline_receipt(response jsonb);
+grant insert,select on registration_decline_receipt to authenticated;
+select pg_catalog.set_config('request.jwt.claims',
+  '{"sub":"99430000-0000-4000-8000-000000000001","role":"authenticated","email":"consultation-decline-ci@example.invalid"}', true);
+select pg_catalog.set_config('request.jwt.claim.sub','99430000-0000-4000-8000-000000000001',true);
+select pg_catalog.set_config('request.jwt.claim.role','authenticated',true);
+set local role authenticated;
+insert into registration_decline_receipt
+select public.save_registration_consultation_progress_v3(id,'not_registered','합성',null,
+  1,'registration-ci-explicit-decline',true,updated_at)
+from public.ops_registration_consultations where id='99430000-0000-4000-8000-000000000030';
+set local role postgres;
+select is((select response->>'outcome' from registration_decline_receipt),'not_registered','decline saves the consultation outcome');
+select is((select response->>'workflow_status' from registration_decline_receipt),'not_registered','same save advances to 미등록');
+select is((select workflow_revision from public.ops_registration_subject_tracks
+  where id='99430000-0000-4000-8000-000000000020'),2,'decline changes workflow revision exactly once');
+select is((select workflow_status from public.ops_registration_subject_tracks
+  where id='99430000-0000-4000-8000-000000000020'),'not_registered','decline status is persisted in the track');
 
 select * from finish();
 rollback;
