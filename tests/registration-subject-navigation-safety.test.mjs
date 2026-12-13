@@ -9,11 +9,19 @@ const { act, createElement } = require('react');
 const state = loadNotificationComponent('src/features/tasks/registration-track-fixtures.ts').createRegistrationSubjectTrackFixtureState();
 const service = loadNotificationComponent('src/features/tasks/registration-track-service.ts');
 const writes = [];
+const visitCancellations = [];
 const { RegistrationApplication } = loadNotificationComponent(
   'src/features/tasks/registration-track-editor.tsx',
   new Map([['./registration-track-service', {
     ...service,
-    saveRegistrationConsultationDetails: async (input) => { writes.push(input); },
+    cancelRegistrationConsultationApplication: async (input) => {
+      writes.push(input);
+      return { id: input.consultationId, trackId: input.trackId, status: 'canceled' };
+    },
+    cancelRegistrationAppointment: async (input) => {
+      visitCancellations.push(input);
+      return { requiresDirectorAssignmentTrackIds: [] };
+    },
   }]]),
 );
 let networkAttempts = 0;
@@ -53,6 +61,7 @@ async function mount(detail) {
     subjectCapabilities: state.subjectCapabilities,
     ...state.optionData,
     classOptions: state.optionData.classes,
+    directorOptions: state.optionData.profiles,
     teacherOptions: state.optionData.teachers,
     textbookOptions: state.optionData.textbooks,
     closeAction: null,
@@ -112,7 +121,10 @@ test('dirty appointment cannot be discarded when no navigation guard is installe
 });
 
 test('visit to phone confirmation is scoped to its subject and appointment revision', async () => {
+  visitCancellations.length = 0;
   const detail = structuredClone(state.caseDetails['fixture-task-split-consultation']);
+  const englishTrack = detail.tracks.find(track => track.subject === '영어');
+  englishTrack.directorProfileId = detail.consultations.find(row => row.trackId === englishTrack.id).directorProfileId;
   const ui = await mount(detail);
   try {
     const button = (name) => [...document.getElementById('registration-application-consultation').querySelectorAll('button')]
@@ -131,6 +143,15 @@ test('visit to phone confirmation is scoped to its subject and appointment revis
     assert.equal(document.querySelector('[role="alertdialog"]'), null);
     await ui.selectTrack(ui.ids[0]);
     assert.equal(document.querySelector('[role="alertdialog"]'), null);
+    assert.equal(visitCancellations.length, 0);
+    await ui.flush(() => document.querySelector('[aria-label="영어 상담 정보 저장"]').click());
+    const fresh = [...document.querySelectorAll('[role="alertdialog"] button')].find(button => button.textContent === '예약 취소');
+    assert.ok(fresh);
+    await ui.flush(() => fresh.click());
+    assert.equal(visitCancellations.length, 1);
+    assert.equal(visitCancellations[0].appointmentId, next.appointments[0].id);
+    assert.equal(visitCancellations[0].expectedNotificationRevision, next.appointments[0].notificationRevision);
+    assert.equal(networkAttempts, 0);
   } finally { await ui.close(); }
 });
 
@@ -162,11 +183,14 @@ test('subject change dismisses cancellation; only a fresh confirmation can cance
     assert.equal(writes.length, 0);
     await ui.selectTrack(ui.ids[0]);
     assert.equal(confirmButton(), undefined, 'a stale confirmation must not reappear on return');
+    await ui.selectTrack(ui.ids[1]);
     await ui.flush(() => cancelButton().click());
     await ui.flush(() => confirmButton().click());
     assert.equal(writes.length, 1);
-    assert.equal(writes[0].consultationId, detail.consultations[0].id);
-    assert.equal(writes[0].status, 'canceled');
+    assert.equal(writes[0].trackId, detail.tracks[1].id);
+    assert.equal(writes[0].consultationId, detail.consultations[1].id);
+    assert.equal(writes[0].expectedWorkflowRevision, detail.tracks[1].workflowRevision);
+    assert.equal(writes[0].expectedConsultationUpdatedAt, detail.consultations[1].updatedAt);
     assert.equal(networkAttempts, 0);
   } finally { await ui.close(); }
 });
