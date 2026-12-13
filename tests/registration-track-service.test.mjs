@@ -5882,3 +5882,35 @@ test("revision-bound completed level detail preserves a browser-safe copied resu
     assert.equal(detail.tracks[0].waitingKind, "current_class");
   }
 });
+
+test("guarded level result uses canonical href and the exact opening version without V1 fallback", async () => {
+  const { getRegistrationResultLinkHref } = await import("../src/features/tasks/registration-appointment-draft.ts");
+  const { createRegistrationTrackService } = await loadFactory({ getRegistrationResultLinkHref });
+  const expected = "2026-12-13T16:00:00.123456+00:00";
+  const error = new Error("registration_level_test_fact_refresh_required");
+  let rpcCount = 0;
+  const harness = createClient({
+    rpcHandler(name, args) {
+      rpcCount += 1;
+      assert.equal(name, "save_registration_level_test_result_v2");
+      assert.deepEqual({ ...args }, {
+        p_attempt_id: "attempt-1",
+        p_material_link: "https://example.invalid/copy%20paste",
+        p_expected_attempt_updated_at: expected,
+        p_request_key: "guarded-result-request",
+      });
+      return rpcCount === 1
+        ? { data: { attemptId: "attempt-1", trackId: "track-1", status: "completed", materialLink: args.p_material_link }, error: null }
+        : { data: null, error };
+    },
+  });
+  const service = createRegistrationTrackService(harness.client, readyOptions());
+  const input = {
+    attemptId: "attempt-1", status: "completed", materialLink: "https://example.invalid/copy paste",
+    expectedAttemptUpdatedAt: expected, requestKey: "guarded-result-request",
+  };
+  assert.equal((await service.saveRegistrationLevelTestResult(input)).materialLink, "https://example.invalid/copy%20paste");
+  await assert.rejects(service.saveRegistrationLevelTestResult(input), /registration_level_test_fact_refresh_required/);
+  await assert.rejects(service.saveRegistrationLevelTestResult({ ...input, expectedAttemptUpdatedAt: "" }), /registration_level_test_fact_refresh_required/);
+  assert.equal(rpcCount, 2);
+});
