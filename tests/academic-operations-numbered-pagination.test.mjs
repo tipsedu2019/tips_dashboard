@@ -3,13 +3,14 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
-import vm from 'node:vm';
-import ts from 'typescript';
+import { pathToFileURL } from 'node:url';
+import { createTestModuleCompiler } from './helpers/notification-component-loader.mjs';
 import { JSDOM } from 'jsdom';
 import { act, createElement, useEffect, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
 const require = createRequire(import.meta.url), rootPath = path.resolve(import.meta.dirname, '..');
+const compile = createTestModuleCompiler();
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 function modules(supabase, overrides) {
   const cache = new Map();
@@ -19,9 +20,6 @@ function modules(supabase, overrides) {
     let inputSource = readFileSync(file, 'utf8');
     if (file.endsWith('/class-schedule-workspace.tsx')) inputSource = inputSource.replace('  const classScheduleWorkspaceContent = (',
       '  require("@test/observer").observe({ sourceKey: lessonPlanSourceKey, revision: lessonMutationLifecycleRef.current?.revision, requestedClassId: lessonMutationLifecycleRef.current?.requestedClassId });\n  const classScheduleWorkspaceContent = (');
-    const source = ts.transpileModule(inputSource, { fileName: file, compilerOptions: {
-      module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true,
-    } }).outputText;
     const resolve = (specifier) => {
       if (specifier in overrides) return overrides[specifier];
       if (specifier === '@/lib/supabase') return { supabase };
@@ -30,7 +28,7 @@ function modules(supabase, overrides) {
       const target = [base, `${base}.ts`, `${base}.tsx`, `${base}.js`].find(existsSync);
       assert.ok(target, specifier); return load(target);
     };
-    vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename: file })(resolve, runtime, runtime.exports);
+    compile(pathToFileURL(file), inputSource)(resolve, runtime, runtime.exports);
     return runtime.exports;
   }
   return (entry) => load(path.join(rootPath, entry));
