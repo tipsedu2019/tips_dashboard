@@ -3,11 +3,11 @@ import { readFileSync, existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
-import vm from "node:vm";
+import { pathToFileURL } from "node:url";
+import { createTestModuleCompiler } from "./helpers/notification-component-loader.mjs";
 import { JSDOM } from "jsdom";
 import { act, createContext, createElement, StrictMode, Suspense, startTransition, useContext, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import ts from "typescript";
 import { normalizeStudentManagementRecord } from "../src/features/management/records.js";
 import { normalizeStudentStatusFilter } from "../src/features/management/student-enrollment-status.js";
 
@@ -16,13 +16,11 @@ import { createManagementReadService, getAssignedClassTextbookIds } from "../src
 const require = createRequire(import.meta.url);
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const rootPath = path.resolve(import.meta.dirname, "..");
+const compile = createTestModuleCompiler();
 function loadHook(supabase, entry = "src/features/management/use-management-records.ts", overrides = {}) {
   const cache = new Map();
   function load(file) {
     if (cache.has(file)) return cache.get(file).exports;
-    const output = ts.transpileModule(readFileSync(file, "utf8"), { compilerOptions: {
-      module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true,
-    }, fileName: file }).outputText;
     const runtimeModule = { exports: {} }; cache.set(file, runtimeModule);
     const resolve = (specifier) => {
       if (specifier in overrides) return overrides[specifier];
@@ -32,7 +30,7 @@ function loadHook(supabase, entry = "src/features/management/use-management-reco
       const target = [base, `${base}.ts`, `${base}.tsx`, `${base}.js`].find((candidate) => existsSync(candidate));
       return load(target);
     };
-    vm.runInThisContext(`(function(require,module,exports){${output}\n})`, { filename: file })(resolve, runtimeModule, runtimeModule.exports);
+    compile(pathToFileURL(file), readFileSync(file, "utf8"))(resolve, runtimeModule, runtimeModule.exports);
     return runtimeModule.exports;
   }
   return load(path.join(rootPath, entry));
