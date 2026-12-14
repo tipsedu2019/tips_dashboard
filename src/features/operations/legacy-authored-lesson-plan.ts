@@ -70,6 +70,85 @@ function updatePeriodCounts(plan: Plan, affected: Set<unknown>): Plan {
     : period) };
 }
 
+// Date inputs can temporarily narrow a period while the operator is typing.
+// Keep the clipped rows in their original slots until this edit is committed.
+// This memory belongs to one accepted draft and is never part of its payload.
+export function createLegacyPeriodEditor() {
+  const initial = new Map<unknown, { period: Row; outside: Set<unknown> }>();
+  const valid = new Map<unknown, Row>();
+  let order: Row[] = [];
+  let clipped = new Set<Row>();
+
+  return (current: Plan, period: Row) => {
+    const periods = rows(current.billingPeriods);
+    const old = periods.find(item => item.id === period.id);
+    if (!old || lockedLegacyPeriodIds(periods).has(String(period.id))) return null;
+    const replace = (value: Row) => periods.map(item => item === old ? value : item);
+    const active = rows(current.sessions);
+    const inRange = (date: string, range: Row) => date >= String(range.startDate) && date <= String(range.endDate);
+    const previous = valid.get(period.id) || old;
+    const { period: first, outside } = initial.get(period.id) || {
+      period: old,
+      // A historical out-of-range lesson is not a newly generated date.
+      outside: new Set(active.filter(row => object(row).billingId === period.id && !inRange(String(row.date), old))
+        .map(row => row.date)),
+    };
+    initial.set(period.id, { period: first, outside });
+    if (!dateValid(period.startDate) || !dateValid(period.endDate) || period.endDate < period.startDate) {
+      return { previous: current, next: { ...current, billingPeriods: replace(period) } };
+    }
+
+    // Visible rows can have newer input. An explicitly removed month or unlinked
+    // makeup must not be brought back from a previous view of the editor.
+    const restored: Row[] = [];
+    if (clipped.size) {
+      const kept = new Set(periods.map(item => item.id));
+      const positions = new Map<unknown, number[]>();
+      active.forEach((row, index) => {
+        const identity = key(row) || row;
+        const slots = positions.get(identity) || [];
+        slots.push(index);
+        positions.set(identity, slots);
+      });
+      let cursor = 0;
+      for (const row of order) {
+        if (clipped.has(row)) {
+          if (!kept.has(row.billingId)) continue;
+          if (row.originalSessionId || row.originalDate) {
+            const source = authoredLegacyMakeupSource({ sessions: order }, key(row));
+            const currentSource = source && active.find(candidate => key(candidate) === key(source));
+            if (source && currentSource && source.makeupDate !== currentSource.makeupDate) continue;
+          }
+          restored.push(row);
+        } else {
+          const at = positions.get(key(row) || row)?.shift();
+          if (at !== undefined) while (cursor <= at) restored.push(active[cursor++]);
+        }
+      }
+      restored.push(...active.slice(cursor));
+    } else restored.push(...active);
+
+    const hidden = new Set<Row>();
+    const sessions = restored.filter(row => {
+      if (object(row).billingId === period.id && typeof row.date === 'string' && !isRequestMakeupSession(row)) {
+        if (!outside.has(row.date) && (clipped.has(row) || inRange(row.date, previous)) && !inRange(row.date, period)) hidden.add(row);
+      } else if (clipped.has(row)) hidden.add(row);
+      return !hidden.has(row);
+    });
+    clipped = hidden;
+    order = restored;
+    valid.set(period.id, period);
+
+    // Only dates outside the original interval can be new. Deliberately absent
+    // dates inside it stay absent, even after a partial expansion.
+    const reset = first.startDate === period.startDate && first.endDate === period.endDate;
+    return {
+      previous: { ...current, billingPeriods: replace(first) },
+      next: { ...current, sessions, billingPeriods: replace(reset ? first : period) },
+    };
+  };
+}
+
 // Only explicit period additions/range changes invoke the planner, in isolation.
 // Existing rows keep their position and identity; newly requested dates append.
 export function applyAuthoredLegacyLessonEdit(next: Plan, previous: Plan, defaults: Plan = {}): Plan {

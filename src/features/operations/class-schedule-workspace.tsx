@@ -5,7 +5,7 @@ import { parseTimetableOperationalConflictDetails, type TimetableOperationalConf
 import { LessonSaveConflictDetails } from "./lesson-save-conflict-details";
 import Link from "next/link";
 import { scheduleOnlyDraft } from "./schedule-only-plan";
-import { authoredLegacyLessonDraft, applyAuthoredLegacyLessonEdit, patchAuthoredLegacyLesson, lessonPeriodDisplayId, lockedLegacyPeriodIds,
+import { authoredLegacyLessonDraft, applyAuthoredLegacyLessonEdit, createLegacyPeriodEditor, patchAuthoredLegacyLesson, lessonPeriodDisplayId, lockedLegacyPeriodIds,
   setAuthoredLegacyLessonFields, setAuthoredLegacyMakeupDate, authoredLegacyMakeupSource, authoredLegacyLessonValidationError } from "./legacy-authored-lesson-plan";
 import { projectMaterializedLessonOrdinals } from "@/lib/materialized-lesson-ordinals";
 import { normalizedLessonDisplayOrdinals } from "./normalized-lesson-display";
@@ -2187,6 +2187,12 @@ export function ClassScheduleWorkspace() {
   const [lessonMonthToAdd, setLessonMonthToAdd] = useState<{ owner: string; value: string } | null>(null);
   const lessonAddedMonthsRef = useRef(new Map<string, string>());
   const lessonPlanBaselineRef = useRef<Record<string, unknown> | null>(null);
+  // Keep the exact raw compare-and-set version with its draft. A detail
+  // refresh can include another editor's changes while this draft is dirty.
+  const legacyDraftOriginRef = useRef<{
+    expected: Record<string, unknown>;
+    editRange: ReturnType<typeof createLegacyPeriodEditor>;
+  } | null>(null);
   const lessonPlanOwnerRef = useRef("");
   const lessonPlanSaveRef = useRef<symbol | null>(null);
   const lessonPlanSaveButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -2308,6 +2314,7 @@ export function ClassScheduleWorkspace() {
     lessonPlanDraftRef.current = null;
     lessonPlanSourceKeyRef.current = "";
     lessonPlanBaselineRef.current = null; lessonPlanOwnerRef.current = "";
+    legacyDraftOriginRef.current = null;
     lessonPlanSaveRef.current = null; lessonSessionSaveRef.current = null; lessonGenerationRequestRef.current = null;
     normalizedLessonSessionDraftsRef.current = {};
     setLessonPlanBaseline(null); setNormalizedLessonSessionBaselines({});
@@ -2926,6 +2933,7 @@ export function ClassScheduleWorkspace() {
       if (!ownerChanged && owner) return;
       lessonPlanOwnerRef.current = owner;
       lessonPlanDraftRef.current = null; lessonPlanBaselineRef.current = null;
+      legacyDraftOriginRef.current = null;
       lessonPlanSourceKeyRef.current = "";
       setLessonPlanDraft(null); setLessonPlanBaseline(null);
       normalizedLessonSessionDraftsRef.current = {};
@@ -2955,6 +2963,7 @@ export function ClassScheduleWorkspace() {
       return;
     }
     const normalizedSavedPlan = normalizeLessonDraft(savedPlan);
+    legacyDraftOriginRef.current = { expected: savedPlan, editRange: createLegacyPeriodEditor() };
     setLessonPlanDraft(normalizedSavedPlan); setLessonPlanBaseline(normalizedSavedPlan);
     lessonPlanDraftRef.current = normalizedSavedPlan; lessonPlanBaselineRef.current = normalizedSavedPlan;
     if (ownerChanged) {
@@ -3595,48 +3604,36 @@ export function ClassScheduleWorkspace() {
   );
   const handleLessonPeriodChange = useCallback(
     (periodId: string, field: "startDate" | "endDate", value: string) => {
-      if (!canEditLessonPlan) return;
-      if (!lessonScheduleReadReady || isNormalizedLessonSchedule) return;
-      const periods = (lessonPlanDraftRef.current?.billingPeriods || []) as Record<string, unknown>[];
-      if (lockedLegacyPeriodIds(periods).has(periodId)) return;
+      const current = lessonPlanDraftRef.current;
+      if (!current || !canEditLessonPlan || !lessonScheduleReadReady || isNormalizedLessonSchedule || lessonPlanSaveRef.current) return;
+      const periods = (current.billingPeriods || []) as Record<string, unknown>[];
       const period = periods.find(item => item.id === periodId);
+      if (!period) return;
       const savedPeriods = (lessonPlanBaselineRef.current?.billingPeriods || []) as Record<string, unknown>[];
       const selectedMonth = lessonAddedMonthsRef.current.get(periodId);
-      if (period && selectedMonth && !savedPeriods.some(item => text(item.id) === periodId)) {
-        const monthKey = selectedMonth;
-        const range = legacyLessonMonthRange(monthKey);
+      if (selectedMonth && !savedPeriods.some(item => text(item.id) === periodId)) {
+        const range = legacyLessonMonthRange(selectedMonth);
         if (!range || value < range.startDate || value > range.endDate) {
-          setLessonDesignSaveError(`신규 구간의 날짜는 선택한 ${monthKey.replace('-', '년 ')}월 안에서 입력해 주세요.`);
+          setLessonDesignSaveError(`신규 구간의 날짜는 선택한 ${selectedMonth.replace('-', '년 ')}월 안에서 입력해 주세요.`);
           return;
         }
       }
+      const nextPeriod = { ...period, [field]: value };
+      if (field === "startDate" && !text(nextPeriod.endDate)) {
+        nextPeriod.endDate = computeAutoEndDate(value,
+          Array.isArray(current.selectedDays) ? (current.selectedDays as Array<string | number>) : [],
+          Number(current.globalSessionCount || 0));
+      }
+      const edit = legacyDraftOriginRef.current?.editRange(current, nextPeriod);
+      if (!edit) return;
+      const nextDraft = buildEditedLessonDraft(edit.next, edit.previous);
+      lessonPlanDraftRef.current = nextDraft;
+      setLessonPlanDraft(nextDraft);
       setLessonDesignSaveError("");
-      updateLessonPlanDraft((current) => {
-        const billingPeriods = Array.isArray(current.billingPeriods)
-          ? (current.billingPeriods as Record<string, unknown>[])
-          : [];
-        return {
-          ...current,
-          billingPeriods: billingPeriods.map((period) => {
-            if (period.id !== periodId) {
-              return period;
-            }
-            const nextPeriod = { ...period, [field]: value };
-            if (field === "startDate") {
-              nextPeriod.endDate =
-                text(nextPeriod.endDate) ||
-                computeAutoEndDate(
-                  value,
-                  Array.isArray(current.selectedDays) ? (current.selectedDays as Array<string | number>) : [],
-                  Number(current.globalSessionCount || 0),
-                );
-            }
-            return nextPeriod;
-          }),
-        };
-      });
+      setLegacyLessonValidationDate("");
+      setLessonDesignSaveNotice("");
     },
-    [canEditLessonPlan, isNormalizedLessonSchedule, lessonScheduleReadReady, setLessonDesignSaveError, updateLessonPlanDraft],
+    [buildEditedLessonDraft, canEditLessonPlan, isNormalizedLessonSchedule, lessonScheduleReadReady, setLessonDesignSaveError],
   );
   const lessonMonthToAddValue = lessonMonthToAdd && lessonMonthToAdd.owner === selectedRow?.id ? lessonMonthToAdd.value
     : suggestedLegacyLessonMonth(normalizedLessonPlan || {}, new Date().toISOString().slice(0, 10));
@@ -3678,7 +3675,8 @@ export function ClassScheduleWorkspace() {
     if (!selectedRow || !lessonPlanForSave || !supabase || isNormalizedLessonSchedule || lessonPlanSaveRef.current) {
       return;
     }
-    if (!lessonScheduleReadReady) {
+    const expectedPlan = legacyDraftOriginRef.current?.expected;
+    if (!lessonScheduleReadReady || !expectedPlan || lessonPlanOwnerRef.current !== selectedRow.id) {
       setLessonReadRetryNeeded(true);
       setLessonDesignSaveError("최신 수업 일정을 다시 불러온 뒤 저장해 주세요.");
       return;
@@ -3699,6 +3697,7 @@ export function ClassScheduleWorkspace() {
       if (!submittedDraft || !lessonMutationLifecycleRef.current?.isCurrent(mutationToken)) return;
       let accepted = submittedDraft;
       accepted = normalizeLessonDraft(accepted);
+      legacyDraftOriginRef.current = { expected: lessonPlanForSave, editRange: createLegacyPeriodEditor() };
       lessonPlanBaselineRef.current = accepted; setLessonPlanBaseline(accepted);
     };
     setIsLessonDesignSaving(true);
@@ -3710,7 +3709,6 @@ export function ClassScheduleWorkspace() {
       isCurrent: (token: { revision: number; classId: string }) => lessonMutationLifecycleRef.current?.isCurrent(token) === true,
       mutate: async () => {
         const schedulePlan = lessonPlanForSave;
-        const expectedPlan = (selectedRowClassItem?.schedulePlan || selectedRowClassItem?.schedule_plan || {}) as Record<string, unknown>;
         const validationError = authoredLegacyLessonValidationError(schedulePlan, expectedPlan, { teachers: lessonDesignTeacherCatalogs, rooms: lessonDesignClassroomCatalogs });
         if (validationError) throw { code: "legacy_lesson_details_required", message: validationError,
           date: validationError.match(/^(\d{4}-\d{2}-\d{2})/)?.[1] || "" };
@@ -3747,6 +3745,8 @@ export function ClassScheduleWorkspace() {
             setLessonMonthDetailsOpen(true); setLegacyLessonValidationDate(date);
           }
           setLessonDesignSaveError(String((error as { message: string }).message));
+        } else if ((error as { message?: unknown })?.message === "class_schedule_stale") {
+          setLessonDesignSaveError("다른 곳에서 일정이 변경되어 저장하지 않았습니다. 입력은 남아 있습니다. 수정 내용을 따로 보관한 뒤 새로고침해 주세요.");
         } else setLessonDesignSaveFailure(error, "수업계획 저장 중 오류가 발생했습니다. 입력은 유지되었습니다. 다시 저장해 주세요.");
       },
       onSettled: async () => {
@@ -3754,7 +3754,7 @@ export function ClassScheduleWorkspace() {
         setIsLessonDesignSaving(false);
       },
     });
-  }, [canEditLessonPlan, lessonPlanDirty, lockedPeriodIds, lessonDesignTeacherCatalogs, lessonDesignClassroomCatalogs, actorScope, lessonDesignSnapshot, markPendingLessonSessionSelection, lessonPlanForSave, lessonScheduleReadReady, normalizeLessonDraft, isNormalizedLessonSchedule, selectedRowClassItem, refreshSelectedLessonDetail, selectedRow, setLessonDesignSaveError, setLessonDesignSaveFailure]);
+  }, [canEditLessonPlan, lessonPlanDirty, lockedPeriodIds, lessonDesignTeacherCatalogs, lessonDesignClassroomCatalogs, actorScope, lessonDesignSnapshot, markPendingLessonSessionSelection, lessonPlanForSave, lessonScheduleReadReady, normalizeLessonDraft, isNormalizedLessonSchedule, refreshSelectedLessonDetail, selectedRow, setLessonDesignSaveError, setLessonDesignSaveFailure]);
 
   const retryLessonDesignRead = useCallback(async () => {
     const token = lessonMutationLifecycleRef.current?.capture(selectedRow?.id) || null;
@@ -5147,7 +5147,7 @@ export function ClassScheduleWorkspace() {
                             <Input
                               type="date"
                               className="px-1.5 sm:px-3"
-                              disabled={locked || !canEditLessonPlan || !lessonScheduleReadReady}
+                              disabled={locked || !canEditLessonPlan || !lessonScheduleReadReady || isLessonDesignSaving}
                               aria-label={`${period.label} 시작일`}
                               min={addedMonthRange?.startDate}
                               max={addedMonthRange?.endDate}
@@ -5160,7 +5160,7 @@ export function ClassScheduleWorkspace() {
                             <Input
                               type="date"
                               className="px-1.5 sm:px-3"
-                              disabled={locked || !canEditLessonPlan || !lessonScheduleReadReady}
+                              disabled={locked || !canEditLessonPlan || !lessonScheduleReadReady || isLessonDesignSaving}
                               aria-label={`${period.label} 종료일`}
                               min={addedMonthRange?.startDate}
                               max={addedMonthRange?.endDate}

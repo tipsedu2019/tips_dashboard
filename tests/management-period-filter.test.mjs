@@ -271,3 +271,20 @@ for (const [kind, label, fields] of [
     assert.doesNotMatch(sheet.className, /grid-cols-1/);
   });
 }
+
+test("release filter: classroom remains visible when a search or the option limit omits its active value", async t => {
+  const query = new URLSearchParams({ classroom: "A실", page: "11", q: "합성 수업", classId: "class-Z" });
+  const page = await mountTable(t, `?${query}`);
+  const trigger = () => document.querySelector("#class-classroom-filter");
+  assert.equal(trigger().textContent, "A실");
+  for (const classroom of [[], Array.from({ length: 500 }, (_, index) => `합성 ${index}실`), ["A실", "B실"]]) {
+    await page.render({ classroom });
+    assert.equal(trigger().textContent, "A실");
+    assert.equal(window.location.search, `?${query}`);
+  }
+  const reset = [...document.querySelectorAll("button")].find(button => button.textContent.includes("조건 초기화"));
+  await act(async () => reset.click());
+  assert.equal(trigger().textContent, "전체 강의실");
+  assert.equal(new URLSearchParams(window.location.search).get("classroom"), null);
+  assert.equal(new URLSearchParams(window.location.search).get("classId"), "class-Z");
+});

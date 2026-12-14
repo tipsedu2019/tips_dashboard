@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { authoredLegacyLessonDraft, applyAuthoredLegacyLessonEdit, patchAuthoredLegacyLesson,
+import { createLegacyPeriodEditor, authoredLegacyLessonDraft, applyAuthoredLegacyLessonEdit, patchAuthoredLegacyLesson,
   setAuthoredLegacyLessonFields, setAuthoredLegacyMakeupDate, authoredLegacyMakeupSource, authoredLegacyLessonValidationError } from '../src/features/operations/legacy-authored-lesson-plan.ts';
 
 import { applyCalendarDateToggle } from '../src/lib/class-schedule-planner.js';
@@ -631,4 +631,84 @@ test('release safety: a stale draft cannot silently drop stored rows from a shar
   const unlinked = setAuthoredLegacyMakeupDate(linked, saved.sessions[0].id, '');
   assert.equal(unlinked.sessions.length, saved.sessions.length);
   assert.equal(authoredLegacyLessonValidationError(unlinked, linked, catalogs), '');
+});
+
+function rangeEditor() {
+  const edit = createLegacyPeriodEditor();
+  return (draft, id, change) => {
+    const period = draft.billingPeriods.find(item => item.id === id);
+    const input = edit(draft, { ...period, ...change });
+    assert.ok(input);
+    return applyAuthoredLegacyLessonEdit(input.next, input.previous);
+  };
+}
+
+test('release range: sparse sessions, off-weekday peers, opaque entries and newer input return to their slots', () => {
+  const saved = fixture(), change = rangeEditor();
+  const before = patchAuthoredLegacyLesson(saved, 'off-weekday', { memo: '수정 중 메모' });
+  before.sessions.splice(1, 0, null, 'opaque', { id: 'old-extra', date: '2026-10-30', billingId: 'oct', teacherNote: 'outside' });
+  const untouched = structuredClone(before);
+  let draft = change(before, 'oct', { startDate: '2026-10-18' });
+  assert.deepEqual(draft.sessions, before.sessions.slice(0, 4));
+  draft = patchAuthoredLegacyLesson(draft, 'later', { memo: '다른 회차 입력' });
+  draft = change(draft, 'oct', { startDate: '' });
+  draft = change(draft, 'oct', { startDate: '2026-10-08' });
+  const expected = patchAuthoredLegacyLesson(untouched, 'later', { memo: '다른 회차 입력' });
+  assert.deepEqual(draft.sessions, expected.sessions);
+  draft = change(draft, 'oct', { endDate: '2026-10-31' });
+  draft = change(draft, 'oct', { endDate: '2026-10-29' });
+  draft = change(draft, 'oct', { startDate: '2026-10-01' });
+  assert.deepEqual(draft, expected);
+  assert.deepEqual(before, untouched);
+});
+
+test('release range: interleaved date changes keep a real month removal and do not restore committed exclusions', () => {
+  const saved = fixture(), change = rangeEditor();
+  saved.billingPeriods.push({ id: 'nov', month: 11, startDate: '2026-11-01', endDate: '2026-11-30' });
+  const nov = { id: 'nov-first', billingId: 'nov', date: '2026-11-03', teacherNote: 'untouched' };
+  saved.sessions.splice(1, 0, nov);
+  let draft = change(saved, 'oct', { endDate: '2026-10-15' });
+  draft = change(draft, 'nov', { startDate: '2026-11-10' });
+  assert.deepEqual(draft.sessions, saved.sessions.slice(2));
+  draft = change(draft, 'oct', { endDate: '2026-10-29' });
+  assert.deepEqual(draft.sessions, saved.sessions.filter(row => row !== nov));
+  const accepted = structuredClone(draft);
+  const restored = change(draft, 'nov', { startDate: '2026-11-01' });
+  assert.deepEqual(restored, saved);
+  draft = change(restored, 'nov', { startDate: '2026-11-10' });
+  assert.deepEqual(draft, accepted);
+  const removed = applyAuthoredLegacyLessonEdit({ ...draft, billingPeriods: draft.billingPeriods.slice(0, 1) }, draft);
+  assert.deepEqual(change(removed, 'oct', { startDate: '2026-10-02' }).sessions, removed.sessions);
+  const renewed = rangeEditor()(accepted, 'nov', { startDate: '2026-11-01' });
+  assert.ok(renewed.sessions.some(row => row.date === nov.date));
+  assert.equal(renewed.sessions.some(row => row.teacherNote === nov.teacherNote), false);
+});
+
+test('release range: a normal period may be intentionally shortened and a still unsaved expansion may be undone', () => {
+  const saved = fixture(), change = rangeEditor();
+  const shortened = change(saved, 'oct', { startDate: '2026-10-15' });
+  assert.deepEqual(shortened.sessions, [saved.sessions[0]]);
+  assert.equal(authoredLegacyLessonValidationError(shortened, saved, catalogs), '');
+  const expanded = change(shortened, 'oct', { startDate: '2026-09-29' });
+  assert.deepEqual(expanded.sessions.slice(0, 3), saved.sessions);
+  assert.deepEqual(expanded.sessions.slice(3).map(r => r.date), ['2026-09-29']);
+  const corrected = patchAuthoredLegacyLesson(expanded, expanded.sessions[3].id, { memo: '확장 초안' });
+  const narrowed = change(corrected, 'oct', { startDate: '2026-10-01' });
+  assert.deepEqual(narrowed.sessions, saved.sessions);
+  assert.deepEqual(change(narrowed, 'oct', { startDate: '2026-09-29' }).sessions, corrected.sessions);
+});
+
+
+test('release range: explicitly unlinking or moving a clipped makeup must not revive the old link', () => {
+  for (const date of ['', '2026-10-22']) {
+    const saved = setAuthoredLegacyMakeupDate(fixture(), 'later', '2026-10-28');
+    const change = rangeEditor();
+    const draft = change(saved, 'oct', { endDate: '2026-10-21' });
+    assert.equal(draft.sessions.length, 3);
+    const corrected = setAuthoredLegacyMakeupDate(draft, 'later', date);
+    const restored = change(corrected, 'oct', { endDate: '2026-10-29' });
+    assert.deepEqual(restored.sessions, corrected.sessions);
+    assert.equal(restored.sessions[0].makeupDate, date);
+    assert.equal(restored.sessions.filter(row => row.originalSessionId === 'later').length, date ? 1 : 0);
+  }
 });

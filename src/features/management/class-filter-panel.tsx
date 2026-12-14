@@ -92,7 +92,9 @@ export function ClassFilterPanel({
         </Label>
         <Select value={value} disabled={disabled} onValueChange={select.onChange}>
           <SelectTrigger className="h-9 w-full min-w-0" id={`${select.id}-filter`} aria-label={select.label}>
-            <SelectValue placeholder={select.label} />
+            <SelectValue placeholder={select.label}>
+              {select.allowEmpty && value !== emptyValue ? options.find(option => option.value === value)?.label || value : undefined}
+            </SelectValue>
           </SelectTrigger>
           <SelectContent>
             {select.allowEmpty ? (
