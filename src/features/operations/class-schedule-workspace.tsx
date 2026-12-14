@@ -1112,7 +1112,9 @@ function buildLessonDesignSessionSummary<
   }> = [],
 ) {
   const monthSummaryMap = new Map<string, { key: string; label: string; sessionCount: number; pendingCount: number }>();
-  const periodSessionCounts = new Map(periodSummaries.map((period) => [period.id, 0]));
+  // Only missing totals use the date fallback. Keep every range for a repeated legacy ID.
+  const periodSessionCounts = new Map(periodSummaries.filter((period) => !period.sessionCount).map((period) => [period.id, 0]));
+  const periodsToCount = periodSummaries.filter((period) => periodSessionCounts.has(period.id));
   const undatedSessions: T[] = [];
   let completedSessionCount = 0;
   let updatedSessionCount = 0;
@@ -1144,7 +1146,7 @@ function buildLessonDesignSessionSummary<
       undatedSessions.push(session);
     }
 
-    for (const period of periodSummaries) {
+    for (const period of periodsToCount) {
       if (
         session.periodId === period.id ||
         isDateWithinRange(text(session.dateValue), period.startDate, period.endDate)

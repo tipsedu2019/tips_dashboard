@@ -22,7 +22,7 @@ function modules(supabase, overrides, sourceOverrides = {}) {
     let inputSource = sourceOverrides[path.relative(rootPath, file)] ?? undefined;
     if (file.endsWith('/class-schedule-workspace.tsx')) inputSource = (inputSource ?? readFileSync(file, 'utf8')).replace('  const classScheduleWorkspaceContent = (',
       '  require("@test/observer").observe({ normalizedReadMonthKey, setSelectedLessonScheduleState, selectedLessonScheduleState, normalizedScheduleRefreshNonce, generationPreview, previewLessonSessionGeneration, confirmLessonSessionGeneration, focusedLessonMonthKey, selectedLessonMonthKeys, selectedLessonSessionId, setFocusedLessonMonthKey, lessonPlanBaseline, lessonPlanDraft, lessonPlanForSave, lessonDesignSnapshot, normalizedLessonSessionDraft, normalizedLessonSessionDrafts, lessonDesignSaveError, lessonDesignSaveNotice, updateLessonPlanDraft, setLessonDesignDetail, updateNormalizedLessonSessionDraft, saveNormalizedLessonSession, handleSaveLessonPlan, requestLessonDesignClose, refreshSelectedLessonDetail, setSelectedLessonSessionId, mutationToken: lessonMutationLifecycleRef.current?.capture(selectedRow?.id) });\n  const classScheduleWorkspaceContent = (');
-    if (file.endsWith('/class-schedule-workspace.tsx')) inputSource += '\nexport { buildLessonDesignSnapshot as __testBuildLessonDesignSnapshot };\n';
+    if (file.endsWith('/class-schedule-workspace.tsx')) inputSource += '\nexport { buildLessonDesignSnapshot as __testBuildLessonDesignSnapshot, buildLessonDesignSessionSummary as __testSummarizePeriods };\n';
     const resolve = (specifier) => {
       if (specifier in overrides) return overrides[specifier];
       if (specifier === '@/lib/supabase' || specifier === '../../lib/supabase.ts') return { supabase };
@@ -2647,4 +2647,33 @@ test('lesson UX: a date on a non-sticky tablet opens the matching session above 
   assert.ok(scrolled.includes(id(600)));
   assert.equal(dirty(), false);
   assert.equal(saveRequests(page).length, 0);
+});
+
+test('lesson UX: editing a full-year plan only evaluates date ranges for missing totals', () => {
+  const summarize = modules(null, { '@/providers/auth-provider': {} })('src/features/operations/class-schedule-workspace.tsx').__testSummarizePeriods;
+  const periods = Array.from({ length: 12 }, (_, index) => {
+    const month = '2027-' + String(index + 1).padStart(2, '0');
+    return { id: month, startDate: month + '-01', endDate: month + '-28', sessionCount: index + 1 };
+  });
+  let dateReads = 0;
+  const sessions = Array.from({ length: 104 }, (_, index) => ({
+    monthKey: periods[index % 12].id, progressLabel: index % 2 ? '완료' : '대기',
+    get dateValue() { dateReads++; return this.monthKey + '-01'; },
+  }));
+  const counts = summary => summary.periodSummariesWithSessionCounts.map(period => period.sessionCount);
+  const annual = summarize(sessions, periods);
+  assert.deepEqual(counts(annual), periods.map(period => period.sessionCount));
+  assert.equal(annual.monthSummaries.length, 12);
+  assert.equal(annual.completedSessionCount, 52);
+  assert.equal(annual.pendingSessionCount, 52);
+  assert.equal(dateReads, 0, 'supplied period totals already cover every month');
+
+  const rows = [
+    { dateValue: '2027-01-01' }, { dateValue: '2027-01-28' }, { dateValue: '2027-01-29' },
+    { periodId: '2027-01' }, { dateValue: '2027-02-14' }, { dateValue: 'not-a-date' },
+  ];
+  const missing = { ...periods[0], sessionCount: 0 };
+  assert.deepEqual(counts(summarize(rows, [missing, periods[1]])), [3, 2]);
+  // A legacy plan may repeat a period ID. The fallback count aggregates that ID across both ranges.
+  assert.deepEqual(counts(summarize(rows, [missing, { ...periods[1], id: missing.id }])), [5, 2]);
 });
