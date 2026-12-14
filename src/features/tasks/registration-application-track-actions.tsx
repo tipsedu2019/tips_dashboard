@@ -67,7 +67,6 @@ import { RegistrationSelect } from "./registration-select"
 import { registrationClassStatusLabel } from "./registration-class-options"
 import { RegistrationClassSelect } from "./registration-class-select"
 import { RegistrationSaveButton } from "./registration-save-button"
-import { RegistrationRequiredGuide } from "./registration-required-guide"
 import type { RegistrationCustomerMessageTarget } from "./registration-customer-message-contract"
 
 import {
@@ -373,7 +372,7 @@ export const RegistrationTrackDirectorSection = forwardRef<RegistrationTrackDire
         </Alert>
       ) : null}
       <Label className="grid min-w-0 gap-1.5">
-        <span>상담 책임자 <span aria-hidden="true">*</span><span className="sr-only">필수 입력</span></span>
+        <span><span aria-hidden="true" className="text-destructive">*</span> 상담 책임자<span className="sr-only">필수 입력</span></span>
         {canEdit ? (
           <RegistrationSelect
             aria-label={`${track.subject} 상담 책임자 선택`}
@@ -402,11 +401,6 @@ export const RegistrationTrackDirectorSection = forwardRef<RegistrationTrackDire
           <span className="flex h-9 items-center text-sm font-medium text-foreground">{track.directorName || "담당자 지정 필요"}</span>
         )}
       </Label>
-      {canEdit && !selectedDirectorIsAvailable && !refreshPending ? (
-        <RegistrationRequiredGuide fields={[
-          { label: "상담 책임자", ready: false, selector: 'button[role="combobox"]' },
-        ]} />
-      ) : null}
       {directorCatalogStatus === "loading" ? (
         <span role="status" className="text-xs text-muted-foreground">담당자 정보 확인 중</span>
       ) : null}
@@ -575,12 +569,14 @@ function SubjectClassSelect({
   onChange,
   classOptions,
   disabled,
+  required,
 }: {
   subject: RegistrationSubject
   value: string
   onChange: (value: string) => void
   classOptions: OpsClassOption[]
   disabled?: boolean
+  required?: boolean
 }) {
   const matchingClasses = classOptions.filter((option) => option.subject === subject)
   return (
@@ -588,6 +584,7 @@ function SubjectClassSelect({
       label={`${subject} 수업 선택`}
       value={value}
       classes={matchingClasses}
+      required={required}
       onValueChange={onChange}
       disabled={disabled}
     />
@@ -812,13 +809,10 @@ export function RegistrationWaitingDetailsEditor({
       <RegistrationRefreshRecovery pending={refreshPending} retrying={saving} onRetry={() => void retryRefresh()} ownerLabel={track.subject} />
       {!refreshPending && currentClass ? (
         <div className="grid gap-2">
-          <SubjectClassSelect subject={track.subject} value={classId} classOptions={activeClasses}
+          <SubjectClassSelect subject={track.subject} value={classId} classOptions={activeClasses} required
             disabled={!allowed || saving || staleDraft}
             onChange={(value) => setDraft(value === initialClassId ? null : {classId: value, revision: track.workflowRevision})}
           />
-          {allowed && !staleDraft ? <RegistrationRequiredGuide fields={[
-            {label: "현재수강반", ready, selector: `[aria-label="${track.subject} 수업 선택"]`},
-          ]} /> : null}
         </div>
       ) : null}
       {staleDraft ? (
@@ -1239,7 +1233,7 @@ export function RegistrationConsultationOutcomeEditor({
       ) : (
         <>
           <fieldset className="grid gap-1.5">
-            <legend className="mb-1.5 text-xs font-medium text-muted-foreground">상담 결과 <span aria-hidden="true">*</span><span className="sr-only">필수 입력</span></legend>
+            <legend className="mb-1.5 text-xs font-medium text-muted-foreground">{canChooseOutcome("") ? <><span aria-hidden="true" className="text-destructive">*</span>{" "}</> : null}상담 결과{canChooseOutcome("") ? <span className="sr-only">필수 입력</span> : null}</legend>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
               {CONSULTATION_OUTCOME_OPTIONS.map((option) => (
                 <Button
@@ -1267,7 +1261,7 @@ export function RegistrationConsultationOutcomeEditor({
             <p role="status" className="text-xs text-muted-foreground">저장하면 이 과목은 미등록으로 종료됩니다.</p>
           ) : null}
           <div className="grid gap-1.5">
-            <Label htmlFor={`${subject}-consultation-note`}>상담 내용 <span aria-hidden="true">*</span><span className="sr-only">필수 입력</span></Label>
+            <Label htmlFor={`${subject}-consultation-note`}><span aria-hidden="true" className="text-destructive">*</span> 상담 내용<span className="sr-only">필수 입력</span></Label>
             <Textarea
               id={`${subject}-consultation-note`}
               value={note}
@@ -1278,10 +1272,6 @@ export function RegistrationConsultationOutcomeEditor({
               disabled={saving || !saveState.editable}
             />
           </div>
-          {saveState.editable ? <RegistrationRequiredGuide fields={[
-            { label: "상담 결과", ready: Boolean(outcome) || !canChooseOutcome(""), selector: 'fieldset button[aria-pressed]:not(:disabled)' },
-            { label: "상담 내용", ready: !saveState.needsNote, selector: "textarea" },
-          ]} /> : null}
           {!saveState.editable && consultation.status !== "completed" ? (
             <p className="text-xs text-muted-foreground">상담 책임자만 결과와 내용을 수정할 수 있습니다.</p>
           ) : null}

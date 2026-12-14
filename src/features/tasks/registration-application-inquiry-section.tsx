@@ -357,7 +357,7 @@ export function RegistrationInquiryEditor({
         <div className="flex justify-end">
           <RegistrationSaveButton
             type="button"
-            size="sm"
+            size="form"
             dirty={dirty}
             saving={saving}
             blocked={refreshPending || Boolean(conflictAttempt)}

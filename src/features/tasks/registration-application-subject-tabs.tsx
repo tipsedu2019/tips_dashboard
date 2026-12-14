@@ -23,12 +23,6 @@ export function RegistrationApplicationSubjectTabs({
   panelIdsByTrackId: Readonly<Record<string, readonly string[]>>
   onValueChange: (trackId: string) => void
 }) {
-  const mobileGridClass = tracks.length === 1
-    ? "grid-cols-1"
-    : tracks.length === 2
-      ? "grid-cols-2"
-      : "grid-cols-3"
-
   function handleSubjectTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, trackId: string) {
     const currentIndex = tracks.findIndex((track) => track.id === trackId)
     if (currentIndex < 0) return
@@ -51,7 +45,7 @@ export function RegistrationApplicationSubjectTabs({
     <div
       role="tablist"
       aria-label="과목별 등록 진행"
-      className={`grid ${mobileGridClass} gap-1 rounded-lg border border-border/75 bg-muted/55 p-1 sm:inline-flex sm:max-w-full sm:items-center`}
+      className="inline-flex shrink-0 flex-nowrap items-center gap-1 rounded-lg border border-border/75 bg-muted/55 p-1"
     >
       {tracks.map((track) => {
         const selected = track.id === value
@@ -67,10 +61,19 @@ export function RegistrationApplicationSubjectTabs({
             aria-controls={panelIdsByTrackId[track.id]?.join(" ")}
             data-registration-view-key={track.viewKey}
             tabIndex={selected ? 0 : -1}
-            className={`h-auto min-h-[var(--touch-target-height)] min-w-0 justify-center gap-1.5 rounded-md border px-3 py-1.5 shadow-none transition-colors sm:min-h-[30px] sm:min-w-fit sm:flex-none sm:justify-start ${selected
+            className={`h-auto min-h-[var(--touch-target-height)] shrink-0 justify-center gap-1.5 rounded-md border px-3 py-1.5 shadow-none transition-colors sm:min-h-[30px] sm:min-w-fit sm:flex-none sm:justify-start ${selected
               ? "border-primary/35 bg-background text-foreground shadow-2xs hover:bg-background"
               : "border-transparent text-muted-foreground hover:bg-background/60 hover:text-foreground"
             }`}
+            onFocus={(event) => {
+              const tab = event.currentTarget
+              const strip = tab.closest<HTMLElement>("[data-registration-subject-toolbar]")
+              if (!strip) return
+              const viewport = strip.getBoundingClientRect()
+              const target = tab.getBoundingClientRect()
+              if (target.left < viewport.left) strip.scrollLeft += target.left - viewport.left
+              else if (target.right > viewport.right) strip.scrollLeft += target.right - viewport.right
+            }}
             onKeyDown={(event) => handleSubjectTabKeyDown(event, track.id)}
             onClick={() => onValueChange(track.id)}
           >

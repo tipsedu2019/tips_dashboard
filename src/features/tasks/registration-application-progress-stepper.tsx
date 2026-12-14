@@ -51,6 +51,16 @@ const PROGRESS_STATE_PRESENTATION = {
   { label: string; Icon: typeof Circle; iconClassName: string; className: string }
 >
 
+function revealStep(list: HTMLOListElement, step: Element) {
+  // Keep the button clear of the strip's faded edges without moving the form.
+  const viewport = list.getBoundingClientRect()
+  const target = step.getBoundingClientRect()
+  const padding = Number.parseFloat(getComputedStyle(list).scrollPaddingInlineStart) || 0
+  const inset = Math.min(padding, Math.max(0, (viewport.width - target.width) / 2))
+  if (target.left < viewport.left + inset) list.scrollLeft += target.left - viewport.left - inset
+  else if (target.right > viewport.right - inset) list.scrollLeft += target.right - viewport.right + inset
+}
+
 export function RegistrationApplicationProgressStepper({
   steps,
   enabledKeys,
@@ -64,13 +74,16 @@ export function RegistrationApplicationProgressStepper({
   const currentKey = steps.find((step) => step.state === "current" || step.state === "terminal")?.key
   useEffect(() => {
     const list = listRef.current
-    const current = list?.querySelector<HTMLElement>('[aria-current="step"]')
-    if (!list || !current) return
-    // Only reveal the current item horizontally; never move the form vertically.
-    const listBounds = list.getBoundingClientRect()
-    const currentBounds = current.getBoundingClientRect()
-    if (currentBounds.left < listBounds.left) list.scrollLeft += currentBounds.left - listBounds.left
-    else if (currentBounds.right > listBounds.right) list.scrollLeft += currentBounds.right - listBounds.right
+    if (!list) return
+    const revealActiveStep = () => {
+      const active = list.querySelector("button:focus") ?? list.querySelector('[aria-current="step"] button')
+      if (active) revealStep(list, active)
+    }
+    revealActiveStep()
+    if (typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(revealActiveStep)
+    observer.observe(list)
+    return () => observer.disconnect()
   }, [currentKey])
 
   function moveToSection(key: RegistrationSaveFlowStep["key"]) {
@@ -88,7 +101,12 @@ export function RegistrationApplicationProgressStepper({
           {subjectLabel}
         </span>
       ) : null}
-      <ol ref={listRef} aria-label="과목별 등록 진행 상황" className="tips-scroll-strip flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overscroll-x-contain pb-0.5">
+      <ol
+        ref={listRef}
+        aria-label="과목별 등록 진행 상황"
+        className="tips-scroll-strip flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overscroll-x-contain pb-0.5"
+        onFocus={(event) => revealStep(event.currentTarget, event.target)}
+      >
         {steps.map((step, index) => {
           const presentation = PROGRESS_STATE_PRESENTATION[step.state]
           const Icon = presentation.Icon
@@ -100,7 +118,7 @@ export function RegistrationApplicationProgressStepper({
               key={step.key}
               data-registration-progress-state={step.state}
               aria-current={isActive ? "step" : undefined}
-              className="flex min-w-fit shrink-0 items-center gap-1"
+              className="flex min-w-max shrink-0 items-center gap-1"
             >
               {index > 0 ? (
                 <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-border" />
@@ -114,7 +132,7 @@ export function RegistrationApplicationProgressStepper({
                 onClick={enabled ? () => moveToSection(step.key) : undefined}
               >
                 <Icon aria-hidden="true" className={`size-3.5 shrink-0 ${presentation.iconClassName}`} />
-                <span className="block min-w-0 truncate text-xs font-medium">{step.label}</span>
+                <span className="block whitespace-nowrap text-xs font-medium">{step.label}</span>
               </button>
             </li>
           )
