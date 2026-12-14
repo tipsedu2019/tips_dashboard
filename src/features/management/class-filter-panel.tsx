@@ -3,6 +3,7 @@
 import type { ReactNode, Ref } from "react";
 import { Plus } from "lucide-react";
 
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { DataTableSearchField } from "@/components/data-table/data-table-search-field";
 import { Label } from "@/components/ui/label";
@@ -85,7 +86,7 @@ export function ClassFilterPanel({
     const disabled = select.disabled || (!select.allowEmpty && options.length === 0);
 
     return (
-      <div key={select.id} className={DATA_TABLE_FILTER_FIELD_CLASS_NAME}>
+      <div key={select.id} className={cn(DATA_TABLE_FILTER_FIELD_CLASS_NAME, select.secondary && !groupSecondary && "max-md:col-span-2")}>
         <Label htmlFor={`${select.id}-filter`} className="text-xs font-medium text-muted-foreground">
           {select.label}
         </Label>
@@ -114,6 +115,7 @@ export function ClassFilterPanel({
   };
 
   const secondarySelects = selects.filter((select) => select.secondary);
+  const groupSecondary = secondarySelects.length > 1;
   const summarizeSelects = (items: ClassFilterPanelSelect[]) => items.flatMap((select) => {
     const value = select.value;
     if (!value || value === (select.emptyValue || "all")) return [];
@@ -148,14 +150,14 @@ export function ClassFilterPanel({
         ) : null}
         {toolbarAction}
       </>}</>}
-      filters={<DataTableFilterPanel stableHeight label={`${searchPlaceholder} 조건`} onReset={onReset} canReset={showReset}
+      filters={<DataTableFilterPanel stableHeight touchTarget mobileColumns={2} label={`${searchPlaceholder} 조건`} onReset={onReset} canReset={showReset}
         activeFilters={summarizeSelects(selects)}
-        secondary={secondarySelects.length ? {
+        secondary={groupSecondary ? {
           activeFilters: summarizeSelects(secondarySelects),
           controls: <DataTableFilters aria-label="추가 검색 조건">{secondarySelects.map(renderSelectField)}</DataTableFilters>,
         } : undefined}>
         <DataTableFilters aria-label={`${searchPlaceholder} 조건`}>
-          {selects.filter((select) => !select.secondary).map(renderSelectField)}
+          {groupSecondary ? selects.filter((select) => !select.secondary).map(renderSelectField) : selects.map(renderSelectField)}
           {onReset ? (
             <Button type="button" variant="ghost" size="form" className="hidden md:inline-flex" disabled={!showReset} onClick={onReset}>
               조건 초기화

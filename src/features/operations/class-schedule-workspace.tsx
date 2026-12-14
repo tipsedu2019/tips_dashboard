@@ -12,6 +12,9 @@ import { normalizedLessonDisplayOrdinals } from "./normalized-lesson-display";
 import { resolveLegacyPastStateCorrectionTarget, resolveLegacyPastStateCorrectionDraft,
   type LegacyPastStateCorrectionInput, type LegacyPastStateCorrectionTarget } from "./legacy-past-state-correction";
 import { LegacyPastStateCorrectionDialog } from "./legacy-past-state-correction-dialog";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { ConfirmationDialogContent } from "@/components/ui/form-dialog";
+import { lessonDurationMinutes, LessonTimeFields } from "./lesson-time-fields";
 import { LegacyLessonScheduleFields } from "./legacy-lesson-schedule-fields";
 import { legacyLessonMonthRange, newLegacyLessonMonthError, prepareLegacyLessonMonth, suggestedLegacyLessonMonth } from "./legacy-lesson-month";
 import { resolveLegacyLessonDetails, snapshotNewLegacyLessonDetails } from "./legacy-lesson-defaults";
@@ -1674,7 +1677,11 @@ function scrollLessonDesignPeriodSessionToCalendar(
   const centerDelta =
     calendarRect.top + calendarRect.height / 2 - periodRect.top - periodRect.height / 2;
   const maxScrollTop = Math.max(0, periodSidebar.scrollHeight - periodSidebar.clientHeight);
-  const nextTop = Math.min(maxScrollTop, Math.max(0, periodSidebar.scrollTop - centerDelta));
+  // Keep the editor heading visible even when its calendar cell is near the top or bottom.
+  const rowTop = periodSidebar.scrollTop + periodRect.top - periodSidebar.getBoundingClientRect().top;
+  const lastVisibleTop = Math.max(0, Math.min(maxScrollTop, rowTop));
+  const firstVisibleTop = Math.max(0, rowTop + periodRect.height - periodSidebar.clientHeight);
+  const nextTop = Math.min(lastVisibleTop, Math.max(firstVisibleTop, periodSidebar.scrollTop - centerDelta));
 
   if (Math.abs(nextTop - periodSidebar.scrollTop) < 1) {
     return;
@@ -2095,6 +2102,7 @@ function ClassScheduleSkeleton() {
 }
 
 export function ClassScheduleWorkspace() {
+  const isMobile = useIsMobile();
   const { role: actorRole, loading: authLoading } = useAuth();
   const canEditLessonPlan = !authLoading && (actorRole === "admin" || actorRole === "staff");
   const router = useRouter();
@@ -2149,7 +2157,29 @@ export function ClassScheduleWorkspace() {
   const [selectedLessonScheduleState, setSelectedLessonScheduleState] = useState("all");
   const [selectedLessonSessionId, setSelectedLessonSessionId] = useState("");
   const [lessonDesignPairSyncRequest, setLessonDesignPairSyncRequest] = useState(0);
+  const [periodRemoval, setPeriodRemoval] = useState<{
+    periodId: string;
+    source: string;
+    draft: Record<string, unknown> | null;
+    label: string;
+    range: string;
+  } | null>(null);
+  const lessonMonthInputRef = useRef<HTMLInputElement>(null);
+  const periodRemovalFocusRef = useRef<HTMLElement | null>(null);
   const [lessonMonthDetailsOpen, setLessonMonthDetailsOpen] = useState(false);
+  const pendingInlineEditorRef = useRef("");
+  const [inlineEditorRequest, setInlineEditorRequest] = useState(0);
+  useLayoutEffect(() => {
+    const id = pendingInlineEditorRef.current;
+    pendingInlineEditorRef.current = "";
+    if (!id || (!isMobile && !isLessonDesignPage)) return;
+    const editor = document.getElementById(LESSON_DESIGN_SELECTED_SESSION_EDITOR_ID);
+    if (editor?.dataset.lessonPeriodSessionId !== id) return;
+    const sidebar = editor.closest("[data-lesson-period-sidebar]");
+    if (sidebar && window.getComputedStyle(sidebar).position === "sticky") return;
+    editor.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
+    editor.scrollIntoView({ block: "start", inline: "nearest" });
+  }, [isLessonDesignPage, isMobile, inlineEditorRequest]);
   const [lessonPlanDraft, setLessonPlanDraft] = useState<Record<string, unknown> | null>(null);
   const [lessonPlanBaseline, setLessonPlanBaseline] = useState<Record<string, unknown> | null>(null);
   const [lessonMonthToAdd, setLessonMonthToAdd] = useState<{ owner: string; value: string } | null>(null);
@@ -2247,9 +2277,12 @@ export function ClassScheduleWorkspace() {
       origin.button.focus({ preventScroll: true });
     }
   }, [actorScope, isLessonDesignSaving]);
-  const lessonPlanDirty = Boolean(lessonPlanBaseline && lessonPlanDraft && !lessonDraftEqual(lessonPlanDraft, lessonPlanBaseline));
-  const lessonSessionDirty = Object.entries(normalizedLessonSessionDrafts).some(([id, draft]) =>
-    !lessonDraftEqual(draft, normalizedLessonSessionBaselines[id]));
+  const lessonPlanDirty = useMemo(() => Boolean(lessonPlanBaseline && lessonPlanDraft && !lessonDraftEqual(lessonPlanDraft, lessonPlanBaseline)),
+    [lessonPlanBaseline, lessonPlanDraft]);
+  const dirtyLessonSessions = useMemo(() => new Set(Object.keys(normalizedLessonSessionDrafts).filter(id =>
+    !lessonDraftEqual(normalizedLessonSessionDrafts[id], normalizedLessonSessionBaselines[id]))),
+    [normalizedLessonSessionDrafts, normalizedLessonSessionBaselines]);
+  const lessonSessionDirty = dirtyLessonSessions.size > 0;
 
   const { requestNavigation, confirmation: draftNavigationConfirmation } = useDraftNavigation({
     dirty: Boolean(actorScope && isLessonDesignRouteActive && (lessonPlanDirty || lessonSessionDirty || pastCorrectionDirty)),
@@ -2264,6 +2297,8 @@ export function ClassScheduleWorkspace() {
   const [editorActorScope, setEditorActorScope] = useState(actorScope);
   if (editorActorScope !== actorScope) {
     setEditorActorScope(actorScope);
+    setPeriodRemoval(null);
+    periodRemovalFocusRef.current = null;
     lessonMutationLifecycleRef.current?.revoke();
     lessonDesignDetailRevisionRef.current++;
 
@@ -3082,6 +3117,13 @@ export function ClassScheduleWorkspace() {
   );
 
 
+  const normalizedLoadedPeriod = isNormalizedLessonSchedule
+    ? lessonSidebarPeriods.find(period => buildLessonMonthKey(period.startDate) === normalizedLoadedMonth)
+    : undefined;
+  const loadedPeriodSessions = useMemo(() => isNormalizedLessonSchedule
+    ? filteredLessonSessions.filter(session => session.monthKey === normalizedLoadedMonth).sort(compareLessonSessionsByDate)
+    : [], [filteredLessonSessions, isNormalizedLessonSchedule, normalizedLoadedMonth]);
+
   const [lessonFlowReferenceDate, setLessonFlowReferenceDate] = useState(() => new Date());
 
   useEffect(() => {
@@ -3354,7 +3396,17 @@ export function ClassScheduleWorkspace() {
     if (!supabase || !normalizedLessonSessionDraft || lessonSessionSaveRef.current) return;
     const client = supabase;
     const input = buildNormalizedLessonSessionSaveInput({ ...normalizedLessonSessionDraft, id: normalizedLessonSessionDraft.sessionId }) as SaveClassLessonSessionInput;
-    if (!input.sessionId || !input.sessionDate) return;
+    if (!input.sessionId) return;
+    // Only normalized session writes require both times or neither. Legacy rows can inherit them.
+    const duration = lessonDurationMinutes(input.startTime || "", input.endTime || "");
+    const validationError = !input.sessionDate ? "수업일을 입력한 뒤 다시 저장해 주세요."
+      : Boolean(input.startTime) !== Boolean(input.endTime) ? "시작과 종료 시간을 모두 입력하거나 모두 비워 주세요."
+      : duration !== null && duration <= 0 ? "종료 시간을 시작 시간 이후로 입력해 주세요." : "";
+    if (validationError) {
+      setNormalizedLessonSessionDetailsOpenSessionId(input.sessionId);
+      setLessonDesignSaveError(validationError);
+      return;
+    }
     const mutationToken = lessonMutationLifecycleRef.current?.capture(selectedRow?.id) || null;
     if (!mutationToken) return;
     const submission = Symbol(); lessonSessionSaveRef.current = submission;
@@ -3516,13 +3568,15 @@ export function ClassScheduleWorkspace() {
         return;
       }
 
-      if (!canEditLessonPlan || isNormalizedLessonSchedule || requestOwnedLessonDates.has(dateKey) || (lessonDesignSnapshot?.sessions.filter(item => item.dateValue === dateKey).length || 0) > 1) {
+      if (!canEditLessonPlan || isNormalizedLessonSchedule || meta.isMakeup || requestOwnedLessonDates.has(dateKey) || (lessonDesignSnapshot?.sessions.filter(item => item.dateValue === dateKey).length || 0) > 1) {
         const session = lessonDesignSnapshot?.sessions.find((item) => item.dateValue === dateKey);
         if (!session) return;
         setSelectedLessonCalendarDate(dateKey);
         markPendingLessonSessionSelection(session.id);
         setLessonMonthDetailsOpen(true);
         setNormalizedLessonSessionDetailsOpenSessionId(session.id);
+        pendingInlineEditorRef.current = session.id;
+        setInlineEditorRequest(value => value + 1);
         scrollLessonDesignPeriodSessionToCalendarAfterRender(session.id, getLessonDesignDialogScrollTop());
         return;
       }
@@ -4430,6 +4484,14 @@ export function ClassScheduleWorkspace() {
     return <ClassScheduleSkeleton />;
   }
 
+  const removalTarget = periodRemoval?.source === lessonPlanSourceKey && periodRemoval.draft === lessonPlanDraft
+    && canEditLessonPlan && lessonScheduleReadReady
+    && !isNormalizedLessonSchedule && !isLessonDesignSaving && lessonSidebarPeriods.length > 1
+    && lessonSidebarPeriods.some(period => period.id === periodRemoval.periodId) ? periodRemoval : null;
+
+  const removedSessionCount = removalTarget && Array.isArray(lessonPlanDraft?.sessions)
+    ? lessonPlanDraft.sessions.filter(row => row?.billingId === removalTarget.periodId && !isRequestMakeupSession(row)).length : 0;
+
   const renderLessonMonthSessionDetails = (
     sessions: typeof filteredLessonSessions,
     options: { showScheduleControls?: boolean } = {},
@@ -4439,7 +4501,7 @@ export function ClassScheduleWorkspace() {
 
     return (
     <div className="mt-3 border-t">
-      <div className="space-y-2 px-2 py-3">
+      <div className="space-y-2 py-3">
         {sessions.length > 0 ? (
           sessions.map((session) => {
             const isSelectedSession = selectedLessonSession?.id === session.id;
@@ -4454,7 +4516,7 @@ export function ClassScheduleWorkspace() {
                   data-lesson-period-session-id={session.id}
                   data-lesson-selected-editor={isSelectedSession ? "true" : "false"}
                   className={cn(
-                    "relative overflow-hidden rounded-md border bg-background scroll-mt-28",
+                    "relative min-w-0 overflow-hidden rounded-md border bg-background scroll-mt-[var(--lesson-sticky-top,7rem)]",
                     isSelectedSession && "border-primary/50 shadow-sm",
                 )}
               >
@@ -4463,7 +4525,7 @@ export function ClassScheduleWorkspace() {
                   aria-pressed={isSelectedSession}
                   aria-current={isSelectedSession ? "true" : undefined}
                   className={cn(
-                    "flex w-full flex-wrap items-center justify-between gap-2 border-l-4 border-l-transparent px-3 py-2.5 text-left transition-colors hover:bg-muted/30",
+                    "flex min-h-11 w-full flex-wrap items-center justify-between gap-2 border-l-4 border-l-transparent px-3 py-2 text-left transition-colors hover:bg-muted/30",
                     isSelectedSession && "border-l-primary bg-primary/5",
                     isSelectedSession && isSessionReleasable && "pr-12",
                   )}
@@ -4486,6 +4548,7 @@ export function ClassScheduleWorkspace() {
                     ) : null}
                   </span>
                   <span className="flex flex-wrap items-center gap-1.5">
+                    {dirtyLessonSessions.has(session.id) ? <span className="text-xs text-primary">저장 전</span> : null}
                     <Badge variant={getScheduleStateTone(session.scheduleState)}>
                       {session.scheduleStateLabel}
                     </Badge>
@@ -4496,7 +4559,7 @@ export function ClassScheduleWorkspace() {
                     type="button"
                     size="icon"
                     variant="destructive-ghost"
-                    className="absolute right-2 top-2 size-8 rounded-md"
+                    className="absolute right-0 top-0 size-11 md:right-1 md:top-1.5 md:size-8 [@media(any-pointer:coarse)]:min-w-11"
                     aria-label={`${session.label} 일정 해제`}
                     onClick={() => handleLessonSessionRelease(session)}
                   >
@@ -4519,7 +4582,7 @@ export function ClassScheduleWorkspace() {
                     ) : showScheduleControls ? (
                       normalizedLessonSessionDraft ? (
                         <div className="grid gap-3">
-                          <div className="grid grid-cols-4 gap-1.5">
+                          <div className="grid grid-cols-4 gap-1.5 [&_button]:px-1" role="group" aria-label="회차 상태">
                             {([
                               ["active", "정상", "default"],
                               ["exception", "휴강", "destructive"],
@@ -4530,6 +4593,7 @@ export function ClassScheduleWorkspace() {
                                 key={state}
                                 type="button"
                                 size="sm"
+                                aria-pressed={normalizedLessonSessionDraft.scheduleState === state}
                                 variant={normalizedLessonSessionDraft.scheduleState === state ? selectedVariant : "outline"}
                                 onClick={() => updateNormalizedLessonSessionDraft({ scheduleState: state })}
                               >
@@ -4537,7 +4601,7 @@ export function ClassScheduleWorkspace() {
                               </Button>
                             ))}
                           </div>
-                          <Textarea value={normalizedLessonSessionDraft.memo ?? ""} onChange={(event) => updateNormalizedLessonSessionDraft({ memo: event.target.value })} placeholder="메모" aria-label={`${selectedLessonSession.label} 메모`} rows={1} className="h-9 min-h-9 resize-none overflow-hidden py-2" />
+                          <Textarea value={normalizedLessonSessionDraft.memo ?? ""} onChange={(event) => updateNormalizedLessonSessionDraft({ memo: event.target.value })} placeholder="메모" aria-label={`${selectedLessonSession.label} 메모`} rows={1} className="max-h-40 min-h-9 resize-y overflow-y-auto py-2" />
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <Button
                               type="button"
@@ -4559,22 +4623,17 @@ export function ClassScheduleWorkspace() {
                           </div>
                           {isNormalizedSessionDetailsOpen ? (
                             <div data-testid="normalized-lesson-session-details" className="grid gap-3 rounded-lg border bg-muted/20 p-3">
-                              <div className="grid gap-2 sm:grid-cols-3">
-                                <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                              <div className="grid min-w-0 grid-cols-2 gap-2">
+                                <label className="col-span-full grid min-w-0 gap-1 text-xs font-medium text-muted-foreground">
                                   <span>수업일</span>
-                                  <Input type="date" value={text(normalizedLessonSessionDraft.sessionDate)} onChange={(event) => updateNormalizedLessonSessionDraft({ sessionDate: event.target.value })} />
+                                  <Input type="date" value={text(normalizedLessonSessionDraft.sessionDate)}
+                                    aria-invalid={!normalizedLessonSessionDraft.sessionDate || undefined}
+                                    onChange={(event) => updateNormalizedLessonSessionDraft({ sessionDate: event.target.value })} />
                                 </label>
-                                <label className="grid gap-1 text-xs font-medium text-muted-foreground">
-                                  <span>시작</span>
-                                  <Input type="time" value={text(normalizedLessonSessionDraft.startTime)} onChange={(event) => updateNormalizedLessonSessionDraft({ startTime: event.target.value })} />
-                                </label>
-                                <label className="grid gap-1 text-xs font-medium text-muted-foreground">
-                                  <span>종료</span>
-                                  <Input type="time" value={text(normalizedLessonSessionDraft.endTime)} onChange={(event) => updateNormalizedLessonSessionDraft({ endTime: event.target.value })} />
-                                </label>
-                              </div>
-                              <div className="grid gap-2 sm:grid-cols-2">
-                                <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                                <LessonTimeFields date={normalizedLessonSessionDraft.sessionDate}
+                                  startTime={text(normalizedLessonSessionDraft.startTime)} endTime={text(normalizedLessonSessionDraft.endTime)}
+                                  onChange={(field, value) => updateNormalizedLessonSessionDraft({ [field]: value })} />
+                                <label className="grid min-w-0 gap-1 text-xs font-medium text-muted-foreground">
                                   <span>선생님</span>
                                   <NativeSelect value={text(normalizedLessonSessionDraft.teacherCatalogId)} onChange={(event) => updateNormalizedLessonSessionDraft({ teacherCatalogId: event.target.value })}>
                                     <option value="">미배정</option>
@@ -4582,7 +4641,7 @@ export function ClassScheduleWorkspace() {
                                     {teacherCatalogOptions.map((catalog) => <option key={catalog.id} value={catalog.id}>{catalog.name}</option>)}
                                   </NativeSelect>
                                 </label>
-                                <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                                <label className="grid min-w-0 gap-1 text-xs font-medium text-muted-foreground">
                                   <span>강의실</span>
                                   <NativeSelect value={text(normalizedLessonSessionDraft.classroomCatalogId)} onChange={(event) => updateNormalizedLessonSessionDraft({ classroomCatalogId: event.target.value })}>
                                     <option value="">미배정</option>
@@ -4591,7 +4650,7 @@ export function ClassScheduleWorkspace() {
                                   </NativeSelect>
                                 </label>
                               </div>
-                              <Input value={text(normalizedLessonSessionDraft.correctionReason)} onChange={(event) => updateNormalizedLessonSessionDraft({ correctionReason: text(event.target.value) || null })} placeholder="정정 사유 (마감 수업은 필수)" aria-label={`${selectedLessonSession.label} 정정 사유`} />
+                              <Input value={normalizedLessonSessionDraft.correctionReason ?? ""} onChange={(event) => updateNormalizedLessonSessionDraft({ correctionReason: event.target.value || null })} placeholder="정정 사유 (마감 수업은 필수)" aria-label={`${selectedLessonSession.label} 정정 사유`} />
                             </div>
                           ) : null}
                         </div>
@@ -4603,10 +4662,11 @@ export function ClassScheduleWorkspace() {
                             disabled={!pastCorrectionDraft || isLessonDesignSaving} onClick={openPastCorrection}>과거 상태 정정</Button>
                           {!pastCorrectionDraft ? <p className="text-sm text-muted-foreground">다른 일정 수정이 있습니다. 초안을 저장하거나 되돌린 뒤 정정해 주세요.</p> : null}
                         </div> : null}
-                        <div className="grid grid-cols-4 gap-1.5">
+                        <div className="grid grid-cols-4 gap-1.5 [&_button]:px-1" role="group" aria-label="회차 상태">
                           <Button
                             type="button"
                             size="sm"
+                            aria-pressed={selectedLessonSessionEditableState === "active" || selectedLessonSessionEditableState === "force_active"}
                             variant={
                               selectedLessonSessionEditableState === "active" ||
                               selectedLessonSessionEditableState === "force_active"
@@ -4620,6 +4680,7 @@ export function ClassScheduleWorkspace() {
                           <Button
                             type="button"
                             size="sm"
+                            aria-pressed={selectedLessonSessionEditableState === "exception"}
                             variant={selectedLessonSessionEditableState === "exception" ? "destructive" : "outline"}
                             onClick={() => handleLessonSessionStateChange(selectedLessonSession, "exception")}
                           >
@@ -4628,6 +4689,7 @@ export function ClassScheduleWorkspace() {
                           <Button
                             type="button"
                             size="sm"
+                            aria-pressed={selectedLessonSessionEditableState === "makeup"}
                             variant={selectedLessonSessionEditableState === "makeup" ? "default" : "outline"}
                             onClick={() => handleLessonSessionStateChange(selectedLessonSession, "makeup")}
                           >
@@ -4636,6 +4698,7 @@ export function ClassScheduleWorkspace() {
                           <Button
                             type="button"
                             size="sm"
+                            aria-pressed={selectedLessonSessionEditableState === "tbd"}
                             variant={selectedLessonSessionEditableState === "tbd" ? "secondary" : "outline"}
                             onClick={() => handleLessonSessionStateChange(selectedLessonSession, "tbd")}
                           >
@@ -4659,7 +4722,7 @@ export function ClassScheduleWorkspace() {
                             placeholder="메모"
                             aria-label={`${selectedLessonSession.label} 메모`}
                             rows={1}
-                            className="h-9 min-h-9 resize-none overflow-hidden py-2"
+                            className="max-h-40 min-h-9 resize-y overflow-y-auto py-2"
                           />
                           <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
                             <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
@@ -4718,15 +4781,32 @@ export function ClassScheduleWorkspace() {
 
   const generationCandidates = generationPreview && Array.isArray(generationPreview.candidates)
     ? (generationPreview.candidates as Record<string, unknown>[]).filter(candidate => candidate.sessionDate && ["existing", "creatable"].includes(text(candidate.status))) : [];
-  const generationPreviewList = generationPreview ? <div aria-label="일정 생성 미리보기" className="border-t py-3">
-    <p className="mb-2 text-sm font-medium">{formatLessonMonthLabel(focusedLessonMonthKey)} 생성 미리보기</p>
-    {generationCandidates.length ? <ul className="flex flex-wrap gap-x-5 gap-y-2 text-sm">{generationCandidates.map(candidate => <li key={text(candidate.sessionKey)}>
-      <time>{text(candidate.sessionDate)}</time> <span className="text-muted-foreground">{candidate.status === "existing" ? "기존" : "신규"}</span>
-    </li>)}</ul> : <p className="text-sm text-muted-foreground">추가할 일정 없음</p>}
-  </div> : null;
+  const generationPreviewList = generationPreview ? (
+    <div aria-label="일정 생성 미리보기" className="border-t pt-2">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <p className="text-sm font-medium">{formatLessonMonthLabel(focusedLessonMonthKey)} 생성 미리보기</p>
+        <Button type="button" variant="ghost" size="icon" className="size-11 md:size-9 [@media(any-pointer:coarse)]:size-11"
+          aria-label="일정 생성 미리보기 닫기" disabled={generationSaving}
+          onClick={() => setGenerationPreview(null)}>
+          <X className="size-4" aria-hidden="true" />
+        </Button>
+      </div>
+      {generationCandidates.length ? (
+        <ul tabIndex={0} aria-label="생성 대상 일정" className="flex max-h-[min(12rem,24dvh)] flex-wrap gap-x-5 gap-y-2 overflow-y-auto rounded-sm text-sm tabular-nums focus-visible:outline-2 focus-visible:outline-ring">
+          {generationCandidates.map(candidate => (
+            <li key={text(candidate.sessionKey)}>
+              <time>{text(candidate.sessionDate)}</time>{" "}
+              <span className="text-muted-foreground">{candidate.status === "existing" ? "기존" : "신규"}</span>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="text-sm text-muted-foreground">추가할 일정 없음</p>}
+    </div>
+  ) : null;
   const lessonDesignFeedback = (
     <>
       {generationPreviewList}
+      {lessonDesignSaveNotice ? <p role="status" className="break-words text-sm text-muted-foreground">{lessonDesignSaveNotice}</p> : null}
       {lessonDesignSaveError ? (
         <Alert id="lesson-design-save-error" data-testid="lesson-design-save-error" variant="destructive" className="min-w-0">
           <AlertDescription tabIndex={0} aria-label="저장 오류 상세" className="max-h-[min(24rem,45dvh)] min-w-0 overflow-y-auto break-words rounded-sm focus-visible:outline-2 focus-visible:outline-ring">
@@ -4756,6 +4836,11 @@ export function ClassScheduleWorkspace() {
                 <ArrowLeft className="size-4" />
                 {lessonDesignReturnLabel}
               </Button>
+            ) : null}
+            {canEditLessonPlan && (lessonPlanDirty || lessonSessionDirty) ? (
+              <span data-lesson-draft-status role="status" className="whitespace-nowrap text-xs font-medium text-primary">
+                {lessonSessionDirty ? `저장 전 ${dirtyLessonSessions.size}건` : "저장 전"}
+              </span>
             ) : null}
             {canEditLessonPlan && normalizedGenerationContext ? (
               generationPreview ? (
@@ -4794,47 +4879,44 @@ export function ClassScheduleWorkspace() {
     </div>
   );
 
+  const noLessonPeriods = !isNormalizedLessonSchedule && lessonMonthReadPhase === "ready"
+    && !lessonSidebarPeriods.length && !lessonDesignSnapshot?.sessions.length;
   const lessonDesignWorkspaceContent = (
     lessonDesignSnapshot ? (
       <div className="bg-background">
         <div
           className={cn(
-            "grid min-w-0 gap-x-6 p-4 lg:p-6",
+            "grid min-w-0 gap-x-5 p-3 sm:p-4 lg:p-5",
+            "[@media(any-pointer:coarse)]:[&_button]:min-h-11 [@media(any-pointer:coarse)]:[&_button[data-size=icon]]:min-w-11 [@media(any-pointer:coarse)]:[&_input]:min-h-11 [@media(any-pointer:coarse)]:[&_select]:min-h-11 [@media(any-pointer:coarse)]:[&_textarea]:min-h-11",
             "xl:grid-cols-[minmax(20rem,0.8fr)_minmax(0,1.2fr)]",
           )}
         >
           {lessonPlanDirty && !lessonDesignSnapshot.saveReadiness.ready ? (
             <p role="alert" className="col-span-full text-sm text-destructive">{lessonDesignSnapshot.saveReadiness.blockers[0]}</p>
           ) : null}
-          {lessonDesignSaveNotice ? (
-            <Alert className="xl:col-span-2 2xl:col-span-full">
-              <AlertDescription>{lessonDesignSaveNotice}</AlertDescription>
-            </Alert>
-          ) : null}
-
           <>
           <section
             id={LESSON_DESIGN_SECTION_IDS.periods}
             data-lesson-period-sidebar="true"
-            className={cn("min-w-0 bg-background py-4 xl:col-start-1 xl:self-start xl:pr-5", isLessonDesignPage
+            className={cn("min-w-0 bg-background py-2 xl:col-start-1 xl:self-start xl:pr-4", isLessonDesignPage
               ? "xl:sticky xl:top-[var(--lesson-sticky-top)] xl:h-[calc(100dvh-var(--lesson-sticky-top)-1rem)] xl:overflow-y-auto xl:overscroll-contain [@media(max-height:600px)]:static [@media(max-height:600px)]:h-auto [@media(max-height:600px)]:overflow-visible"
               : "xl:sticky xl:top-0 xl:max-h-[calc(100dvh-8rem)] xl:overflow-y-auto xl:overscroll-contain")}
           >
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-lg font-semibold text-foreground">월별 회차</p>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 max-sm:w-full">
                 {isNormalizedLessonSchedule ? (
-                  <label className="flex items-center gap-2 text-sm">
-                    <span>조회·생성 월</span>
-                    <Input type="month" aria-label="일정 조회·생성 월" value={normalizedReadMonthKey} className="w-40" onChange={(event) => {
+                  <label className="flex min-w-0 items-center gap-2 text-sm max-sm:w-full">
+                    <span className="shrink-0">조회·생성 월</span>
+                    <Input type="month" aria-label="일정 조회·생성 월" value={normalizedReadMonthKey} className="sm:w-40" onChange={(event) => {
                       if (!/^\d{4}-\d{2}$/.test(event.target.value)) return;
                       setFocusedLessonMonthKey(event.target.value); setGenerationPreview(null);
                     }} />
                   </label>
                 ) : <>
-                  <label className="flex items-center gap-2 text-sm">
-                    <span>추가할 연월</span>
-                    <Input type="month" aria-label="추가할 연월" className="w-40" value={lessonMonthToAddValue}
+                  <label className="flex min-w-0 flex-1 items-center gap-2 text-sm">
+                    <span className="shrink-0 max-[379px]:sr-only">추가할 연월</span>
+                    <Input type="month" aria-label="추가할 연월" ref={lessonMonthInputRef} className="px-1.5 sm:w-40" value={lessonMonthToAddValue}
                       disabled={!canEditLessonPlan || !lessonScheduleReadReady} aria-describedby={lessonMonthAddition.error ? "lesson-month-add-error" : undefined}
                       onChange={event => setLessonMonthToAdd({ owner: text(selectedRow?.id), value: event.target.value })} />
                   </label>
@@ -4847,7 +4929,6 @@ export function ClassScheduleWorkspace() {
 
             {!isNormalizedLessonSchedule && lessonMonthAddition.error ? <p id="lesson-month-add-error" role="status" className="mt-2 text-sm text-destructive">{lessonMonthAddition.error}</p> : null}
 
-            {isNormalizedLessonSchedule ? <p className="mt-2 text-sm text-muted-foreground">기존 날짜를 선택해 일정을 수정하세요. 새 회차는 선택한 월의 일정 미리보기에서 생성합니다.</p> : null}
             {isNormalizedLessonSchedule ? <div data-lesson-annual-feedback role={annualLessonSummaryUnavailable ? "alert" : "status"} className={cn("mt-2 text-sm tabular-nums", annualLessonSummaryUnavailable ? "text-destructive" : "text-muted-foreground")}>
               {annualLessonSummaryUnavailable ? "월별 전체 회차를 확인하지 못했습니다. 선택한 월의 조회 결과는 유지됩니다."
                 : annualLessonSummary.status === "loading" ? "월별 전체 회차를 조회하고 있습니다." : `${normalizedReadYear}년 전체 회차`}
@@ -4864,8 +4945,73 @@ export function ClassScheduleWorkspace() {
                 {!isNormalizedLessonSchedule && lessonMonthReadPhase === "error" ? <Button type="button" size="sm" variant="outline" className="ml-2" onClick={() => setNormalizedScheduleRefreshNonce(value => value + 1)}>다시 조회</Button> : null}
               </div>
             ) : null}
-            <div className="mt-4">
-              <div className="space-y-3">
+            {isNormalizedLessonSchedule ? (
+              <>
+                <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4" role="group" aria-label={`${normalizedReadYear}년 월별 회차`}>
+                  {lessonSidebarPeriods.map((period) => {
+                    const key = buildLessonMonthKey(period.startDate);
+                    const selected = key === normalizedReadMonthKey;
+                    const pending = selected && normalizedMonthPending;
+                    const failed = selected && normalizedMonthError;
+                    const loaded = key === normalizedLoadedMonth && !pending && !failed;
+                    const total = loaded ? loadedMonthTotal
+                      : !annualLessonSummaryUnavailable ? annualLessonCounts?.get(Number(key.slice(5))) : undefined;
+                    const count = total !== undefined ? `전체 ${total}회` : pending ? "조회 중" : failed ? "조회 오류" : "미조회";
+                    const action = failed ? "다시 조회" : "조회";
+                    return (
+                      <div key={period.id} id={getLessonDesignPeriodDetailId(key)} data-lesson-month={key} className="min-w-0">
+                        <Button
+                          type="button"
+                          variant={selected ? "secondary" : "outline"}
+                          className={cn("h-auto min-h-14 w-full flex-col gap-0.5 whitespace-normal px-1 py-2 tabular-nums",
+                            selected && "ring-1 ring-primary", failed && "text-destructive")}
+                          aria-pressed={selected}
+                          aria-disabled={selected && loaded || undefined}
+                          aria-label={`${period.label} ${action}`}
+                          aria-describedby={`lesson-month-count-${key}`}
+                          disabled={pending}
+                          onClick={() => {
+                            if (failed) setNormalizedScheduleRefreshNonce(value => value + 1);
+                            else if (!selected || !loaded) {
+                              setFocusedLessonMonthKey(key);
+                              setGenerationPreview(null);
+                            }
+                          }}
+                        >
+                          <span>{Number(key.slice(5))}월</span>
+                          <span id={`lesson-month-count-${key}`} className="text-xs text-muted-foreground">
+                            <Badge variant="secondary" className="px-1.5 py-0 font-normal">{count}</Badge>
+                            {failed ? <span className="block text-destructive">다시 조회</span> : null}
+                            {pending && total !== undefined ? <span className="block">조회 중</span> : null}
+                            {loaded && lessonMonthFiltersActive ? <span className="block">조건 {countNormalizedLessons(loadedPeriodSessions)}회</span> : null}
+                            <span className="sr-only">{period.rangeLabel}</span>
+                          </span>
+                        </Button>
+                      </div>
+                    );
+                  })}
+                </div>
+                {normalizedLoadedPeriod ? (
+                  <div className="mt-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span data-lesson-loaded-range className="text-sm font-medium tabular-nums">{normalizedLoadedPeriod.rangeLabel}</span>
+                      {loadedPeriodSessions.length > 0 ? (
+                        <Button type="button" size="sm" variant="outline"
+                          aria-expanded={lessonMonthDetailsOpen}
+                          aria-label={`${normalizedLoadedPeriod.label} ${lessonMonthDetailsOpen ? "상세 닫기" : "상세 보기"}`}
+                          disabled={normalizedMonthPending || normalizedMonthError}
+                          onClick={() => setLessonMonthDetailsOpen(open => !open)}>
+                          {lessonMonthDetailsOpen ? "상세 닫기" : "상세 보기"}
+                        </Button>
+                      ) : null}
+                    </div>
+                    {lessonMonthDetailsOpen && loadedPeriodSessions.length > 0
+                      ? renderLessonMonthSessionDetails(loadedPeriodSessions) : null}
+                  </div>
+                ) : null}
+              </>
+            ) : (
+              <div className="mt-2">
                 {lessonSidebarPeriods.length > 0 ? (
                   lessonSidebarPeriods.map((period) => {
                     const periodStartMonthKey = buildLessonMonthKey(period.startDate);
@@ -4875,18 +5021,12 @@ export function ClassScheduleWorkspace() {
                     const periodSessions = filteredLessonSessions
                       .filter(
                         (session) =>
-                          isNormalizedLessonSchedule ? session.monthKey === periodStartMonthKey
-                            : session.periodId === period.id ||
+                          session.periodId === period.id ||
                               (!text(session.periodId) && periodStartMonthKey && session.monthKey === periodStartMonthKey),
                       )
                       .sort(compareLessonSessionsByDate);
                     const periodMonthKey = periodStartMonthKey || periodSessions[0]?.monthKey || "";
-                    const periodReadState = !isNormalizedLessonSchedule ? lessonMonthReadPhase
-                      : periodMonthKey === normalizedReadMonthKey && normalizedMonthError ? "error"
-                        : periodMonthKey === normalizedReadMonthKey && normalizedMonthPending ? "loading"
-                          : periodMonthKey === normalizedLoadedMonth ? "ready" : "unread";
-                    const periodTotal = periodReadState === "ready" && isNormalizedLessonSchedule ? loadedMonthTotal
-                      : !annualLessonSummaryUnavailable ? annualLessonCounts?.get(Number(periodMonthKey.slice(5, 7))) : undefined;
+                    const periodReadState = lessonMonthReadPhase;
                     const periodSessionMonthKeys = [
                       ...new Set(periodSessions.map((session) => text(session.monthKey)).filter(Boolean)),
                     ];
@@ -4916,9 +5056,8 @@ export function ClassScheduleWorkspace() {
                     return (
                       <div
                         key={period.id}
-                        data-lesson-month={isNormalizedLessonSchedule ? periodMonthKey : undefined}
                         id={getLessonDesignPeriodDetailId(periodMonthKey || period.id)}
-                        className="scroll-mt-24 border-t px-2 py-4 first:border-t-0"
+                        className="scroll-mt-[var(--lesson-sticky-top,7rem)] border-t py-3 first:border-t-0"
                       >
                         {periodSessionMonthKeys.map((monthKey) =>
                           monthKey === periodMonthKey ? null : (
@@ -4933,23 +5072,11 @@ export function ClassScheduleWorkspace() {
                         <div className="flex flex-wrap items-center justify-between gap-3">
                           <div className="flex flex-wrap items-center gap-2">
                             <p className="font-medium text-foreground">{period.label}</p>
-                            <Badge variant="secondary">{isNormalizedLessonSchedule && periodTotal !== undefined ? `전체 ${periodTotal}회` : periodReadState === "ready"
+                            <Badge variant="secondary">{periodReadState === "ready"
                               ? `${countLessonGroupSessions(periodSessions, isNormalizedLessonSchedule)}회`
                               : periodReadState === "loading" ? "조회 중" : periodReadState === "error" ? "조회 오류" : "미조회"}</Badge>
-                            {isNormalizedLessonSchedule && lessonMonthFiltersActive && periodReadState === "ready"
-                              ? <Badge variant="outline">조건 {countNormalizedLessons(periodSessions)}회</Badge> : null}
                           </div>
                           <div className="flex flex-wrap gap-2">
-                            {isNormalizedLessonSchedule && ["unread", "error"].includes(periodReadState) ? (
-                              <Button type="button" size="sm" variant="outline"
-                                aria-label={`${period.label} ${periodReadState === "error" ? "다시 조회" : "조회"}`}
-                                onClick={() => {
-                                  if (periodReadState === "error") setNormalizedScheduleRefreshNonce(value => value + 1);
-                                  else { setFocusedLessonMonthKey(periodMonthKey); setGenerationPreview(null); }
-                                }}>
-                                {periodReadState === "error" ? "다시 조회" : "조회"}
-                              </Button>
-                            ) : null}
                             {periodReadState === "ready" && periodSessions.length > 0 ? (
                               <Button
                                 type="button"
@@ -4962,24 +5089,25 @@ export function ClassScheduleWorkspace() {
                                 {isPeriodDetailsOpen ? "상세 닫기" : "상세 보기"}
                               </Button>
                             ) : null}
-                            {!isNormalizedLessonSchedule ? <Button
-                              type="button"
-                              size="sm"
-                              variant="destructive-outline"
-                              className="h-8 w-8 rounded-md p-0"
-                              aria-label={`${period.label} 삭제`}
-                              onClick={() => handleRemoveLessonPeriod(period.id)}
-                              disabled={!canEditLessonPlan || !lessonScheduleReadReady || lessonDesignSnapshot.billingPeriods.length <= 1}
-                            >
-                              <Trash2 className="size-4" aria-hidden="true" />
-                            </Button> : null}
+                            {canEditLessonPlan ? (
+                              <Button type="button" size="icon" variant="destructive-ghost"
+                                aria-label={`${period.label} 삭제`}
+                                onClick={(event) => {
+                                  periodRemovalFocusRef.current = event.currentTarget;
+                                  setPeriodRemoval({ periodId: period.id, source: lessonPlanSourceKey, draft: lessonPlanDraft, label: period.label, range: period.rangeLabel });
+                                }}
+                                disabled={isLessonDesignSaving || !lessonScheduleReadReady || lessonDesignSnapshot.billingPeriods.length <= 1}>
+                                <Trash2 className="size-4" aria-hidden="true" />
+                              </Button>
+                            ) : null}
                           </div>
                         </div>
-                        {isNormalizedLessonSchedule ? <p className="mt-3 text-sm text-muted-foreground">{period.rangeLabel}</p> : <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                          <div className="space-y-2">
+                        <div className="mt-2 grid min-w-0 grid-cols-2 gap-2">
+                          <div className="min-w-0 space-y-1">
                             <p className="text-xs font-medium text-muted-foreground">시작일</p>
                             <Input
                               type="date"
+                              className="px-1.5 sm:px-3"
                               disabled={!canEditLessonPlan || !lessonScheduleReadReady}
                               aria-label={`${period.label} 시작일`}
                               min={addedMonthRange?.startDate}
@@ -4988,10 +5116,11 @@ export function ClassScheduleWorkspace() {
                               onChange={(event) => handleLessonPeriodChange(period.id, "startDate", event.target.value)}
                             />
                           </div>
-                          <div className="space-y-2">
+                          <div className="min-w-0 space-y-1">
                             <p className="text-xs font-medium text-muted-foreground">종료일</p>
                             <Input
                               type="date"
+                              className="px-1.5 sm:px-3"
                               disabled={!canEditLessonPlan || !lessonScheduleReadReady}
                               aria-label={`${period.label} 종료일`}
                               min={addedMonthRange?.startDate}
@@ -5000,38 +5129,47 @@ export function ClassScheduleWorkspace() {
                               onChange={(event) => handleLessonPeriodChange(period.id, "endDate", event.target.value)}
                             />
                           </div>
-                        </div>}
+                        </div>
                         {isPeriodDetailsOpen && periodReadState === "ready" ? renderLessonMonthSessionDetails(periodSessions) : null}
                       </div>
                     );
                   })
                 ) : (
                   <div className="rounded-[var(--radius-surface)] border border-dashed px-4 py-6 text-sm text-muted-foreground">
-                    생성 구간이 없습니다.
+                    {noLessonPeriods && canEditLessonPlan ? "수업을 시작할 월을 추가해 주세요." : "편성된 월이 없습니다."}
                   </div>
                 )}
               </div>
-            </div>
+            )}
+            <Dialog open={Boolean(removalTarget)} onOpenChange={open => { if (!open) setPeriodRemoval(null); }}>
+              {removalTarget ? <ConfirmationDialogContent
+                title={`${removalTarget.label} 일정 삭제`}
+                description={`${removalTarget.range} 구간과 수업 ${removedSessionCount}회를 삭제합니다. 일정 저장을 눌러야 반영됩니다.`}
+                confirmLabel="삭제"
+                returnFocusRef={periodRemovalFocusRef}
+                onCancel={() => setPeriodRemoval(null)}
+                onConfirm={() => {
+                  periodRemovalFocusRef.current = lessonMonthInputRef.current;
+                  handleRemoveLessonPeriod(removalTarget.periodId);
+                  setPeriodRemoval(null);
+                }}
+              /> : null}
+            </Dialog>
           </section>
 
+          {!noLessonPeriods ? (
           <section
             id={LESSON_DESIGN_SECTION_IDS.calendar}
-            className={cn("border-t bg-background py-6 xl:col-start-2 xl:border-l xl:border-t-0 xl:px-5", !isLessonDesignPage && "xl:row-span-2")}
+            className={cn("min-w-0 border-t bg-background py-3 xl:col-start-2 xl:border-l xl:border-t-0 xl:px-5", !isLessonDesignPage && "xl:row-span-2")}
           >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-	                    <div className="space-y-1">
-	                      <p className="text-lg font-semibold text-foreground">캘린더</p>
-	                    </div>
-	                  </div>
-
-
-	                  <div className="mt-4">
+                  <p className="text-lg font-semibold text-foreground">{isMobile ? "회차 목록" : "캘린더"}</p>
+                  <div className="mt-3">
                     {lessonCalendarMonths.length > 0 ? (
                       <div className="space-y-4">
                         {lessonCalendarMonths.map((month) => {
                           const monthPreviewSessions = Array.from(month.sessionsByDate.values()).flat();
                           const accentColor = monthPreviewSessions[0]?.billingColor || "#216e4e";
-                          const cells = buildLessonCalendarCells(month.year, month.month);
+                          const cells = isMobile ? [] : buildLessonCalendarCells(month.year, month.month);
 
                           return (
                             <div
@@ -5051,7 +5189,8 @@ export function ClassScheduleWorkspace() {
                               </div>
 
                               <div className="mt-4 space-y-3">
-                                <div data-testid="lesson-mobile-session-list" className="grid gap-2 md:hidden">
+                                {isMobile ? (
+                                <div data-testid="lesson-mobile-session-list" className="grid gap-2">
                                   {monthPreviewSessions.map((session) => {
                                     const mobileSessionSurface = getScheduleStateSurface(session.scheduleState);
                                     const mobileSessionSurfaceStyle = getLessonCalendarSessionSurfaceStyle(
@@ -5065,6 +5204,7 @@ export function ClassScheduleWorkspace() {
                                       <button
                                         key={`lesson-mobile-calendar-session-${session.id}`}
                                         type="button"
+                                        aria-pressed={isSelectedMobileSession}
                                         style={mobileSessionSurfaceStyle}
                                         className={cn(
                                           "flex min-h-14 items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left transition-colors",
@@ -5079,13 +5219,17 @@ export function ClassScheduleWorkspace() {
                                           markPendingLessonSessionSelection(session.id);
                                           setLessonMonthDetailsOpen(true);
                                           if (isNormalizedLessonSchedule) setNormalizedLessonSessionDetailsOpenSessionId(session.id);
+                                          pendingInlineEditorRef.current = session.id;
+                                          setInlineEditorRequest(value => value + 1);
                                         }}
                                       >
                                         <span className="min-w-0">
                                           <span className="block truncate text-sm font-semibold">{session.label}</span>
                                           <span className={cn("block truncate text-xs", mobileSessionSurface.mutedClassName)}>
                                             {session.dateLabel}
+                                            {session.startTime && session.endTime ? ` · ${session.startTime}–${session.endTime}` : ""}
                                           </span>
+                                          {dirtyLessonSessions.has(session.id) ? <span className="text-xs text-primary">저장 전</span> : null}
                                         </span>
                                         <Badge variant="secondary" className="shrink-0 rounded-md">
                                           {session.scheduleStateLabel}
@@ -5094,9 +5238,10 @@ export function ClassScheduleWorkspace() {
                                     );
                                   })}
                                 </div>
+                                ) : (
                                 <div
                                   data-testid="lesson-desktop-calendar"
-                                  className="hidden grid-cols-7 gap-1 text-[11px] font-medium text-muted-foreground md:grid"
+                                  className="grid grid-cols-7 gap-1 text-[11px] font-medium text-muted-foreground"
                                 >
                                   {DAY_LABELS.map((dayLabel) => (
                                     <div key={`${month.key}-${dayLabel}`} className="flex h-8 items-center justify-center rounded-md bg-background/55">
@@ -5137,18 +5282,22 @@ export function ClassScheduleWorkspace() {
                                   const isCalendarDragSource = lessonCalendarDragSource === dateKey;
                                   const isCalendarDropTarget = lessonCalendarDropTarget === dateKey;
                                   const CellTag = canToggleCalendarDate ? "button" : "div";
+                                  const calendarAction = !canEditLessonPlan || isNormalizedLessonSchedule || requestOwnedLessonDates.has(dateKey)
+                                    || daySessions.length > 1 || primarySession?.originalDate ? "회차 보기" : "상태 전환";
 
                                   return (
                                     <CellTag
                                       key={`${month.key}-${dateKey}`}
                                       data-lesson-calendar-date={dateKey}
+                                      title={canToggleCalendarDate ? calendarAction : undefined}
+                                      aria-description={canToggleCalendarDate ? calendarAction : undefined}
                                       data-lesson-calendar-state={calendarState}
                                       data-lesson-calendar-session-id={primarySession?.id || ""}
                                       data-lesson-calendar-accent={primarySessionAccentColor}
                                       {...(canToggleCalendarDate ? { type: "button" as const } : {})}
                                       aria-label={
                                         canToggleCalendarDate
-                                          ? `${dateKey} ${daySessions.length > 1 ? daySessions.map((session) => session.scheduleStateLabel).join(" · ") : calendarState === "skipped" ? "해제된 일정" : getScheduleStateLabel(calendarState)}`
+                                          ? `${dateKey} ${daySessions.length > 1 ? daySessions.map((session) => session.scheduleStateLabel).join(" · ") : calendarState === "skipped" ? "해제된 일정" : primarySession ? getScheduleStateLabel(calendarState) : "일정 없음"}`
                                           : undefined
                                       }
                                       draggable={canEditLessonPlan && !isNormalizedLessonSchedule && lessonScheduleReadReady && !requestOwnedLessonDates.has(dateKey) && daySessions.length === 1 && Boolean(primarySession) && primarySession?.scheduleState !== "makeup"}
@@ -5195,7 +5344,7 @@ export function ClassScheduleWorkspace() {
                                         handleLessonCalendarDrop(dateKey);
                                       }}
                                       className={cn(
-                                        "flex min-h-[5.25rem] min-w-0 flex-col overflow-hidden rounded-md border px-2 py-2 text-left align-top transition-colors",
+                                        "flex min-h-[4.75rem] min-w-0 flex-col overflow-hidden rounded-md border px-1.5 py-1.5 text-left align-top transition-colors",
                                         primarySession
                                           ? primaryScheduleSurface?.className
                                           : canToggleCalendarDate
@@ -5216,13 +5365,16 @@ export function ClassScheduleWorkspace() {
                                         });
                                       }}
                                     >
-                                      <p className="text-[11px] font-semibold">{cell.date.getDate()}</p>
+                                      <span className="flex w-full flex-wrap items-center justify-between gap-1 text-xs font-semibold tabular-nums">
+                                        {cell.date.getDate()}
+                                        {daySessions.some(row => dirtyLessonSessions.has(row.id)) ? <span className="text-primary">저장 전</span> : null}
+                                      </span>
                                       {previewCandidates.map(candidate => <span key={text(candidate.sessionKey)} className="text-xs text-muted-foreground">{candidate.status === "creatable" ? "생성 예정" : "기존 일정"}</span>)}
                                       {primarySession ? (
-                                        <div className="flex min-h-[3rem] flex-1 flex-col items-center justify-center gap-1.5 text-center">
+                                        <div className="flex w-full min-w-0 flex-1 flex-col items-center justify-center gap-1 text-center">
                                           <Badge
                                             variant="secondary"
-                                            className="max-w-full truncate rounded-full px-2.5 py-1 text-xs font-semibold"
+                                            className="max-w-full whitespace-normal break-keep px-1.5 text-xs font-semibold"
                                           >
                                             {primarySession.label}
                                           </Badge>
@@ -5252,10 +5404,11 @@ export function ClassScheduleWorkspace() {
                                     </CellTag>
                                   );
                                 })}
+                                </div>
+                                )}
                               </div>
                             </div>
-                          </div>
-                        );
+                          );
                         })}
                       </div>
                     ) : isNormalizedLessonSchedule || lessonMonthReadPhase !== "ready" ? (
@@ -5293,6 +5446,7 @@ export function ClassScheduleWorkspace() {
                     )}
                   </div>
           </section>
+          ) : null}
           </>
 
           {!isLessonDesignPage ? lessonDesignActions : null}
@@ -5714,19 +5868,20 @@ export function ClassScheduleWorkspace() {
           role="region"
           aria-label="일정 편성 작업 영역"
           tabIndex={0}
-          className="min-w-0 space-y-5 outline-none"
-          style={{ "--lesson-sticky-top": "calc(var(--shell-header-height) + var(--lesson-toolbar-height, 96px) + 0.5rem)" } as CSSProperties}
+          className="min-w-0 space-y-3 outline-none [--lesson-shell-height:var(--shell-header-height-mobile)] md:[--lesson-shell-height:var(--shell-header-height)]"
+          style={{ "--lesson-sticky-top": "calc(var(--lesson-shell-height) + var(--lesson-toolbar-height, 96px) + 0.5rem)" } as CSSProperties}
         >
           <div ref={setLessonPageToolbar} className="sticky top-[var(--shell-header-height-mobile)] z-30 grid gap-3 border-b border-border/70 bg-background/95 px-4 py-3 backdrop-blur-sm sm:px-5 lg:px-6 md:top-[var(--shell-header-height)]">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="min-w-0">
-                <p className="truncate text-xl font-semibold text-foreground">{lessonDesignTitle}</p>
-                <p className="text-sm text-muted-foreground">{lessonDesignDescription}</p>
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0 max-w-full flex-auto sm:flex-1">
+                <p className="line-clamp-2 break-words text-lg font-semibold text-foreground sm:text-xl">{lessonDesignTitle}</p>
+                <p className="truncate text-sm text-muted-foreground" title={lessonDesignDescription}>{lessonDesignDescription}</p>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Button type="button" variant="outline" size="form" onClick={requestLessonDesignClose}>
-                  <ArrowLeft className="size-4" />
-                  {lessonDesignReturnActionLabel}
+              <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto">
+                <Button type="button" variant="outline" size="form" aria-label={lessonDesignReturnActionLabel} onClick={requestLessonDesignClose}>
+                  <ArrowLeft className="size-4" aria-hidden="true" />
+                  <span className="hidden sm:inline">{lessonDesignReturnActionLabel}</span>
+                  <span className="sm:hidden">{lessonDesignReturnLabel}</span>
                 </Button>
                 {lessonDesignActionButtons}
               </div>

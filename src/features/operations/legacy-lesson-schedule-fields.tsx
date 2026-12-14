@@ -1,4 +1,4 @@
-import { Input } from "@/components/ui/input";
+import { LessonTimeFields } from "./lesson-time-fields";
 import { NativeSelect } from "@/components/ui/native-select";
 
 export type LegacyLessonDetails = { startTime: string; endTime: string; teacherCatalogId: string; classroomCatalogId: string };
@@ -10,14 +10,11 @@ export function LegacyLessonScheduleFields({ date, value, teachers, classrooms, 
   onChange: (value: LegacyLessonDetails) => void;
   disabled?: boolean;
 }) {
-  return <div className="grid gap-2 sm:grid-cols-2" data-testid="legacy-lesson-schedule-fields">
-    {([['startTime', '시작'], ['endTime', '종료']] as const).map(([field, label]) =>
-      <label key={field} className="grid gap-1 text-xs font-medium text-muted-foreground">
-        <span>{label}</span>
-        <Input type="time" disabled={disabled} aria-label={`${date} ${label}`} value={value[field]} onChange={event => onChange({ ...value, [field]: event.target.value })} />
-      </label>)}
+  return <div className="grid min-w-0 grid-cols-2 gap-2" data-testid="legacy-lesson-schedule-fields">
+    <LessonTimeFields date={date} startTime={value.startTime} endTime={value.endTime}
+      disabled={disabled} onChange={(field, next) => onChange({ ...value, [field]: next })} />
     {([['teacherCatalogId', '선생님', teachers], ['classroomCatalogId', '강의실', classrooms]] as const).map(([field, label, options]) =>
-      <label key={field} className="grid gap-1 text-xs font-medium text-muted-foreground">
+      <label key={field} className="grid min-w-0 gap-1 text-xs font-medium text-muted-foreground">
         <span>{label}</span>
         <NativeSelect disabled={disabled} aria-label={`${date} ${label}`} value={value[field]} onChange={event => onChange({ ...value, [field]: event.target.value })}>
           <option value="">선택</option>
