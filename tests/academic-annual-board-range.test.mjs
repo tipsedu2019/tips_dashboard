@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { JSDOM } from "jsdom";
 import { act, createElement } from "react";
-import { loadNotificationComponent } from "./helpers/notification-component-loader.mjs";
+import { createNotificationComponentLoader } from "./helpers/notification-component-loader.mjs";
 
 // Exercise the production TypeScript workspace and shared Radix Popover. JSDOM
 // verifies rendered content/interactions, not CSS layout or viewport geometry.
@@ -89,6 +89,8 @@ function rpcResponse(entries) {
     },
   };
 }
+
+const loadNotificationComponent = createNotificationComponentLoader();
 
 async function setup(t, data) {
   const calls = [];

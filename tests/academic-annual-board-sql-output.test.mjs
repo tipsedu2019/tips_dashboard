@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { after, test } from "node:test";
 import { JSDOM } from "jsdom";
 import { act, createElement } from "react";
-import { loadNotificationComponent } from "./helpers/notification-component-loader.mjs";
+import { createNotificationComponentLoader } from "./helpers/notification-component-loader.mjs";
 
 // Historical PostgreSQL output from the recorded base6c60 source dependency
 // slice is replayed through the current consumer. Its original provenance stays
@@ -54,6 +54,8 @@ function withoutChangedProjection(response) {
 function label(type) {
   return ({ "영어시험일": "영어", "수학시험일": "수학", "과학시험일": "과학", "방학·휴일·기타": "방학·기타" })[type] || type;
 }
+
+const loadNotificationComponent = createNotificationComponentLoader();
 
 async function waitFor(predicate, message = "expected annual-board state") {
   for (let i = 0; i < 100; i++) {
