@@ -4291,12 +4291,15 @@ export function ClassScheduleWorkspace() {
         sectionId: requestedLessonDesignSectionId || LESSON_DESIGN_SECTION_IDS.board,
         monthKeys: [],
       });
-      router.replace(`/admin/curriculum/lesson-design?${nextParams.toString()}`, { scroll: false });
+      // A temporarily excluded session selects a fallback. Keep the current
+      // entry point so the route change cannot remount and discard the draft.
+      router.replace(`${pathname}?${nextParams.toString()}`, { scroll: false });
     }
   }, [
     isLessonDesignPage,
     lessonDesignOpen,
     lessonDesignSnapshot,
+    pathname,
     requestedClassId,
     requestedLessonDesignSectionId,
     requestedLessonMonthKeys,

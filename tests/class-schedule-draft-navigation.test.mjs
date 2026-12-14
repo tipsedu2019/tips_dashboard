@@ -2881,3 +2881,37 @@ for (const withId of [true, false]) for (const position of [7, 8]) for (const pa
   assert.equal(page.observed.lessonPlanForSave.sessions.filter(row => row.originalDate === source.date).length, 0);
   assert.equal(page.observed.lessonPlanForSave.sessions.find(row => row.id === source.id).makeupDate, '');
 });
+
+for (const route of ['curriculum', 'curriculum/lesson-design']) test(
+  `release range: temporary selection fallback stays on ${route} and saves the typed draft`, async t => {
+  const payload = septemberOctoberDetail(), before = structuredClone(payload.classItem.schedulePlan);
+  const first = before.sessions[0], returnTo = '/admin/curriculum?classroom=A&page=2';
+  const query = new URLSearchParams({ lessonDesign: '1', classId: id(999), section: 'lesson-design-periods', returnTo });
+  const page = await recoveryEditor(t, payload, { route, search: '?' + query });
+  const panel = await selectLegacyRecoveryRow(page, first.date);
+  const memo = '기간을 바꾸기 전 입력한 메모';
+  await changeTextarea(panel.querySelector('textarea'), memo);
+  assert.equal(new URLSearchParams(window.location.search).get('sessionId'), first.id);
+  const mark = page.writes.length;
+  await changeInput('9월 시작일', '2026-09-03');
+  assert.equal(dirty(), true);
+  assert.equal(new URLSearchParams(window.location.search).get('sessionId'), before.sessions[1].id);
+  await changeInput('9월 시작일', '2026-09-01');
+  const writes = page.writes.slice(mark).map(href => new URL(href, window.location.origin));
+  assert.ok(writes.length > 0, 'the temporary selection updated the URL');
+  for (const url of writes) {
+    assert.equal(url.pathname, '/admin/' + route, 'leaving this entry unmounts the unsaved editor');
+    assert.equal(url.searchParams.get('returnTo'), returnTo);
+    assert.equal(url.searchParams.get('classId'), id(999));
+    assert.equal(url.searchParams.get('lessonDesign'), '1');
+  }
+  const restored = await selectLegacyRecoveryRow(page, first.date);
+  assert.equal(restored.querySelector('textarea').value, memo);
+  assert.equal(dirty(), true);
+  assert.equal(saveRequests(page).length, 0);
+  await clickLessonSave();
+  assert.equal(saveRequests(page).length, 1);
+  const args = saveRequests(page)[0].args;
+  assert.deepEqual(args.p_expected_schedule_plan, before);
+  assert.deepEqual(args.p_patch.schedule_plan.sessions, before.sessions.map(row => row.id === first.id ? { ...row, memo } : row));
+});
