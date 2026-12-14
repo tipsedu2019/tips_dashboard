@@ -6,6 +6,7 @@ import { ChevronDown, SlidersHorizontal } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetClose, SheetContent, SheetFooter, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
 
 export type DataTableActiveFilter = { label: string; value: string };
@@ -18,6 +19,7 @@ export function DataTableFilterPanel({
   canReset = activeFilters.length > 0,
   stableHeight = false,
   touchTarget = false,
+  mobileColumns = 1,
   secondary,
   children,
 }: {
@@ -27,6 +29,7 @@ export function DataTableFilterPanel({
   canReset?: boolean;
   stableHeight?: boolean;
   touchTarget?: boolean;
+  mobileColumns?: 1 | 2;
   secondary?: { controls: ReactNode; activeFilters: DataTableActiveFilter[] };
   children: ReactNode;
 }) {
@@ -69,7 +72,12 @@ export function DataTableFilterPanel({
             }
           }}>
           <SheetHeader className="px-5 py-5"><SheetTitle>{label}</SheetTitle></SheetHeader>
-          <div data-slot="data-table-filter-fields" className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-5 [&_[role=combobox]]:h-11 [&_button[aria-haspopup=listbox]]:h-11 [&_[data-slot=data-table-filters]]:grid-cols-1 [&_[data-slot=data-table-filters]]:gap-4">
+          <div data-slot="data-table-filter-fields" className={cn(
+            "min-h-0 overflow-y-auto overscroll-contain px-5 pb-5 [&_[role=combobox]]:h-11 [&_button[aria-haspopup=listbox]]:h-11",
+            mobileColumns === 2
+              ? "[&_[data-slot=data-table-filters]]:grid [&_[data-slot=data-table-filters]]:grid-cols-2 [&_[data-slot=data-table-filters]]:gap-3"
+              : "[&_[data-slot=data-table-filters]]:grid-cols-1 [&_[data-slot=data-table-filters]]:gap-4",
+          )}>
             {children}
             {secondary ? <div className="mt-4">{secondary.controls}</div> : null}
           </div>
