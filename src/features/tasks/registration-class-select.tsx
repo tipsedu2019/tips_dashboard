@@ -19,12 +19,13 @@ function CourseLabel({ item, selected = false }: { item: RegistrationClassChoice
   )
 }
 
-export function RegistrationClassSelect({ classes, value, onValueChange, label, disabled, invalid, describedBy }: {
+export function RegistrationClassSelect({ classes, value, onValueChange, label, disabled, invalid, describedBy, required }: {
   classes: readonly RegistrationClassChoice[]
   value: string
   onValueChange: (value: string) => void
   label: string
   disabled?: boolean
+  required?: boolean
   invalid?: boolean
   describedBy?: string
 }) {
@@ -49,9 +50,10 @@ export function RegistrationClassSelect({ classes, value, onValueChange, label, 
         />
       </Label>
       <Label className="grid gap-1.5">
-        <span>수업</span>
+        <span>{required ? <span aria-hidden="true" className="text-destructive">*</span> : null}{required ? " " : ""}수업</span>
         <RegistrationSelect
           aria-label={label}
+          aria-required={required || undefined}
           className="min-h-11 [&>[data-slot=select-value]]:min-w-0"
           aria-description={selected ? registrationClassStatusLabel(selected.status) : undefined}
           aria-invalid={invalid || undefined}

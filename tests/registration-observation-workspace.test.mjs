@@ -122,7 +122,7 @@ async function loadMountedObservationEditor() {
     if (local) return local
     throw new Error(`unhandled observation editor runtime import: ${specifier}`)
   }
-  for (const entry of ["registration-class-select", "registration-required-guide"]) {
+  for (const entry of ["registration-class-select"]) {
     const dependencyFile = new URL(`src/features/tasks/${entry}.tsx`, root)
     const output = ts.transpileModule(await readFile(dependencyFile, "utf8"), {
       compilerOptions: {

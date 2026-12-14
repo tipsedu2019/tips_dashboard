@@ -1566,7 +1566,7 @@ export function RegistrationApplication({
       </>}
       subjectNavigation={(
         <div className="grid gap-2.5">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+          <div data-registration-subject-toolbar="" className="tips-scroll-strip flex min-w-0 flex-nowrap items-center gap-3 overflow-x-auto overscroll-x-contain p-0.5">
             <RegistrationApplicationSubjectTabs
               tracks={orderedTracks.map((track) => ({
                 id: track.id,
@@ -1581,7 +1581,7 @@ export function RegistrationApplication({
             {activeTrack ? (
               <>
                 <span aria-hidden="true" className="hidden h-5 w-px bg-border/80 sm:block" />
-                <div data-registration-workflow-status="" className="flex min-w-0 flex-1 items-center gap-2 sm:flex-none">
+                <div data-registration-workflow-status="" className="flex shrink-0 items-center gap-2 whitespace-nowrap">
                   <span className="shrink-0 text-xs font-medium text-muted-foreground">진행상태</span>
                   <span role="status" aria-live="polite" className="truncate text-sm font-semibold text-foreground">{statusLabel}</span>
                 </div>
@@ -1688,7 +1688,7 @@ export function RegistrationApplication({
             <div className="grid gap-4">
               <div className="grid min-w-0 grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] items-start gap-2 sm:grid-cols-2 sm:gap-3">
               <fieldset className="m-0 grid min-w-0 gap-1.5 border-0 p-0">
-                <legend className="mb-1.5 text-xs font-medium text-muted-foreground">상담 방식 <span aria-hidden="true">*</span><span className="sr-only">필수 입력</span></legend>
+                <legend className="mb-1.5 text-xs font-medium text-muted-foreground"><span aria-hidden="true" className="text-destructive">*</span> 상담 방식<span className="sr-only">필수 입력</span></legend>
                 <div role="group" aria-label={`${activeGenericTrack.subject} 상담 방식`} className="grid grid-cols-2 gap-2">
                   <Button
                     type="button"

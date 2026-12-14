@@ -58,7 +58,7 @@ const REGISTRATION_CASE_VIEW_COLUMNS = {
 } as const
 
 const REGISTRATION_CASE_VIEW_COLUMN_TEMPLATES: Record<keyof typeof REGISTRATION_CASE_VIEW_COLUMNS, string> = {
-  inquiry: "minmax(0, 0.95fr) minmax(0, 1.3fr) minmax(0, 1.15fr) minmax(0, 0.85fr) minmax(0, 1.55fr)",
+  inquiry: "minmax(0, 0.95fr) minmax(0, 1.3fr) minmax(0, 1.35fr) minmax(0, 0.85fr) minmax(0, 1.35fr)",
   level_test: "minmax(0, 0.95fr) minmax(0, 1.3fr) minmax(0, 1.05fr) minmax(0, 0.85fr) minmax(0, 1.15fr)",
   consultation_requested: "minmax(0, 0.95fr) minmax(0, 1.3fr) minmax(0, 0.75fr) minmax(0, 0.8fr) minmax(0, 1.5fr)",
   consultation_completed: "minmax(0, 1fr) minmax(0, 1.35fr) minmax(0, 0.9fr) minmax(0, 1.05fr)",
@@ -67,7 +67,7 @@ const REGISTRATION_CASE_VIEW_COLUMN_TEMPLATES: Record<keyof typeof REGISTRATION_
   enrollment: "minmax(0, 0.95fr) minmax(0, 1.3fr) minmax(0, 1.35fr) minmax(0, 1.1fr) minmax(0, 0.95fr)",
   payment: "minmax(0, 1.15fr) minmax(0, 1.45fr) repeat(4, minmax(0, 0.65fr))",
   completed: "minmax(0, 0.95fr) minmax(0, 1.3fr) minmax(0, 0.8fr) minmax(0, 1.45fr) minmax(0, 0.9fr)",
-  inquiry_only: "minmax(0, 0.95fr) minmax(0, 1.3fr) minmax(0, 1.15fr) minmax(0, 0.85fr) minmax(0, 1.55fr)",
+  inquiry_only: "minmax(0, 0.95fr) minmax(0, 1.3fr) minmax(0, 1.35fr) minmax(0, 0.85fr) minmax(0, 1.35fr)",
 }
 
 // Appointment groups and case-wide facts are not one-to-one with subject tracks.
@@ -122,7 +122,7 @@ function RegistrationCaseStudentIdentity({
   schoolName?: string | null
 }) {
   return (
-    <div className="grid min-w-0 gap-1">
+    <div className="grid min-w-0 content-start gap-1">
       <span className="min-w-0 font-semibold [overflow-wrap:anywhere]">{studentName}</span>
       <div className="flex flex-wrap gap-x-1.5 gap-y-0.5">
       {schoolGrade ? <span className="text-xs text-muted-foreground">{schoolGrade}</span> : null}
@@ -257,7 +257,20 @@ const RegistrationCaseProcessCells = memo(function RegistrationCaseProcessCells(
   if (item.viewKey === "inquiry" || item.viewKey === "inquiry_only") return <>
     <RegistrationCaseCell label="학생" cellRole={cellRole}>{student}</RegistrationCaseCell>
     {status}
-    <RegistrationCaseCell label="연락처" cellRole={cellRole}><div className="flex flex-wrap items-baseline gap-x-1 tabular-nums"><span>학부모</span><span className="whitespace-nowrap">{registration?.parentPhone || "미정"}</span></div>{registration?.studentPhone ? <div className="flex flex-wrap items-baseline gap-x-1 tabular-nums text-muted-foreground"><span>학생</span><span className="whitespace-nowrap">{registration.studentPhone}</span></div> : null}</RegistrationCaseCell>
+    <RegistrationCaseCell label="연락처" cellRole={cellRole}>
+      <dl className="grid min-w-0 gap-y-1.5 tabular-nums">
+        <div className="grid min-w-0 grid-cols-[2.125rem_minmax(0,1fr)] items-baseline gap-x-1">
+          <dt className="text-xs text-muted-foreground">학부모</dt>
+          <dd className="min-w-0 [overflow-wrap:anywhere]">{registration?.parentPhone || "미정"}</dd>
+        </div>
+        {registration?.studentPhone ? (
+          <div className="grid min-w-0 grid-cols-[2.125rem_minmax(0,1fr)] items-baseline gap-x-1">
+            <dt className="text-xs text-muted-foreground">학생</dt>
+            <dd className="min-w-0 [overflow-wrap:anywhere]">{registration.studentPhone}</dd>
+          </div>
+        ) : null}
+      </dl>
+    </RegistrationCaseCell>
     <RegistrationCaseCell label="문의 일시" cellRole={cellRole}><span className="tabular-nums">{formatRegistrationCaseTime(registration?.inquiryAt || item.representativeTrack?.stageEnteredAt || "")}</span></RegistrationCaseCell>
     <RegistrationCaseCell label="요청 사항" cellRole={cellRole}>{registration?.requestNote || "없음"}</RegistrationCaseCell>
   </>

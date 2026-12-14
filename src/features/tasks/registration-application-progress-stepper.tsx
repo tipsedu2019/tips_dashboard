@@ -100,7 +100,7 @@ export function RegistrationApplicationProgressStepper({
               key={step.key}
               data-registration-progress-state={step.state}
               aria-current={isActive ? "step" : undefined}
-              className="flex min-w-fit shrink-0 items-center gap-1"
+              className="flex min-w-max shrink-0 items-center gap-1"
             >
               {index > 0 ? (
                 <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-border" />
@@ -114,7 +114,7 @@ export function RegistrationApplicationProgressStepper({
                 onClick={enabled ? () => moveToSection(step.key) : undefined}
               >
                 <Icon aria-hidden="true" className={`size-3.5 shrink-0 ${presentation.iconClassName}`} />
-                <span className="block min-w-0 truncate text-xs font-medium">{step.label}</span>
+                <span className="block whitespace-nowrap text-xs font-medium">{step.label}</span>
               </button>
             </li>
           )

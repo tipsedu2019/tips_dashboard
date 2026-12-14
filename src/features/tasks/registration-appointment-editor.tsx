@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 
 import { cn } from "@/lib/utils"
-import { RegistrationRequiredGuide } from "./registration-required-guide"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { selectionToggleClassName } from "@/components/ui/control-styles"
@@ -889,7 +888,7 @@ export function RegistrationAppointmentEditor({
       >
         <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1.55fr)_minmax(11.5rem,1fr)] sm:items-end">
           <Label data-appointment-field="scheduled-at" className="grid min-w-0 gap-1.5">
-            <span className="text-xs font-medium text-muted-foreground">예약 일시 <span aria-hidden="true" className="text-destructive">*</span></span>
+            <span className="text-xs font-medium text-muted-foreground"><span aria-hidden="true" className="text-destructive">*</span> 예약 일시</span>
             <DateTimePickerControl
               value={scheduledAt}
               onChange={(value) => {
@@ -907,7 +906,7 @@ export function RegistrationAppointmentEditor({
             />
           </Label>
           <fieldset data-appointment-field="place" className="grid min-w-0 gap-1.5">
-            <legend className="mb-1.5 text-xs font-medium text-muted-foreground">장소 <span aria-hidden="true" className="text-destructive">*</span><span className="sr-only">필수 입력</span></legend>
+            <legend className="mb-1.5 text-xs font-medium text-muted-foreground"><span aria-hidden="true" className="text-destructive">*</span> 장소<span className="sr-only">필수 입력</span></legend>
             <div role="group" aria-label={`${appointmentParticipantSubjectLabel} 예약 장소`} className="grid grid-cols-2 gap-2">
               {REGISTRATION_LEVEL_TEST_PLACES.map((option) => (
                 <Button
@@ -934,11 +933,6 @@ export function RegistrationAppointmentEditor({
             ) : null}
           </fieldset>
         </div>
-
-        {!readOnly ? <RegistrationRequiredGuide fields={[
-          { label: "예약 날짜·시각", ready: Boolean(toScheduledAt(scheduledAt)), selector: '[data-appointment-field="scheduled-at"] button' },
-          { label: "예약 장소", ready: Boolean(selectedPlace), selector: '[data-appointment-field="place"] button' },
-        ]} /> : null}
 
         {validationError ? <p ref={bookingErrorRef} role="alert" className="break-words text-sm text-destructive">{validationError}</p> : null}
         <div className="flex flex-wrap justify-end gap-2 border-t border-border/60 pt-3">
@@ -1083,11 +1077,12 @@ export function RegistrationAppointmentEditor({
                   </Alert>
                 ) : null}
                 <div className="grid min-w-0 gap-2 sm:col-start-2 sm:grid-cols-[minmax(0,1fr)_auto]">
-                  <Label className="min-w-0">
-                    <span className="sr-only">{track?.subject || "과목"} 레벨테스트 결과 링크</span>
+                  <Label className="grid min-w-0 gap-1.5">
+                    <span><span aria-hidden="true" className="text-destructive">*</span> 결과 링크</span>
                     <Input
                       type="url"
                       aria-label={`${track?.subject || "과목"} 레벨테스트 결과 링크`}
+                      aria-required="true"
                       value={materialLink}
                       onChange={(event) => {
                         if (readOnly) return
@@ -1128,11 +1123,6 @@ export function RegistrationAppointmentEditor({
                   </div>
                   {resultError?.activityId === activity.id ? (
                     <p role="alert" className="break-words text-sm text-destructive sm:col-span-2">{resultError.message}</p>
-                  ) : null}
-                  {!readOnly && !resultLinkHref ? (
-                    <div className="sm:col-span-2"><RegistrationRequiredGuide fields={[
-                      { label: "유효한 결과 링크", ready: false, selector: 'input[type="url"]' },
-                    ]} /></div>
                   ) : null}
                 </div>
               </section>

@@ -23,7 +23,6 @@ import { getRegistrationWorkflowViewKey, getRegistrationWorkflowTabLabel } from 
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
 const { RegistrationSelect } = loadNotificationComponent("src/features/tasks/registration-select.tsx");
-const { RegistrationRequiredGuide } = loadNotificationComponent("src/features/tasks/registration-required-guide.tsx");
 const { RegistrationObservationCompletion } = loadNotificationComponent(
   "src/features/tasks/registration-observation-completion.tsx",
   new Map([
@@ -350,7 +349,6 @@ async function loadMountedRegistrationEnrollmentEditor({
     ["./registration-class-select", { RegistrationClassSelect: (props) => RegistrationSelect({ ...props, "aria-label": props.label }) }],
     ["./registration-class-options", { registrationDefaultTextbookIds }],
     ["./registration-textbook-select", { RegistrationTextbookSelect: Wrapper }],
-    ["./registration-required-guide", { RegistrationRequiredGuide }],
     ["./registration-consultation-notification.js", {
       dispatchRegistrationSubjectNotificationSources: () => assert.fail("the enrollment harness cannot send notifications"),
     }],
@@ -1022,7 +1020,7 @@ test("inquiry fact inputs stay editable without catalog, grade, identity, or com
   assert.match(submit, /const outcome = await onSave\(attemptedDraft, requestKey\)/)
 })
 
-test("saved subject tabs fit mobile without truncating the active subject while root-subject controls stay dense", async () => {
+test("saved subject tabs and workflow status stay in a single inner scroll lane while root-subject controls stay dense", async () => {
   const [tabs, initialPlan, actions, application] = await Promise.all([
     readFile(new URL("../src/features/tasks/registration-application-subject-tabs.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/features/tasks/registration-initial-plan-control.tsx", import.meta.url), "utf8"),
@@ -1030,7 +1028,9 @@ test("saved subject tabs fit mobile without truncating the active subject while 
     readFile(new URL("../src/features/tasks/registration-track-editor.tsx", import.meta.url), "utf8"),
   ])
   assert.doesNotMatch(tabs, /overflow-x-auto/)
-  assert.match(tabs, /tracks\.length === 1[\s\S]*?grid-cols-1[\s\S]*?tracks\.length === 2[\s\S]*?grid-cols-2[\s\S]*?grid-cols-3/)
+  assert.match(tabs, /inline-flex shrink-0 flex-nowrap/)
+  assert.match(application, /data-registration-subject-toolbar="" className="[^"]*flex-nowrap[^"]*overflow-x-auto[^"]*overscroll-x-contain/)
+  assert.match(application, /data-registration-workflow-status="" className="[^"]*shrink-0[^"]*whitespace-nowrap/)
   assert.match(tabs, /hidden sm:inline/)
   assert.match(tabs, /aria-label=\{`\$\{track\.subject\} \$\{track\.statusLabel\}`\}/)
   assert.match(tabs, /border-primary/)
@@ -4145,7 +4145,7 @@ test("phone and visit consultation completion share one inline subject outcome e
   assert.match(outcomeSource, /savedNote: consultation\.note/)
   assert.match(outcomeSource, /draftNote: candidate\.note/)
   assert.match(outcomeSource, /useOwnedDirtyState\(!refreshPending && saveState\.editable && saveState\.dirty, onDirtyChange\)/)
-  assert.match(outcomeSource, /<Label htmlFor=\{`\$\{subject\}-consultation-note`\}>상담 내용[\s\S]*?필수 입력<\/span><\/Label>/)
+  assert.match(outcomeSource, /<Label htmlFor=\{`\$\{subject\}-consultation-note`\}><span aria-hidden="true" className="text-destructive">\*<\/span> 상담 내용[\s\S]*?필수 입력<\/span><\/Label>/)
   assert.match(outcomeSource, /<Textarea[\s\S]*?id=\{`\$\{subject\}-consultation-note`\}/)
   assert.match(outcomeSource, /value=\{note\}[\s\S]*?onChange=\{\(event\) => updateDraft\(\{note: event\.target\.value\}\)\}/)
   assert.match(outcomeSource, /required\s+placeholder="상담 내용"\s+rows=\{6\}/)
@@ -5941,4 +5941,27 @@ test("failed observation reads retry on selection and permission revocation reje
     assert.match(collectMountedRegistrationText(view).join(" "), /최근 적합 청강/)
     hookHarness.flushEffects()
   } finally { hookHarness.cleanup() }
+})
+
+test("registration required labels start with one visible star and do not repeat a footer guide", async () => {
+  const readTask = (name) => readFile(new URL(`../src/features/tasks/${name}.tsx`, import.meta.url), "utf8")
+  const [caseList, appointment, consultation, enrollment, observation, completion, stepper] = await Promise.all([
+    "registration-case-list", "registration-appointment-editor", "registration-application-track-actions",
+    "registration-enrollment-editor", "registration-observation-editor", "registration-observation-completion",
+    "registration-application-progress-stepper",
+  ].map(readTask))
+  const mark = '<span aria-hidden="true" className="text-destructive">*</span> '
+  assert.doesNotMatch([appointment, consultation, enrollment, observation, completion].join("\n"), /RegistrationRequiredGuide/)
+  for (const [source, labels] of [
+    [appointment, ["예약 일시", "장소", "결과 링크"]],
+    [consultation, ["상담 책임자", "상담 내용"]],
+    [enrollment, ["수업 시작 일정"]],
+    [observation, ["회차"]],
+    [completion, ["청강 결과", "결과 메모"]],
+  ]) {
+    for (const label of labels) assert.ok(source.includes(mark + label), `missing prefix star on ${label}`)
+  }
+  assert.match(consultation, /<legend[^>]*>\{canChooseOutcome\(""\) \? <><span[^>]*>\*<\/span>\{" "\}<\/> : null\}상담 결과\{canChooseOutcome\(""\)/)
+  assert.match(caseList, /viewKey === "inquiry" \|\| item\.viewKey === "inquiry_only"[\s\S]*?<dl[^>]*>[\s\S]*?<dt[^>]*>학부모<\/dt>[\s\S]*?<dd[^>]*overflow-wrap:anywhere[\s\S]*?<dt[^>]*>학생<\/dt>[\s\S]*?<dd[^>]*overflow-wrap:anywhere/)
+  assert.match(stepper, /<ol[^>]*overflow-x-auto[\s\S]*?min-w-max shrink-0[\s\S]*?block whitespace-nowrap/)
 })
