@@ -94,23 +94,31 @@ export function createLegacyPeriodEditor() {
         positions.set(identity, slots);
       });
       let cursor = 0;
+      const appendThrough = (row: Row) => {
+        const at = positions.get(key(row) || row)?.shift();
+        if (at !== undefined) while (cursor <= at) restored.push(active[cursor++]);
+      };
+      const knownIds = new Set(order.map(key));
       for (const row of order) {
         if (clipped.has(row)) {
           if (!kept.has(row.billingId)) continue;
           if (row.originalSessionId || row.originalDate) {
             const source = authoredLegacyMakeupSource({ sessions: order }, key(row));
+            // The source action may have already put this exact child back.
+            // Consume its current value in the original slot, even after a move.
+            if (source && positions.get(key(row))?.length) {
+              appendThrough(row);
+              continue;
+            }
             if (sourceId && (!source || key(source) !== sourceId)) continue;
             const currentSource = source && active.find(candidate => key(candidate) === key(source));
             if (source && currentSource && source.makeupDate !== currentSource.makeupDate) continue;
             if (source && currentSource && active.some(candidate =>
-              (object(candidate).originalSessionId || object(candidate).originalDate)
+              !knownIds.has(key(candidate)) && (object(candidate).originalSessionId || object(candidate).originalDate)
               && authoredLegacyMakeupSource(current, key(candidate)) === currentSource)) continue;
           } else if (sourceId) continue;
           restored.push(row);
-        } else {
-          const at = positions.get(key(row) || row)?.shift();
-          if (at !== undefined) while (cursor <= at) restored.push(active[cursor++]);
-        }
+        } else appendThrough(row);
       }
       restored.push(...active.slice(cursor));
     } else return active;
@@ -120,9 +128,10 @@ export function createLegacyPeriodEditor() {
   // A still-linked makeup may lie just outside a temporarily shortened range.
   // Reuse that exact child when the source is reapplied or moved.
   function setMakeupDate(current: Plan, id: string, date: string) {
-    if (!date || !clipped.size) return setAuthoredLegacyMakeupDate(current, id, date);
-    const sessions = restore(current, id);
-    return setAuthoredLegacyMakeupDate({ ...current, sessions }, id, date);
+    if (!clipped.size) return setAuthoredLegacyMakeupDate(current, id, date);
+    const reunited = { ...current, sessions: restore(current, id) };
+    const edited = setAuthoredLegacyMakeupDate(reunited, id, date);
+    return edited === reunited ? current : edited;
   }
 
   function editRange(current: Plan, period: Row) {
@@ -149,7 +158,10 @@ export function createLegacyPeriodEditor() {
     const hidden = new Set<Row>();
     const sessions = restored.filter(row => {
       if (object(row).billingId === period.id && typeof row.date === 'string' && !isRequestMakeupSession(row)) {
-        if (!outside.has(row.date) && (clipped.has(row) || inRange(row.date, previous)) && !inRange(row.date, period)) hidden.add(row);
+        // The planner also clips the original interval. A re-applied makeup
+        // can lie inside that interval but outside the last typed bounds.
+        const materialized = clipped.has(row) || inRange(row.date, first) || inRange(row.date, previous);
+        if (!outside.has(row.date) && materialized && !inRange(row.date, period)) hidden.add(row);
       } else if (clipped.has(row)) hidden.add(row);
       return !hidden.has(row);
     });

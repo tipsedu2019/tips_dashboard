@@ -2849,7 +2849,8 @@ for (const cleared of ['', '2026-08-31']) test(`release range: a first invalid e
   assert.deepEqual(saveRequests(page)[0].args.p_expected_schedule_plan, before);
 });
 
-for (const withId of [true, false]) test(`release range: reapplying a clipped makeup preserves one original link and allows unlink (stable ID ${withId})`, async t => {
+for (const withId of [true, false]) for (const position of [7, 8]) for (const partial of [false, true]) test(
+  `release range: reapplying a clipped makeup preserves one original link and allows unlink (stable ID ${withId}, position ${position}, partial ${partial})`, async t => {
   const payload = septemberOctoberDetail();
   const plan = payload.classItem.schedulePlan;
   const source = plan.sessions.find(row => row.date === '2026-09-15');
@@ -2858,7 +2859,7 @@ for (const withId of [true, false]) test(`release range: reapplying a clipped ma
   const linked = { id: 'retained-makeup', sessionKey: 'retained-makeup', billingId: source.billingId,
     date: source.makeupDate, originalDate: source.date, ...(withId ? { originalSessionId: source.id } : {}),
     state: 'makeup', scheduleState: 'makeup', sessionNumber: null, memo: '보강 메모', teacherNote: '기존 보강 기록' };
-  plan.sessions.splice(7, 0, linked);
+  plan.sessions.splice(position, 0, linked);
   const before = structuredClone(plan);
   const page = await recoveryEditor(t, payload);
   await changeInput('9월 종료일', '2026-09-24');
@@ -2866,6 +2867,7 @@ for (const withId of [true, false]) test(`release range: reapplying a clipped ma
   const apply = [...panel.querySelectorAll('button')].find(button => button.textContent === '보강 적용');
   assert.equal(apply.disabled, false);
   await act(async () => apply.click());
+  if (partial) await changeInput('9월 종료일', '2026-09-25');
   await changeInput('9월 종료일', '2026-09-29');
   await clickLessonSave();
   assert.equal(saveRequests(page).length, 1, page.observed.lessonDesignSaveError);

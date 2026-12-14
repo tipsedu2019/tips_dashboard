@@ -633,8 +633,7 @@ test('release safety: a stale draft cannot silently drop stored rows from a shar
   assert.equal(authoredLegacyLessonValidationError(unlinked, linked, catalogs), '');
 });
 
-function rangeEditor() {
-  const { editRange: edit } = createLegacyPeriodEditor();
+function rangeEditor({ editRange: edit } = createLegacyPeriodEditor()) {
   return (draft, id, change) => {
     const period = draft.billingPeriods.find(item => item.id === id);
     const input = edit(draft, { ...period, ...change });
@@ -722,4 +721,44 @@ test('release range: distinct historical rows that share a legacy ID recover the
   const partial = change(shortened, 'oct', { endDate: '2026-10-21' });
   assert.deepEqual(partial.sessions, saved.sessions.slice(0, 3));
   assert.deepEqual(change(partial, 'oct', { endDate: '2026-10-29' }), saved);
+});
+
+test('release range: multiple historical makeups remain distinct when a sibling stays visible', () => {
+  const saved = setAuthoredLegacyMakeupDate(fixture(), 'later', '2026-10-28');
+  const extra = { ...saved.sessions.at(-1), id: 'earlier-child', sessionKey: 'earlier-child', date: '2026-10-21', memo: '기존 보강' };
+  saved.sessions.splice(1, 0, extra);
+  const editor = createLegacyPeriodEditor(), change = rangeEditor(editor);
+  const clipped = change(saved, 'oct', { endDate: '2026-10-22' });
+  assert.deepEqual(clipped.sessions, saved.sessions.slice(0, -1));
+  assert.deepEqual(change(clipped, 'oct', { endDate: '2026-10-29' }), saved);
+  const again = change(saved, 'oct', { endDate: '2026-10-22' });
+  assert.deepEqual(editor.setMakeupDate(again, 'later', '2026-10-22'), again);
+  assert.deepEqual(editor.setMakeupDate(again, 'later', ''), again);
+  assert.deepEqual(change(again, 'oct', { endDate: '2026-10-29' }), saved);
+});
+
+test('release range: a moved hidden makeup keeps its ID, annotations and slot over another trim', () => {
+  const saved = setAuthoredLegacyMakeupDate(fixture(), 'later', '2026-10-28', '기존 보강');
+  const editor = createLegacyPeriodEditor(), change = rangeEditor(editor);
+  const child = saved.sessions.at(-1);
+  child.teacherNote = '기존 기록';
+  saved.sessions.push({id:'last', billingId:'oct', date:'2026-10-29', memo:'다음 수업'});
+  const clipped = change(saved, 'oct', { endDate: '2026-10-21' });
+  assert.deepEqual(editor.setMakeupDate(clipped, 'later', '2026-10-20'), clipped);
+  const moved = editor.setMakeupDate(clipped, 'later', '2026-10-25');
+  const trimmed = change(moved, 'oct', { endDate: '2026-10-22' });
+  const restored = change(trimmed, 'oct', { endDate: '2026-10-29' });
+  assert.deepEqual(restored, setAuthoredLegacyMakeupDate(saved, 'later', '2026-10-25'));
+  assert.deepEqual(restored.sessions.at(-2), { ...child, date: '2026-10-25' });
+});
+
+test('release range: reapplying two different sources restores their children in authored order', () => {
+  const first = setAuthoredLegacyMakeupDate(fixture(), 'later', '2026-10-27', '첫 보강');
+  const saved = setAuthoredLegacyMakeupDate(first, 'off-weekday', '2026-10-28', '둘째 보강');
+  const editor = createLegacyPeriodEditor(), change = rangeEditor(editor);
+  const clipped = change(saved, 'oct', { endDate: '2026-10-21' });
+  const one = editor.setMakeupDate(clipped, 'later', '2026-10-27');
+  const both = editor.setMakeupDate(one, 'off-weekday', '2026-10-28');
+  assert.deepEqual(both.sessions, saved.sessions);
+  assert.deepEqual(change(both, 'oct', { endDate: '2026-10-29' }), saved);
 });
