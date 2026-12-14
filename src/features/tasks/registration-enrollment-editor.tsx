@@ -19,7 +19,6 @@ import { Textarea } from "@/components/ui/textarea"
 import { dispatchRegistrationSubjectNotificationSources } from "./registration-consultation-notification.js"
 import { RegistrationAdmissionChecklist } from "./registration-admission-progress"
 import { RegistrationSelect } from "./registration-select"
-import { RegistrationRequiredGuide } from "./registration-required-guide"
 import { RegistrationClassSelect } from "./registration-class-select"
 import { registrationDefaultTextbookIds } from "./registration-class-options"
 import { RegistrationTextbookSelect } from "./registration-textbook-select"
@@ -186,7 +185,7 @@ function RegistrationStartScheduleCalendar({
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button type="button" variant="outline" className="h-9 w-full min-w-0 justify-start font-normal" disabled={disabled} aria-label={`${subject} 수업 ${rowIndex} 시작 일정 선택`}>
+        <Button type="button" variant="outline" className="h-9 w-full min-w-0 justify-start font-normal" disabled={disabled} aria-label={`${subject} 수업 ${rowIndex} 시작 일정 선택`} aria-description="필수 입력">
           <CalendarDays className="size-4" aria-hidden="true" />
           {selectedDate && selectedLabel ? `${selectedDate} · ${selectedLabel}` : "수업 시작일 선택"}
         </Button>
@@ -917,6 +916,7 @@ export function RegistrationEnrollmentEditor({
           <article key={row.clientKey} data-enrollment-row={row.clientKey} className="grid gap-3 rounded-md border p-3 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1.25fr)_auto] sm:items-end">
             <RegistrationClassSelect
               label={`${track.subject} 수업 ${index + 1} 선택`}
+              required
               value={row.classId}
               classes={subjectClasses}
               onValueChange={(value) => { setRowsValidationError(""); selectClass(row.clientKey, value) }}
@@ -946,7 +946,7 @@ export function RegistrationEnrollmentEditor({
               />
             </div>
             <Label className="grid gap-1.5">
-              <span>수업 시작 일정</span>
+              <span><span aria-hidden="true" className="text-destructive">*</span> 수업 시작 일정</span>
               {observationSelected && currentMatchingObservation ? (
                 <div className="grid gap-0.5 rounded-md bg-muted/40 px-2.5 py-2 text-xs">
                   <span className="font-medium">최근 적합 청강</span>
@@ -1002,15 +1002,6 @@ export function RegistrationEnrollmentEditor({
         )
       })}
 
-      {canEditRows && !saving ? <RegistrationRequiredGuide fields={draftRows.length === 0
-        ? [{label: "수업 추가", ready: false, selector: `[aria-label="${track.subject} 수업 추가"]`}]
-        : draftRows.flatMap((row, index) => [
-          {label: `수업 ${index + 1}`, ready: Boolean(row.classId), selector: `[aria-label="${track.subject} 수업 ${index + 1} 선택"]`},
-          ...(row.classId && classDetailById[row.classId] ? [{
-            label: `수업 ${index + 1} 시작 일정`, ready: Boolean(row.classStartSessionKey && row.classStartDate),
-            selector: `[aria-label="${track.subject} 수업 ${index + 1} 시작 일정 선택"]`,
-          }] : []),
-        ])} /> : null}
       {canEditRows ? (
         <div className="flex flex-col gap-2 sm:flex-row sm:justify-between">
           <Button type="button" size="form" data-registration-primary-action={`${track.subject}:enrollment-row-add`} aria-label={`${track.subject} 수업 추가`} variant="outline" onClick={addRow} disabled={saving}>

@@ -14,7 +14,6 @@ import { RegistrationClassSelect } from "./registration-class-select"
 import { getRegistrationObservationUiErrorMessage } from "./registration-observation-editor"
 import type { RegistrationObservationDecisionKind, RegistrationObservationManagerDetail } from "./registration-observation-model"
 import { completeRegistrationObservation, type RegistrationObservationClient } from "./registration-observation-service"
-import { RegistrationRequiredGuide } from "./registration-required-guide"
 import { RegistrationSaveButton } from "./registration-save-button"
 import { RegistrationSelect } from "./registration-select"
 import { createRegistrationMutationRequestKey } from "./registration-track-service"
@@ -143,13 +142,13 @@ export function RegistrationObservationCompletion({
       {scheduled ? (
         <Label className="min-h-11">
           <Checkbox data-attended required checked={attended} disabled={blocked} onCheckedChange={value => setAttended(value === true)} />
-          {attempt.className} · {attempt.sessionDate} 참석 확인
+          <span><span aria-hidden="true" className="text-destructive">*</span> {attempt.className} · {attempt.sessionDate} 참석 확인</span>
         </Label>
       ) : <p className="text-sm">{attempt.className} · {attempt.sessionDate} 참석 확인됨</p>}
-      <Label className="grid min-w-0 gap-1.5">청강 결과
+      <Label className="grid min-w-0 gap-1.5"><span><span aria-hidden="true" className="text-destructive">*</span> 청강 결과</span>
         <RegistrationSelect data-decision required aria-label="청강 결과" value={decision} options={decisions}
           onCloseAutoFocus={event => {
-            // The required-field guide can move focus before the select finishes closing.
+            // Keep focus if another control in the result already received it.
             const section = resultSection.current
             if (section?.contains(section.ownerDocument.activeElement)) event.preventDefault()
           }}
@@ -158,12 +157,11 @@ export function RegistrationObservationCompletion({
             setClassId("")
           }} />
       </Label>
-      {needsClass ? <RegistrationClassSelect label="청강 후 대기 수업" classes={classes}
+      {needsClass ? <RegistrationClassSelect label="청강 후 대기 수업" classes={classes} required
         value={classId} onValueChange={setClassId} disabled={blocked} /> : null}
-      <Label className="grid min-w-0 gap-1.5">결과 메모
+      <Label className="grid min-w-0 gap-1.5"><span><span aria-hidden="true" className="text-destructive">*</span> 결과 메모</span>
         <Textarea required aria-label="청강 결과 메모" value={note} onChange={event => setNote(event.target.value)} disabled={blocked} />
       </Label>
-      {!blocked ? <RegistrationRequiredGuide fields={fields} /> : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <div className="flex flex-wrap justify-end gap-2">
         {dirty && !disabled ? <Button type="button" size="form" variant="outline" disabled={saving}

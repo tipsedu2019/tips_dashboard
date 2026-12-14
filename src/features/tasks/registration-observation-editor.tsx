@@ -15,7 +15,6 @@ import {
 import { Label } from "@/components/ui/label"
 
 import { RegistrationSelect } from "./registration-select"
-import { RegistrationRequiredGuide } from "./registration-required-guide"
 import { RegistrationClassSelect } from "./registration-class-select"
 import type { OpsClassOption } from "./ops-task-service"
 import type {
@@ -846,6 +845,7 @@ export function RegistrationObservationEditor({
           <div className="grid gap-1.5">
             <RegistrationClassSelect
               label="청강 수업"
+              required
               value={classId}
               classes={classOptions}
               disabled={bookingBlocked || saving || mutationCommitted}
@@ -864,7 +864,7 @@ export function RegistrationObservationEditor({
 
           {classId ? (
             <div className="grid gap-1.5">
-              <Label htmlFor={`registration-observation-session-${trackId}`}>회차</Label>
+              <Label htmlFor={`registration-observation-session-${trackId}`}><span aria-hidden="true" className="text-destructive">*</span> 회차</Label>
               <RegistrationSelect
                 id={`registration-observation-session-${trackId}`}
                 aria-label="청강 회차"
@@ -899,10 +899,6 @@ export function RegistrationObservationEditor({
             </dl>
           ) : null}
 
-          {!bookingBlocked ? <RegistrationRequiredGuide panelId="registration-application-observation" fields={[
-            { label: "청강 수업", ready: Boolean(classId), selector: 'button[aria-label="청강 수업"], button[aria-label="수업 선택"]' },
-            ...(classId && !sessionsLoading ? [{ label: "청강 회차", ready: Boolean(selectedSession), selector: 'button[aria-label="청강 회차"]:not(:disabled)' }] : []),
-          ]} /> : null}
           <div className="flex flex-wrap justify-end gap-2 border-t border-border/60 pt-3">
             {navigationDirty ? <Button type="button" size="form" variant="outline" disabled={saving}
               onClick={discardBookingDraft}>예약 변경 취소</Button> : null}
