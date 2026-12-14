@@ -22,7 +22,7 @@ function modules(supabase, overrides, sourceOverrides = {}) {
     let inputSource = sourceOverrides[path.relative(rootPath, file)] ?? undefined;
     if (file.endsWith('/class-schedule-workspace.tsx')) inputSource = (inputSource ?? readFileSync(file, 'utf8')).replace('  const classScheduleWorkspaceContent = (',
       '  require("@test/observer").observe({ normalizedReadMonthKey, setSelectedLessonScheduleState, selectedLessonScheduleState, normalizedScheduleRefreshNonce, generationPreview, previewLessonSessionGeneration, confirmLessonSessionGeneration, focusedLessonMonthKey, selectedLessonMonthKeys, selectedLessonSessionId, setFocusedLessonMonthKey, lessonPlanBaseline, lessonPlanDraft, lessonPlanForSave, lessonDesignSnapshot, normalizedLessonSessionDraft, normalizedLessonSessionDrafts, lessonDesignSaveError, lessonDesignSaveNotice, updateLessonPlanDraft, setLessonDesignDetail, updateNormalizedLessonSessionDraft, saveNormalizedLessonSession, handleSaveLessonPlan, requestLessonDesignClose, refreshSelectedLessonDetail, setSelectedLessonSessionId, mutationToken: lessonMutationLifecycleRef.current?.capture(selectedRow?.id) });\n  const classScheduleWorkspaceContent = (');
-    if (file.endsWith('/class-schedule-workspace.tsx')) inputSource += '\nexport { buildLessonDesignSnapshot as __testBuildLessonDesignSnapshot };\n';
+    if (file.endsWith('/class-schedule-workspace.tsx')) inputSource += '\nexport { buildLessonDesignSnapshot as __testBuildLessonDesignSnapshot, buildLessonDesignSessionSummary as __testSummarizePeriods };\n';
     const resolve = (specifier) => {
       if (specifier in overrides) return overrides[specifier];
       if (specifier === '@/lib/supabase' || specifier === '../../lib/supabase.ts') return { supabase };
@@ -84,6 +84,12 @@ async function setup(t, domain, initial = {}) {
   for (const key of ['HTMLElement', 'Element', 'DocumentFragment', 'MutationObserver', 'CustomEvent', 'Event', 'Node', 'NodeFilter', 'HTMLInputElement']) globalThis[key] = dom.window[key];
   globalThis.getComputedStyle = dom.window.getComputedStyle;
   globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+  window.innerWidth = initial.width || 1440;
+  window.matchMedia = (media) => ({
+    media, matches: media === "(max-width: 767px)" && window.innerWidth < 768,
+    addEventListener: (_, handler) => window.addEventListener('resize', handler),
+    removeEventListener: (_, handler) => window.removeEventListener('resize', handler),
+  });
   window.requestAnimationFrame = (callback) => window.setTimeout(callback, 0);
   window.cancelAnimationFrame = window.clearTimeout; window.scrollTo = () => {};
   window.HTMLElement.prototype.scrollIntoView = () => {};
@@ -157,8 +163,12 @@ const detail = () => {
     teacherCatalogs: [{id:id(101),name:'합성 담당',subjects:['수학'],isVisible:true}],
     classroomCatalogs: [{id:id(201),name:'합성 강의실',subjects:['수학'],isVisible:true}] };
 };
-async function editor(t, route = 'class-schedule') {
-  const page = await setup(t, 'operations', { workspace: true, search: `?lessonDesign=1&classId=${id(999)}&section=lesson-design-board`, route });
+async function resizeLessonWorkspace(width) {
+  await act(async () => { window.innerWidth = width; window.dispatchEvent(new window.Event('resize')); });
+}
+
+async function editor(t, route = 'class-schedule', width = 1440) {
+  const page = await setup(t, 'operations', { workspace: true, width, search: `?lessonDesign=1&classId=${id(999)}&section=lesson-design-board`, route });
   await act(async () => page.requests.find(r => r.name === 'get_operations_class_lesson_design_detail_v1').resolve({error: null, data: detail()}));
   if (page.numbered()[0]) await act(async () => page.finish(page.numbered()[0]));
   return page;
@@ -587,11 +597,18 @@ test('fresh persisted restored October lesson displays materialized ordinals wit
     assert.equal(cell.dataset.lessonCalendarState, stored.scheduleState);
     assert.match(cell.textContent, new RegExp(`${view.label}.*${view.scheduleStateLabel}`));
     assert.equal(cell.textContent.includes(stored.id), false, 'the calendar does not expose a raw identity as a lesson label');
+  }
+  await resizeLessonWorkspace(390);
+  readOnlyState();
+  for (const stored of octoberRows) {
+    const view = page.observed.lessonDesignSnapshot.sessions.find(row => row.id === stored.id);
     const mobile = [...document.querySelectorAll('[data-lesson-calendar-month="2026-10"] [data-testid="lesson-mobile-session-list"] button')]
       .find(button => button.textContent.includes(view.dateLabel));
     assert.ok(mobile, `mobile ${stored.date} entry`);
     assert.match(mobile.textContent, new RegExp(`${view.label}.*${view.scheduleStateLabel}`));
   }
+  await resizeLessonWorkspace(1440);
+  readOnlyState();
   const selected = await selectLegacyRecoveryRow(page, '2026-10-01');
   assert.match(selected.querySelector('button').textContent, /1회차.*정상/);
   assert.equal(selected.dataset.lessonPeriodSessionId, octoberRows[0].id);
@@ -915,8 +932,12 @@ test('schedule-only page exposes one save and return action even for a legacy pr
   assert.equal(workspace.querySelector('[data-testid="lesson-design-mode-tabs"]'), null);
   assert.equal(workspace.querySelector('[data-testid="lesson-progress-dialog"]'), null);
   assert.equal(workspace.querySelector('#lesson-textbook-finder'), null);
-  assert.ok(workspace.querySelector('[data-testid="lesson-mobile-session-list"]'));
-  assert.ok(workspace.querySelector('[data-testid="lesson-desktop-calendar"]'));
+  assert.ok(workspace.querySelector('[data-testid="lesson-desktop-calendar"] [data-lesson-calendar-date]'));
+  assert.equal(workspace.querySelectorAll('[data-testid="lesson-mobile-session-list"] button').length, 0);
+  await resizeLessonWorkspace(390);
+  assert.ok(workspace.querySelector('[data-testid="lesson-mobile-session-list"] button'));
+  assert.equal(workspace.querySelectorAll('[data-lesson-calendar-date]').length, 0);
+  await resizeLessonWorkspace(1440);
   assert.equal(saveRequests(page).length, 0);
   assert.equal(dirty(), false);
   await act(async () => returns[0].click());
@@ -2452,4 +2473,445 @@ test('leaving the selected class hides an in-flight annual reply', async t => {
   await acceptAnnual(old);
   assert.equal(Boolean(document.querySelector('[data-lesson-month]')),false,'old class counts hidden before new detail');
   assert.equal(saveRequests(page).length,0);
+});
+
+test('lesson UX: choosing a mobile lesson opens its exact editor, restores focus and survives resizing without writing', async t => {
+  const page = await editor(t, 'curriculum/lesson-design', 390);
+  const list = document.querySelector('[data-testid="lesson-mobile-session-list"]');
+  const target = list.querySelectorAll('button')[2];
+  assert.ok(target);
+  assert.equal(document.querySelectorAll('[data-lesson-calendar-date]').length, 0, 'avoid building desktop date controls on a phone');
+  const session = page.observed.lessonDesignSnapshot.sessions[2];
+  assert.ok(target.textContent.includes(session.dateLabel));
+  const scrolled = [];
+  window.HTMLElement.prototype.scrollIntoView = function () { scrolled.push(this.getAttribute('data-lesson-period-session-id')); };
+  await act(async () => { target.focus(); target.click(); });
+  await act(async () => { await new Promise(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve))); });
+  const editorRow = document.querySelector('[data-lesson-selected-editor="true"]');
+  assert.equal(editorRow?.getAttribute('data-lesson-period-session-id'), session.id);
+  assert.equal(document.activeElement === editorRow.querySelector('button'), true);
+  assert.ok(scrolled.includes(session.id), 'editor is above the mobile list and must be revealed');
+  assert.equal(target.getAttribute('aria-pressed'), 'true');
+  assert.equal(dirty(), false);
+  await changeTextarea(editorRow.querySelector('textarea'), '합성 메모\n두 번째 줄');
+  assert.match(document.querySelector('[data-lesson-draft-status]').textContent, /저장 전/);
+  await resizeLessonWorkspace(1440);
+  assert.equal(document.querySelectorAll('[data-testid="lesson-mobile-session-list"] button').length, 0);
+  assert.ok(document.querySelector('[data-lesson-calendar-date]'));
+  assert.equal(document.querySelector('[data-lesson-selected-editor="true"] textarea').value, '합성 메모\n두 번째 줄');
+  assert.equal(dirty(), true);
+  assert.equal(saveRequests(page).length, 0);
+});
+
+test('lesson UX: actual legacy times show duration and immediately explain reversed times without writing', async t => {
+  const page = await editor(t, 'curriculum/lesson-design');
+  await act(async () => document.querySelector('button[aria-label="8월 상세 보기"]').click());
+  const panel = () => document.querySelector('[data-lesson-selected-editor="true"]');
+  assert.equal(panel().querySelector('button[aria-pressed="true"] ~ div button[aria-pressed="true"]')?.textContent, '정상');
+  await changeInput('2026-08-03 시작', '18:10');
+  await changeInput('2026-08-03 종료', '19:45');
+  assert.match(panel().querySelector('[data-lesson-duration]').textContent, /95분/);
+  await changeInput('2026-08-03 종료', '18:10');
+  assert.match(panel().querySelector('[data-lesson-duration]').textContent, /종료.*시작/);
+  await changeInput('2026-08-03 종료', '17:50');
+  assert.equal(panel().querySelector('input[aria-label="2026-08-03 종료"]').getAttribute('aria-invalid'), 'true');
+  await clickLessonSave();
+  assert.equal(saveRequests(page).length, 0);
+  assert.match(page.observed.lessonDesignSaveError, /종료.*시작/);
+  assert.equal(dirty(), true);
+  await changeInput('2026-08-03 종료', '19:30');
+  assert.match(panel().querySelector('[data-lesson-duration]').textContent, /80분/);
+  assert.notEqual(panel().querySelector('input[aria-label="2026-08-03 종료"]').getAttribute('aria-invalid'), 'true');
+  await clickLessonSave();
+  assert.equal(saveRequests(page).length, 1);
+  assert.equal(saveRequests(page)[0].args.p_patch.schedule_plan.sessions[0].endTime, '19:30');
+});
+
+test('lesson UX: normalized month shows its selected range and pending edits remain identifiable per session', async t => {
+  const page = await normalizedEditor(t, { start_time: '17:00', end_time: '18:30' });
+  await normalizedMonth(page, '2026-08', [
+    {id:id(600), session_key:'session-one',session_date:'2026-08-03',revision:1,schedule_state:'active',start_time:'17:00',end_time:'18:30'},
+    {id:id(601), session_key:'session-two',session_date:'2026-08-04',revision:1,schedule_state:'active'},
+  ]);
+  assert.equal(monthRow('2026-08').querySelector('button')?.getAttribute('aria-pressed'), 'true');
+  assert.match(document.querySelector('[data-lesson-loaded-range]').textContent, /2026.08.01.*2026.08.31/);
+  await act(async () => document.querySelector('[data-lesson-calendar-date="2026-08-03"]').click());
+  const first = document.querySelector('[data-lesson-selected-editor="true"]');
+  assert.match(first.querySelector('[data-lesson-duration]').textContent, /90분/);
+  await changeTextarea(first.querySelector('textarea'), '회차별 메모');
+  await act(async () => document.querySelector('[data-lesson-calendar-date="2026-08-04"]').click());
+  assert.equal(document.querySelector('[data-lesson-selected-editor="true"]').getAttribute('data-lesson-period-session-id'), id(601));
+  assert.match(first.textContent, /저장 전/);
+  assert.doesNotMatch(document.querySelector('[data-lesson-selected-editor="true"]').textContent, /저장 전/);
+  assert.match(document.querySelector('[data-lesson-draft-status]').textContent, /저장 전.*1/);
+  assert.equal(saveRequests(page).length, 0);
+});
+
+test('lesson UX: deleting a month requires confirmation and cancellation leaves the entire draft intact', async t => {
+  const page = await recoveryEditor(t, missingOctoberDetail());
+  const before = structuredClone(page.observed.lessonPlanForSave);
+  const remove = document.querySelector('button[aria-label="11월 삭제"]');
+  assert.ok(remove);
+  await act(async () => { remove.focus(); remove.click(); });
+  const dialog = document.querySelector('[data-slot="confirmation-dialog-footer"]');
+  assert.ok(dialog, 'use the shared cancel-first confirmation');
+  assert.deepEqual(page.observed.lessonPlanForSave, before);
+  await act(async () => dialog.querySelector('button').click());
+  assert.deepEqual(page.observed.lessonPlanForSave, before);
+  assert.equal(dirty(), false);
+  await act(async () => remove.click());
+  await act(async () => document.querySelector('[data-slot="confirmation-dialog-footer"] button[data-variant="destructive"]').click());
+  assert.equal(page.observed.lessonPlanForSave.billingPeriods.length, before.billingPeriods.length - 1);
+  assert.equal(dirty(), true);
+  assert.equal(saveRequests(page).length, 0);
+});
+
+test('lesson UX: a normalized lesson rejects missing dates and incomplete or reversed time pairs before any write', async t => {
+  const page = await normalizedEditor(t, { start_time: '17:00:00', end_time: '18:30:00' });
+  await act(async () => document.querySelector('[data-lesson-calendar-date="2026-08-03"]').click());
+  const save = async () => act(async () => { void page.observed.saveNormalizedLessonSession(); });
+  const change = async patch => act(async () => page.observed.updateNormalizedLessonSessionDraft(patch));
+  await change({ sessionDate: '', memo: '유지할 메모' });
+  await save();
+  assert.equal(saveRequests(page).length, 0);
+  assert.match(page.observed.lessonDesignSaveError, /수업일/);
+  await change({ sessionDate: '2026-08-03', endTime: '' });
+  await save();
+  assert.equal(saveRequests(page).length, 0, 'a lone start time cannot be saved');
+  assert.match(page.observed.lessonDesignSaveError, /시작.*종료/);
+  await change({ startTime: '', endTime: '17:45' });
+  await save();
+  assert.equal(saveRequests(page).length, 0, 'a lone end time cannot be saved');
+  for (const endTime of ['16:55', '17:00']) {
+    await change({ startTime: '17:00:00', endTime });
+    await save();
+    assert.equal(saveRequests(page).length, 0);
+    assert.match(page.observed.lessonDesignSaveError, /종료.*시작/);
+  }
+  await change({ startTime: '22:00:00', endTime: '24:00:00' });
+  assert.match(document.querySelector('[data-lesson-duration]').textContent, /120분.*24:00/);
+  await save();
+  assert.equal(saveRequests(page).length, 1);
+  const { p_memo, p_start_time, p_end_time } = saveRequests(page)[0].args;
+  assert.deepEqual([p_memo, p_start_time, p_end_time], ['유지할 메모', '22:00:00', '24:00:00']);
+});
+
+test('lesson UX: the month picker does not also toggle details and the generation preview can be dismissed without writing', async t => {
+  const page = await normalizedEditor(t);
+  await normalizedMonth(page, '2026-08', [{ id:id(600), session_key:'session-one', session_date:'2026-08-03', revision:1, schedule_state:'active' }]);
+  const picker = monthRow('2026-08').querySelector('button');
+  const detail = document.querySelector('button[aria-label="2026.08 상세 보기"]');
+  assert.ok(detail && detail !== picker);
+  await act(async () => detail.click());
+  await act(async () => picker.click());
+  assert.equal(detail.getAttribute('aria-expanded'), 'true');
+  await act(async () => { void page.observed.previewLessonSessionGeneration(); });
+  const preview = page.requests.findLast(r => r.name === 'preview_class_lesson_session_generation_v1');
+  await act(async () => preview.resolve({ error: null, data: { creatableCount: 1, existingCount: 0,
+    candidates: [{sessionKey: 'new', sessionDate: '2026-08-31', status: 'creatable'}] } }));
+  const cancel = document.querySelector('button[aria-label="일정 생성 미리보기 닫기"]');
+  assert.ok(cancel);
+  await act(async () => cancel.click());
+  assert.equal(document.querySelectorAll('[aria-label="일정 생성 미리보기"]').length, 0);
+  assert.equal(page.requests.some(request => request.name === 'generate_class_lesson_sessions_v1'), false);
+  assert.equal(dirty(), false);
+});
+
+test('lesson UX: a new class without periods offers a first month instead of ineffective month filters', async t => {
+  const payload = detail();
+  Object.assign(payload.classItem, { subject: '영어', schedule: '월수 18:00-20:00',
+    schedulePlan: { selectedDays: [1, 3], sessions: [], billingPeriods: [] } });
+  const page = await recoveryEditor(t, payload);
+  assert.equal(page.observed.lessonDesignSnapshot.billingPeriods.length, 0);
+  assert.doesNotMatch(document.body.textContent, /현재 필터에 맞는 생성 일정|모든 월 보기/);
+  assert.equal(dirty(), false);
+  await changeInput('추가할 연월', '2027-01');
+  const add = [...document.querySelectorAll('button')].find(button => button.textContent === '월 추가');
+  assert.equal(add.disabled, false);
+  await act(async () => add.click());
+  assert.ok(document.querySelector('[data-lesson-calendar-month="2027-01"]'));
+  assert.equal(page.observed.lessonPlanForSave.sessions.length, 8);
+  assert.equal(document.querySelector('button[aria-label="1월 삭제"]').disabled, true);
+  assert.equal(saveRequests(page).length, 0);
+});
+
+test('lesson UX: a date on a non-sticky tablet opens the matching session above the calendar', async t => {
+  const page = await editor(t, 'curriculum/lesson-design', 1024);
+  await normalizedMonth(page, '2026-08', [{ id:id(600), session_key:'session-one', session_date:'2026-08-03', revision:1, schedule_state:'active' }]);
+  const scrolled = [];
+  window.HTMLElement.prototype.scrollIntoView = function () { scrolled.push(this.getAttribute('data-lesson-period-session-id')); };
+  await act(async () => document.querySelector('[data-lesson-calendar-date="2026-08-03"]').click());
+  const panel = document.querySelector('[data-lesson-selected-editor="true"]');
+  assert.equal(panel.dataset.lessonPeriodSessionId, id(600));
+  assert.equal(panel.querySelector('button') === document.activeElement, true);
+  assert.ok(scrolled.includes(id(600)));
+  assert.equal(dirty(), false);
+  assert.equal(saveRequests(page).length, 0);
+});
+
+test('lesson UX: editing a full-year plan only evaluates date ranges for missing totals', () => {
+  const summarize = modules(null, { '@/providers/auth-provider': {} })('src/features/operations/class-schedule-workspace.tsx').__testSummarizePeriods;
+  const periods = Array.from({ length: 12 }, (_, index) => {
+    const month = '2027-' + String(index + 1).padStart(2, '0');
+    return { id: month, startDate: month + '-01', endDate: month + '-28', sessionCount: index + 1 };
+  });
+  let dateReads = 0;
+  const sessions = Array.from({ length: 104 }, (_, index) => ({
+    monthKey: periods[index % 12].id, progressLabel: index % 2 ? '완료' : '대기',
+    get dateValue() { dateReads++; return this.monthKey + '-01'; },
+  }));
+  const counts = summary => summary.periodSummariesWithSessionCounts.map(period => period.sessionCount);
+  const annual = summarize(sessions, periods);
+  assert.deepEqual(counts(annual), periods.map(period => period.sessionCount));
+  assert.equal(annual.monthSummaries.length, 12);
+  assert.equal(annual.completedSessionCount, 52);
+  assert.equal(annual.pendingSessionCount, 52);
+  assert.equal(dateReads, 0, 'supplied period totals already cover every month');
+
+  const rows = [
+    { dateValue: '2027-01-01' }, { dateValue: '2027-01-28' }, { dateValue: '2027-01-29' },
+    { periodId: '2027-01' }, { dateValue: '2027-02-14' }, { dateValue: 'not-a-date' },
+  ];
+  const missing = { ...periods[0], sessionCount: 0 };
+  assert.deepEqual(counts(summarize(rows, [missing, periods[1]])), [3, 2]);
+  // A legacy plan may repeat a period ID. The fallback count aggregates that ID across both ranges.
+  assert.deepEqual(counts(summarize(rows, [missing, { ...periods[1], id: missing.id }])), [5, 2]);
+});
+
+test('lesson UX: keyboard focus below the sticky save feedback uses its measured height', async t => {
+  const page = await editor(t, 'curriculum/lesson-design', 390);
+  const region = document.querySelector('[data-testid="lesson-design-page-scroll"]');
+  const toolbar = region.querySelector('[data-testid="lesson-design-bottom-action-bar"]').closest('.sticky');
+  const month = region.querySelector('input[type="month"]');
+  assert.ok(month && toolbar);
+  assert.match(region.style.getPropertyValue('--lesson-toolbar-height'), /^\d+px$/);
+  const fieldRegion = [...region.children].find(child => child.contains(month));
+  assert.equal(fieldRegion.contains(toolbar), false, 'the toolbar keeps its own focus behavior');
+  assert.ok(fieldRegion.classList.contains('[&_:focus-visible]:scroll-mt-[var(--lesson-toolbar-height,96px)]'),
+    'tabbing out of a long conflict message must leave the focused field below the toolbar');
+  await act(async () => month.focus());
+  assert.equal(document.activeElement, month);
+  assert.equal(dirty(), false);
+  assert.equal(saveRequests(page).length, 0);
+});
+
+function sharedPeriodDetail() {
+  const payload = missingOctoberDetail(), plan = payload.classItem.schedulePlan;
+  const november = plan.billingPeriods.find(period => period.month === 11);
+  const december = plan.billingPeriods.find(period => period.month === 12);
+  for (const row of plan.sessions) if (row.billingId === december.id) row.billingId = november.id;
+  december.id = november.id;
+  return payload;
+}
+
+test('release safety: a memo outside repeated periods never regenerates or drops other saved lessons', async t => {
+  const payload = sharedPeriodDetail(), saved = structuredClone(payload.classItem.schedulePlan);
+  const page = await recoveryEditor(t, payload, { auth: { role: 'staff' } });
+  const panel = await selectLegacyRecoveryRow(page, '2026-09-01');
+  const memo = '  9월 메모만\n수정  ';
+  await changeTextarea(panel.querySelector('textarea'), memo);
+  await clickLessonSave();
+  assert.equal(saveRequests(page).length, 1, page.observed.lessonDesignSaveError);
+  const { p_expected_schedule_plan, p_patch: { schedule_plan: sent } } = saveRequests(page)[0].args;
+  assert.deepEqual(p_expected_schedule_plan, saved);
+  assert.equal(sent.sessions.length, 70);
+  assert.deepEqual(sent.sessions, saved.sessions.map(row => row.date === '2026-09-01' ? { ...row, memo } : row));
+  assert.deepEqual(sent.billingPeriods, saved.billingPeriods);
+  assert.deepEqual(payload.classItem.schedulePlan, saved);
+});
+
+test('release safety: repeated periods cannot be changed or removed, distinct periods remain editable', async t => {
+  const payload = sharedPeriodDetail(), saved = structuredClone(payload.classItem.schedulePlan);
+  const page = await recoveryEditor(t, payload);
+  for (const month of [11, 12]) {
+    const remove = document.querySelector('button[aria-label="' + month + '월 삭제"]');
+    assert.equal(remove.disabled, true);
+    await act(async () => remove.click());
+    assert.equal(document.querySelector('[data-slot="confirmation-dialog-footer"]'), null);
+    for (const label of ['시작일', '종료일']) {
+      assert.equal(document.querySelector('input[aria-label="' + month + '월 ' + label + '"]').disabled, true);
+    }
+  }
+  assert.equal(dirty(), false);
+  assert.equal(scheduleSaveButton().disabled, true);
+  await clickLessonSave();
+  await act(async () => { void page.observed.handleSaveLessonPlan(); });
+  assert.equal(saveRequests(page).length, 0);
+  assert.deepEqual(page.observed.lessonPlanForSave.sessions, saved.sessions);
+  assert.deepEqual(page.observed.lessonPlanForSave.billingPeriods, saved.billingPeriods);
+  const remove = document.querySelector('button[aria-label="9월 삭제"]');
+  assert.equal(remove.disabled, false);
+  await act(async () => remove.click());
+  await act(async () => document.querySelector('[data-slot="confirmation-dialog-footer"] button[data-variant="destructive"]').click());
+  await clickLessonSave();
+  assert.equal(saveRequests(page).length, 1, page.observed.lessonDesignSaveError);
+  const sent = saveRequests(page)[0].args.p_patch.schedule_plan;
+  assert.deepEqual(sent.billingPeriods, saved.billingPeriods.filter(period => period.month !== 9));
+  assert.deepEqual(sent.sessions, saved.sessions.filter(row => !row.date.startsWith('2026-09-')));
+});
+
+test('release safety: calendar selects one editable lesson in shared periods without duplicating the editor', async t => {
+  const payload = sharedPeriodDetail(), saved = structuredClone(payload.classItem.schedulePlan);
+  const page = await recoveryEditor(t, payload);
+  const date = '2026-12-01', row = saved.sessions.find(item => item.date === date);
+  const cells = [...document.querySelectorAll('[data-lesson-calendar-date="' + date + '"]')];
+  const cell = cells.find(item => item.dataset.lessonCalendarSessionId === row.id);
+  assert.equal(cell.tagName, 'BUTTON');
+  assert.equal(cells.filter(element => element.tagName === 'BUTTON').length, 1);
+  assert.equal(cell.draggable, false);
+  assert.equal(cell.title, '회차 보기');
+  await act(async () => cell.click());
+  assert.equal(dirty(), false);
+  assert.equal(page.observed.selectedLessonSessionId, row.id);
+  const panels = document.querySelectorAll('[data-lesson-selected-editor="true"]');
+  assert.equal(panels.length, 1);
+  assert.equal(document.querySelectorAll('[data-lesson-period-session-id]').length, 16);
+  assert.equal(panels[0].dataset.lessonPeriodSessionId, row.id);
+  const memo = '12월 한 회차만 변경';
+  await changeTextarea(panels[0].querySelector('textarea'), memo);
+  await clickLessonSave();
+  assert.equal(saveRequests(page).length, 1, page.observed.lessonDesignSaveError);
+  const sent = saveRequests(page)[0].args.p_patch.schedule_plan;
+  assert.deepEqual(sent.sessions, saved.sessions.map(entry => entry.id === row.id ? { ...row, memo } : entry));
+  assert.deepEqual(sent.billingPeriods, saved.billingPeriods);
+});
+
+test('release range: restoring a period preserves materialized lesson identity, progress and exact order in the request', async t => {
+  const payload = septemberOctoberDetail(), before = structuredClone(payload.classItem.schedulePlan);
+  const page = await recoveryEditor(t, payload);
+  assert.equal(dirty(), false);
+  await changeInput('9월 시작일', '2026-09-03');
+  assert.equal(dirty(), true);
+  assert.equal(saveRequests(page).length, 0);
+  await changeInput('9월 시작일', '2026-09-01');
+  const changed = dirty();
+  assert.deepEqual(page.observed.lessonPlanForSave.sessions, before.sessions);
+  await clickLessonSave();
+  assert.equal(saveRequests(page).length, 1, page.observed.lessonDesignSaveError);
+  const sent = saveRequests(page)[0].args.p_patch.schedule_plan;
+  assert.deepEqual(sent.sessions, before.sessions);
+  assert.deepEqual(sent.billingPeriods, before.billingPeriods);
+  assert.deepEqual(sent.history, before.history);
+  assert.equal(changed, false);
+});
+
+test('release race: a readback containing a peer edit never becomes the version of an older dirty lesson draft', async t => {
+  const payload = septemberOctoberDetail();
+  const page = await recoveryEditor(t, payload);
+  const firstDate = '2026-09-01';
+  await act(async () => document.querySelector('button[aria-label="9월 상세 보기"]').click());
+  const first = payload.classItem.schedulePlan.sessions.find(row => row.date === firstDate);
+  const item = [...document.querySelectorAll('[data-lesson-period-session-id]')].find(element => element.dataset.lessonPeriodSessionId === first.id);
+  assert.ok(item);
+  const textarea = () => item.querySelector('textarea');
+  if (!textarea()) await act(async () => item.querySelector('button').click());
+  await changeTextarea(textarea(), '첫 저장');
+  await clickLessonSave();
+  const firstSave = saveRequests(page)[0];
+  assert.equal(document.querySelector('input[aria-label="9월 시작일"]').disabled, true);
+  const submitted = structuredClone(firstSave.args.p_patch.schedule_plan);
+  assert.equal(submitted.sessions[0].memo, '첫 저장');
+  await changeTextarea(textarea(), '응답 대기 중 새 입력');
+  await act(async () => firstSave.resolve({error: null, data: null}));
+  const reads = page.requests.filter(request => request.name === 'get_operations_class_lesson_design_detail_v1');
+  assert.equal(reads.length, 2);
+  const fresh = structuredClone(payload);
+  fresh.classItem.schedulePlan = structuredClone(submitted);
+  fresh.classItem.schedulePlan.sessions.at(-1).teacherNote = '다른 사용자가 쓴 기록';
+  await act(async () => reads.at(-1).resolve({error: null, data: fresh}));
+  assert.equal(dirty(), true);
+  assert.equal(page.observed.lessonPlanForSave.sessions[0].memo, '응답 대기 중 새 입력');
+  assert.equal(document.querySelector('input[aria-label="9월 시작일"]').disabled, false);
+  await clickLessonSave();
+  assert.equal(saveRequests(page).length, 2);
+  const attempt = saveRequests(page).at(-1);
+  assert.deepEqual(attempt.args.p_expected_schedule_plan, submitted);
+  assert.notDeepEqual(attempt.args.p_expected_schedule_plan, fresh.classItem.schedulePlan);
+  assert.notEqual(attempt.args.p_request_key, firstSave.args.p_request_key);
+  await act(async () => attempt.resolve({ data: null, error: { code: 'P0001', message: 'class_schedule_stale' } }));
+  assert.equal(dirty(), true);
+  assert.match(page.observed.lessonDesignSaveError, /변경.*저장하지 않았습니다.*새로고침/);
+  assert.equal(page.observed.lessonPlanForSave.sessions[0].memo, '응답 대기 중 새 입력');
+  assert.equal(saveRequests(page).length, 2);
+});
+
+for (const cleared of ['', '2026-08-31']) test(`release range: a first invalid end date (${cleared || 'empty'}) then a trim and undo keep the entire payload`, async t => {
+  const payload = septemberOctoberDetail(), before = structuredClone(payload.classItem.schedulePlan);
+  const page = await recoveryEditor(t, payload);
+  await changeInput('9월 종료일', cleared);
+  assert.equal(scheduleSaveButton().disabled, true);
+  await changeInput('9월 종료일', '2026-09-24');
+  assert.deepEqual(page.observed.lessonPlanForSave.sessions, before.sessions.filter(row => row.date !== '2026-09-29'));
+  await changeInput('9월 종료일', '2026-09-29');
+  await clickLessonSave();
+  assert.equal(saveRequests(page).length, 1, page.observed.lessonDesignSaveError);
+  assert.deepEqual(saveRequests(page)[0].args.p_patch.schedule_plan, before);
+  assert.deepEqual(saveRequests(page)[0].args.p_expected_schedule_plan, before);
+});
+
+for (const withId of [true, false]) for (const position of [7, 8]) for (const partial of [false, true]) test(
+  `release range: reapplying a clipped makeup preserves one original link and allows unlink (stable ID ${withId}, position ${position}, partial ${partial})`, async t => {
+  const payload = septemberOctoberDetail();
+  const plan = payload.classItem.schedulePlan;
+  const source = plan.sessions.find(row => row.date === '2026-09-15');
+  Object.assign(source, { state: 'exception', scheduleState: 'exception', makeupDate: '2026-09-28' });
+  plan.sessionStates[source.date] = { state: 'exception', makeupDate: source.makeupDate };
+  const linked = { id: 'retained-makeup', sessionKey: 'retained-makeup', billingId: source.billingId,
+    date: source.makeupDate, originalDate: source.date, ...(withId ? { originalSessionId: source.id } : {}),
+    state: 'makeup', scheduleState: 'makeup', sessionNumber: null, memo: '보강 메모', teacherNote: '기존 보강 기록' };
+  plan.sessions.splice(position, 0, linked);
+  const before = structuredClone(plan);
+  const page = await recoveryEditor(t, payload);
+  await changeInput('9월 종료일', '2026-09-24');
+  const panel = await selectLegacyRecoveryRow(page, source.date);
+  const apply = [...panel.querySelectorAll('button')].find(button => button.textContent === '보강 적용');
+  assert.equal(apply.disabled, false);
+  await act(async () => apply.click());
+  if (partial) await changeInput('9월 종료일', '2026-09-25');
+  await changeInput('9월 종료일', '2026-09-29');
+  await clickLessonSave();
+  assert.equal(saveRequests(page).length, 1, page.observed.lessonDesignSaveError);
+  const sent = saveRequests(page)[0].args.p_patch.schedule_plan;
+  assert.deepEqual(sent.sessions.filter(row => row.originalDate === source.date), [linked]);
+  assert.deepEqual(sent.sessions, before.sessions);
+  await act(async () => saveRequests(page)[0].resolve({data:null, error:{ code:'synthetic_transport', message: 'test retry' }}));
+  const button = [...document.querySelectorAll('[data-lesson-selected-editor="true"] button')].find(item => item.textContent === '보강 해제');
+  assert.ok(button);
+  await act(async () => button.click());
+  assert.equal(page.observed.lessonPlanForSave.sessions.filter(row => row.originalDate === source.date).length, 0);
+  assert.equal(page.observed.lessonPlanForSave.sessions.find(row => row.id === source.id).makeupDate, '');
+});
+
+for (const route of ['curriculum', 'curriculum/lesson-design']) test(
+  `release range: temporary selection fallback stays on ${route} and saves the typed draft`, async t => {
+  const payload = septemberOctoberDetail(), before = structuredClone(payload.classItem.schedulePlan);
+  const first = before.sessions[0], returnTo = '/admin/curriculum?classroom=A&page=2';
+  const query = new URLSearchParams({ lessonDesign: '1', classId: id(999), section: 'lesson-design-periods', returnTo });
+  const page = await recoveryEditor(t, payload, { route, search: '?' + query });
+  const panel = await selectLegacyRecoveryRow(page, first.date);
+  const memo = '기간을 바꾸기 전 입력한 메모';
+  await changeTextarea(panel.querySelector('textarea'), memo);
+  assert.equal(new URLSearchParams(window.location.search).get('sessionId'), first.id);
+  const mark = page.writes.length;
+  await changeInput('9월 시작일', '2026-09-03');
+  assert.equal(dirty(), true);
+  assert.equal(new URLSearchParams(window.location.search).get('sessionId'), before.sessions[1].id);
+  await changeInput('9월 시작일', '2026-09-01');
+  const writes = page.writes.slice(mark).map(href => new URL(href, window.location.origin));
+  assert.ok(writes.length > 0, 'the temporary selection updated the URL');
+  for (const url of writes) {
+    assert.equal(url.pathname, '/admin/' + route, 'leaving this entry unmounts the unsaved editor');
+    assert.equal(url.searchParams.get('returnTo'), returnTo);
+    assert.equal(url.searchParams.get('classId'), id(999));
+    assert.equal(url.searchParams.get('lessonDesign'), '1');
+  }
+  const restored = await selectLegacyRecoveryRow(page, first.date);
+  assert.equal(restored.querySelector('textarea').value, memo);
+  assert.equal(dirty(), true);
+  assert.equal(saveRequests(page).length, 0);
+  await clickLessonSave();
+  assert.equal(saveRequests(page).length, 1);
+  const args = saveRequests(page)[0].args;
+  assert.deepEqual(args.p_expected_schedule_plan, before);
+  assert.deepEqual(args.p_patch.schedule_plan.sessions, before.sessions.map(row => row.id === first.id ? { ...row, memo } : row));
 });

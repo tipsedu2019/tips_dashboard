@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { useCommittedSearch } from "@/hooks/use-committed-search";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowUpRight, ClipboardList } from "lucide-react";
@@ -173,28 +174,40 @@ function CurriculumClassIdentity({ row }: { row: CurriculumRow }) {
   return (
     <div className="min-w-0 space-y-1.5">
       <p className="break-words text-sm font-semibold leading-5 text-foreground">{row.title}</p>
-      <p className="break-words text-xs leading-5 text-muted-foreground">
+      <p className="break-keep text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]">
         {[row.subject, row.grade, row.teacherSummary || "선생님 미정"].filter(Boolean).join(" · ")}
       </p>
-      <Badge variant={getStateVariant(row.stateLabel)}>{row.stateLabel}</Badge>
     </div>
   );
 }
 
 function CurriculumSchedule({ row }: { row: CurriculumRow }) {
+  // Multi-day schedules can already name every room in their individual slots.
+  const parts = row.schedule.split(/[(),\n]/).map((part) => part.trim());
+  const roomsShown = row.classroomNames.length > 0 && row.classroomSummary === row.classroomNames.join(", ")
+    && row.classroomNames.every((room) => parts.includes(room));
   return (
     <div className="min-w-0 space-y-1 text-sm leading-5">
-      <p className="break-words">{row.schedule || "시간표 미정"}</p>
-      <p className="break-words text-xs text-muted-foreground">{row.classroomSummary || "강의실 미정"}</p>
+      <p className="whitespace-pre-line break-keep [overflow-wrap:anywhere] tabular-nums">{row.schedule || "시간표 미정"}</p>
+      {!roomsShown ? <p className="break-words text-xs text-muted-foreground">{row.classroomSummary || "강의실 미정"}</p> : null}
     </div>
   );
 }
 
 function CurriculumSessions({ row }: { row: CurriculumRow }) {
-  return <div className="space-y-1 text-sm tabular-nums">
-    <p>{row.totalSessions > 0 ? `${row.totalSessions}회` : "—"}</p>
-    <p className="text-xs text-muted-foreground">{row.nextSession?.label ? `다음 ${row.nextSession.label}` : row.totalSessions > 0 ? "예정된 일정 없음" : ""}</p>
-  </div>;
+  return (
+    <div className="min-w-0 space-y-1 text-sm tabular-nums">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge variant={getStateVariant(row.stateLabel)}>{row.stateLabel === "일정 편성" ? "편성됨" : row.stateLabel}</Badge>
+        {row.totalSessions > 0 ? <span className="font-medium">{row.totalSessions}회</span> : null}
+      </div>
+      {row.nextSession?.label || row.totalSessions > 0 ? (
+        <p className="break-words text-xs text-muted-foreground">
+          {row.nextSession?.label ? <>다음 <span className="inline-block max-w-full">{row.nextSession.label}</span></> : "예정된 일정 없음"}
+        </p>
+      ) : null}
+    </div>
+  );
 }
 
 function CurriculumWorkspaceSkeleton() {
@@ -226,6 +239,7 @@ function CurriculumWorkspaceSkeleton() {
 }
 
 export function AcademicCurriculumWorkspace() {
+  const isMobile = useIsMobile();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -527,7 +541,7 @@ export function AcademicCurriculumWorkspace() {
     const rowDesignAction = getCurriculumDesignAction(row);
     return (
       <div className="flex items-center justify-between gap-3 md:grid md:justify-normal md:justify-items-end md:gap-2" data-testid="curriculum-row-next-action">
-        <Button asChild variant="outline" size="sm" className="shrink-0 gap-1.5">
+        <Button asChild variant="outline" size="sm" className="shrink-0 gap-1.5 [@media(any-pointer:coarse)]:min-h-12">
           <Link
             href={buildLessonDesignHref(
               row.id,
@@ -550,7 +564,7 @@ export function AcademicCurriculumWorkspace() {
   };
 
   return (
-    <div className="flex flex-col gap-3 px-4 pb-6 sm:px-5 lg:px-6">
+    <div className="flex flex-col gap-3 px-4 pb-6 sm:px-5 md:pb-0 lg:px-6">
       {error ? (
         <Alert variant="destructive">
           <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
@@ -562,7 +576,11 @@ export function AcademicCurriculumWorkspace() {
         </Alert>
       ) : null}
 
-      <section className={DATA_TABLE_LAYOUT_CLASS_NAME} aria-label="반별 수업계획">
+      <section className={cn(
+        DATA_TABLE_LAYOUT_CLASS_NAME,
+        "md:grid md:grid-cols-[minmax(0,1fr)] md:grid-rows-[auto_auto_minmax(8rem,1fr)_auto]",
+        "md:max-h-[max(31rem,calc(100dvh-var(--shell-header-height)-2rem))]",
+      )} aria-label="반별 수업계획">
         <ClassFilterPanel
           selects={filterSelects}
           searchValue={search}
@@ -578,7 +596,7 @@ export function AcademicCurriculumWorkspace() {
           data-testid="curriculum-work-queue"
           role="group"
           aria-label="계획 상태"
-          className="flex flex-wrap gap-1 border-b border-border/70 bg-muted/30 p-2 sm:px-3"
+          className="grid grid-cols-2 gap-1 border-b border-border/70 bg-muted/30 p-2 sm:flex sm:flex-wrap sm:px-3"
         >
           {curriculumWorkQueueItems.map((item) => (
             <Button
@@ -589,11 +607,11 @@ export function AcademicCurriculumWorkspace() {
               aria-pressed={viewMode === item.value}
               onClick={() => setViewMode(item.value)}
               className={cn(
-                "min-h-10 md:min-h-8",
+                "h-auto min-h-11 whitespace-normal px-2 py-1.5 sm:px-3 md:min-h-8 [@media(any-pointer:coarse)]:min-h-12",
                 viewMode === item.value && "bg-background text-foreground shadow-2xs ring-1 ring-border/70 hover:bg-background dark:bg-card",
               )}
             >
-              <span className="whitespace-nowrap">{item.label}</span>
+              <span className="break-keep">{item.label}</span>
               <span className={cn("tabular-nums", viewMode === item.value ? "text-foreground/80" : "text-muted-foreground")}>{renderData ? item.count : "—"}</span>
             </Button>
           ))}
@@ -601,7 +619,7 @@ export function AcademicCurriculumWorkspace() {
         <p role="status" className="sr-only">
           {loading ? "수업계획 불러오는 중…" : error ? "수업계획 조회 실패" : `수업 ${totalCount ?? 0}개`}
         </p>
-        <div aria-busy={loading}>
+        <div aria-busy={loading} className="min-h-0 min-w-0">
           {error && !renderData ? null : viewRows.length === 0 ? (
             <div className="flex min-h-56 flex-col items-center justify-center gap-3 px-4 py-8 text-center">
               <ClipboardList className="size-6 text-muted-foreground/60" aria-hidden="true" />
@@ -614,76 +632,77 @@ export function AcademicCurriculumWorkspace() {
                 <Button asChild variant="outline" size="sm"><Link href="/admin/classes">수업 관리</Link></Button>
               )}
             </div>
+          ) : isMobile ? (
+            <div data-testid="curriculum-mobile-list" className={DATA_TABLE_MOBILE_LIST_CLASS_NAME}>
+              {visibleViewRows.map((row) => {
+                const rowDesignAction = getCurriculumDesignAction(row);
+                return (
+                  <Link
+                    key={row.id}
+                    data-testid={`curriculum-mobile-card-${row.id}`}
+                    role="link"
+                    href={buildLessonDesignHref(row.id, rowDesignAction.sectionId, rowDesignAction.sessionId, curriculumReturnPath)}
+                    aria-label={`${row.title} ${rowDesignAction.label} ${rowDesignAction.reason}`}
+                    className={cn(DATA_TABLE_MOBILE_ITEM_CLASS_NAME, "grid gap-3 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50")}
+                    onClick={rememberCurriculumScrollPosition}
+                    onKeyDown={(event) => {
+                      if (event.key === " ") handleCurriculumRowKeyDown(event, row, rowDesignAction);
+                    }}
+                  >
+                    <CurriculumClassIdentity row={row} />
+                    <CurriculumSchedule row={row} />
+                    <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-3">
+                      <CurriculumSessions row={row} />
+                      <span data-testid="curriculum-row-next-action" className="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-primary">
+                        {rowDesignAction.label}
+                        <ArrowUpRight className="size-4" aria-hidden="true" />
+                      </span>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
           ) : (
-            <>
-              <div data-testid="curriculum-mobile-list" className={DATA_TABLE_MOBILE_LIST_CLASS_NAME}>
-                {visibleViewRows.map((row) => {
-                  const rowDesignAction = getCurriculumDesignAction(row);
-                  return (
-                    <article
-                      key={`mobile-${row.id}`}
-                      data-testid={`curriculum-mobile-card-${row.id}`}
-                      role="link"
-                      tabIndex={0}
-                      aria-label={`${row.title} ${rowDesignAction.label} ${rowDesignAction.reason}`}
-                      className={cn(DATA_TABLE_MOBILE_ITEM_CLASS_NAME, "cursor-pointer space-y-4 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50")}
-                      onClick={() => openCurriculumRow(row, rowDesignAction)}
-                      onKeyDown={(event) => handleCurriculumRowKeyDown(event, row, rowDesignAction)}
-                    >
-                      <CurriculumClassIdentity row={row} />
-                      <dl className="grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-3 gap-y-3">
-                        <dt className="text-xs leading-5 text-muted-foreground">일정</dt>
-                        <dd><CurriculumSchedule row={row} /></dd>
-                        <dt className="text-xs leading-5 text-muted-foreground">회차</dt>
-                        <dd><CurriculumSessions row={row} /></dd>
-                      </dl>
-                      <div className="border-t border-border/60 pt-3">{renderRowAction(row)}</div>
-                    </article>
-                  );
-                })}
-              </div>
-
-              <div ref={desktopListRef} data-testid="curriculum-desktop-scroll-anchor">
-                <DataTableViewport
-                  className="hidden max-h-[38rem] md:block [&>[data-slot=table-container]]:overflow-visible"
-                  role="region"
-                  aria-label="수업계획 목록"
-                  tabIndex={0}
-                >
-                  <Table className="w-full min-w-[760px] table-fixed">
-                    <TableHeader>
-                      <DataTableHeaderRow>
-                        <DataTableHeaderCell className="w-[29%]">수업</DataTableHeaderCell>
-                        <DataTableHeaderCell className="w-[34%]">정규 시간표</DataTableHeaderCell>
-                        <DataTableHeaderCell className="w-[22%]">편성 회차</DataTableHeaderCell>
-                        <DataTableHeaderCell className="w-[15%] text-right"><span className="sr-only">일정 편성</span></DataTableHeaderCell>
-                      </DataTableHeaderRow>
-                    </TableHeader>
-                    <TableBody>
-                      {visibleViewRows.map((row) => {
-                        const rowDesignAction = getCurriculumDesignAction(row);
-                        return (
-                          <DataTableBodyRow
-                            key={row.id}
-                            data-testid={`curriculum-desktop-row-${row.id}`}
-                            tabIndex={0}
-                            aria-label={`${row.title} ${rowDesignAction.label} ${rowDesignAction.reason}`}
-                            className="cursor-pointer focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50"
-                            onClick={() => openCurriculumRow(row, rowDesignAction)}
-                            onKeyDown={(event) => handleCurriculumRowKeyDown(event, row, rowDesignAction)}
-                          >
-                            <DataTableBodyCell wrap className="py-3 align-top"><CurriculumClassIdentity row={row} /></DataTableBodyCell>
-                            <DataTableBodyCell wrap className="py-3 align-top"><CurriculumSchedule row={row} /></DataTableBodyCell>
-                            <DataTableBodyCell wrap className="py-3 align-top"><CurriculumSessions row={row} /></DataTableBodyCell>
-                            <DataTableBodyCell wrap className="py-3 align-top">{renderRowAction(row)}</DataTableBodyCell>
-                          </DataTableBodyRow>
-                        );
-                      })}
-                    </TableBody>
-                  </Table>
-                </DataTableViewport>
-              </div>
-            </>
+            <div ref={desktopListRef} data-testid="curriculum-desktop-scroll-anchor" className="h-full max-h-[38rem]">
+              <DataTableViewport
+                className="max-h-full [&>[data-slot=table-container]]:overflow-visible"
+                role="region"
+                aria-label="수업계획 목록"
+                tabIndex={0}
+              >
+                <Table className="w-full table-fixed xl:min-w-[760px]">
+                  <TableHeader>
+                    <DataTableHeaderRow>
+                      <DataTableHeaderCell className="w-[27%] lg:w-[30%]">수업</DataTableHeaderCell>
+                      <DataTableHeaderCell className="lg:w-[35%]">정규 시간표</DataTableHeaderCell>
+                      <DataTableHeaderCell className="w-28 lg:w-[20%]">편성 회차</DataTableHeaderCell>
+                      <DataTableHeaderCell className="w-[7.5rem] text-right lg:w-[15%]"><span className="sr-only">일정 편성</span></DataTableHeaderCell>
+                    </DataTableHeaderRow>
+                  </TableHeader>
+                  <TableBody>
+                    {visibleViewRows.map((row) => {
+                      const rowDesignAction = getCurriculumDesignAction(row);
+                      return (
+                        <DataTableBodyRow
+                          key={row.id}
+                          data-testid={`curriculum-desktop-row-${row.id}`}
+                          tabIndex={0}
+                          aria-label={`${row.title} ${rowDesignAction.label} ${rowDesignAction.reason}`}
+                          className="cursor-pointer focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50"
+                          onClick={() => openCurriculumRow(row, rowDesignAction)}
+                          onKeyDown={(event) => handleCurriculumRowKeyDown(event, row, rowDesignAction)}
+                        >
+                          <DataTableBodyCell wrap className="py-3 align-middle"><CurriculumClassIdentity row={row} /></DataTableBodyCell>
+                          <DataTableBodyCell wrap className="py-3 align-middle"><CurriculumSchedule row={row} /></DataTableBodyCell>
+                          <DataTableBodyCell wrap className="py-3 align-middle"><CurriculumSessions row={row} /></DataTableBodyCell>
+                          <DataTableBodyCell wrap className="py-3 align-middle">{renderRowAction(row)}</DataTableBodyCell>
+                        </DataTableBodyRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </DataTableViewport>
+            </div>
           )}
         </div>
         {renderData ? (

@@ -1464,6 +1464,7 @@ const ManagementDataTableContent = memo(function ManagementDataTableContent({
         : [],
     [kind, serverOptions],
   );
+  // The URL owns these filters. A pending or partial option list must not clear them.
   const studentSchoolOptions = useMemo(() => {
     if (kind !== "students") {
       return [];
@@ -1479,26 +1480,6 @@ const ManagementDataTableContent = memo(function ManagementDataTableContent({
     return sortStudentGradeOptions(serverOptions("grade"));
   }, [kind, serverOptions]);
   const tableSourceRows = rows;
-
-  useEffect(() => {
-    if (kind !== "students") {
-      return;
-    }
-
-    if (studentSchoolFilter && !studentSchoolOptions.includes(studentSchoolFilter)) {
-      setStudentSchoolFilter("");
-    }
-  }, [kind, studentSchoolFilter, studentSchoolOptions]);
-
-  useEffect(() => {
-    if (kind !== "students") {
-      return;
-    }
-
-    if (studentGradeFilter && !studentGradeOptions.includes(studentGradeFilter)) {
-      setStudentGradeFilter("");
-    }
-  }, [kind, studentGradeFilter, studentGradeOptions]);
 
   useEffect(() => {
     setRowSelection({});
@@ -2364,7 +2345,7 @@ const ManagementDataTableContent = memo(function ManagementDataTableContent({
         }}
       >
         <SelectTrigger className="h-9 w-full" id="student-school-filter" aria-label="학교">
-          <SelectValue placeholder="학교" />
+          <SelectValue placeholder="학교">{studentSchoolFilter || "전체 학교"}</SelectValue>
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="all">전체 학교</SelectItem>
@@ -2393,7 +2374,7 @@ const ManagementDataTableContent = memo(function ManagementDataTableContent({
         }}
       >
         <SelectTrigger className="h-9 w-full" id="student-grade-filter" aria-label="학년">
-          <SelectValue placeholder="학년" />
+          <SelectValue placeholder="학년">{studentGradeFilter || "전체 학년"}</SelectValue>
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="all">전체 학년</SelectItem>
@@ -2696,22 +2677,17 @@ const ManagementDataTableContent = memo(function ManagementDataTableContent({
           className="[@media(any-pointer:coarse)]:[&_[data-slot=data-table-actions]]:min-h-12 [@media(any-pointer:coarse)]:[&_input[type=search]]:min-h-12 [@media(any-pointer:coarse)]:[&_button]:min-h-12 [@media(any-pointer:coarse)]:[&_button]:min-w-12"
           search={searchControl}
           actions={<>{readFeedback}{bulkActionBar ?? <>{createControl}{columnSettingsControl}</>}</>}
-          filters={<DataTableFilterPanel stableHeight touchTarget label="학생 검색 조건" onReset={resetFilters} canReset={hasActiveFilters}
+          filters={<DataTableFilterPanel stableHeight touchTarget mobileColumns={2} label="학생 검색 조건" onReset={resetFilters} canReset={hasActiveFilters}
             activeFilters={[
               { label: "재원 상태", value: normalizedStudentStatusFilter },
               { label: "학교 구분", value: studentSchoolCategoryFilter },
               { label: "학교", value: studentSchoolFilter },
               { label: "학년", value: studentGradeFilter },
-            ].filter((filter) => Boolean(filter.value))}
-            secondary={{
-              activeFilters: studentSchoolFilter ? [{ label: "학교", value: studentSchoolFilter }] : [],
-              controls: <DataTableFilters aria-label="추가 학생 검색 조건">
-                {renderStudentQuickFilter("학교", renderStudentSchoolSelect(), "sm:w-52")}
-              </DataTableFilters>,
-            }}>
+            ].filter((filter) => Boolean(filter.value))}>
             <DataTableFilters data-testid="student-quick-filters" aria-label="학생 검색 조건">
               {renderStudentQuickFilter("재원 상태", renderStudentStatusSelect())}
               {renderStudentQuickFilter("학교 구분", renderStudentSchoolCategorySelect())}
+              {renderStudentQuickFilter("학교", renderStudentSchoolSelect(), "sm:w-52")}
               {renderStudentQuickFilter("학년", renderStudentGradeSelect())}
               <Button type="button" variant="ghost" size="form" className="hidden md:inline-flex" onClick={resetFilters} disabled={!hasActiveFilters}>조건 초기화</Button>
             </DataTableFilters>
