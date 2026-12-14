@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import vm from 'node:vm';
-import ts from 'typescript';
+import { pathToFileURL } from 'node:url';
+import { createTestModuleCompiler } from './notification-component-loader.mjs';
 import { JSDOM } from 'jsdom';
 import { act, createElement, StrictMode, useLayoutEffect } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 
 const require = createRequire(import.meta.url);
+const compile = createTestModuleCompiler();
 const rootPath = path.resolve(import.meta.dirname, '../..');
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const bootstrapDom = new JSDOM('', { url: 'https://test.invalid' });
@@ -86,9 +87,6 @@ function modules(supabase, overrides) {
     if (cache.has(file)) return cache.get(file).exports;
     const evaluated = { exports: {} };
     cache.set(file, evaluated);
-    const source = ts.transpileModule(readFileSync(file, 'utf8'), { fileName: file, compilerOptions: {
-      module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true,
-    } }).outputText;
     function resolve(specifier) {
       if (specifier in overrides) return overrides[specifier];
       if (specifier === '@/lib/supabase') return { supabase, supabaseConfigError: '' };
@@ -101,7 +99,7 @@ function modules(supabase, overrides) {
     const exposePrivateTestComponents = file.endsWith('textbook-operations-workspace.tsx')
       ? '\nmodule.exports.__testOnlyTeacherSelect = TeacherSelect; module.exports.__testOnlyHandoffDialog = TextbookHandoffDialog; module.exports.__testOnlySearchCombobox = SearchCombobox;'
       : '';
-    vm.runInThisContext(`(function(require,module,exports){${source}${exposePrivateTestComponents}\n})`, { filename: file })(resolve, evaluated, evaluated.exports);
+    compile(pathToFileURL(file), undefined, exposePrivateTestComponents)(resolve, evaluated, evaluated.exports);
     return evaluated.exports;
   }
   return entry => load(path.join(rootPath, entry));

@@ -21,9 +21,9 @@ export function createNotificationComponentLoader() {
 
 export function createTestModuleCompiler() {
   const compiled = new Map()
-  return (url, source) => {
+  return (url, source, testExports = "") => {
     const previous = compiled.get(url.href)
-    if (previous && previous.source === source) return previous.execute
+    if (previous && previous.source === source && previous.testExports === testExports) return previous.execute
     const code = ts.transpileModule(source ?? readFileSync(url, "utf8"), {
       fileName: url.pathname,
       compilerOptions: {
@@ -31,8 +31,8 @@ export function createTestModuleCompiler() {
         module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
       },
     }).outputText
-    const execute = vm.runInThisContext(`(function(require,module,exports){${code}\n})`, { filename: url.pathname })
-    compiled.set(url.href, { source, execute })
+    const execute = vm.runInThisContext(`(function(require,module,exports){${code}${testExports}\n})`, { filename: url.pathname })
+    compiled.set(url.href, { source, testExports, execute })
     return execute
   }
 }
