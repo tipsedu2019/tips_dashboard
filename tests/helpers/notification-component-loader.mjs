@@ -21,19 +21,18 @@ export function createNotificationComponentLoader() {
 
 export function createTestModuleCompiler() {
   const compiled = new Map()
-  return (url) => {
-    let execute = compiled.get(url.href)
-    if (!execute) {
-      const code = ts.transpileModule(readFileSync(url, "utf8"), {
-        fileName: url.pathname,
-        compilerOptions: {
-          esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX,
-          module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
-        },
-      }).outputText
-      execute = vm.runInThisContext(`(function(require,module,exports){${code}\n})`, { filename: url.pathname })
-      compiled.set(url.href, execute)
-    }
+  return (url, source) => {
+    const previous = compiled.get(url.href)
+    if (previous && previous.source === source) return previous.execute
+    const code = ts.transpileModule(source ?? readFileSync(url, "utf8"), {
+      fileName: url.pathname,
+      compilerOptions: {
+        esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX,
+        module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
+      },
+    }).outputText
+    const execute = vm.runInThisContext(`(function(require,module,exports){${code}\n})`, { filename: url.pathname })
+    compiled.set(url.href, { source, execute })
     return execute
   }
 }

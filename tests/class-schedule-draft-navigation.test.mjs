@@ -3,8 +3,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
-import vm from 'node:vm';
-import ts from 'typescript';
+import { pathToFileURL } from 'node:url';
+import { createTestModuleCompiler } from './helpers/notification-component-loader.mjs';
 import { JSDOM } from 'jsdom';
 import { act, createElement, useEffect, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -12,19 +12,17 @@ import { buildLegacyMakeupApprovalPlan } from '../src/features/makeup-requests/m
 import { buildSchedulePlanForSave } from '../src/lib/class-schedule-planner.js';
 
 const require = createRequire(import.meta.url), rootPath = path.resolve(import.meta.dirname, '..');
+const compile = createTestModuleCompiler();
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 function modules(supabase, overrides, sourceOverrides = {}) {
   const cache = new Map();
   function load(file) {
     if (cache.has(file)) return cache.get(file).exports;
     const runtime = { exports: {} }; cache.set(file, runtime);
-    let inputSource = sourceOverrides[path.relative(rootPath, file)] ?? readFileSync(file, 'utf8');
-    if (file.endsWith('/class-schedule-workspace.tsx')) inputSource = inputSource.replace('  const classScheduleWorkspaceContent = (',
+    let inputSource = sourceOverrides[path.relative(rootPath, file)] ?? undefined;
+    if (file.endsWith('/class-schedule-workspace.tsx')) inputSource = (inputSource ?? readFileSync(file, 'utf8')).replace('  const classScheduleWorkspaceContent = (',
       '  require("@test/observer").observe({ normalizedReadMonthKey, setSelectedLessonScheduleState, selectedLessonScheduleState, normalizedScheduleRefreshNonce, generationPreview, previewLessonSessionGeneration, confirmLessonSessionGeneration, focusedLessonMonthKey, selectedLessonMonthKeys, selectedLessonSessionId, setFocusedLessonMonthKey, lessonPlanBaseline, lessonPlanDraft, lessonPlanForSave, lessonDesignSnapshot, normalizedLessonSessionDraft, normalizedLessonSessionDrafts, lessonDesignSaveError, lessonDesignSaveNotice, updateLessonPlanDraft, setLessonDesignDetail, updateNormalizedLessonSessionDraft, saveNormalizedLessonSession, handleSaveLessonPlan, requestLessonDesignClose, refreshSelectedLessonDetail, setSelectedLessonSessionId, mutationToken: lessonMutationLifecycleRef.current?.capture(selectedRow?.id) });\n  const classScheduleWorkspaceContent = (');
     if (file.endsWith('/class-schedule-workspace.tsx')) inputSource += '\nexport { buildLessonDesignSnapshot as __testBuildLessonDesignSnapshot };\n';
-    const source = ts.transpileModule(inputSource, { fileName: file, compilerOptions: {
-      module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true,
-    } }).outputText;
     const resolve = (specifier) => {
       if (specifier in overrides) return overrides[specifier];
       if (specifier === '@/lib/supabase' || specifier === '../../lib/supabase.ts') return { supabase };
@@ -33,11 +31,25 @@ function modules(supabase, overrides, sourceOverrides = {}) {
       const target = [base, `${base}.ts`, `${base}.tsx`, `${base}.js`].find(existsSync);
       assert.ok(target, specifier); return load(target);
     };
-    vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename: file })(resolve, runtime, runtime.exports);
+    compile(pathToFileURL(file), inputSource)(resolve, runtime, runtime.exports);
     return runtime.exports;
   }
   return (entry) => load(path.join(rootPath, entry));
 }
+test('schedule loader keeps source replacements and per-case modules isolated', () => {
+  const entry = 'src/lib/class-schedule-planner.js';
+  const original = () => modules(null, {})(entry);
+  const replaced = (source, value) => modules(null, { '@test/value': { value } }, { [entry]: source })(entry);
+  const source = 'exports.values = [require("@test/value").value];';
+  assert.equal(typeof original().buildSchedulePlanForSave, 'function');
+  const first = replaced(source, 'first');
+  first.values.push('local change');
+  assert.deepEqual(replaced(source, 'second').values, ['second']);
+  assert.deepEqual(replaced(source + 'exports.values.push("variant");', 'third').values, ['third', 'variant']);
+  assert.equal(typeof original().buildSchedulePlanForSave, 'function');
+  assert.equal(original().values, undefined);
+});
+
 const id = (n) => `ab000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const academicFilters = { periodId: null, search: '', status: null, subject: null, grade: null, teacher: null, classroom: null, viewMode: 'all' };
 const operationsFilters = { termId: null, search: '', subject: null, grade: null, teacher: null, syncGroupId: null };
