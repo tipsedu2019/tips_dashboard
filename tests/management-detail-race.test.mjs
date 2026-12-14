@@ -2,10 +2,9 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { after, test } from "node:test";
-import vm from "node:vm";
 import { JSDOM } from "jsdom";
 import { act, createElement } from "react";
-import ts from "typescript";
+import { createTestModuleCompiler } from "./helpers/notification-component-loader.mjs";
 import { configureSnapshotFixture, snapshotStudentId } from "./helpers/management-relation-snapshot-fixture.mjs";
 import {parseClassScheduleSlots,toContinuousClassScheduleSlots} from "../src/features/management/class-schedule-slots.ts";
 import { classRow, createManagementDetailFixture, defaultsFor } from "./helpers/management-detail-fixture.mjs";
@@ -14,6 +13,7 @@ import { extractManagementReconcile } from "../scripts/measure-management-refres
 import { withRpcQueryControls } from "./helpers/rpc-query-fixture.mjs";
 
 const require = createRequire(import.meta.url);
+const compile = createTestModuleCompiler();
 const repo = new URL("../", import.meta.url);
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "https://test.invalid/admin/classes", pretendToBeVisual: true });
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -48,10 +48,6 @@ function loadPage(fixture, navigation, componentOverrides = []) {
     if (cache.has(url.href)) return cache.get(url.href).exports;
     const runtime = { exports: {} };
     cache.set(url.href, runtime);
-    const code = ts.transpileModule(readFileSync(url, "utf8"), {
-      fileName: url.pathname,
-      compilerOptions: { esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-    }).outputText;
     const resolve = specifier => {
       if (overrides.has(specifier)) return overrides.get(specifier);
       if (specifier.startsWith("@/") || specifier.startsWith(".")) {
@@ -63,7 +59,7 @@ function loadPage(fixture, navigation, componentOverrides = []) {
       }
       return require(specifier);
     };
-    vm.runInThisContext(`(function(require,module,exports){${code}\n})`, { filename: url.pathname })(resolve, runtime, runtime.exports);
+    compile(url)(resolve, runtime, runtime.exports);
     return runtime.exports;
   }
   const page = load(new URL("src/features/management/management-page.tsx", repo));
