@@ -2677,3 +2677,20 @@ test('lesson UX: editing a full-year plan only evaluates date ranges for missing
   // A legacy plan may repeat a period ID. The fallback count aggregates that ID across both ranges.
   assert.deepEqual(counts(summarize(rows, [missing, { ...periods[1], id: missing.id }])), [5, 2]);
 });
+
+test('lesson UX: keyboard focus below the sticky save feedback uses its measured height', async t => {
+  const page = await editor(t, 'curriculum/lesson-design', 390);
+  const region = document.querySelector('[data-testid="lesson-design-page-scroll"]');
+  const toolbar = region.querySelector('[data-testid="lesson-design-bottom-action-bar"]').closest('.sticky');
+  const month = region.querySelector('input[type="month"]');
+  assert.ok(month && toolbar);
+  assert.match(region.style.getPropertyValue('--lesson-toolbar-height'), /^\d+px$/);
+  const fieldRegion = [...region.children].find(child => child.contains(month));
+  assert.equal(fieldRegion.contains(toolbar), false, 'the toolbar keeps its own focus behavior');
+  assert.ok(fieldRegion.classList.contains('[&_:focus-visible]:scroll-mt-[var(--lesson-toolbar-height,96px)]'),
+    'tabbing out of a long conflict message must leave the focused field below the toolbar');
+  await act(async () => month.focus());
+  assert.equal(document.activeElement, month);
+  assert.equal(dirty(), false);
+  assert.equal(saveRequests(page).length, 0);
+});

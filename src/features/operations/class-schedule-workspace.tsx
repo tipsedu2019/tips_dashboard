@@ -5890,7 +5890,7 @@ export function ClassScheduleWorkspace() {
             </div>
             {lessonDesignFeedback}
           </div>
-          <div className="px-4 pb-6 sm:px-5 lg:px-6">
+          <div className="px-4 pb-6 sm:px-5 lg:px-6 [&_:focus-visible]:scroll-mt-[var(--lesson-toolbar-height,96px)]">
           {lessonDesignDetailError || teacherScheduleReadDenied ? (
             <Alert variant="destructive">
               <AlertDescription>{teacherScheduleReadDenied ? "수업계획 조회 권한 또는 로그인 상태를 확인해 주세요." : lessonDesignDetailError}</AlertDescription>
