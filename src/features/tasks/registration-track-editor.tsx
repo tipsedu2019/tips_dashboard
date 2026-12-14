@@ -294,6 +294,30 @@ function RegistrationTrackSectionFrame({
   )
 }
 
+// The status follows the subject tabs in the same horizontal strip. Only add a
+// stop when a keyboard user cannot otherwise read the end of the strip.
+function observeWorkflowStatus(status: HTMLDivElement | null) {
+  const strip = status?.parentElement
+  if (!status || !strip) return
+  const reveal = () => { strip.scrollLeft = strip.scrollWidth - strip.clientWidth }
+  const update = () => {
+    // Removing the attribute would drop focus when the dialog gets wider.
+    status.tabIndex = strip.scrollWidth > strip.clientWidth ? 0 : -1
+    if (status.matches(":focus")) reveal()
+  }
+  update()
+  status.addEventListener("focus", reveal)
+  const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update)
+  observer?.observe(strip)
+  observer?.observe(status)
+  const tabs = strip.querySelector('[role="tablist"]')
+  if (tabs) observer?.observe(tabs)
+  return () => {
+    observer?.disconnect()
+    status.removeEventListener("focus", reveal)
+  }
+}
+
 export function RegistrationApplication({
   task,
   detail,
@@ -1581,7 +1605,7 @@ export function RegistrationApplication({
             {activeTrack ? (
               <>
                 <span aria-hidden="true" className="hidden h-5 w-px bg-border/80 sm:block" />
-                <div data-registration-workflow-status="" className="flex shrink-0 items-center gap-2 whitespace-nowrap">
+                <div ref={observeWorkflowStatus} data-registration-workflow-status="" className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md focus-visible:ring-2 focus-visible:ring-ring/50">
                   <span className="shrink-0 text-xs font-medium text-muted-foreground">진행상태</span>
                   <span role="status" aria-live="polite" className="truncate text-sm font-semibold text-foreground">{statusLabel}</span>
                 </div>

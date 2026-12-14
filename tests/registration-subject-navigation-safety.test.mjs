@@ -35,7 +35,15 @@ async function mount(detail) {
     globalThis[key] = dom.window[key];
   }
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  const observers = new Map();
+  globalThis.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(node) { observers.set(node, this.callback); }
+    unobserve(node) { observers.delete(node); }
+    disconnect() {
+      for (const [node, callback] of observers) if (callback === this.callback) this.unobserve(node);
+    }
+  };
   globalThis.requestAnimationFrame = window.requestAnimationFrame = (fn) => window.setTimeout(fn, 0);
   globalThis.cancelAnimationFrame = window.cancelAnimationFrame = window.clearTimeout;
   window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
@@ -72,7 +80,7 @@ async function mount(detail) {
   });
   await flush(() => root.render(createElement(RegistrationApplication, props)));
   return {
-    ids, props, flush,
+    ids, props, flush, observers,
     confirmNavigation: () => flush(() => pendingNavigation?.()),
     dirty: () => dirty,
     guardCalls: () => guardCalls,
@@ -80,6 +88,96 @@ async function mount(detail) {
     close: async () => { await flush(() => root.unmount()); dom.window.close(); },
   };
 }
+
+test('the registration progress strip reveals the current step after narrowing and keeps keyboard focus in view', async () => {
+  const before = networkAttempts;
+  const ui = await mount(structuredClone(state.caseDetails['fixture-task-partial-registration']));
+  let strip;
+  try {
+    await ui.selectTrack(ui.ids[1]);
+    strip = document.querySelector('ol[aria-label="과목별 등록 진행 상황"]');
+    const current = strip.querySelector('[aria-current="step"] button');
+    const first = strip.querySelector('button');
+    assert.equal(current.textContent, '등록 진행 중');
+    assert.notEqual(first, current);
+    // Widths from the same open two-subject dialog at 1440px and 390px.
+    let width = 1241;
+    strip.scrollLeft = 44;
+    strip.scrollTop = 0;
+    strip.getBoundingClientRect = () => ({ left: 0, right: width, width });
+    const bounds = (left, right) => () => ({
+      left: left - strip.scrollLeft, right: right - strip.scrollLeft, width: right - left,
+    });
+    first.getBoundingClientRect = bounds(0, 62);
+    current.getBoundingClientRect = bounds(1185, 1285);
+    const resize = next => {
+      width = next;
+      ui.observers.get(strip)?.([{ target: strip, contentRect: { width } }]);
+    };
+    const visible = node => {
+      const rect = node.getBoundingClientRect();
+      assert.ok(rect.left >= 0 && rect.right <= width, `${node.textContent} outside ${width}px: ${rect.left}..${rect.right}`);
+    };
+    visible(current);
+    const priorFocus = document.activeElement;
+    resize(255);
+    visible(current);
+    assert.equal(document.activeElement, priorFocus);
+    first.focus();
+    visible(first);
+    resize(320);
+    visible(first);
+    resize(255);
+    strip.scrollLeft = 993;
+    assert.equal(current.getBoundingClientRect().right - width, 37);
+    current.focus();
+    visible(current);
+    assert.equal(document.activeElement, current);
+    assert.equal(strip.scrollTop, 0);
+    assert.equal(ui.dirty(), false);
+    assert.equal(networkAttempts, before);
+  } finally { await ui.close(); }
+  assert.equal(ui.observers.has(strip), false);
+});
+
+test('only an overflowing subject toolbar adds a keyboard stop for its read-only status', async () => {
+  const ui = await mount(structuredClone(state.caseDetails['fixture-task-dual-test']));
+  const strip = document.querySelector('[data-registration-subject-toolbar]');
+  const status = strip.querySelector('[data-registration-workflow-status]');
+  const before = networkAttempts;
+  try {
+    let width = 297;
+    Object.defineProperties(strip, {
+      clientWidth: { get: () => width },
+      scrollWidth: { get: () => Math.max(width, 268) },
+    });
+    const resize = next => {
+      width = next;
+      ui.observers.get(strip)?.([{ target: strip, contentRect: { width } }]);
+    };
+    resize(297);
+    assert.equal(status.tabIndex, -1);
+    resize(227);
+    assert.equal(status.tabIndex, 0, 'the status extends beyond the visible 320px dialog toolbar');
+    const tabs = strip.querySelectorAll('[role="tab"]');
+    await ui.flush(() => {
+      tabs[0].focus();
+      tabs[0].dispatchEvent(new window.KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+    });
+    assert.equal(document.activeElement, tabs[1]);
+    status.focus();
+    assert.equal(document.activeElement, status);
+    assert.equal(strip.scrollLeft, 41);
+    assert.equal(status.querySelector('[role="status"]').textContent, '레벨테스트 신청');
+    assert.equal(ui.props.focusTrackId, ui.ids[1]);
+    assert.equal(ui.dirty(), false);
+    assert.equal(networkAttempts, before);
+    resize(297);
+    assert.equal(status.getAttribute('tabindex'), '-1', 'removing tabindex while focused blurs the status in Chrome');
+    assert.equal(document.activeElement, status);
+  } finally { await ui.close(); }
+  assert.equal(ui.observers.has(strip), false);
+});
 
 for (const [fixture, label] of [
   ['fixture-task-dual-test', '레벨테스트 예약'],
