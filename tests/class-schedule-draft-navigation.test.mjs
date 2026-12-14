@@ -2834,3 +2834,48 @@ test('release race: a readback containing a peer edit never becomes the version 
   assert.equal(page.observed.lessonPlanForSave.sessions[0].memo, '응답 대기 중 새 입력');
   assert.equal(saveRequests(page).length, 2);
 });
+
+for (const cleared of ['', '2026-08-31']) test(`release range: a first invalid end date (${cleared || 'empty'}) then a trim and undo keep the entire payload`, async t => {
+  const payload = septemberOctoberDetail(), before = structuredClone(payload.classItem.schedulePlan);
+  const page = await recoveryEditor(t, payload);
+  await changeInput('9월 종료일', cleared);
+  assert.equal(scheduleSaveButton().disabled, true);
+  await changeInput('9월 종료일', '2026-09-24');
+  assert.deepEqual(page.observed.lessonPlanForSave.sessions, before.sessions.filter(row => row.date !== '2026-09-29'));
+  await changeInput('9월 종료일', '2026-09-29');
+  await clickLessonSave();
+  assert.equal(saveRequests(page).length, 1, page.observed.lessonDesignSaveError);
+  assert.deepEqual(saveRequests(page)[0].args.p_patch.schedule_plan, before);
+  assert.deepEqual(saveRequests(page)[0].args.p_expected_schedule_plan, before);
+});
+
+for (const withId of [true, false]) test(`release range: reapplying a clipped makeup preserves one original link and allows unlink (stable ID ${withId})`, async t => {
+  const payload = septemberOctoberDetail();
+  const plan = payload.classItem.schedulePlan;
+  const source = plan.sessions.find(row => row.date === '2026-09-15');
+  Object.assign(source, { state: 'exception', scheduleState: 'exception', makeupDate: '2026-09-28' });
+  plan.sessionStates[source.date] = { state: 'exception', makeupDate: source.makeupDate };
+  const linked = { id: 'retained-makeup', sessionKey: 'retained-makeup', billingId: source.billingId,
+    date: source.makeupDate, originalDate: source.date, ...(withId ? { originalSessionId: source.id } : {}),
+    state: 'makeup', scheduleState: 'makeup', sessionNumber: null, memo: '보강 메모', teacherNote: '기존 보강 기록' };
+  plan.sessions.splice(7, 0, linked);
+  const before = structuredClone(plan);
+  const page = await recoveryEditor(t, payload);
+  await changeInput('9월 종료일', '2026-09-24');
+  const panel = await selectLegacyRecoveryRow(page, source.date);
+  const apply = [...panel.querySelectorAll('button')].find(button => button.textContent === '보강 적용');
+  assert.equal(apply.disabled, false);
+  await act(async () => apply.click());
+  await changeInput('9월 종료일', '2026-09-29');
+  await clickLessonSave();
+  assert.equal(saveRequests(page).length, 1, page.observed.lessonDesignSaveError);
+  const sent = saveRequests(page)[0].args.p_patch.schedule_plan;
+  assert.deepEqual(sent.sessions.filter(row => row.originalDate === source.date), [linked]);
+  assert.deepEqual(sent.sessions, before.sessions);
+  await act(async () => saveRequests(page)[0].resolve({data:null, error:{ code:'synthetic_transport', message: 'test retry' }}));
+  const button = [...document.querySelectorAll('[data-lesson-selected-editor="true"] button')].find(item => item.textContent === '보강 해제');
+  assert.ok(button);
+  await act(async () => button.click());
+  assert.equal(page.observed.lessonPlanForSave.sessions.filter(row => row.originalDate === source.date).length, 0);
+  assert.equal(page.observed.lessonPlanForSave.sessions.find(row => row.id === source.id).makeupDate, '');
+});

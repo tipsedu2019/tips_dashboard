@@ -2191,7 +2191,7 @@ export function ClassScheduleWorkspace() {
   // refresh can include another editor's changes while this draft is dirty.
   const legacyDraftOriginRef = useRef<{
     expected: Record<string, unknown>;
-    editRange: ReturnType<typeof createLegacyPeriodEditor>;
+    editor: ReturnType<typeof createLegacyPeriodEditor>;
   } | null>(null);
   const lessonPlanOwnerRef = useRef("");
   const lessonPlanSaveRef = useRef<symbol | null>(null);
@@ -2963,7 +2963,7 @@ export function ClassScheduleWorkspace() {
       return;
     }
     const normalizedSavedPlan = normalizeLessonDraft(savedPlan);
-    legacyDraftOriginRef.current = { expected: savedPlan, editRange: createLegacyPeriodEditor() };
+    legacyDraftOriginRef.current = { expected: savedPlan, editor: createLegacyPeriodEditor() };
     setLessonPlanDraft(normalizedSavedPlan); setLessonPlanBaseline(normalizedSavedPlan);
     lessonPlanDraftRef.current = normalizedSavedPlan; lessonPlanBaselineRef.current = normalizedSavedPlan;
     if (ownerChanged) {
@@ -3486,7 +3486,7 @@ export function ClassScheduleWorkspace() {
       if (!session || requestOwnedLessonSessionIds.has(session.id)) return;
       updateLessonPlanDraft(current => {
         const source = authoredLegacyMakeupSource(current, session.id);
-        return source ? setAuthoredLegacyMakeupDate(current, text(source.id), nextMakeupDate) : current;
+        return source ? legacyDraftOriginRef.current?.editor.setMakeupDate(current, text(source.id), nextMakeupDate) ?? current : current;
       });
     }, [requestOwnedLessonSessionIds, updateLessonPlanDraft],
   );
@@ -3563,7 +3563,7 @@ export function ClassScheduleWorkspace() {
 
       const sourceDate = lessonCalendarDragSource;
       const nextDraft = buildNextLessonPlanDraft((current) =>
-        setAuthoredLegacyMakeupDate(current, text((current.sessions as Record<string, unknown>[] || []).find(row => row?.date === sourceDate)?.id), targetDate),
+        legacyDraftOriginRef.current?.editor.setMakeupDate(current, text((current.sessions as Record<string, unknown>[] || []).find(row => row?.date === sourceDate)?.id), targetDate) ?? current,
       );
 
       setLessonCalendarDragSource("");
@@ -3624,7 +3624,7 @@ export function ClassScheduleWorkspace() {
           Array.isArray(current.selectedDays) ? (current.selectedDays as Array<string | number>) : [],
           Number(current.globalSessionCount || 0));
       }
-      const edit = legacyDraftOriginRef.current?.editRange(current, nextPeriod);
+      const edit = legacyDraftOriginRef.current?.editor.editRange(current, nextPeriod);
       if (!edit) return;
       const nextDraft = buildEditedLessonDraft(edit.next, edit.previous);
       lessonPlanDraftRef.current = nextDraft;
@@ -3697,7 +3697,7 @@ export function ClassScheduleWorkspace() {
       if (!submittedDraft || !lessonMutationLifecycleRef.current?.isCurrent(mutationToken)) return;
       let accepted = submittedDraft;
       accepted = normalizeLessonDraft(accepted);
-      legacyDraftOriginRef.current = { expected: lessonPlanForSave, editRange: createLegacyPeriodEditor() };
+      legacyDraftOriginRef.current = { expected: lessonPlanForSave, editor: createLegacyPeriodEditor() };
       lessonPlanBaselineRef.current = accepted; setLessonPlanBaseline(accepted);
     };
     setIsLessonDesignSaving(true);

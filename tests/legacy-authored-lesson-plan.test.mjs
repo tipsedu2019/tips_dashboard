@@ -634,7 +634,7 @@ test('release safety: a stale draft cannot silently drop stored rows from a shar
 });
 
 function rangeEditor() {
-  const edit = createLegacyPeriodEditor();
+  const { editRange: edit } = createLegacyPeriodEditor();
   return (draft, id, change) => {
     const period = draft.billingPeriods.find(item => item.id === id);
     const input = edit(draft, { ...period, ...change });
@@ -711,4 +711,15 @@ test('release range: explicitly unlinking or moving a clipped makeup must not re
     assert.equal(restored.sessions[0].makeupDate, date);
     assert.equal(restored.sessions.filter(row => row.originalSessionId === 'later').length, date ? 1 : 0);
   }
+});
+
+test('release range: distinct historical rows that share a legacy ID recover their own slots', () => {
+  const saved = fixture(), change = rangeEditor();
+  saved.sessions[0].id = saved.sessions[1].id;
+  saved.sessions.push({ ...saved.sessions[0], date: '2026-10-24', teacherNote: 'separate record' });
+  const shortened = change(saved, 'oct', { endDate: '2026-10-12' });
+  assert.deepEqual(shortened.sessions, saved.sessions.slice(1, 3));
+  const partial = change(shortened, 'oct', { endDate: '2026-10-21' });
+  assert.deepEqual(partial.sessions, saved.sessions.slice(0, 3));
+  assert.deepEqual(change(partial, 'oct', { endDate: '2026-10-29' }), saved);
 });

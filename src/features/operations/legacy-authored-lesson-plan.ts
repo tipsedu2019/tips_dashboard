@@ -79,30 +79,13 @@ export function createLegacyPeriodEditor() {
   let order: Row[] = [];
   let clipped = new Set<Row>();
 
-  return (current: Plan, period: Row) => {
-    const periods = rows(current.billingPeriods);
-    const old = periods.find(item => item.id === period.id);
-    if (!old || lockedLegacyPeriodIds(periods).has(String(period.id))) return null;
-    const replace = (value: Row) => periods.map(item => item === old ? value : item);
+  function restore(current: Plan, sourceId?: string) {
     const active = rows(current.sessions);
-    const inRange = (date: string, range: Row) => date >= String(range.startDate) && date <= String(range.endDate);
-    const previous = valid.get(period.id) || old;
-    const { period: first, outside } = initial.get(period.id) || {
-      period: old,
-      // A historical out-of-range lesson is not a newly generated date.
-      outside: new Set(active.filter(row => object(row).billingId === period.id && !inRange(String(row.date), old))
-        .map(row => row.date)),
-    };
-    initial.set(period.id, { period: first, outside });
-    if (!dateValid(period.startDate) || !dateValid(period.endDate) || period.endDate < period.startDate) {
-      return { previous: current, next: { ...current, billingPeriods: replace(period) } };
-    }
-
     // Visible rows can have newer input. An explicitly removed month or unlinked
     // makeup must not be brought back from a previous view of the editor.
     const restored: Row[] = [];
     if (clipped.size) {
-      const kept = new Set(periods.map(item => item.id));
+      const kept = new Set(rows(current.billingPeriods).map(item => item.id));
       const positions = new Map<unknown, number[]>();
       active.forEach((row, index) => {
         const identity = key(row) || row;
@@ -116,9 +99,13 @@ export function createLegacyPeriodEditor() {
           if (!kept.has(row.billingId)) continue;
           if (row.originalSessionId || row.originalDate) {
             const source = authoredLegacyMakeupSource({ sessions: order }, key(row));
+            if (sourceId && (!source || key(source) !== sourceId)) continue;
             const currentSource = source && active.find(candidate => key(candidate) === key(source));
             if (source && currentSource && source.makeupDate !== currentSource.makeupDate) continue;
-          }
+            if (source && currentSource && active.some(candidate =>
+              (object(candidate).originalSessionId || object(candidate).originalDate)
+              && authoredLegacyMakeupSource(current, key(candidate)) === currentSource)) continue;
+          } else if (sourceId) continue;
           restored.push(row);
         } else {
           const at = positions.get(key(row) || row)?.shift();
@@ -126,8 +113,39 @@ export function createLegacyPeriodEditor() {
         }
       }
       restored.push(...active.slice(cursor));
-    } else restored.push(...active);
+    } else return active;
+    return restored;
+  }
 
+  // A still-linked makeup may lie just outside a temporarily shortened range.
+  // Reuse that exact child when the source is reapplied or moved.
+  function setMakeupDate(current: Plan, id: string, date: string) {
+    if (!date || !clipped.size) return setAuthoredLegacyMakeupDate(current, id, date);
+    const sessions = restore(current, id);
+    return setAuthoredLegacyMakeupDate({ ...current, sessions }, id, date);
+  }
+
+  function editRange(current: Plan, period: Row) {
+    const periods = rows(current.billingPeriods);
+    const old = periods.find(item => item.id === period.id);
+    if (!old || lockedLegacyPeriodIds(periods).has(String(period.id))) return null;
+    const replace = (value: Row) => periods.map(item => item === old ? value : item);
+    const active = rows(current.sessions);
+    const inRange = (date: string, range: Row) => date >= String(range.startDate) && date <= String(range.endDate);
+    const { period: first, outside } = initial.get(period.id) || {
+      period: old,
+      // A historical out-of-range lesson is not a newly generated date.
+      outside: new Set(active.filter(row => object(row).billingId === period.id && !inRange(String(row.date), old))
+        .map(row => row.date)),
+    };
+    // Clearing a native date input must not replace the last valid bounds.
+    const previous = valid.get(period.id) || first;
+    initial.set(period.id, { period: first, outside });
+    if (!dateValid(period.startDate) || !dateValid(period.endDate) || period.endDate < period.startDate) {
+      return { previous: current, next: { ...current, billingPeriods: replace(period) } };
+    }
+
+    const restored = restore(current);
     const hidden = new Set<Row>();
     const sessions = restored.filter(row => {
       if (object(row).billingId === period.id && typeof row.date === 'string' && !isRequestMakeupSession(row)) {
@@ -146,7 +164,8 @@ export function createLegacyPeriodEditor() {
       previous: { ...current, billingPeriods: replace(first) },
       next: { ...current, sessions, billingPeriods: replace(reset ? first : period) },
     };
-  };
+  }
+  return { editRange, setMakeupDate };
 }
 
 // Only explicit period additions/range changes invoke the planner, in isolation.
