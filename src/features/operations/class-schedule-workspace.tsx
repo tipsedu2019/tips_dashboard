@@ -5,7 +5,7 @@ import { parseTimetableOperationalConflictDetails, type TimetableOperationalConf
 import { LessonSaveConflictDetails } from "./lesson-save-conflict-details";
 import Link from "next/link";
 import { scheduleOnlyDraft } from "./schedule-only-plan";
-import { authoredLegacyLessonDraft, applyAuthoredLegacyLessonEdit, patchAuthoredLegacyLesson,
+import { authoredLegacyLessonDraft, applyAuthoredLegacyLessonEdit, patchAuthoredLegacyLesson, lessonPeriodDisplayId, lockedLegacyPeriodIds,
   setAuthoredLegacyLessonFields, setAuthoredLegacyMakeupDate, authoredLegacyMakeupSource, authoredLegacyLessonValidationError } from "./legacy-authored-lesson-plan";
 import { projectMaterializedLessonOrdinals } from "@/lib/materialized-lesson-ordinals";
 import { normalizedLessonDisplayOrdinals } from "./normalized-lesson-display";
@@ -1257,7 +1257,7 @@ function buildLessonDesignSnapshot(
   const textbookTitles = textbookCatalog.map((book) => text(book?.title)).filter(Boolean);
 
   const periodSummaries = billingPeriods.map((period, index) => ({
-    id: text(period.id || period.period_id) || `period-${index}`,
+    id: lessonPeriodDisplayId(period, index),
     label: text(period.label || period.period_label) || `${index + 1}구간`,
     color: text(period.color || period.period_color) || "#216e4e",
     startDate: text(period.startDate || period.start_date),
@@ -3043,6 +3043,13 @@ export function ClassScheduleWorkspace() {
       .map(period => ({ ...period, label: formatLessonMonthLabel(period.month), rangeLabel: formatScheduleRange(period.startDate, period.endDate) }))
     : lessonDesignSnapshot?.billingPeriods || [],
   [isNormalizedLessonSchedule, lessonDesignSnapshot, normalizedReadYear]);
+  const authoredPeriods = Array.isArray(lessonPlanDraft?.billingPeriods) ? lessonPlanDraft.billingPeriods : lessonSidebarPeriods;
+  const lockedPeriodIds = useMemo(() => isNormalizedLessonSchedule ? new Set<string>() : lockedLegacyPeriodIds(authoredPeriods),
+    [authoredPeriods, isNormalizedLessonSchedule]);
+  const isReadOnlyLessonDate = useCallback((date: string) => requestOwnedLessonDates.has(date) || (lockedPeriodIds.size > 0 && (
+    lessonSidebarPeriods.some(period => lockedPeriodIds.has(period.id) && isDateWithinRange(date, period.startDate, period.endDate))
+    || Boolean(lessonDesignSnapshot?.sessions.some(session => session.dateValue === date && lockedPeriodIds.has(session.periodId)))
+  )), [lessonDesignSnapshot, lessonSidebarPeriods, lockedPeriodIds, requestOwnedLessonDates]);
   const normalizedMonthPending = isNormalizedLessonSchedule && (lessonMonthReadPhase === "loading"
     || (lessonMonthReadPhase === "ready" && normalizedLoadedMonth !== normalizedReadMonthKey));
   const normalizedMonthError = isNormalizedLessonSchedule && lessonMonthReadPhase === "error";
@@ -3488,7 +3495,7 @@ export function ClassScheduleWorkspace() {
   );
   const handleLessonCalendarToggle = useCallback(
     (dateKey: string, meta: { hasSession: boolean; hasBaseSession: boolean; isMakeup: boolean }) => {
-      if (!canEditLessonPlan || !lessonScheduleReadReady || isNormalizedLessonSchedule || !dateKey || requestOwnedLessonDates.has(dateKey) || meta.isMakeup) {
+      if (!canEditLessonPlan || !lessonScheduleReadReady || isNormalizedLessonSchedule || !dateKey || isReadOnlyLessonDate(dateKey) || meta.isMakeup) {
         return;
       }
 
@@ -3525,7 +3532,7 @@ export function ClassScheduleWorkspace() {
         scrollLessonDesignPeriodSessionToCalendarAfterRender(nextFocusedSessionId, dialogScrollTop);
       }
     },
-    [canEditLessonPlan, requestOwnedLessonDates, buildNextLessonPlanDraft, isNormalizedLessonSchedule, lessonScheduleReadReady, syncLessonDesignDraftSnapshot],
+    [canEditLessonPlan, isReadOnlyLessonDate, buildNextLessonPlanDraft, isNormalizedLessonSchedule, lessonScheduleReadReady, syncLessonDesignDraftSnapshot],
   );
   const handleLessonCalendarPointerDown = useCallback(() => {
     pendingLessonDesignCalendarPointerScrollTopRef.current = getLessonDesignDialogScrollTop();
@@ -3535,7 +3542,7 @@ export function ClassScheduleWorkspace() {
       if (!canEditLessonPlan) return;
       if (
         !lessonScheduleReadReady || isNormalizedLessonSchedule ||
-        requestOwnedLessonDates.has(targetDate) || requestOwnedLessonDates.has(lessonCalendarDragSource) ||
+        isReadOnlyLessonDate(targetDate) || isReadOnlyLessonDate(lessonCalendarDragSource) ||
         (lessonDesignSnapshot?.sessions.filter(row => row.dateValue === lessonCalendarDragSource).length || 0) > 1 ||
         !lessonCalendarDragSource ||
         !targetDate ||
@@ -3559,7 +3566,7 @@ export function ClassScheduleWorkspace() {
         preferScheduleState: "makeup",
       });
     },
-    [canEditLessonPlan, lessonDesignSnapshot, requestOwnedLessonDates, buildNextLessonPlanDraft, isNormalizedLessonSchedule, lessonCalendarDragSource, lessonScheduleReadReady, syncLessonDesignDraftSnapshot],
+    [canEditLessonPlan, lessonDesignSnapshot, isReadOnlyLessonDate, buildNextLessonPlanDraft, isNormalizedLessonSchedule, lessonCalendarDragSource, lessonScheduleReadReady, syncLessonDesignDraftSnapshot],
   );
   const handleLessonCalendarDateClick = useCallback(
     (
@@ -3570,7 +3577,7 @@ export function ClassScheduleWorkspace() {
         return;
       }
 
-      if (!canEditLessonPlan || isNormalizedLessonSchedule || meta.isMakeup || requestOwnedLessonDates.has(dateKey) || (lessonDesignSnapshot?.sessions.filter(item => item.dateValue === dateKey).length || 0) > 1) {
+      if (!canEditLessonPlan || isNormalizedLessonSchedule || meta.isMakeup || isReadOnlyLessonDate(dateKey) || (lessonDesignSnapshot?.sessions.filter(item => item.dateValue === dateKey).length || 0) > 1) {
         const session = lessonDesignSnapshot?.sessions.find((item) => item.dateValue === dateKey);
         if (!session) return;
         setSelectedLessonCalendarDate(dateKey);
@@ -3584,14 +3591,15 @@ export function ClassScheduleWorkspace() {
       }
       handleLessonCalendarToggle(dateKey, meta);
     },
-    [canEditLessonPlan, requestOwnedLessonDates, handleLessonCalendarToggle, isNormalizedLessonSchedule, lessonDesignSnapshot, markPendingLessonSessionSelection],
+    [canEditLessonPlan, isReadOnlyLessonDate, handleLessonCalendarToggle, isNormalizedLessonSchedule, lessonDesignSnapshot, markPendingLessonSessionSelection],
   );
   const handleLessonPeriodChange = useCallback(
     (periodId: string, field: "startDate" | "endDate", value: string) => {
       if (!canEditLessonPlan) return;
       if (!lessonScheduleReadReady || isNormalizedLessonSchedule) return;
       const periods = (lessonPlanDraftRef.current?.billingPeriods || []) as Record<string, unknown>[];
-      const period = periods.find(item => text(item.id) === periodId);
+      if (lockedLegacyPeriodIds(periods).has(periodId)) return;
+      const period = periods.find(item => item.id === periodId);
       const savedPeriods = (lessonPlanBaselineRef.current?.billingPeriods || []) as Record<string, unknown>[];
       const selectedMonth = lessonAddedMonthsRef.current.get(periodId);
       if (period && selectedMonth && !savedPeriods.some(item => text(item.id) === periodId)) {
@@ -3610,7 +3618,7 @@ export function ClassScheduleWorkspace() {
         return {
           ...current,
           billingPeriods: billingPeriods.map((period) => {
-            if (text(period.id) !== periodId) {
+            if (period.id !== periodId) {
               return period;
             }
             const nextPeriod = { ...period, [field]: value };
@@ -3648,6 +3656,8 @@ export function ClassScheduleWorkspace() {
     (periodId: string) => {
       if (!canEditLessonPlan) return;
       if (!lessonScheduleReadReady || isNormalizedLessonSchedule) return;
+      const periods = (lessonPlanDraftRef.current?.billingPeriods || []) as Record<string, unknown>[];
+      if (lockedLegacyPeriodIds(periods).has(periodId)) return;
       lessonAddedMonthsRef.current.delete(periodId);
       updateLessonPlanDraft((current) => {
         const billingPeriods = Array.isArray(current.billingPeriods)
@@ -3655,7 +3665,7 @@ export function ClassScheduleWorkspace() {
           : [];
         return {
           ...current,
-          billingPeriods: billingPeriods.filter((period) => text(period.id) !== periodId),
+          billingPeriods: billingPeriods.filter((period) => period.id !== periodId),
         };
       });
     },
@@ -3664,6 +3674,7 @@ export function ClassScheduleWorkspace() {
 
   const handleSaveLessonPlan = useCallback(async () => {
     if (!canEditLessonPlan) return;
+    if (lockedPeriodIds.size && !lessonPlanDirty) return;
     if (!selectedRow || !lessonPlanForSave || !supabase || isNormalizedLessonSchedule || lessonPlanSaveRef.current) {
       return;
     }
@@ -3743,7 +3754,7 @@ export function ClassScheduleWorkspace() {
         setIsLessonDesignSaving(false);
       },
     });
-  }, [canEditLessonPlan, lessonDesignTeacherCatalogs, lessonDesignClassroomCatalogs, actorScope, lessonDesignSnapshot, markPendingLessonSessionSelection, lessonPlanForSave, lessonScheduleReadReady, normalizeLessonDraft, isNormalizedLessonSchedule, selectedRowClassItem, refreshSelectedLessonDetail, selectedRow, setLessonDesignSaveError, setLessonDesignSaveFailure]);
+  }, [canEditLessonPlan, lessonPlanDirty, lockedPeriodIds, lessonDesignTeacherCatalogs, lessonDesignClassroomCatalogs, actorScope, lessonDesignSnapshot, markPendingLessonSessionSelection, lessonPlanForSave, lessonScheduleReadReady, normalizeLessonDraft, isNormalizedLessonSchedule, selectedRowClassItem, refreshSelectedLessonDetail, selectedRow, setLessonDesignSaveError, setLessonDesignSaveFailure]);
 
   const retryLessonDesignRead = useCallback(async () => {
     const token = lessonMutationLifecycleRef.current?.capture(selectedRow?.id) || null;
@@ -4489,11 +4500,16 @@ export function ClassScheduleWorkspace() {
   const removalTarget = periodRemoval?.source === lessonPlanSourceKey && periodRemoval.draft === lessonPlanDraft
     && canEditLessonPlan && lessonScheduleReadReady
     && !isNormalizedLessonSchedule && !isLessonDesignSaving && lessonSidebarPeriods.length > 1
-    && lessonSidebarPeriods.some(period => period.id === periodRemoval.periodId) ? periodRemoval : null;
+    && !lockedPeriodIds.has(periodRemoval.periodId) && lessonSidebarPeriods.some(period => period.id === periodRemoval.periodId) ? periodRemoval : null;
 
   const removedSessionCount = removalTarget && Array.isArray(lessonPlanDraft?.sessions)
     ? lessonPlanDraft.sessions.filter(row => row?.billingId === removalTarget.periodId && !isRequestMakeupSession(row)).length : 0;
 
+  // Keep ID-addressed edits available exactly once without inferring which
+  // repeated billing period owns a row from its date.
+  const lockedPeriodSessions = lockedPeriodIds.size
+    ? filteredLessonSessions.filter(session => lockedPeriodIds.has(session.periodId)).sort(compareLessonSessionsByDate) : [];
+  const lockedDetailsOpen = lessonMonthDetailsOpen && lockedPeriodSessions.some(row => row.id === selectedLessonSession?.id);
   const renderLessonMonthSessionDetails = (
     sessions: typeof filteredLessonSessions,
     options: { showScheduleControls?: boolean } = {},
@@ -4866,6 +4882,7 @@ export function ClassScheduleWorkspace() {
               disabled={
                 isLessonDesignSaving ||
                 !lessonScheduleReadReady ||
+                (lockedPeriodIds.size > 0 && !lessonPlanDirty) ||
                 !lessonDesignSnapshot?.saveReadiness.ready
               }
             >
@@ -5014,13 +5031,31 @@ export function ClassScheduleWorkspace() {
               </>
             ) : (
               <div className="mt-2">
+                {lockedPeriodIds.size > 0 ? (
+                  <div className="space-y-2 py-2">
+                    <p role="status" className="text-sm text-muted-foreground">
+                      구간을 구별할 수 없어 ‘확인 필요’로 표시된 기간의 날짜 변경과 삭제를 막았습니다.
+                    </p>
+                    {lessonMonthReadPhase === "ready" && lockedPeriodSessions.length > 0 ? (
+                      <Button type="button" variant="outline" size="sm" aria-expanded={lockedDetailsOpen}
+                        onClick={() => {
+                          if (!lockedDetailsOpen) markPendingLessonSessionSelection(lockedPeriodSessions[0].id);
+                          setLessonMonthDetailsOpen(!lockedDetailsOpen);
+                        }}>
+                        확인 필요 {lockedPeriodSessions.length}회 {lockedDetailsOpen ? "상세 닫기" : "함께 보기"}
+                      </Button>
+                    ) : null}
+                    {lockedDetailsOpen && lessonMonthReadPhase === "ready" ? renderLessonMonthSessionDetails(lockedPeriodSessions) : null}
+                  </div>
+                ) : null}
                 {lessonSidebarPeriods.length > 0 ? (
-                  lessonSidebarPeriods.map((period) => {
+                  lessonSidebarPeriods.map((period, index) => {
+                    const locked = lockedPeriodIds.has(period.id);
                     const periodStartMonthKey = buildLessonMonthKey(period.startDate);
                     const savedPeriods = (lessonPlanBaseline?.billingPeriods || []) as Record<string, unknown>[];
                     const addedMonthRange = savedPeriods.some(saved => text(saved.id) === period.id) ? null
                       : legacyLessonMonthRange(lessonAddedMonthsRef.current.get(period.id) || "");
-                    const periodSessions = filteredLessonSessions
+                    const periodSessions = locked ? [] : filteredLessonSessions
                       .filter(
                         (session) =>
                           session.periodId === period.id ||
@@ -5028,6 +5063,8 @@ export function ClassScheduleWorkspace() {
                       )
                       .sort(compareLessonSessionsByDate);
                     const periodMonthKey = periodStartMonthKey || periodSessions[0]?.monthKey || "";
+                    const hasMonthAnchor = !locked || !lessonSidebarPeriods.some((other, otherIndex) =>
+                      (otherIndex < index || !lockedPeriodIds.has(other.id)) && buildLessonMonthKey(other.startDate) === periodMonthKey);
                     const periodReadState = lessonMonthReadPhase;
                     const periodSessionMonthKeys = [
                       ...new Set(periodSessions.map((session) => text(session.monthKey)).filter(Boolean)),
@@ -5038,7 +5075,7 @@ export function ClassScheduleWorkspace() {
                       periodSessions[0] ||
                       null;
                     const isPeriodDetailsOpen = Boolean(
-                      lessonMonthDetailsOpen &&
+                      !locked && !lockedDetailsOpen && lessonMonthDetailsOpen &&
                         ((periodMonthKey && activeLessonMonthKey === periodMonthKey) ||
                           periodHasActiveMonth ||
                           periodSessions.some((session) => session.id === selectedLessonSession?.id)),
@@ -5057,8 +5094,8 @@ export function ClassScheduleWorkspace() {
 
                     return (
                       <div
-                        key={period.id}
-                        id={getLessonDesignPeriodDetailId(periodMonthKey || period.id)}
+                        key={locked ? `locked-${index}-${period.id}` : period.id}
+                        id={hasMonthAnchor ? getLessonDesignPeriodDetailId(periodMonthKey || period.id) : undefined}
                         className="scroll-mt-[var(--lesson-sticky-top,7rem)] border-t py-3 first:border-t-0"
                       >
                         {periodSessionMonthKeys.map((monthKey) =>
@@ -5074,7 +5111,7 @@ export function ClassScheduleWorkspace() {
                         <div className="flex flex-wrap items-center justify-between gap-3">
                           <div className="flex flex-wrap items-center gap-2">
                             <p className="font-medium text-foreground">{period.label}</p>
-                            <Badge variant="secondary">{periodReadState === "ready"
+                            <Badge variant="secondary">{locked ? "확인 필요" : periodReadState === "ready"
                               ? `${countLessonGroupSessions(periodSessions, isNormalizedLessonSchedule)}회`
                               : periodReadState === "loading" ? "조회 중" : periodReadState === "error" ? "조회 오류" : "미조회"}</Badge>
                           </div>
@@ -5098,7 +5135,7 @@ export function ClassScheduleWorkspace() {
                                   periodRemovalFocusRef.current = event.currentTarget;
                                   setPeriodRemoval({ periodId: period.id, source: lessonPlanSourceKey, draft: lessonPlanDraft, label: period.label, range: period.rangeLabel });
                                 }}
-                                disabled={isLessonDesignSaving || !lessonScheduleReadReady || lessonDesignSnapshot.billingPeriods.length <= 1}>
+                                disabled={locked || isLessonDesignSaving || !lessonScheduleReadReady || lessonDesignSnapshot.billingPeriods.length <= 1}>
                                 <Trash2 className="size-4" aria-hidden="true" />
                               </Button>
                             ) : null}
@@ -5110,7 +5147,7 @@ export function ClassScheduleWorkspace() {
                             <Input
                               type="date"
                               className="px-1.5 sm:px-3"
-                              disabled={!canEditLessonPlan || !lessonScheduleReadReady}
+                              disabled={locked || !canEditLessonPlan || !lessonScheduleReadReady}
                               aria-label={`${period.label} 시작일`}
                               min={addedMonthRange?.startDate}
                               max={addedMonthRange?.endDate}
@@ -5123,7 +5160,7 @@ export function ClassScheduleWorkspace() {
                             <Input
                               type="date"
                               className="px-1.5 sm:px-3"
-                              disabled={!canEditLessonPlan || !lessonScheduleReadReady}
+                              disabled={locked || !canEditLessonPlan || !lessonScheduleReadReady}
                               aria-label={`${period.label} 종료일`}
                               min={addedMonthRange?.startDate}
                               max={addedMonthRange?.endDate}
@@ -5280,11 +5317,12 @@ export function ClassScheduleWorkspace() {
                                   const isSelectedCalendarSession = daySessions.some(
                                     (session) => session.id === selectedLessonSession?.id,
                                   ) || selectedLessonCalendarDate === dateKey;
-                                  const canToggleCalendarDate = lessonScheduleReadReady && (!canEditLessonPlan || isNormalizedLessonSchedule ? Boolean(primarySession) : cell.isCurrentMonth || Boolean(primarySession));
+                                  const dateReadOnly = isReadOnlyLessonDate(dateKey);
+                                  const canToggleCalendarDate = lessonScheduleReadReady && (!canEditLessonPlan || isNormalizedLessonSchedule || dateReadOnly ? Boolean(primarySession) : cell.isCurrentMonth || Boolean(primarySession));
                                   const isCalendarDragSource = lessonCalendarDragSource === dateKey;
                                   const isCalendarDropTarget = lessonCalendarDropTarget === dateKey;
                                   const CellTag = canToggleCalendarDate ? "button" : "div";
-                                  const calendarAction = !canEditLessonPlan || isNormalizedLessonSchedule || requestOwnedLessonDates.has(dateKey)
+                                  const calendarAction = !canEditLessonPlan || isNormalizedLessonSchedule || dateReadOnly
                                     || daySessions.length > 1 || primarySession?.originalDate ? "회차 보기" : "상태 전환";
 
                                   return (
@@ -5302,10 +5340,10 @@ export function ClassScheduleWorkspace() {
                                           ? `${dateKey} ${daySessions.length > 1 ? daySessions.map((session) => session.scheduleStateLabel).join(" · ") : calendarState === "skipped" ? "해제된 일정" : primarySession ? getScheduleStateLabel(calendarState) : "일정 없음"}`
                                           : undefined
                                       }
-                                      draggable={canEditLessonPlan && !isNormalizedLessonSchedule && lessonScheduleReadReady && !requestOwnedLessonDates.has(dateKey) && daySessions.length === 1 && Boolean(primarySession) && primarySession?.scheduleState !== "makeup"}
+                                      draggable={canEditLessonPlan && !isNormalizedLessonSchedule && lessonScheduleReadReady && !dateReadOnly && daySessions.length === 1 && Boolean(primarySession) && primarySession?.scheduleState !== "makeup"}
                                       style={primarySessionSurfaceStyle}
                                       onDragStart={(event) => {
-                                        if (!canEditLessonPlan || isNormalizedLessonSchedule || daySessions.length !== 1 || requestOwnedLessonDates.has(dateKey) || !lessonScheduleReadReady || !primarySession || primarySession.scheduleState === "makeup") {
+                                        if (!canEditLessonPlan || isNormalizedLessonSchedule || daySessions.length !== 1 || dateReadOnly || !lessonScheduleReadReady || !primarySession || primarySession.scheduleState === "makeup") {
                                           return;
                                         }
                                         event.dataTransfer.effectAllowed = "move";
@@ -5319,7 +5357,7 @@ export function ClassScheduleWorkspace() {
                                       }}
                                       onDragOver={(event) => {
                                         if (
-                                          requestOwnedLessonDates.has(dateKey) ||
+                                          dateReadOnly ||
                                           !lessonCalendarDragSource ||
                                           lessonCalendarDragSource === dateKey
                                         ) {
@@ -5336,7 +5374,7 @@ export function ClassScheduleWorkspace() {
                                       }}
                                       onDrop={(event) => {
                                         if (
-                                          requestOwnedLessonDates.has(dateKey) ||
+                                          dateReadOnly ||
                                           !lessonCalendarDragSource ||
                                           lessonCalendarDragSource === dateKey
                                         ) {
@@ -5360,6 +5398,7 @@ export function ClassScheduleWorkspace() {
                                       )}
                                       onPointerDown={handleLessonCalendarPointerDown}
                                       onClick={() => {
+                                        if (!canToggleCalendarDate) return;
                                         handleLessonCalendarDateClick(dateKey, {
                                           hasSession: Boolean(primarySession),
                                           hasBaseSession,

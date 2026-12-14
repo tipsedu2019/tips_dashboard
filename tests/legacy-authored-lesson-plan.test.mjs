@@ -602,3 +602,33 @@ test('PR161 P2: genuinely ambiguous old makeup links and duplicate source IDs ar
   assert.equal(setAuthoredLegacyMakeupDate(duplicate,'a',''),duplicate);
   assert.equal(authoredLegacyMakeupSource(duplicate,'a'),null);
 });
+
+test('release safety: changing an ambiguous stored period is rejected in both draft and save validation', () => {
+  for (const collision of ['oct', ' oct ', undefined]) {
+    const saved = fixture();
+    saved.billingPeriods.push({ id: collision, month: 11, startDate: '2026-11-01', endDate: '2026-11-30' });
+    const untouched = structuredClone(saved);
+    assert.equal(authoredLegacyLessonValidationError(saved, untouched, catalogs), '');
+    assert.deepEqual(applyAuthoredLegacyLessonEdit(structuredClone(saved), saved), saved);
+    for (const periods of [[], saved.billingPeriods.slice(0, 1),
+      [saved.billingPeriods[0], { ...saved.billingPeriods[1], startDate: '2026-11-17' }]]) {
+      const next = { ...saved, billingPeriods: periods };
+      assert.deepEqual(applyAuthoredLegacyLessonEdit(next, saved), untouched);
+      assert.match(authoredLegacyLessonValidationError(next, saved, catalogs), /구간/);
+    }
+    assert.deepEqual(saved, untouched);
+  }
+});
+
+test('release safety: a stale draft cannot silently drop stored rows from a shared period on save', () => {
+  const saved = fixture();
+  saved.billingPeriods.push({ id: 'oct', month: 11, startDate: '2026-11-01', endDate: '2026-11-30' });
+  assert.match(authoredLegacyLessonValidationError({ ...saved, sessions: saved.sessions.slice(1) }, saved, catalogs), /회차/);
+  const edited = patchAuthoredLegacyLesson(saved, saved.sessions[0].id, { memo: '메모만 수정' });
+  assert.equal(authoredLegacyLessonValidationError(edited, saved, catalogs), '');
+  const linked = setAuthoredLegacyMakeupDate(saved, saved.sessions[0].id, '2026-10-22');
+  assert.equal(linked.sessions.length, saved.sessions.length + 1);
+  const unlinked = setAuthoredLegacyMakeupDate(linked, saved.sessions[0].id, '');
+  assert.equal(unlinked.sessions.length, saved.sessions.length);
+  assert.equal(authoredLegacyLessonValidationError(unlinked, linked, catalogs), '');
+});

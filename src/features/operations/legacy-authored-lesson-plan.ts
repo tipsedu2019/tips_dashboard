@@ -37,6 +37,33 @@ export function authoredLegacyLessonDraft(plan: Plan, defaults: Plan = {}): Plan
   };
 }
 
+// A display fallback is not a stored foreign key. Never use it (or a
+// repeated ID) to decide which materialized lessons to regenerate/remove.
+export function lessonPeriodDisplayId(period: Row, index: number): string {
+  return String(period.id || period.period_id || '').trim() || `period-${index}`;
+}
+
+export function lockedLegacyPeriodIds(periods: Row[]): Set<string> {
+  const seen = new Set<string>(), locked = new Set<string>();
+  periods.forEach((period, index) => {
+    const id = lessonPeriodDisplayId(period, index);
+    if (period.id !== id || seen.has(id)) locked.add(id);
+    seen.add(id);
+  });
+  return locked;
+}
+
+function changesLockedPeriods(before: Row[], after: Row[], locked: ReadonlySet<string>): boolean {
+  if (before === after) return false;
+  const nextLocked = lockedLegacyPeriodIds(after);
+  if (!locked.size && !nextLocked.size) return false;
+  const protectedRows = (periods: Row[]) => periods.filter((period, index) => {
+    const id = lessonPeriodDisplayId(period, index);
+    return locked.has(id) || nextLocked.has(id);
+  });
+  return !same(protectedRows(before), protectedRows(after));
+}
+
 function updatePeriodCounts(plan: Plan, affected: Set<unknown>): Plan {
   return { ...plan, billingPeriods: rows(plan.billingPeriods).map(period => affected.has(period.id)
     ? { ...period, totalSessions: rows(plan.sessions).filter(row => object(row).billingId === period.id && !['exception', 'skipped', 'tbd'].includes(String(object(row).scheduleState || object(row).state || 'active'))).length }
@@ -49,10 +76,13 @@ export function applyAuthoredLegacyLessonEdit(next: Plan, previous: Plan, defaul
   let plan = authoredLegacyLessonDraft(next, defaults);
   let sessions = rows(plan.sessions);
   const periods = rows(plan.billingPeriods), oldPeriods = rows(previous.billingPeriods);
+  const locked = lockedLegacyPeriodIds(oldPeriods);
+  if (changesLockedPeriods(oldPeriods, periods, locked)) return previous;
   const affected = new Set<unknown>();
   const removed = new Set(oldPeriods.filter(old => !periods.some(period => period.id === old.id)).map(period => period.id));
   if (removed.size) sessions = sessions.filter(row => !removed.has(object(row).billingId) || isRequestMakeupSession(row));
-  for (const period of periods) {
+  for (const [index, period] of periods.entries()) {
+    if (locked.has(lessonPeriodDisplayId(period, index))) continue;
     const old = oldPeriods.find(item => item.id === period.id);
     if (old && period.startDate === old.startDate && period.endDate === old.endDate) continue;
     if (!dateValid(period.startDate) || !dateValid(period.endDate) || period.endDate < period.startDate) continue;
@@ -114,7 +144,7 @@ export function applyAuthoredLegacyLessonEdit(next: Plan, previous: Plan, defaul
     plan = { ...plan, sessionSchedules: syncScheduleFields(plan, date, row, changed),
       sessions: rows(plan.sessions).map(item => item === onDate[0] ? row : item) };
   }
-  return updatePeriodCounts(plan, affected);
+  return affected.size ? updatePeriodCounts(plan, affected) : plan;
 }
 
 export function patchAuthoredLegacyLesson(plan: Plan, id: string, patch: Row): Plan {
@@ -194,7 +224,20 @@ export function setAuthoredLegacyMakeupDate(plan: Plan, id: string, date: string
 // This writer checks authored structure/references, not inferred occupancy or
 // another lesson's date, teacher, room or interval. Unchanged history is opaque.
 export function authoredLegacyLessonValidationError(plan: Plan, saved: Plan, catalogs: Row = {}): string {
+  const periods = rows(saved.billingPeriods), locked = lockedLegacyPeriodIds(periods);
+  if (changesLockedPeriods(periods, rows(plan.billingPeriods), locked)) {
+    return '구간을 구별할 수 없어 날짜를 변경하거나 구간을 삭제할 수 없습니다.';
+  }
   const oldRows = rows(saved.sessions), sessions = rows(plan.sessions);
+  if (locked.size) {
+    // Explicitly linking/unlinking a makeup can add/remove a derived row.
+    // The underlying authored lessons must still be present, in order.
+    const protectedIds = new Set(periods.filter((row, index) => locked.has(lessonPeriodDisplayId(row, index))).map(row => row.id));
+    const originals = (items: Row[]) => items.filter(row => protectedIds.has(object(row).billingId)
+      && (isRequestMakeupSession(row) || (!object(row).originalDate && !object(row).originalSessionId)))
+      .map(row => [object(row).billingId, key(row)]);
+    if (!same(originals(oldRows), originals(sessions))) return '구간을 구별할 수 없는 일정의 기존 회차를 확인해 주세요.';
+  }
   const unchanged = new Map<string, number>(), identities = new Map<string, number>();
   oldRows.forEach(row => { const fingerprint = JSON.stringify(row); unchanged.set(fingerprint, (unchanged.get(fingerprint) || 0) + 1); });
   sessions.forEach(row => identities.set(key(row), (identities.get(key(row)) || 0) + 1));

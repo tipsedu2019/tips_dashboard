@@ -2694,3 +2694,84 @@ test('lesson UX: keyboard focus below the sticky save feedback uses its measured
   assert.equal(dirty(), false);
   assert.equal(saveRequests(page).length, 0);
 });
+
+function sharedPeriodDetail() {
+  const payload = missingOctoberDetail(), plan = payload.classItem.schedulePlan;
+  const november = plan.billingPeriods.find(period => period.month === 11);
+  const december = plan.billingPeriods.find(period => period.month === 12);
+  for (const row of plan.sessions) if (row.billingId === december.id) row.billingId = november.id;
+  december.id = november.id;
+  return payload;
+}
+
+test('release safety: a memo outside repeated periods never regenerates or drops other saved lessons', async t => {
+  const payload = sharedPeriodDetail(), saved = structuredClone(payload.classItem.schedulePlan);
+  const page = await recoveryEditor(t, payload, { auth: { role: 'staff' } });
+  const panel = await selectLegacyRecoveryRow(page, '2026-09-01');
+  const memo = '  9월 메모만\n수정  ';
+  await changeTextarea(panel.querySelector('textarea'), memo);
+  await clickLessonSave();
+  assert.equal(saveRequests(page).length, 1, page.observed.lessonDesignSaveError);
+  const { p_expected_schedule_plan, p_patch: { schedule_plan: sent } } = saveRequests(page)[0].args;
+  assert.deepEqual(p_expected_schedule_plan, saved);
+  assert.equal(sent.sessions.length, 70);
+  assert.deepEqual(sent.sessions, saved.sessions.map(row => row.date === '2026-09-01' ? { ...row, memo } : row));
+  assert.deepEqual(sent.billingPeriods, saved.billingPeriods);
+  assert.deepEqual(payload.classItem.schedulePlan, saved);
+});
+
+test('release safety: repeated periods cannot be changed or removed, distinct periods remain editable', async t => {
+  const payload = sharedPeriodDetail(), saved = structuredClone(payload.classItem.schedulePlan);
+  const page = await recoveryEditor(t, payload);
+  for (const month of [11, 12]) {
+    const remove = document.querySelector('button[aria-label="' + month + '월 삭제"]');
+    assert.equal(remove.disabled, true);
+    await act(async () => remove.click());
+    assert.equal(document.querySelector('[data-slot="confirmation-dialog-footer"]'), null);
+    for (const label of ['시작일', '종료일']) {
+      assert.equal(document.querySelector('input[aria-label="' + month + '월 ' + label + '"]').disabled, true);
+    }
+  }
+  assert.equal(dirty(), false);
+  assert.equal(scheduleSaveButton().disabled, true);
+  await clickLessonSave();
+  await act(async () => { void page.observed.handleSaveLessonPlan(); });
+  assert.equal(saveRequests(page).length, 0);
+  assert.deepEqual(page.observed.lessonPlanForSave.sessions, saved.sessions);
+  assert.deepEqual(page.observed.lessonPlanForSave.billingPeriods, saved.billingPeriods);
+  const remove = document.querySelector('button[aria-label="9월 삭제"]');
+  assert.equal(remove.disabled, false);
+  await act(async () => remove.click());
+  await act(async () => document.querySelector('[data-slot="confirmation-dialog-footer"] button[data-variant="destructive"]').click());
+  await clickLessonSave();
+  assert.equal(saveRequests(page).length, 1, page.observed.lessonDesignSaveError);
+  const sent = saveRequests(page)[0].args.p_patch.schedule_plan;
+  assert.deepEqual(sent.billingPeriods, saved.billingPeriods.filter(period => period.month !== 9));
+  assert.deepEqual(sent.sessions, saved.sessions.filter(row => !row.date.startsWith('2026-09-')));
+});
+
+test('release safety: calendar selects one editable lesson in shared periods without duplicating the editor', async t => {
+  const payload = sharedPeriodDetail(), saved = structuredClone(payload.classItem.schedulePlan);
+  const page = await recoveryEditor(t, payload);
+  const date = '2026-12-01', row = saved.sessions.find(item => item.date === date);
+  const cells = [...document.querySelectorAll('[data-lesson-calendar-date="' + date + '"]')];
+  const cell = cells.find(item => item.dataset.lessonCalendarSessionId === row.id);
+  assert.equal(cell.tagName, 'BUTTON');
+  assert.equal(cells.filter(element => element.tagName === 'BUTTON').length, 1);
+  assert.equal(cell.draggable, false);
+  assert.equal(cell.title, '회차 보기');
+  await act(async () => cell.click());
+  assert.equal(dirty(), false);
+  assert.equal(page.observed.selectedLessonSessionId, row.id);
+  const panels = document.querySelectorAll('[data-lesson-selected-editor="true"]');
+  assert.equal(panels.length, 1);
+  assert.equal(document.querySelectorAll('[data-lesson-period-session-id]').length, 16);
+  assert.equal(panels[0].dataset.lessonPeriodSessionId, row.id);
+  const memo = '12월 한 회차만 변경';
+  await changeTextarea(panels[0].querySelector('textarea'), memo);
+  await clickLessonSave();
+  assert.equal(saveRequests(page).length, 1, page.observed.lessonDesignSaveError);
+  const sent = saveRequests(page)[0].args.p_patch.schedule_plan;
+  assert.deepEqual(sent.sessions, saved.sessions.map(entry => entry.id === row.id ? { ...row, memo } : entry));
+  assert.deepEqual(sent.billingPeriods, saved.billingPeriods);
+});
