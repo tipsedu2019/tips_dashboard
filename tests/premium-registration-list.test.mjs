@@ -144,3 +144,22 @@ test("RegistrationCaseList resolves enrollment class and textbook labels via sha
     dom.window.close()
   }
 })
+
+test("inquiry list matches the Seoul minute in the editor across a UTC day boundary", () => {
+  for (const inquiryAt of ["2025-12-31T15:47:00Z", "2026-01-01T00:47", "2026-01-01 00:47:00+09"]) {
+    const items = filterRegistrationCaseListItems(buildRegistrationCaseListItems([{
+      id: "local-time", type: "registration", registration: { inquiryAt },
+      registrationTracks: [{
+        id: "legacy:local-time:영어", taskId: "local-time", subject: "영어", legacy: true,
+        workflowStatus: "inquiry", status: "inquiry",
+      }],
+    }]), "inquiry")
+    const html = renderToStaticMarkup(createElement(RegistrationCaseList, { ...props, items }))
+    const doc = new JSDOM(html).window.document
+    const rows = doc.querySelectorAll("[data-registration-case-row]")
+    assert.ok(rows.length)
+    for (const row of rows) {
+      assert.match(row.textContent, /1월 1일 오전 12:47/, inquiryAt)
+    }
+  }
+})

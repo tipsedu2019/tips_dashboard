@@ -128,8 +128,8 @@ test("both completion services stop on a fresh protected read failure without a 
   }
 })
 
-function workspaceHarness(kind, { type = "withdrawal", status = "done" } = {}) {
-  const calls = [], saving = [], messages = []
+function workspaceHarness(kind, { type = "withdrawal", status = "done", formDateTimePartial = false } = {}) {
+  const calls = [], saving = [], messages = [], focused = []
   const ownership = { current: true }
   const commit = deferred(), detail = deferred(), dispatch = deferred(), page = deferred()
   const task = { id: "synthetic-task", type, status: "in_progress", title: "Synthetic", withdrawal: { feeProcessed: false, textbookFeeProcessed: false } }
@@ -145,6 +145,7 @@ function workspaceHarness(kind, { type = "withdrawal", status = "done" } = {}) {
     registrationNotificationSessionToken: "synthetic-token",
     getOpsTaskActionErrorMessage: (error) => error.message,
     form: { ...task, status }, editingTask: task, currentUserId: "synthetic-viewer",
+    formDateTimePartial,
     isTeacherReadOnlyTask, resolvedViewerRole: "staff",
     workspaceViewerGenerationRef: { current: 1 }, workspaceMountedRef: { current: true }, latestWorkspaceViewerIdRef: { current: "synthetic-viewer" },
     isRegistrationSubmissionOwnershipCurrent: () => ownership.current,
@@ -157,9 +158,21 @@ function workspaceHarness(kind, { type = "withdrawal", status = "done" } = {}) {
     mutationLockRef: { current: new Set() },
   }
   const fn = load(workspace, ["runWithMutationLock", kind], mocks)[kind]
-  const run = () => kind === "changeStatus" ? fn(task, status) : fn({ preventDefault() {} })
-  return { run, calls, saving, messages, commit, detail, dispatch, page, task, ownership }
+  const run = () => kind === "changeStatus" ? fn(task, status) : fn({
+    preventDefault() {},
+    currentTarget: { querySelector: (selector) => ({ focus: () => focused.push(selector) }) },
+  })
+  return { run, calls, saving, messages, focused, commit, detail, dispatch, page, task, ownership }
 }
+
+test("submitForm: an incomplete date or time focuses the picker without mutation or dispatch", async () => {
+  const h = workspaceHarness("submitForm", { formDateTimePartial: true })
+  await h.run()
+  assert.deepEqual(h.messages, ["날짜와 시간을 모두 선택해 주세요."])
+  assert.deepEqual(h.focused, ['[data-slot="date-time-picker"] button[aria-invalid="true"]'])
+  assert.deepEqual(h.calls, [])
+  assert.deepEqual(h.saving, [])
+})
 
 test("a completed form dispatch cannot clear the saving state of a newer viewer", async () => {
   const h = workspaceHarness("submitForm")

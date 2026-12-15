@@ -2,6 +2,7 @@
 
 import { useId, useState } from "react"
 import { Button } from "@/components/ui/button"
+import { DateTimePickerControl } from "@/components/ui/date-time-picker"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
@@ -82,7 +83,19 @@ export function TeacherRequestFields({ domain, input, onChange, editing, labels,
     </> : field("cancel_date", "휴강일", "date"))}
     {makeup && <div className="grid gap-3"><div className="flex flex-wrap items-center justify-between gap-2"><Label>보강 일정</Label><Button type="button" variant="outline" disabled={disabled || slots.length >= 30} onClick={() => patch({ makeup_slots: [...slots, { startAt: "", endAt: "", classroom: "" }] })}>보강일시 추가</Button></div>
       {slots.map((slot, index) => <fieldset key={index} className="grid min-w-0 gap-3 rounded-md border p-3" disabled={disabled}><legend className="px-1 text-sm">보강 {index + 1}</legend>
-        {(["startAt", "endAt"] as const).map(key => <div className="grid min-w-0 gap-2" key={key}><Label htmlFor={`${prefix}-${index}-${key}`}>{key === "startAt" ? "시작 일시" : "종료 일시"}</Label><Input id={`${prefix}-${index}-${key}`} aria-label={`보강 ${index + 1} ${key === "startAt" ? "시작" : "종료"} 일시`} type="datetime-local" value={isoToSeoulDateTimeInput(slot[key])} onChange={event => patchSlot(index, { [key]: seoulDateTimeInputToIso(event.target.value) })} /></div>)}
+        {(["startAt", "endAt"] as const).map(key => (
+          <div className="grid min-w-0 gap-2" key={key}>
+            <Label htmlFor={`${prefix}-${index}-${key}`}>{key === "startAt" ? "시작 일시" : "종료 일시"}</Label>
+            <DateTimePickerControl
+              id={`${prefix}-${index}-${key}`}
+              ariaLabel={`보강 ${index + 1} ${key === "startAt" ? "시작" : "종료"} 일시`}
+              value={isoToSeoulDateTimeInput(slot[key])}
+              disabled={disabled}
+              required
+              onChange={value => patchSlot(index, { [key]: seoulDateTimeInputToIso(value) })}
+            />
+          </div>
+        ))}
         <Option label={`보강 ${index + 1} 강의실`} value={slot.classroom} fallback={slot.classroom} options={(references?.rooms || []).map(room => ({ id: room.name, label: room.name }))} disabled={disabled || !references} onChange={classroom => patchSlot(index, { classroom })} />
         <Button type="button" variant="outline" className="justify-self-end" onClick={() => patch({ makeup_slots: slots.filter((_, position) => index !== position) })}>보강 {index + 1} 제외</Button>
       </fieldset>)}

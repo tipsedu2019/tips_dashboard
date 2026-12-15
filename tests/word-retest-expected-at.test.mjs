@@ -201,18 +201,10 @@ test("공개 wrapper와 marker는 최소 권한 계약을 가진다", async () =
 
 test("서비스는 저장 ISO를 매핑하고 서울 minute 입력을 기계 timezone과 무관하게 직렬화한다", async () => {
   const service = await source(serviceUrl)
-  const helperSource = block(
-    service,
-    "export function seoulDateTimeInputToIso",
-    "function nullableNumber",
-  )
+  const helpers = await import("../src/lib/seoul-datetime-input.ts")
+  assert.match(service, /export \{ isoToSeoulDateTimeInput, seoulDateTimeInputToIso \} from "@\/lib\/seoul-datetime-input"/)
   const mapSource = block(service, "function mapWordRetest", "function mapComment")
   const buildSource = block(service, "function buildWordRetestRow", "type OpsTaskProducerResponse")
-  const helpers = loadServiceFunctions(
-    [helperSource],
-    ["seoulDateTimeInputToIso", "isoToSeoulDateTimeInput"],
-    { text: (value) => String(value || "").trim() },
-  )
   const { mapWordRetest } = loadServiceFunctions([mapSource], ["mapWordRetest"], {
     text: (value) => String(value || "").trim(),
     numberText: (value) => value === null || value === undefined || value === "" ? "" : String(value),

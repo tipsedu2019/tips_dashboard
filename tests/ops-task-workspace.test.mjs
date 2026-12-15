@@ -1868,10 +1868,12 @@ test("registration create persists one flat fact row without runtime, workflow, 
   }
   assertIncludesAll(inquirySource, ["문의 과목", "학생명", "문의일시", "학년", "학교", "학부모 전화", "학생 전화"]);
   assert.match(inquiryFieldsSource, /data-common-field="inquiry-at"[\s\S]*?<RegistrationInquiryDateTimePicker\s+value=\{values\.inquiryAt\}/);
-  assert.match(inquiryFieldsSource, /function RegistrationInquiryDateTimePicker[\s\S]*?<DateTimePickerControl\s+openAtSelectedDate\s+minuteInput=\{InquiryMinuteInput\}\s+allowPartialValue\s+dateAriaLabel="문의일시 날짜"/);
-  assert.match(registrationFormSource, /<RegistrationInquiryDateTimePicker\s+value=\{registration\.inquiryAt\}\s+disabled=\{registrationDisabled\}\s+onChange=\{\(value\) => updateRegistration\("inquiryAt", seoulDateTimeInputToIso\(value\)\)\}/,
+  assert.match(inquiryFieldsSource, /function RegistrationInquiryDateTimePicker[\s\S]*?<DateTimePickerControl\s+ariaLabel="문의일시"\s+allowPartialValue[\s\S]*?onDraftStateChange=/);
+  assert.match(registrationFormSource, /<RegistrationInquiryDateTimePicker\s+onPartialChange=\{onInquiryPartialChange\}\s+value=\{registration\.inquiryAt\}\s+disabled=\{registrationDisabled\}\s+onChange=\{\(value\) => updateRegistration\("inquiryAt", seoulDateTimeInputToIso\(value\)\)\}/,
     "the legacy writer interprets unzoned input in the browser timezone, so the fallback form must supply the Seoul instant");
-  assert.equal(source.match(/seoulDateTimeInputToIso\(/g)?.length, 1, "only the legacy inquiry field converts its input in this workspace");
+  assert.equal(registrationFormSource.match(/seoulDateTimeInputToIso\(/g)?.length, 1, "the legacy writer receives the Seoul instant exactly once");
+  assert.match(source, /updateForm\("dueAt", seoulDateTimeInputToIso\(value\)\)/);
+  assert.match(source, /if \(formDateTimePartial\)[\s\S]*?return\s*\}\s*await runWithMutationLock\("form"/);
   assert.doesNotMatch(source, /dateTimeInputValue\(registration\.inquiryAt/);
   assert.match(inquiryFieldsSource, /data-common-field="school-name"/);
   assert.doesNotMatch(inquirySource, /focusKey="inquiryAt"|type="datetime-local"|required/);
@@ -1882,7 +1884,7 @@ test("registration create persists one flat fact row without runtime, workflow, 
   assert.doesNotMatch(inquirySource, /기존 학생 연결/);
   assert.match(
     formDialogSource,
-    /disabled=\{saving \|\| \(!canSubmitCurrentForm && form\.type !== "registration"\)\}/,
+    /disabled=\{saving \|\| formDateTimePartial \|\| \(!canSubmitCurrentForm && form\.type !== "registration"\)\}/,
   );
   assert.match(intakeWorkflowSource, /type RegistrationCreateAttempt = \{[\s\S]*?fingerprint: string[\s\S]*?requestKey: string[\s\S]*?inquiryAt: string[\s\S]*?normalizedInitialWorkflow:/);
   assert.match(source, /mode: "canonical_inquiry"/);
@@ -2326,7 +2328,7 @@ test("registration create actions use a bounded native form footer and wrap safe
   assert.match(source, /<form onSubmit=\{submitForm\} className="flex min-h-0 min-w-0 flex-1 flex-col">/);
   assert.match(source, /<ScrollableDialogBody className="min-w-0 px-6 py-6">/);
   assert.match(source, /<ScrollableDialogFooter className="flex flex-col gap-2 space-y-0 px-6 sm:flex-row sm:items-center sm:justify-end">/);
-  assert.match(source, /<Button type="submit" disabled=\{saving\} className="min-h-11 w-full sm:min-h-9 sm:w-auto">/);
+  assert.match(source, /<Button type="submit" disabled=\{saving \|\| formDateTimePartial\} className="min-h-11 w-full sm:min-h-9 sm:w-auto">/);
   assert.doesNotMatch(source, /formActionBarClassName|sticky bottom-0|fixed bottom-0/);
   assert.doesNotMatch(source, /form\.type === "registration" \? "sticky bottom-0/);
   assert.match(source, /form\.type === "registration" \? "sm:max-w-4xl"/);
@@ -2767,7 +2769,7 @@ test("withdrawal workspace follows request processing and completed queues", asy
   );
   assert.match(
     formDialogSource,
-    /<Button type="submit" form=\{taskFormId\} disabled=\{saving \|\| \(!canSubmitCurrentForm && form\.type !== "registration"\)\} className="min-h-11 flex-1 sm:min-h-9 sm:flex-none">/,
+    /<Button type="submit" form=\{taskFormId\} disabled=\{saving \|\| formDateTimePartial \|\| \(!canSubmitCurrentForm && form\.type !== "registration"\)\} className="min-h-11 flex-1 sm:min-h-9 sm:flex-none">/,
   );
   assert.match(
     formDialogSource,
@@ -4532,7 +4534,7 @@ test("completed operational task details are locked after management sync", asyn
     "const canSubmitCurrentForm = canSubmitOpsTaskForm(form, Boolean(editingTask))",
     "{!isEditingLockedCompletedTask && formCompletionBlockers.length > 0 && formCompletionIntent?.kind !== \"word_retest_retry\" && (",
     "{!isEditingLockedCompletedTask && (",
-    "<Button type=\"submit\" form={taskFormId} disabled={saving || (!canSubmitCurrentForm && form.type !== \"registration\")} className=\"min-h-11 flex-1 sm:min-h-9 sm:flex-none\">",
+    "<Button type=\"submit\" form={taskFormId} disabled={saving || formDateTimePartial || (!canSubmitCurrentForm && form.type !== \"registration\")} className=\"min-h-11 flex-1 sm:min-h-9 sm:flex-none\">",
   ]);
   assert.equal(
     workspaceSource.match(/\{!isEditingLockedCompletedTask && formCompletionBlockers\.length > 0 && \(/g)?.length,
@@ -5060,4 +5062,46 @@ test("an off-page task-only registration deep link opens canonical case detail a
   assert.match(exactLoad, /exactTask\.type === "registration"/);
   assert.match(exactLoad, /openRegistrationCase\(exactTask\.id, \{ allowDirectLoad: true \}\)\s*return/);
   assert.match(exactLoad, /return[\s\S]*?setSelectedTask\(exactTask\)/);
+});
+
+test("editing a verified legacy inquiry opens only its edit form without racing the canonical detail route", async () => {
+  const source = await readSource("src/features/tasks/ops-task-workspace.tsx");
+  const start = source.indexOf("const editRegistrationTrack = useCallback");
+  const end = source.indexOf("const openRegistrationAppointment =", start);
+  assert.ok(start > 0 && end > start);
+  const { default: ts } = await import("typescript");
+  const { runInNewContext } = await import("node:vm");
+  const callback = ts.transpileModule(source.slice(start, end) + "\neditRegistrationTrack;", {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const legacy = { taskId: "old", subject: "영어", id: "legacy:old:영어", legacy: true };
+  const canonical = { taskId: "old", subject: "수학", id: "track-id", legacy: false };
+  const task = { id: "old", type: "registration", registrationTracks: [legacy] };
+  const calls = [];
+  const scope = {
+    useCallback: fn => fn,
+    isLegacyRegistrationTrackId: id => id.startsWith("legacy:"),
+    taskById: new Map([[task.id, task]]),
+    canManageRegistrationWorkflow: true,
+    operationalReadOnly: false,
+    openEdit: row => calls.push(["edit", row.id]),
+    openRegistrationTrack: async (id, track) => { calls.push(["detail", id, track]); return { task }; },
+    openRegistrationCase: async id => calls.push(["case", id]),
+    registrationObservationLoadOwnershipRef: { current: { invalidate() {} } },
+    setMessage() {},
+  };
+  const open = (id = legacy.id) => runInNewContext(callback, { ...scope })(task.id, id);
+  await open();
+  assert.deepEqual(calls.splice(0), [["edit", "old"]]);
+  scope.canManageRegistrationWorkflow = false;
+  await open();
+  assert.deepEqual(calls.splice(0), []);
+  scope.canManageRegistrationWorkflow = true;
+  for (const tracks of [[], [canonical], [legacy, canonical], [{ ...legacy, taskId: "different" }]]) {
+    task.registrationTracks = tracks;
+    await open();
+    assert.deepEqual(calls.splice(0), [["case", "old"]], "unknown or mixed tracks must resolve through the canonical reader");
+  }
+  await open(canonical.id);
+  assert.deepEqual(calls.splice(0), [["detail", "old", canonical.id]]);
 });

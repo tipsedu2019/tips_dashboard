@@ -1,5 +1,6 @@
 "use client"
 
+import { preserveUnchangedSeoulDateTime } from "@/lib/seoul-datetime-input"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -170,7 +171,8 @@ export function RegistrationInquiryEditor({
   const [refreshPending, setRefreshPending] = useState(false)
   const [validationError, setValidationError] = useState("")
   const [conflictAttempt, setConflictAttempt] = useState<RegistrationConflictComparison<RegistrationInquiryDraft> | null>(null)
-  const dirty = JSON.stringify(draft) !== canonicalDraftValue || Boolean(conflictAttempt)
+  const [inquiryPartial, setInquiryPartial] = useState(false)
+  const dirty = inquiryPartial || JSON.stringify(draft) !== canonicalDraftValue || Boolean(conflictAttempt)
   useOwnedDirtyState(dirty && !refreshPending, onDirtyChange)
 
   useEffect(() => {
@@ -207,7 +209,7 @@ export function RegistrationInquiryEditor({
   }
 
   async function submit() {
-    if (!canEdit || saving || refreshPending || conflictAttempt) return
+    if (!canEdit || saving || refreshPending || conflictAttempt || inquiryPartial) return
     const attemptedDraft: RegistrationInquiryDraft = {
       ...draft,
       studentName: draft.studentName.trim(),
@@ -219,11 +221,15 @@ export function RegistrationInquiryEditor({
       requestNote: draft.requestNote.trim(),
       subjects: sortAcademicSubjects(draft.subjects) as RegistrationSubject[],
     }
+    const payloadDraft = {
+      ...attemptedDraft,
+      inquiryAt: preserveUnchangedSeoulDateTime(attemptedDraft.inquiryAt, registration.inquiryAt),
+    }
     const payloadKey = JSON.stringify({
       taskId: detail.task.id,
       expectedCommonRevision: detail.commonRevision,
       expectedSubjects: canonicalSubjects,
-      ...attemptedDraft,
+      ...payloadDraft,
     })
     const kind = "registration-inquiry"
     const logicalKey = `${kind}:${payloadKey}`
@@ -233,7 +239,7 @@ export function RegistrationInquiryEditor({
     setSaving(true)
     setValidationError("")
     try {
-      const outcome = await onSave(attemptedDraft, requestKey)
+      const outcome = await onSave(payloadDraft, requestKey)
       requestKeysRef.current.delete(logicalKey)
       if (outcome === "conflict") {
         const comparison = beginRegistrationConflictComparison(attemptedDraft)
@@ -350,6 +356,7 @@ export function RegistrationInquiryEditor({
       />
       <RegistrationInquiryCommonFields
         values={draft}
+        onPartialChange={setInquiryPartial}
         disabled={!canEdit || saving || refreshPending || Boolean(conflictAttempt)}
         onChange={updateInquiryField}
       />
@@ -360,7 +367,7 @@ export function RegistrationInquiryEditor({
             size="form"
             dirty={dirty}
             saving={saving}
-            blocked={refreshPending || Boolean(conflictAttempt)}
+            blocked={inquiryPartial || refreshPending || Boolean(conflictAttempt)}
             actionLabel="변경사항 저장"
             cleanLabel="저장됨"
             aria-label="문의 정보 저장"

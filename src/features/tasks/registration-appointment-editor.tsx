@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 
+import { preserveUnchangedSeoulDateTime, seoulDateTimeInputToIso, toSeoulDateTimeDraft } from "@/lib/seoul-datetime-input"
 import { cn } from "@/lib/utils"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -104,24 +105,6 @@ function errorMessage(error: unknown, fallback: string) {
   return getRegistrationPersistenceErrorMessage({ message: rawMessage }, rawMessage || fallback)
 }
 
-function toLocalDateTime(value: string | null | undefined) {
-  const raw = String(value || "").trim()
-  if (!raw) return ""
-  const date = new Date(raw)
-  if (Number.isNaN(date.getTime())) return raw.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})/)?.[1] || ""
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, "0")
-  const day = String(date.getDate()).padStart(2, "0")
-  const hours = String(date.getHours()).padStart(2, "0")
-  const minutes = String(date.getMinutes()).padStart(2, "0")
-  return `${year}-${month}-${day}T${hours}:${minutes}`
-}
-
-function toScheduledAt(value: string) {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toISOString()
-}
-
 function registrationCustomerReminderHistoryLabel(
   reminder: OpsRegistrationAppointment["customerReminder"] | undefined,
 ) {
@@ -165,6 +148,61 @@ function useOwnedDirtyState(dirty: boolean, onDirtyChange?: (dirty: boolean) => 
   useEffect(() => () => {
     if (reportedRef.current) callbackRef.current?.(false)
   }, [])
+}
+
+export function RegistrationAppointmentFields({
+  label, scheduledAt, selectedPlace, legacyPlace, disabled, onPartialChange, onScheduledAtChange, onPlaceChange,
+}: {
+  label: string
+  scheduledAt: string
+  selectedPlace: string
+  legacyPlace?: string
+  disabled: boolean
+  onPartialChange: (partial: boolean) => void
+  onScheduledAtChange: (value: string) => void
+  onPlaceChange: (place: (typeof REGISTRATION_LEVEL_TEST_PLACES)[number]) => void
+}) {
+  return (
+    <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1.55fr)_minmax(11.5rem,1fr)] sm:items-start">
+      <div data-appointment-field="scheduled-at" className="grid min-w-0 gap-1.5">
+        <span className="text-xs font-medium text-muted-foreground"><span aria-hidden="true" className="text-destructive">*</span> 예약 일시</span>
+        <DateTimePickerControl
+          ariaLabel={`${label} 예약 일시`}
+          clearAriaLabel={`${label} 예약 날짜와 시각 지우기`}
+          value={scheduledAt}
+          onChange={onScheduledAtChange}
+          onDraftStateChange={({ isPartial }) => onPartialChange(isPartial)}
+          required
+          allowPartialValue
+          disabled={disabled}
+          timeOptions={REGISTRATION_TIME_OPTIONS}
+        />
+      </div>
+      <fieldset data-appointment-field="place" className="grid min-w-0 gap-1.5">
+        <legend className="mb-1.5 text-xs font-medium text-muted-foreground"><span aria-hidden="true" className="text-destructive">*</span> 장소<span className="sr-only">필수 입력</span></legend>
+        <div role="group" aria-label={`${label} 예약 장소`} className="grid grid-cols-2 gap-2">
+          {REGISTRATION_LEVEL_TEST_PLACES.map((option) => (
+            <Button
+              key={option}
+              type="button"
+              aria-label={`${label} 예약 장소 ${option}`}
+              aria-pressed={selectedPlace === option}
+              variant={selectedPlace === option ? "default" : "outline"}
+              size="form"
+              className={selectionToggleClassName(selectedPlace === option)}
+              onClick={() => onPlaceChange(option)}
+              disabled={disabled}
+            >
+              {option}
+            </Button>
+          ))}
+        </div>
+        {legacyPlace ? (
+          <span className="text-xs text-muted-foreground">기존 저장 장소: {legacyPlace}</span>
+        ) : null}
+      </fieldset>
+    </div>
+  )
 }
 
 export function RegistrationAppointmentEditor({
@@ -234,7 +272,9 @@ export function RegistrationAppointmentEditor({
   const cachedConflictDraft = persistedAppointmentConflictDrafts.get(conflictScopeKey) || null
   const initialDraft = cachedConflictDraft?.local || null
 
-  const [scheduledAt, setScheduledAt] = useState(() => toLocalDateTime(initialDraft?.scheduledAt || appointment?.scheduledAt))
+  const [partial, setPartial] = useState(false)
+  const [referenceScheduledAt, setReferenceScheduledAt] = useState(initialDraft?.scheduledAt || appointment?.scheduledAt)
+  const [scheduledAt, setScheduledAt] = useState(() => toSeoulDateTimeDraft(initialDraft?.scheduledAt || appointment?.scheduledAt))
   const [place, setPlace] = useState(initialDraft?.place || appointment?.place || "")
   const [selectedTrackIds, setSelectedTrackIds] = useState<string[]>(() => Array.from(new Set(
     initialDraft?.trackIds || initialSelectedTrackIds,
@@ -361,7 +401,9 @@ export function RegistrationAppointmentEditor({
     && activity.status !== "canceled" && activity.status !== "absent")
 
   const appointmentDraft: RegistrationAppointmentDraft = {
-    scheduledAt: toScheduledAt(scheduledAt),
+    scheduledAt: preserveUnchangedSeoulDateTime(scheduledAt, referenceScheduledAt) === scheduledAt
+      ? seoulDateTimeInputToIso(scheduledAt)
+      : referenceScheduledAt || "",
     place: place.trim(),
     trackIds: [...(preserveLocalDraft ? selectedTrackIds : effectiveSelectedTrackIds)].sort(),
     replaceRemaining: draftReplaceRemaining,
@@ -377,12 +419,12 @@ export function RegistrationAppointmentEditor({
       }
     : null
   const initialAppointmentDraftRef = useRef<RegistrationAppointmentDraft>({
-    scheduledAt: toScheduledAt(toLocalDateTime(initialDraft?.scheduledAt || appointment?.scheduledAt)),
+    scheduledAt: referenceScheduledAt || "",
     place: initialDraft?.place || appointment?.place || "",
     trackIds: [...(initialDraft?.trackIds || initialSelectedTrackIds)].sort(),
     replaceRemaining: initialDraft?.replaceRemaining ?? editMode === "replace_remaining",
   })
-  const appointmentDirty = JSON.stringify(appointmentDraft) !== JSON.stringify(initialAppointmentDraftRef.current)
+  const appointmentDirty = partial || JSON.stringify(appointmentDraft) !== JSON.stringify(initialAppointmentDraftRef.current)
   const appointmentNotificationParticipants = currentActivities.flatMap((activity) => {
     const track = trackById.get(activity.trackId)
     return track ? [{
@@ -492,7 +534,8 @@ export function RegistrationAppointmentEditor({
       : ""
   const canSave = Boolean(
     !readOnly
-    && scheduledAt
+    && appointmentDraft.scheduledAt
+    && !partial
     && selectedPlace
     && appointmentDraft.trackIds.length > 0
     && !saving
@@ -554,7 +597,8 @@ export function RegistrationAppointmentEditor({
     submissionKeys.clear("registration-appointment", normalizedDraft)
     setBaseAppointmentId(rebased.appointmentId)
     setExpectedNotificationRevision(rebased.expectedNotificationRevision)
-    setScheduledAt(toLocalDateTime(rebased.draft.scheduledAt))
+    setReferenceScheduledAt(rebased.draft.scheduledAt)
+    setScheduledAt(toSeoulDateTimeDraft(rebased.draft.scheduledAt))
     setPlace(rebased.draft.place)
     setSelectedTrackIds([...rebased.draft.trackIds])
     setDraftReplaceRemaining(rebased.draft.replaceRemaining)
@@ -667,7 +711,7 @@ export function RegistrationAppointmentEditor({
       const message = "예약 일시와 장소를 모두 입력하세요."
       setValidationError(message)
       onWarning(message)
-      const selector = !scheduledAt
+      const selector = !appointmentDraft.scheduledAt || partial
         ? "[data-appointment-field=scheduled-at] input, [data-appointment-field=scheduled-at] button"
         : !selectedPlace
           ? "[data-appointment-field=place] button"
@@ -710,7 +754,7 @@ export function RegistrationAppointmentEditor({
         expectedNotificationRevision,
         taskId,
         kind,
-        scheduledAt: toScheduledAt(scheduledAt),
+        scheduledAt: appointmentDraft.scheduledAt,
         place: selectedPlace,
         trackIds: appointmentDraft.trackIds,
         replaceRemaining: editMode === "replace_remaining",
@@ -847,8 +891,8 @@ export function RegistrationAppointmentEditor({
               <dl className="grid gap-2 rounded-md border border-amber-200 bg-white/70 p-2 text-xs dark:border-amber-800/70 dark:bg-background/60 sm:grid-cols-3">
                 <div>
                   <dt className="font-semibold">예약 일시</dt>
-                  <dd>최신 · {toLocalDateTime(conflictComparison.fields.scheduledAt.server) || "없음"}</dd>
-                  <dd>내 초안 · {toLocalDateTime(conflictComparison.fields.scheduledAt.local) || "없음"}</dd>
+                  <dd>최신 · {toSeoulDateTimeDraft(conflictComparison.fields.scheduledAt.server) || "없음"}</dd>
+                  <dd>내 초안 · {toSeoulDateTimeDraft(conflictComparison.fields.scheduledAt.local) || "없음"}</dd>
                 </div>
                 <div>
                   <dt className="font-semibold">장소</dt>
@@ -886,54 +930,22 @@ export function RegistrationAppointmentEditor({
         data-registration-appointment-subjects={appointmentParticipantSubjects.join("|")}
         className="grid gap-3"
       >
-        <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1.55fr)_minmax(11.5rem,1fr)] sm:items-end">
-          <Label data-appointment-field="scheduled-at" className="grid min-w-0 gap-1.5">
-            <span className="text-xs font-medium text-muted-foreground"><span aria-hidden="true" className="text-destructive">*</span> 예약 일시</span>
-            <DateTimePickerControl
-              openAtSelectedDate
-              value={scheduledAt}
-              onChange={(value) => {
-                if (readOnly) return
-                setValidationError("")
-                setScheduledAt(value)
-              }}
-              dateAriaLabel={`${appointmentParticipantSubjectLabel} 예약 날짜`}
-              timeAriaLabel={`${appointmentParticipantSubjectLabel} 예약 시각`}
-              clearAriaLabel={`${appointmentParticipantSubjectLabel} 예약 날짜와 시각 지우기`}
-              required
-              disabled={readOnly || saving || confirmationPending || mutationLocked}
-              disablePortal
-              timeOptions={REGISTRATION_TIME_OPTIONS}
-            />
-          </Label>
-          <fieldset data-appointment-field="place" className="grid min-w-0 gap-1.5">
-            <legend className="mb-1.5 text-xs font-medium text-muted-foreground"><span aria-hidden="true" className="text-destructive">*</span> 장소<span className="sr-only">필수 입력</span></legend>
-            <div role="group" aria-label={`${appointmentParticipantSubjectLabel} 예약 장소`} className="grid grid-cols-2 gap-2">
-              {REGISTRATION_LEVEL_TEST_PLACES.map((option) => (
-                <Button
-                  key={option}
-                  type="button"
-                  aria-label={`${appointmentParticipantSubjectLabel} 예약 장소 ${option}`}
-                  aria-pressed={selectedPlace === option}
-                  variant={selectedPlace === option ? "default" : "outline"}
-                  size="form"
-                  className={selectionToggleClassName(selectedPlace === option)}
-                  onClick={() => {
-                    if (readOnly) return
-                    setValidationError("")
-                    setPlace(option)
-                  }}
-                  disabled={readOnly || saving || confirmationPending || mutationLocked}
-                >
-                  {option}
-                </Button>
-              ))}
-            </div>
-            {legacyLevelTestPlace ? (
-              <span className="text-xs text-muted-foreground">기존 저장 장소: {appointment?.place}</span>
-            ) : null}
-          </fieldset>
-        </div>
+        <RegistrationAppointmentFields
+          label={appointmentParticipantSubjectLabel}
+          scheduledAt={scheduledAt}
+          selectedPlace={selectedPlace}
+          legacyPlace={legacyLevelTestPlace}
+          disabled={readOnly || saving || confirmationPending || mutationLocked}
+          onPartialChange={setPartial}
+          onScheduledAtChange={(value) => {
+            setValidationError("")
+            setScheduledAt(value)
+          }}
+          onPlaceChange={(option) => {
+            setValidationError("")
+            setPlace(option)
+          }}
+        />
 
         {validationError ? <p ref={bookingErrorRef} role="alert" className="break-words text-sm text-destructive">{validationError}</p> : null}
         <div className="flex flex-wrap justify-end gap-2 border-t border-border/60 pt-3">

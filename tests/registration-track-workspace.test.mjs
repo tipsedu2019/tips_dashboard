@@ -1009,7 +1009,7 @@ test("create and detail share the approved subject-first inquiry controls", asyn
   assert.doesNotMatch(inquiry, /getRegistrationSubjectPickerAvailability|disabledSubjects=/)
   assert.match(fields, /data-common-field="school-name"/)
   assert.match(fields, /<RegistrationInquiryDateTimePicker[\s\S]*?onChange=\{\(value\) => onChange\("inquiryAt", value\)\}/)
-  assert.match(fields, /<DateTimePickerControl[\s\S]*?timeAriaLabel="문의일시 시각"[\s\S]*?onChange=\{onChange\}/)
+  assert.match(fields, /<DateTimePickerControl[\s\S]*?ariaLabel="문의일시"[\s\S]*?onChange=\{onChange\}/)
   assert.doesNotMatch(fields, /type="datetime-local"/)
   assert.doesNotMatch(fields, /getRegistrationSchoolLevelFromGrade|schoolCatalogStatus|schoolChoices/)
   assert.match(inquiry, /sortAcademicSubjects/)
@@ -1030,14 +1030,15 @@ test("inquiry fact inputs stay editable without catalog, grade, identity, or com
 
   assert.match(fields, /data-common-field="school-name"[\s\S]*?value=\{values\.schoolName\}/)
   assert.match(fields, /data-common-field="inquiry-at"[\s\S]*?<RegistrationInquiryDateTimePicker\s+value=\{values\.inquiryAt\}[\s\S]*?disabled=\{disabled \|\| disabledFields\.inquiryAt\}/)
-  assert.match(fields, /<DateTimePickerControl[\s\S]*?dateAriaLabel="문의일시 날짜"[\s\S]*?value=\{toRegistrationInquiryDateTimeLocal\(value\)\}/)
+  assert.match(fields, /<DateTimePickerControl[\s\S]*?ariaLabel="문의일시"[\s\S]*?value=\{toRegistrationInquiryDateTimeLocal\(value\)\}/)
   assert.doesNotMatch(fields, /\brequired\b|aria-invalid|isValidRegistrationMobilePhone/)
   assert.doesNotMatch(fields, /schoolCatalog|getRegistrationSchool|RegistrationSchoolChoice/)
   assert.match(createGradeChange, /onRegistrationFieldChange\("schoolGrade", value\)/)
   assert.doesNotMatch(createGradeChange, /schoolName|reconcileRegistrationSubjectsForGrade|getRegistrationSchoolChoices/)
   assert.doesNotMatch(inquiry, /identityLocked|학생 연결 보정 필요/)
   assert.doesNotMatch(submit, /if \(!valid\)|필수 문의 정보|focusFirstInvalid|isValidRegistrationMobilePhone/)
-  assert.match(submit, /const outcome = await onSave\(attemptedDraft, requestKey\)/)
+  assert.match(submit, /const payloadDraft = \{[\s\S]*?inquiryAt: preserveUnchangedSeoulDateTime\(attemptedDraft\.inquiryAt, registration\.inquiryAt\)/)
+  assert.match(submit, /const outcome = await onSave\(payloadDraft, requestKey\)/)
 })
 
 test("saved subject tabs and workflow status stay in a single inner scroll lane while root-subject controls stay dense", async () => {
@@ -1144,16 +1145,17 @@ test("saved appointments expose the two canonical places as direct choices", asy
   const appointmentPlace = sourceBetween(
     appointmentEditor,
     'data-appointment-field="place"',
-    "{legacyLevelTestPlace ?",
+    "{legacyPlace ?",
   )
   assert.doesNotMatch(appointmentPlace, /<RegistrationSelect/)
   assert.match(appointmentPlace, /REGISTRATION_LEVEL_TEST_PLACES\.map\(\(option\) =>/)
-  assert.match(appointmentPlace, /aria-label=\{`\$\{appointmentParticipantSubjectLabel\} 예약 장소 \$\{option\}`\}/)
+  assert.match(appointmentPlace, /aria-label=\{`\$\{label\} 예약 장소 \$\{option\}`\}/)
   assert.match(appointmentPlace, /aria-pressed=\{selectedPlace === option\}/)
   assert.match(appointmentEditor, /!selectedPlace[\s\S]*?\[data-appointment-field=place\] button/)
   assert.doesNotMatch(appointmentEditor, /placeholder="상담실"/)
   assert.match(appointmentEditor, /normalizeRegistrationLevelTestPlace\(place\) \?\? ""/)
-  assert.match(appointmentEditor, /기존 저장 장소: \{appointment\?\.place\}/)
+  assert.match(appointmentEditor, /기존 저장 장소: \{legacyPlace\}/)
+  assert.match(appointmentEditor, /<RegistrationAppointmentFields\s+label=\{appointmentParticipantSubjectLabel\}[\s\S]*?legacyPlace=\{legacyLevelTestPlace\}/)
 })
 
 test("registration detail keeps every workflow section visible in one continuous workspace", async () => {
@@ -1859,7 +1861,7 @@ test("track editor shows common information once and subject-scoped navigation",
   assert.doesNotMatch(editorSource, /registration\.inquiryAt \|\| detail\.task\.createdAt/)
   assert.match(editorSource, /campus: detail\.task\.campus \|\| "본관"/)
   assert.doesNotMatch(editorSource, /const valid = Boolean|isValidRegistrationMobilePhone|scienceGradeInvalid/)
-  assert.match(editorSource, /if \(!canEdit \|\| saving \|\| refreshPending \|\| conflictAttempt\) return/)
+  assert.match(editorSource, /if \(!canEdit \|\| saving \|\| refreshPending \|\| conflictAttempt \|\| inquiryPartial\) return/)
   assert.match(editorSource, /options=\{ACADEMIC_SUBJECT_VALUES\}/)
   assert.doesNotMatch(editorSource, /disabledSubjects=|draft\.subjects\.length === 1/)
   assert.doesNotMatch(editorSource, /requiredLabel\("캠퍼스"|aria-label="캠퍼스"/)
@@ -3376,7 +3378,7 @@ test("common information conflicts retain the attempted draft when latest-data r
   const retry = sourceBetween(editor, "async function retryConflictRefresh", "async function retryRefresh")
 
   assert.match(inquiry, /type RegistrationInquirySaveOutcome|Promise<RegistrationInquirySaveOutcome>/)
-  assert.match(editor, /const outcome = await onSave\(attemptedDraft, requestKey\)[\s\S]*?requestKeysRef\.current\.delete/)
+  assert.match(editor, /const outcome = await onSave\(payloadDraft, requestKey\)[\s\S]*?requestKeysRef\.current\.delete/)
   assert.ok(conflict.indexOf("beginRegistrationConflictComparison") < conflict.indexOf("await onReload"))
   assert.match(conflict, /setConflictAttempt\(comparison\)/)
   assert.match(conflict, /settleRegistrationConflictComparison\(comparison, \{ succeeded: false/)
@@ -5299,7 +5301,7 @@ test("appointment save confirmation stays visible inside the registration detail
   assert.match(appointment, /size="form" variant="outline" onClick=\{dismissAppointmentConfirmation\} disabled=\{readOnly \|\| saving\}>돌아가기<\/Button>/)
   assert.match(appointment, /size="form" onClick=\{\(\) => void confirmPreparedAppointmentMutation\(\)\} disabled=\{readOnly \|\| saving\}>저장<\/Button>/)
   const canSave = sourceBetween(appointment, "const canSave = Boolean(", "\n  )")
-  assert.match(canSave, /!readOnly\s*&& scheduledAt\s*&& selectedPlace\s*&& appointmentDraft\.trackIds\.length > 0\s*&& !saving\s*&& !confirmationPending\s*&& !mutationLocked\s*&& !conflict/)
+  assert.match(canSave, /!readOnly\s*&& appointmentDraft\.scheduledAt\s*&& !partial\s*&& selectedPlace\s*&& appointmentDraft\.trackIds\.length > 0\s*&& !saving\s*&& !confirmationPending\s*&& !mutationLocked\s*&& !conflict/)
   assert.match(appointment, /<RegistrationSaveButton[\s\S]*?blocked=\{!canSave\}[\s\S]*?onClick=\{\(\) => void saveAppointment\(\)\}/)
   assert.match(appointment, /disabled=\{readOnly \|\| saving \|\| confirmationPending \|\| mutationLocked\}/)
 })

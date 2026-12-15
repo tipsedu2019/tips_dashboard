@@ -1,5 +1,7 @@
 "use client"
 
+import { DateTimePickerControl } from "@/components/ui/date-time-picker"
+import { seoulDateTimeInputToIso } from "@/lib/seoul-datetime-input"
 import { useEffect, useRef, useState, type RefObject } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -69,8 +71,7 @@ function previewExpiryTime(preview: RegistrationCustomerMessagePreviewResponse |
 }
 
 function normalizedTimestamp(value: string) {
-  const timestamp = Date.parse(value)
-  return Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : null
+  return seoulDateTimeInputToIso(value) || null
 }
 
 function formatAuditTimestamp(value: string) {
@@ -429,7 +430,16 @@ export function RegistrationAlimtalkPreviewDialog({
                 <select className="min-h-11 rounded-md border px-3" value={recoveryResolution} onChange={(event) => setRecoveryResolution(event.target.value as "accepted" | "failed_hold")}> <option value="accepted">접수 완료로 확정</option><option value="failed_hold">실패로 확정</option></select>
                 <input className="min-h-11 rounded-md border px-3" value={recoveryStatus} onChange={(event) => setRecoveryStatus(event.target.value)} placeholder="provider 상태 코드" required />
                 <input className="min-h-11 rounded-md border px-3" value={recoveryMessage} onChange={(event) => setRecoveryMessage(event.target.value)} placeholder="provider 상태 메시지" required />
-                <input className="min-h-11 rounded-md border px-3" type="datetime-local" value={recoveryObservedAt} onChange={(event) => setRecoveryObservedAt(event.target.value)} required />
+                <div className="grid min-w-0 gap-1.5">
+                  <span className="text-sm font-medium">상태 확인 일시</span>
+                  <DateTimePickerControl
+                    ariaLabel="상태 확인 일시"
+                    value={recoveryObservedAt}
+                    onChange={setRecoveryObservedAt}
+                    disabled={sending}
+                    required
+                  />
+                </div>
                 <select className="min-h-11 rounded-md border px-3" value={recoveryRequestKeyMatched} onChange={(event) => setRecoveryRequestKeyMatched(event.target.value as "" | "true")} required><option value="">원 요청 키가 provider 증거와 일치함을 확인</option><option value="true">요청 키 일치 확인</option></select>
                 <input className="min-h-11 rounded-md border px-3" value={recoveryProviderMessageId} onChange={(event) => setRecoveryProviderMessageId(event.target.value)} placeholder="provider 메시지 ID (선택)" />
                 <input className="min-h-11 rounded-md border px-3" value={recoveryProviderGroupId} onChange={(event) => setRecoveryProviderGroupId(event.target.value)} placeholder="provider 그룹 ID (선택)" />
