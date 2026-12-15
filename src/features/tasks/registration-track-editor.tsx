@@ -1322,10 +1322,13 @@ export function RegistrationApplication({
   const openConsultation = focusedContext?.activeConsultation ?? null
   // A calendar visit link may only open that visit for a participating
   // subject. A stale consultation must not open a different booking.
-  const initialVisitAppointment = detail.appointments.find((item) => (
-    item.id === initialAppointmentId && item.taskId === detail.task.id && item.kind === "visit_consultation"
+  const initialAppointment = detail.appointments.find((item) => (
+    item.id === initialAppointmentId && item.taskId === detail.task.id
   ))
-  const activeVisitPlan = initialVisitAppointment
+  const restrictVisitToInitialAppointment = Boolean(
+    initialAppointmentId && (!initialAppointment || initialAppointment.kind === "visit_consultation"),
+  )
+  const activeVisitPlan = restrictVisitToInitialAppointment
     ? activeAppointmentActionPlans.find((plan) => (
       plan.kind === "visit_consultation" && plan.appointmentId === initialAppointmentId
       && plan.appointmentId === openConsultation?.appointmentId

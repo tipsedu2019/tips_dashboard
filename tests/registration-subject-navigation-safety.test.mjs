@@ -812,6 +812,10 @@ test('staff visit requires an available linked director, exact minute and branch
     await ui.flush(() => ui.props.onFocusTrack(otherTrack.id));
     assert.ok(document.querySelector('[aria-label="수학 방문 예약 저장"]'));
     assert.equal(document.querySelector('[aria-label="영어 방문 예약 저장"]'), null);
+    ui.props.initialAppointmentId = 'fixture-missing-stale-visit';
+    await ui.flush(() => ui.props.onFocusTrack(otherTrack.id));
+    assert.equal(document.querySelector('[aria-label="수학 방문 예약 저장"]'), null,
+      'a missing deep-linked booking cannot fall back to a different current visit');
     assert.equal(consultationWrites.length, 1, 'reading calendar links does not write');
     assert.equal(networkAttempts, before);
   } finally { saveConsultation = undefined; await ui.close(); }
