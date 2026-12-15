@@ -190,6 +190,7 @@ const EXPECTED_PR_CI_SQL_TESTS = Object.freeze([
   "supabase/tests/agent_compact_class_directory_test.sql",
   "supabase/tests/agent_legacy_class_directory_parity_test.sql",
   "supabase/tests/independent_app_session_bridge_test.sql",
+  "supabase/tests/registration_list_owner_scope_test.sql",
 ])
 const EXPECTED_CI_PROBES = Object.freeze([
   "tests/probe-agent-class-edit-dto.mjs",
@@ -1484,9 +1485,9 @@ test("required PR workflows keep draft-open, synchronize and reopen checks witho
 test("approved manual production workflow requires its exact path and complete reviewed bytes", async () => {
   const workflowDir = join(repoRoot, ".github", "workflows")
   for (const [name, expectedHash] of [
-    ["free-tier-guardrails.yml", "4736769015902c7184ebe586ee6e5502213054f818cd8be704cb5ce198423a68"],
+    ["free-tier-guardrails.yml", "17d53b99f7be30a4739d380312728e3c1983456931fb0e002df96026b22a0c3b"],
     ["supabase-db-push.yml", REQUIRED_DB_PUSH_WORKFLOW_SHA256],
-    ["supabase-sql-review.yml", "c0c6a40d887053477c555b303d5512a3970136471faebfde66950ad5d3a36d0d"],
+    ["supabase-sql-review.yml", "49c758615e866b4c920d242ac6eb9809582a264394666466b3b29665b0ed5e47"],
     [APPROVED_MANUAL_PRODUCTION_WORKFLOW, APPROVED_MANUAL_PRODUCTION_WORKFLOW_SHA256],
     [APPROVED_INHERITANCE_PRODUCTION_WORKFLOW, APPROVED_INHERITANCE_PRODUCTION_WORKFLOW_SHA256],
   ]) {
@@ -2501,7 +2502,7 @@ async function assertPinnedPostdeployPredicates(source, requiredPredicates) {
   assert.deepEqual(await validateSupabaseMigrationLayout({ repoRoot: fixtureRoot }), [])
 }
 
-test("isolated main·PR는 기존 회귀와 데스크 SQL 2개를 정확히 포함한다 (main 116개·27 probe, PR 130개·29 probe)", async () => {
+test("isolated main·PR는 기존 회귀와 데스크 SQL 2개를 정확히 포함한다 (main 116개·27 probe, PR 131개·29 probe)", async () => {
   const main = await readFile(requiredWorkflowPath, "utf8")
   const pr = await readFile(join(repoRoot, ".github/workflows/supabase-sql-review.yml"), "utf8")
   for (const [workflow, kind] of [[main, "main"], [pr, "pr"]]) {

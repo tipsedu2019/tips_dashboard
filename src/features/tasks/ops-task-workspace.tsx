@@ -137,7 +137,6 @@ import {
   loadOpsRegistrationClassDetail,
   loadOpsTaskWorkspaceOptionData,
   startOpsTaskPageStatsSupplementLoad,
-  startOpsRegistrationTaskPageSupplementLoad,
   reportWordRetestAbsent,
   reportWordRetestResult,
   retryWordRetest,
@@ -255,6 +254,7 @@ import {
   getRegistrationDirectDeepLinkTarget,
   isRegistrationConsultationViewKey,
   loadRegistrationObservationDeepLinkedAttempt,
+  registrationListRoute,
   normalizeRegistrationConsultationOwnerScope,
   normalizeRegistrationWorkspaceCalendarKind,
   shouldDeferRegistrationWorkspaceLoad,
@@ -264,6 +264,7 @@ import {
   type RegistrationDirectDeepLinkTarget,
   type RegistrationWorkspaceRouteTarget,
 } from "./registration-workspace-route"
+import { registrationNamedOwner, registrationOwnerForSubject, type RegistrationSubjectScope } from "./registration-list-owners"
 import {
   preloadRegistrationApplication,
   RegistrationApplication,
@@ -8017,7 +8018,8 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   const registrationViewTabs = useMemo(() => REGISTRATION_VIEW_TABS, [])
   const registrationCalendarKindTabs = useMemo(() => REGISTRATION_CALENDAR_KIND_TABS, [])
   const [registrationMode, setRegistrationMode] = useState<RegistrationWorkspaceMode>("list")
-  const [registrationConsultationOwnerScope, setRegistrationConsultationOwnerScope] = useState<RegistrationConsultationOwnerScope>(() => resolvedViewerRole === "teacher" ? "all" : "mine")
+  const [registrationConsultationOwnerScope, setRegistrationConsultationOwnerScope] = useState<RegistrationConsultationOwnerScope>("all")
+  const [registrationSubjectScope, setRegistrationSubjectScope] = useState<RegistrationSubjectScope>("all")
   const [registrationCalendarKind, setRegistrationCalendarKind] = useState<RegistrationAppointmentCalendarKindFilter>("all")
   const [registrationCalendarKindCounts, setRegistrationCalendarKindCounts] = useState<RegistrationAppointmentCalendarKindCounts>({
     all: 0,
@@ -8231,10 +8233,8 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
         search: deferredQuery,
         statuses: [],
         view: registrationView,
-        consultationOwnerId: isRegistrationConsultationViewKey(registrationView)
-          && registrationConsultationOwnerScope === "mine"
-          ? registrationViewerId || null
-          : null,
+        consultationOwnerId: null,
+        registrationScope: { subject: registrationSubjectScope, owner: registrationConsultationOwnerScope },
       }
     }
     if (scopedTaskType === "withdrawal" || scopedTaskType === "transfer") {
@@ -8290,8 +8290,8 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     operationTablePageControls,
     operationalReadOnly,
     registrationConsultationOwnerScope,
+    registrationSubjectScope,
     registrationView,
-    registrationViewerId,
     requestedByFilter,
     requestedTeamFilter,
     scopedTaskType,
@@ -8332,8 +8332,8 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
         ...(isTaskFocus(focus) ? { focus } : {}) }
     } else if (filters?.taskType === "registration") {
       const view = normalizeRegistrationViewKey(params.get("flow") || "") || filters.view
-      filters = { ...filters, view, consultationOwnerId: isRegistrationConsultationViewKey(view)
-        && normalizeRegistrationConsultationOwnerScope(params.get("owner")) === "mine" ? currentUserId : null }
+      const { ownerScope, subject } = registrationListRoute(params, view)
+      filters = { ...filters, view, consultationOwnerId: null, registrationScope: { subject, owner: ownerScope } }
     } else if (filters?.taskType === "word_retest") {
       const role = params.get("role") || ""
       const branch = params.get("branch") || ""
@@ -8366,7 +8366,9 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
         setTaskFocus(filters.focus)
       } else if (filters.taskType === "registration") {
         setRegistrationView(filters.view)
-        setRegistrationConsultationOwnerScope(filters.consultationOwnerId ? "mine" : "all")
+        const route = registrationListRoute(params, filters.view)
+        setRegistrationConsultationOwnerScope(route.ownerScope)
+        setRegistrationSubjectScope(route.subject)
       } else if (filters.taskType === "word_retest") {
         setWordRetestMode(filters.queue)
         setWordRetestBranchFilter(isWordRetestBranchFilterKey(filters.branch || "") ? filters.branch as WordRetestBranchFilter : "all")
@@ -8389,7 +8391,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     restoreScrollRef.current = saved?.scrollY ?? null
     pendingNavigationRestoreRef.current = false
     setNavigationRestore((current) => ({ key: current.key + 1, page, filtersKey: filters ? JSON.stringify(filters) : "", ready: true }))
-  }, [currentUserId, isAssistant, navigationActorScope, operationalReadOnly, pathname, scopedTaskType, wordRetestViewerRole])
+  }, [isAssistant, navigationActorScope, operationalReadOnly, pathname, scopedTaskType, wordRetestViewerRole])
   useEffect(() => { restoreListNavigation() }, [restoreListNavigation])
   const filtersReady = !navigationRestore.filtersKey || navigationRestore.filtersKey === JSON.stringify(taskPageFilters)
   useEffect(() => {
@@ -8568,18 +8570,14 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     setData((current) => current ? { ...current, stats: retained } : current)
     if (recoverOperationStats) setOperationStatsState({ scope: taskStatsRequestScope, status: "loading" })
     const cancel = () => { controller.abort(); workspaceLoadGenerationRef.current += 1; operationStatsRetryLockRef.current = false }
-    if (numberedPage.pairsRegistrationStats) {
+    // The numbered hook already pairs active pages with stats. History is lookahead-only.
+    if (taskStatsRequestFilters.taskType === "registration") {
       void probeRegistrationSubjectTrackRuntime().then((registrationRuntime) => {
         if (registrationRuntime && current()) setData((data) => mergeOpsTaskPageSupplement(data || emptyOpsTaskWorkspaceData, { registrationRuntime }))
       }).catch(() => undefined)
       return cancel
     }
-    const registration = taskStatsRequestFilters.taskType === "registration"
-      ? startOpsRegistrationTaskPageSupplementLoad({
-        filters: taskStatsRequestFilters, viewerId: currentUserId, signal: controller.signal, freshRegistrationPage: true,
-      })
-      : null
-    const stats = registration?.stats || startOpsTaskPageStatsSupplementLoad({
+    const stats = startOpsTaskPageStatsSupplementLoad({
       filters: taskStatsRequestFilters, viewerId: currentUserId, signal: controller.signal,
       onError: () => {
         if (recoverOperationStats && current()) {
@@ -8599,11 +8597,8 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
         }
       }
     })
-    void registration?.registrationRuntime.then((registrationRuntime) => {
-      if (registrationRuntime && current()) setData((data) => mergeOpsTaskPageSupplement(data || emptyOpsTaskWorkspaceData, { registrationRuntime }))
-    })
     return cancel
-  }, [commonReadDenied, currentUserId, numberedPage.pairsRegistrationStats, numberedScopeReady, supplementRevision, taskStatsRequestFilters, taskStatsRequestScope, recoverOperationStats, operationStatsRetryRevision])
+  }, [commonReadDenied, currentUserId, numberedScopeReady, supplementRevision, taskStatsRequestFilters, taskStatsRequestScope, recoverOperationStats, operationStatsRetryRevision])
 
   const refreshFirstTaskPageAfterMutation = useCallback(async () => {
     await reload(true, false)
@@ -8666,6 +8661,9 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
         return false
       }
     }
+    // Teacher rows already carry the permitted labels. The edit catalogs
+    // include raw profile and class data and must never back a common read.
+    if (!canManageRegistrationWorkflow || operationalReadOnly) return false
     if (
       !isRegistrationWorkspace
       || latestWorkspaceViewerIdRef.current !== currentUserId
@@ -8697,7 +8695,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     setData((current) => mergeOpsTaskWorkspaceOptionData(current || emptyOpsTaskWorkspaceData, enrichmentData))
     setRegistrationOptionsLoading(false)
     return enrichmentData.directorCatalogStatus === "authoritative"
-  }, [currentUserId, isRegistrationWorkspace, registrationFixtureEnabled, registrationFixtureRequested, scopedTaskType, resolvedViewerRole])
+  }, [canManageRegistrationWorkflow, currentUserId, isRegistrationWorkspace, operationalReadOnly, registrationFixtureEnabled, registrationFixtureRequested, scopedTaskType, resolvedViewerRole])
 
   const retryRegistrationOptions = useCallback(async () => {
     registrationOptionsLoadedRef.current = false
@@ -8745,6 +8743,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   }, [ensureRegistrationOptions, isRegistrationWorkspace, registrationFixtureRequested, registrationMode, registrationView])
 
   const useCompletedClassLabels = isRegistrationWorkspace && !registrationFixtureRequested
+    && canManageRegistrationWorkflow && !operationalReadOnly
     && registrationMode === "list" && getRegistrationListLayoutView(registrationView) === "completed"
     && !formOpen && !detailOpen && registrationApplicationHost.kind === "closed"
   const readCompletedClassLabels = useCallback(async (force = false) => {
@@ -8796,11 +8795,11 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
         routeParams.get("kind"),
         registrationObservationRuntime.runtimeVersion,
       ))
-      setRegistrationConsultationOwnerScope(
-        normalizedRegistrationView && isRegistrationConsultationViewKey(normalizedRegistrationView)
-          ? normalizeRegistrationConsultationOwnerScope(routeParams.get("owner"))
-          : "mine",
-      )
+      if (nextView !== "calendar") {
+        const route = registrationListRoute(routeParams, normalizedRegistrationView || "inquiry")
+        setRegistrationConsultationOwnerScope(route.ownerScope)
+        setRegistrationSubjectScope(route.subject)
+      }
     } else if (isWithdrawalWorkspace || isTransferWorkspace) {
       if (isWithdrawalViewKey(nextWorkflowFlow)) setWithdrawalView(nextWorkflowFlow)
     } else if (isWordRetestWorkspace) {
@@ -8901,15 +8900,17 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   }
 
   const syncRegistrationView = (nextView: RegistrationWorkspaceViewKey) => {
-    const nextOwnerScope = isRegistrationConsultationViewKey(nextView) && isRegistrationConsultationViewKey(registrationView)
+    const preserveOwner = registrationNamedOwner(registrationConsultationOwnerScope)
+      || isRegistrationConsultationViewKey(nextView) === isRegistrationConsultationViewKey(registrationView)
+    const nextOwnerScope = preserveOwner
       ? registrationConsultationOwnerScope
-      : "mine"
+      : normalizeRegistrationConsultationOwnerScope(null, nextView)
     setRegistrationMode("list")
     setRegistrationView(nextView)
     setRegistrationConsultationOwnerScope(nextOwnerScope)
     setTaskFocus("none")
     clearRegistrationWorkspaceSelection()
-    replaceRegistrationWorkspaceSearch({ mode: "list", view: nextView, ownerScope: nextOwnerScope })
+    replaceRegistrationWorkspaceSearch({ mode: "list", view: nextView, ownerScope: nextOwnerScope, subject: registrationSubjectScope })
   }
 
   useEffect(() => {
@@ -8933,7 +8934,6 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     setRegistrationMode(nextMode)
     setRegistrationView(nextView)
     setRegistrationCalendarKind("all")
-    if (nextView === "waiting") setRegistrationConsultationOwnerScope("mine")
     setTaskFocus("none")
     setDetailOpen(false)
     setRegistrationApplicationHost({ kind: "closed" })
@@ -8950,9 +8950,8 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
         : {
             mode: "list",
             view: nextView,
-            ownerScope: nextView === "consultation_requested" || nextView === "consultation_completed"
-              ? registrationConsultationOwnerScope
-              : "mine",
+            ownerScope: registrationConsultationOwnerScope,
+            subject: registrationSubjectScope,
           },
     )
     const queryString = nextSearchParams.toString()
@@ -8961,6 +8960,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     isRegistrationWorkspace,
     registrationCalendarKind,
     registrationConsultationOwnerScope,
+    registrationSubjectScope,
     registrationDeepLinkedAttempt,
     registrationMode,
     registrationObservationRuntime.available,
@@ -8969,10 +8969,12 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     searchParams,
   ])
 
-  const syncRegistrationConsultationOwnerScope = (ownerScope: RegistrationConsultationOwnerScope) => {
+  const syncRegistrationConsultationOwnerScope = (value: RegistrationConsultationOwnerScope, subject = registrationSubjectScope) => {
+    const ownerScope = registrationOwnerForSubject(value, subject)
     setRegistrationConsultationOwnerScope(ownerScope)
+    setRegistrationSubjectScope(subject)
     clearRegistrationWorkspaceSelection()
-    replaceRegistrationWorkspaceSearch({ mode: "list", view: registrationView, ownerScope })
+    replaceRegistrationWorkspaceSearch({ mode: "list", view: registrationView, ownerScope, subject })
   }
 
   const syncRegistrationCalendarKind = (calendarKind: RegistrationAppointmentCalendarKindFilter) => {
@@ -8988,10 +8990,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       replaceRegistrationWorkspaceSearch({ mode: "calendar", calendarKind: registrationCalendarKind })
       return
     }
-    const ownerScope = isRegistrationConsultationViewKey(registrationView)
-      ? registrationConsultationOwnerScope
-      : "mine"
-    replaceRegistrationWorkspaceSearch({ mode: "list", view: registrationView, ownerScope })
+    replaceRegistrationWorkspaceSearch({ mode: "list", view: registrationView, ownerScope: registrationConsultationOwnerScope, subject: registrationSubjectScope })
   }
 
   const syncWordRetestMode = (nextMode: WordRetestMode) => {
@@ -9390,10 +9389,14 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     ? Object.fromEntries(REGISTRATION_VIEW_TABS.map((tab) => [tab.key, authoritativeTaskStats?.byView[tab.key] || 0])) as Record<RegistrationWorkspaceViewKey, number>
     : getRegistrationCaseTabCounts(registrationCaseItems),
   [authoritativeTaskStats?.byView, hasAuthoritativeTaskStats, registrationCaseItems])
-  const consultationOwnerId = isRegistrationConsultationViewKey(registrationView)
-    && registrationConsultationOwnerScope === "mine"
+  const namedOwner = registrationNamedOwner(registrationConsultationOwnerScope)
+  const registrationSubject = namedOwner?.subject ?? (registrationSubjectScope === "all" ? undefined : registrationSubjectScope)
+  // Named profiles are resolved inside the authorized RPC. Only the local fixture has an in-memory roster.
+  const registrationOwnerId = registrationConsultationOwnerScope === "mine"
     ? registrationViewerId
-    : undefined
+    : namedOwner && registrationFixtureRequested
+      ? registrationFixtureStateRef.current?.optionData.teachers.find(teacher => teacher.label === namedOwner.label)?.profileId ?? null
+      : undefined
   const acceptedCriteriaLabel = useMemo(() => {
     if (!numberedPage.scope) return ""
     const { filters } = JSON.parse(numberedPage.scope) as { filters: OpsTaskPageFilters }
@@ -9411,44 +9414,32 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     }
     return [filters.search ? `검색 “${filters.search}”` : "검색어 없음", `${numberedPage.page}페이지`].join(" · ")
   }, [numberedPage.scope, numberedPage.page])
-  const displayedRegistrationFilters = useMemo(() => {
-    const current = { view: registrationView, consultationOwnerId }
-    if (!numberedServerPage || !numberedPage.scope || registrationScopeUnaccepted) return current
-    const { filters } = JSON.parse(numberedPage.scope) as { filters: OpsTaskPageFilters }
-    // Wire null means all owners; the presentation model uses undefined for all.
-    return filters.taskType === "registration"
-      ? { view: filters.view, consultationOwnerId: filters.consultationOwnerId ?? undefined }
-      : current
-  }, [consultationOwnerId, numberedPage.scope, numberedServerPage, registrationScopeUnaccepted, registrationView])
   const displayCompletedClassLabels = isRegistrationWorkspace && !registrationFixtureRequested
-    && getRegistrationListLayoutView(displayedRegistrationFilters.view) === "completed"
+    && getRegistrationListLayoutView(registrationView) === "completed"
   const visibleRegistrationCaseItems = useMemo(
-    () => registrationScopeUnaccepted ? [] : numberedServerPage
-      ? registrationCaseItems.flatMap((item) => filterRegistrationCaseListItems(
-        [item], displayedRegistrationFilters.view, "", {
-          consultationOwnerId: displayedRegistrationFilters.consultationOwnerId,
-          includeServerSelectedInquiryParents: numberedPage.scope !== null,
-        },
-      ))
-      : filterRegistrationCaseListItems(
-        registrationCaseItems,
-        registrationView,
-        deferredQuery,
-        { consultationOwnerId },
-      ),
-    [consultationOwnerId, numberedPage.scope, numberedServerPage, deferredQuery, displayedRegistrationFilters, registrationCaseItems, registrationScopeUnaccepted, registrationView],
+    () => registrationScopeUnaccepted ? [] : filterRegistrationCaseListItems(
+      registrationCaseItems, registrationView, numberedServerPage ? "" : deferredQuery, {
+        subject: registrationSubject,
+        ownerId: registrationOwnerId,
+        serverOrdered: numberedServerPage,
+        includeServerSelectedInquiryParents: numberedServerPage && numberedPage.scope !== null,
+      },
+    ),
+    [registrationOwnerId, registrationSubject, numberedPage.scope, numberedServerPage, deferredQuery, registrationCaseItems, registrationScopeUnaccepted, registrationView],
   )
   const registrationConsultationScopeCounts = useMemo(() => {
+    if (!isRegistrationConsultationViewKey(registrationView)) return null
+    const subject = registrationSubjectScope === "all" ? undefined : registrationSubjectScope
     if (!hasAuthoritativeTaskStats) return {
-      mine: filterRegistrationCaseListItems(registrationCaseItems, registrationView, "", { consultationOwnerId: registrationViewerId }).length,
-      all: filterRegistrationCaseListItems(registrationCaseItems, registrationView).length,
+      mine: filterRegistrationCaseListItems(registrationCaseItems, registrationView, deferredQuery, { subject, ownerId: registrationViewerId }).length,
+      all: filterRegistrationCaseListItems(registrationCaseItems, registrationView, deferredQuery, { subject }).length,
     }
     if (numberedPage.loading || numberedPage.error || !authoritativeTaskStats || numberedPage.totalCount !== authoritativeTaskStats.total) return null
     return {
       mine: authoritativeTaskStats.metrics.consultationMine,
       all: authoritativeTaskStats.metrics.consultationAll,
     }
-  }, [authoritativeTaskStats, hasAuthoritativeTaskStats, numberedPage.error, numberedPage.loading, numberedPage.totalCount, registrationCaseItems, registrationView, registrationViewerId])
+  }, [authoritativeTaskStats, hasAuthoritativeTaskStats, numberedPage.error, numberedPage.loading, numberedPage.totalCount, registrationCaseItems, registrationView, registrationViewerId, registrationSubjectScope, deferredQuery])
   const wordRetestRoleTabs = isAssistant || wordRetestViewerRole === "assistant"
     ? WORD_RETEST_ROLE_TABS.filter((tab) => tab.key === "assistant")
     : WORD_RETEST_ROLE_TABS
@@ -9731,7 +9722,9 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       ? registrationView === "consultation_requested"
         ? "내 담당 상담 신청이 없습니다."
         : "내 담당 상담 완료가 없습니다."
-      : `${registrationLegacyViewLabel || REGISTRATION_VIEW_TABS.find((tab) => tab.key === registrationView)?.label || "현재"} 단계에 등록 업무가 없습니다.`
+      : registrationSubject || registrationConsultationOwnerScope === "mine"
+        ? "이 단계에 선택한 조건과 일치하는 등록 업무가 없습니다."
+        : `${registrationLegacyViewLabel || REGISTRATION_VIEW_TABS.find((tab) => tab.key === registrationView)?.label || "현재"} 단계에 등록 업무가 없습니다.`
   const emptyCalendarLabel = isFilteredEmpty ? "조건에 맞는 일정 없음" : "일정 없음"
   const shouldHideEmptySurface = !loading && visibleWorkspaceItemCount === 0 && (hasLoadBlocker || Boolean(message && !formOpen && !detailOpen))
 	  const formDetailTabs = useMemo(() => getFormDetailTabs(form.type), [form.type])
@@ -10714,9 +10707,8 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       : {
           mode: "list",
           view: safeView,
-          ownerScope: safeView === "consultation_requested" || safeView === "consultation_completed"
-            ? registrationConsultationOwnerScope
-            : "mine",
+          ownerScope: registrationConsultationOwnerScope,
+          subject: registrationSubjectScope,
         }
     const nextSearchParams = buildRegistrationWorkspaceSearchParams(currentSearchParams, target)
     const currentQuery = currentSearchParams.toString()
@@ -10730,6 +10722,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   }, [
     registrationCalendarKind,
     registrationConsultationOwnerScope,
+    registrationSubjectScope,
     registrationMode,
     registrationObservationRuntime.runtimeVersion,
     registrationView,
@@ -12945,7 +12938,9 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   ) : null
   const listReadFeedback = (isRegistrationList ? registrationListReadError : numberedPage.error) ? (
     <DataTableReadFeedback label="목록 조회 실패"
-      message={`목록을 불러오지 못했습니다.${numberedPage.scope !== null && !(isRegistrationList && registrationScopeUnaccepted) ? ` 이전 조회 결과: ${acceptedCriteriaLabel}` : ""}`}
+      message={isRegistrationList && getUnknownErrorMessage(registrationListReadError) === "registration_owner_unavailable"
+        ? "담당자 연결을 확인할 수 없습니다. 다른 담당자를 선택하거나 다시 시도해 주세요."
+        : `목록을 불러오지 못했습니다.${numberedPage.scope !== null && !(isRegistrationList && registrationScopeUnaccepted) ? ` 이전 조회 결과: ${acceptedCriteriaLabel}` : ""}`}
       retryLabel="목록 다시 불러오기" returnFocusRef={taskSearchInputRef} onRetry={() => numberedPage.retry()} />
   ) : isRegistrationList ? (
     <span role="status" className="sr-only" data-ops-list-read-status="">
@@ -13160,11 +13155,14 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
                 {getWorkspaceCreateActionLabel(workspace, workspaceLabel)}
               </Button>
             ) : null}
-            consultationScope={isRegistrationConsultationViewKey(registrationView) ? {
+            consultationScope={{
+              label: isRegistrationConsultationViewKey(registrationView) ? "상담 목록 범위" : "등록 담당자",
               value: registrationConsultationOwnerScope,
+              subject: registrationSubjectScope,
               counts: registrationConsultationScopeCounts,
               onChange: (scope) => syncRegistrationConsultationOwnerScope(scope),
-            } : undefined}
+              onSubjectChange: (subject) => syncRegistrationConsultationOwnerScope(registrationConsultationOwnerScope, subject),
+            }}
           />
         ) : null}
         {isTodoWorkspace && (

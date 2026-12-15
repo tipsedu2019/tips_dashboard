@@ -22,7 +22,7 @@ test("zero-count owner scope stays usable without remounting the active search f
     search: createElement("input", { type: "search", "aria-label": "등록 검색", defaultValue: "김학생" }),
     actions: createElement("button", null, "등록 추가"),
     feedback,
-    consultationScope: withScope ? { value: selected, counts: { mine: 0, all: 3 }, onChange: (value) => { selected = value; render() } } : undefined,
+    consultationScope: withScope ? { label: "상담 목록 범위", subject: "all", onSubjectChange() {}, value: selected, counts: { mine: 0, all: 3 }, onChange: (value) => { selected = value; render() } } : undefined,
   }))
   try {
     await act(async () => render())
@@ -85,5 +85,27 @@ test("registration handoff guide is available without owner filters and cannot m
     assert.equal(guide.querySelectorAll('form, input, button, [role="button"]').length, 0)
   } finally {
     dom.window.close()
+  }
+})
+
+test("all owners are in subject order and subject choices limit the named filters without changing search", () => {
+  const groups = { 영어: ["강부희", "김민경", "정보영"], 수학: ["강정은", "양소윤"], 과학: ["김법균"] }
+  for (const [subject, names] of Object.entries({ all: Object.values(groups).flat(), ...groups })) {
+    const html = renderToStaticMarkup(createElement(RegistrationListToolbar, {
+      search: createElement("input", { type: "search", defaultValue: "합성" }),
+      consultationScope: { label: "상담 목록 범위", subject, value: "all", counts: null, onChange() {}, onSubjectChange() {} },
+    }))
+    const dom = new JSDOM(html)
+    try {
+      const doc = dom.window.document
+      const buttons = group => [...doc.querySelectorAll('[aria-label="' + group + '"] button')]
+      assert.deepEqual(buttons("상담 목록 범위").map(button => button.textContent), ["내 담당", "전체 담당", ...names])
+      assert.deepEqual(buttons("등록 과목").map(button => button.textContent), ["전체 과목", "영어", "수학", "과학"])
+      assert.equal(buttons("등록 과목").find(b => b.getAttribute("aria-pressed") === "true").textContent, subject === "all" ? "전체 과목" : subject)
+      assert.equal(buttons("상담 목록 범위").filter(b => b.getAttribute("aria-pressed") === "true").length, 1)
+      assert.equal(doc.querySelector('input').value, "합성")
+      assert.ok(buttons("상담 목록 범위").every(button => button.type === "button"))
+      assert.doesNotMatch(html, /임현준/)
+    } finally { dom.window.close() }
   }
 })

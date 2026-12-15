@@ -1,31 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import vm from 'node:vm';
-import ts from 'typescript';
-import { validatePageSize } from '../src/lib/numbered-pagination.ts';
+import { createNotificationComponentLoader } from './helpers/notification-component-loader.mjs';
 
-// Load the real pure declarations, not substituted mapper/filter implementations.
-// The existing service module also initializes unrelated browser/global clients.
-const legacy = await readFile(new URL('../src/features/tasks/ops-task-service.ts', import.meta.url), 'utf8');
-const syntax = ts.createSourceFile('legacy.ts', legacy, ts.ScriptTarget.Latest, true);
-const names = new Set(['text', 'canonicalJson', 'assertOpsTaskPageFilters', 'createDefaultOpsTaskPageFilters', 'mapOpsTaskPageRow', 'normalizeType', 'normalizeStatus', 'normalizePriority', 'OPS_TASK_STATUS_VALUES']);
-const declarations = syntax.statements.filter((node) => names.has(node.name?.text)
-  || (ts.isVariableStatement(node) && node.declarationList.declarations.some((item) => names.has(item.name.getText(syntax))))).map((node) => node.getText(syntax)).join('\n');
-function compile(source, require = () => { throw new Error('unexpected import'); }) {
-  const sandboxModule = { exports: {} };
-  vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText,
-    { module: sandboxModule, exports: sandboxModule.exports, require, AbortSignal, Error, RangeError, Date, Set, Object, Number });
-  return sandboxModule.exports;
-}
-const shared = compile(`${declarations}\nmodule.exports={assertOpsTaskPageFilters,createDefaultOpsTaskPageFilters,mapOpsTaskPageRow};`);
-let serviceSource = '';
-try { serviceSource = await readFile(new URL('../src/features/tasks/ops-task-numbered-service.ts', import.meta.url), 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-const serviceModule = serviceSource ? compile(serviceSource, (path) => {
-  if (path.includes('numbered-pagination')) return { validatePageSize };
-  if (path.includes('ops-task-service')) return shared;
-  throw new Error(`unexpected import ${path}`);
-}) : {};
+// Exercise the same filter, terminal lookahead and DTO modules as the workspace.
+const load = createNotificationComponentLoader();
+const shared = load('src/features/tasks/ops-task-service.ts');
+const serviceModule = load('src/features/tasks/ops-task-numbered-service.ts');
 const createService = (...args) => {
   assert.equal(typeof serviceModule.createOpsTaskNumberedReadService, 'function', 'numbered read service is implemented');
   return serviceModule.createOpsTaskNumberedReadService(...args);

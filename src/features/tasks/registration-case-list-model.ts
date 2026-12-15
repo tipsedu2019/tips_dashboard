@@ -63,6 +63,9 @@ export type RegistrationCaseListViewItem = RegistrationCaseListItem & {
 }
 
 export type RegistrationCaseListFilterOptions = {
+  subject?: RegistrationSubject
+  ownerId?: string | null
+  serverOrdered?: boolean
   consultationOwnerId?: string | null
   // Only the accepted numbered response establishes membership for parents
   // with no active subjects (including parents whose subjects were archived).
@@ -222,22 +225,21 @@ export function filterRegistrationCaseListItems(
 ): RegistrationCaseListViewItem[] {
   const normalizedViewKey = normalizeRegistrationWorkflowViewKey(viewKey)
   const normalizedQuery = normalizeRegistrationCaseSearchText(query)
-  const ownerScoped = normalizedViewKey === "consultation_requested" || normalizedViewKey === "consultation_completed"
+  const consultation = normalizedViewKey === "consultation_requested" || normalizedViewKey === "consultation_completed"
+  const owner = options.ownerId !== undefined ? options.ownerId : consultation ? options.consultationOwnerId : undefined
+  const scoped = options.subject !== undefined || owner !== undefined
   const matched = items.flatMap((item) => {
     const viewTracks = getRegistrationCaseMatchedTracks(item, normalizedViewKey)
-    const sourceMatchedTracks = options.consultationOwnerId === undefined || !ownerScoped
-      ? viewTracks
-      : viewTracks.filter((track) => (
-          Boolean(options.consultationOwnerId)
-          && track.directorProfileId === options.consultationOwnerId
-        ))
-    const matchingTracks = normalizedViewKey === "consultation_requested"
+    const sourceMatchedTracks = scoped ? viewTracks.filter(track =>
+      (!options.subject || track.subject === options.subject)
+      && (owner === undefined || (Boolean(owner) && track.directorProfileId === owner))
+    ) : viewTracks
+    // V2 already put the matching track first, including search and phone readiness.
+    const matchingTracks = normalizedViewKey === "consultation_requested" && !options.serverOrdered
       ? [...sourceMatchedTracks].sort(compareConsultationTracks)
       : sourceMatchedTracks
-    const searchSubjectTracks = options.consultationOwnerId === undefined || !ownerScoped
-      ? item.tracks
-      : matchingTracks
-    const parentOnlyInquiry = options.includeServerSelectedInquiryParents === true
+    const searchSubjectTracks = scoped ? matchingTracks : item.tracks
+    const parentOnlyInquiry = !scoped && options.includeServerSelectedInquiryParents === true
       && normalizedViewKey === "inquiry"
       && item.task.type === "registration"
       && item.tracks.length === 0
@@ -256,7 +258,7 @@ export function filterRegistrationCaseListItems(
     }]
   })
 
-  if (normalizedViewKey !== "consultation_requested") return matched
+  if (options.serverOrdered || normalizedViewKey !== "consultation_requested") return matched
   return [...matched].sort(compareConsultationCaseItems)
 }
 

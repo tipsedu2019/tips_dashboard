@@ -1762,7 +1762,7 @@ test("workspace derives tab counts from application cases before filtering the s
   assert.match(source, /const visibleRegistrationCaseItems = useMemo/);
   assert.match(
     source,
-    /filterRegistrationCaseListItems\(\s*registrationCaseItems,\s*registrationView,\s*deferredQuery,\s*\{ consultationOwnerId \},\s*\)/,
+    /filterRegistrationCaseListItems\(\s*registrationCaseItems, registrationView, numberedServerPage \? "" : deferredQuery, \{\s*subject: registrationSubject,\s*ownerId: registrationOwnerId,\s*serverOrdered: numberedServerPage,/,
   );
   assert.match(source, /<RegistrationCaseList/);
   assert.match(source, /items=\{displayedRegistrationCaseItems\}/);
