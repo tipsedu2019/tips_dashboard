@@ -46,6 +46,7 @@ export type RegistrationApplicationCreateProps = {
   >
   subjectCapabilities: readonly RegistrationSubjectCapability[]
   subjectCapabilityError?: string
+  onInquiryPartialChange?: (partial: boolean) => void
   disabled: boolean
   catalogStatus?: RegistrationCreateCatalogStatus
   catalogError?: string
@@ -78,6 +79,7 @@ export function RegistrationApplicationCreate({
   draft,
   persistence,
   disabled,
+  onInquiryPartialChange,
   closeAction,
   onFormPatch,
   onRegistrationFieldChange,
@@ -149,6 +151,7 @@ export function RegistrationApplicationCreate({
           )}
           commonInfoContent={(
             <RegistrationInquiryCommonFields
+              onPartialChange={onInquiryPartialChange}
               values={{
                 studentName: form.studentName || "",
                 schoolGrade: registration.schoolGrade || "",

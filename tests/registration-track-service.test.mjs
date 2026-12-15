@@ -11,6 +11,7 @@ import ts from "typescript";
 import { createRegistrationDetailObservation } from "../src/features/tasks/registration-detail-observation.ts";
 import { buildRegistrationSubjectHistory } from "../src/features/tasks/registration-track-history.js";
 
+import { seoulDateTimeInputToIso, toSeoulDateTimeDraft } from "../src/lib/seoul-datetime-input.ts";
 import { parseAcademicSubject } from "../src/lib/academic-subject-registry.ts";
 import { normalizeRegistrationLevelTestPlace } from "../src/features/tasks/registration-level-test-place.ts";
 import { getRegistrationLevelResultWriteRevision } from "../src/features/tasks/registration-appointment-draft.ts";
@@ -89,6 +90,8 @@ async function loadFactory(extraGlobals = {}) {
     clearTimeout,
     crypto: { randomUUID: () => "uuid-from-crypto" },
     normalizeRegistrationLevelTestPlace,
+    toSeoulDateTimeDraft,
+    seoulDateTimeInputToIso,
     getRegistrationLevelResultWriteRevision,
     EMPTY_REGISTRATION_OBSERVATION_SUMMARY,
     normalizeRegistrationObservationSummary,
@@ -4642,7 +4645,7 @@ test("Notion-style fact mutations bypass runtime readiness while process mutatio
   assert.equal(runtimeProbeCalls, 1);
 });
 
-test("inquiry datetime-local facts are serialized as Seoul instants", async () => {
+test("inquiry wall times are serialized as Seoul instants", async () => {
   const { createRegistrationTrackService } = await loadFactory();
   const harness = createClient({
     rpcHandler(name) {
@@ -4660,11 +4663,11 @@ test("inquiry datetime-local facts are serialized as Seoul instants", async () =
   });
   await service.updateRegistrationCaseCommon({
     taskId: "task-1", studentName: "", schoolGrade: "", schoolName: "", parentPhone: "", studentPhone: "",
-    campus: "", inquiryAt: "2026-09-01T18:49", requestNote: "", priority: "normal", expectedCommonRevision: 1, requestKey: "update-local-time",
+    campus: "", inquiryAt: "2026-09-01T18:49:29.123456", requestNote: "", priority: "normal", expectedCommonRevision: 1, requestKey: "update-local-time",
   });
 
   assert.equal(harness.rpcCalls[0][1].p_inquiry_at, "2026-09-01T09:49:00.000Z");
-  assert.equal(harness.rpcCalls[1][1].p_inquiry_at, "2026-09-01T09:49:00.000Z");
+  assert.equal(harness.rpcCalls[1][1].p_inquiry_at, "2026-09-01T18:49:29.123456+09:00");
 });
 
 test("all cached registration reads require an authenticated viewer id", async () => {
@@ -5919,4 +5922,19 @@ test("guarded level result uses canonical href and the exact opening version wit
   await assert.rejects(service.saveRegistrationLevelTestResult(input), /registration_level_test_fact_refresh_required/);
   await assert.rejects(service.saveRegistrationLevelTestResult({ ...input, expectedResultWriteRevision: "-1" }), /registration_level_test_fact_refresh_required/);
   assert.equal(rpcCount, 2);
+});
+
+test("a partial or impossible inquiry minute never reaches create or update", async () => {
+  const { createRegistrationTrackService } = await loadFactory();
+  const harness = createClient();
+  const service = createRegistrationTrackService(harness.client, readyOptions());
+  for (const inquiryAt of ["00:47", "2026-12-15", "2026-02-29T16:30", "2026-12-15T24:00", "2026-12-15T10:1"]) {
+    const common = {
+      inquiryAt, requestKey: "invalid-date", studentName: "", schoolGrade: "", schoolName: "",
+      parentPhone: "", studentPhone: "", campus: "", priority: "normal", requestNote: "",
+    };
+    await assert.rejects(service.createRegistrationCase({ ...common, subjects: [] }), /registration_inquiry_at_invalid/);
+    await assert.rejects(service.updateRegistrationCaseCommon({ ...common, taskId: "case", expectedCommonRevision: 1 }), /registration_inquiry_at_invalid/);
+  }
+  assert.deepEqual(harness.rpcCalls, []);
 });

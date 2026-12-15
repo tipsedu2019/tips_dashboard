@@ -10,7 +10,6 @@ const handoff = z.discriminatedUnion("action", [
   z.object({ action: z.literal("status"), visitId }).strict(),
   z.object({
     action: z.literal("submit"), visitId, consent: z.literal(true),
-    name: z.string().normalize().min(2).max(40).regex(/^[A-Za-z가-힣一-龥ぁ-ヿ](?:[ ·'-]?[A-Za-z가-힣一-龥ぁ-ヿ])+$/u),
     purpose: z.enum(["consultation", "class", "payment", "other"]),
   }).strict(),
 ])
@@ -20,7 +19,6 @@ type HandoffRpc = (input: {
   p_action: "submit" | "status"
   p_visit_id: string
   p_consent: true | null
-  p_name: string | null
   p_purpose: string | null
 }) => PromiseLike<{ data: unknown; error: { code?: string } | null }>
 
@@ -53,7 +51,6 @@ export function createDeskHandoff(dependencies: { enabled: () => boolean; rpc: H
         p_token_hash: createHash("sha256").update(token).digest("hex"),
         p_action: input.action, p_visit_id: input.visitId,
         p_consent: input.action === "submit" ? input.consent : null,
-        p_name: input.action === "submit" ? input.name : null,
         p_purpose: input.action === "submit" ? input.purpose : null,
       })
       if (error) {

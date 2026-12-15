@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createRequire } from 'node:module';
 import { loadNotificationComponent } from './helpers/notification-component-loader.mjs';
-import { seoulDateTimeInputToIso } from '../src/lib/seoul-datetime-input.ts';
+import { seoulDateTimeInputToIso, toSeoulDateTimeDraft } from '../src/lib/seoul-datetime-input.ts';
 
 const require = createRequire(import.meta.url);
 const { JSDOM } = require('jsdom');
@@ -396,8 +396,8 @@ test('inquiry date is a Korean TIPS date and time picker in an appointment case'
     const inquiry = document.querySelector('[data-common-field="inquiry-at"]');
     assert.ok(inquiry);
     assert.equal(inquiry.matches('input[type="datetime-local"]'), false, 'a native datetime-local opens a browser-specific calendar');
-    assert.ok(inquiry.querySelector('button[aria-label^="문의일시 날짜"]'));
-    assert.ok(inquiry.querySelector('button[aria-label^="문의일시 시각"]'));
+    assert.equal(inquiry.querySelectorAll('button[aria-haspopup="dialog"]').length, 1);
+    assert.match(inquiryPicker().trigger.getAttribute('aria-label'), /^문의일시: 2026\.07\.12 09:00$/);
     assert.equal(document.querySelectorAll('[data-registration-application-mode] input[type=date], [data-registration-application-mode] input[type=datetime-local]').length, 0);
   } finally { await ui.close(); }
 });
@@ -406,7 +406,9 @@ async function mountCreate(inquiryAt = '') {
   const { root, flush, close } = createTestRoot();
   const { RegistrationApplicationCreate } = loadNotificationComponent('src/features/tasks/registration-application-create.tsx');
   const changes = [];
+  const partials = [];
   const props = {
+    onInquiryPartialChange: partial => partials.push(partial),
     form: { type: 'registration', subject: '영어', registration: { inquiryAt } },
     draft: { subjectPlans: { 영어: 'inquiry' } },
     persistence: { mode: 'canonical_inquiry' },
@@ -422,33 +424,38 @@ async function mountCreate(inquiryAt = '') {
       createElement(RegistrationApplicationCreate, props)));
   }
   await flush(() => render(inquiryAt));
-  return { flush, close, changes, render, props };
+  return { flush, close, changes, partials, render, props };
 }
 
 function inquiryPicker() {
   const group = document.querySelector('[data-common-field="inquiry-at"]');
   return {
     group,
-    date: group.querySelector('button[aria-label^="문의일시 날짜"]'),
-    time: group.querySelector('button[aria-label^="문의일시 시각"]'),
+    trigger: group.querySelector('button[aria-haspopup="dialog"]'),
     clear: () => group.querySelector('button[aria-label="문의일시 지우기"]'),
   };
 }
 
-async function openMinuteInput(ui) {
-  const { group, time } = inquiryPicker();
-  await ui.flush(() => { time.focus(); time.click(); });
-  const input = group.querySelector('input[type="time"][aria-label="문의일시 시각 직접 입력"]');
-  assert.ok(input, 'inquiry must accept a new minute outside the ten-minute list');
-  assert.equal(input.step, '60');
+function pickerPanel(trigger) {
+  return document.getElementById(trigger.getAttribute('aria-controls'));
+}
+
+async function openMinuteInput(ui, trigger = inquiryPicker().trigger, label = '문의일시') {
+  await ui.flush(() => { trigger.focus(); trigger.click(); });
+  const panel = pickerPanel(trigger);
+  assert.equal(panel.getAttribute('aria-label'), label + ' 선택');
+  const input = panel.querySelector(`input[type="text"][aria-label="${label} 시각 직접 입력"]`);
+  assert.ok(input, 'accept a new minute outside the ten-minute list');
+  assert.equal(input.inputMode, 'numeric');
   assert.equal(input.closest('[role="listbox"]'), null);
-  const apply = group.querySelector('button[aria-label="문의일시 시각 적용"]');
+  assert.equal(panel.querySelector('input:is([type=time],[type=date],[type=datetime-local])'), null);
+  const apply = panel.querySelector(`button[aria-label="${label} 적용"]`);
   assert.equal(apply.type, 'button');
   const enter = (value) => ui.flush(() => {
     Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, value);
     input.dispatchEvent(new window.Event('input', { bubbles: true }));
   });
-  return { input, apply, enter };
+  return { panel, input, apply, enter };
 }
 
 test('inquiry keeps local wall times, converts explicit offsets to Seoul and round-trips every minute', () => {
@@ -474,35 +481,41 @@ test('new inquiry accepts exact minutes in either order, keeps incomplete drafts
   const before = networkAttempts;
   const ui = await mountCreate();
   try {
-    const { group, date, time, clear } = inquiryPicker();
+    const { trigger, clear } = inquiryPicker();
     const minute = await openMinuteInput(ui);
     assert.equal(minute.apply.disabled, true);
     await minute.enter('00:47');
-    assert.equal(minute.apply.disabled, false);
-    await ui.flush(() => minute.apply.click());
-    assert.equal(document.activeElement, time);
-    assert.equal(time.getAttribute('aria-label'), '문의일시 시각: 오전 12:47');
-    assert.equal(date.getAttribute('aria-label'), '문의일시 날짜');
+    assert.equal(minute.apply.disabled, true);
+    assert.equal(ui.partials.at(-1), true);
     assert.deepEqual(ui.changes, [], 'no date is inferred for a time-only draft');
-    await ui.flush(() => date.click());
-    const day = group.querySelector('[role="grid"] button[data-day$="-15"]');
+    const day = minute.panel.querySelector('[role="grid"] button[data-day$="-15"]');
     assert.ok(day);
     const key = day.dataset.day;
     await ui.flush(() => day.click());
+    assert.equal(minute.apply.disabled, false);
+    assert.deepEqual(ui.changes, [], 'clicking a day does not submit the form');
+    await ui.flush(() => minute.apply.click());
+    assert.equal(document.activeElement, trigger);
+    assert.equal(trigger.textContent, key.replaceAll('-', '.') + ' 00:47');
     assert.deepEqual(ui.changes, [['inquiryAt', key + 'T00:47']]);
     await ui.flush(() => clear().click());
     assert.equal(clear(), null);
-    assert.equal(time.getAttribute('aria-label'), '문의일시 시각');
-    assert.equal(date.getAttribute('aria-label'), '문의일시 날짜');
+    assert.equal(document.activeElement, trigger);
+    assert.equal(trigger.getAttribute('aria-label'), '문의일시: 날짜와 시각 선택');
     assert.deepEqual(ui.changes.at(-1), ['inquiryAt', '']);
 
-    await ui.flush(() => date.click());
-    await ui.flush(() => group.querySelector('[role="grid"] button[data-day$="-15"]').click());
-    assert.equal(ui.changes.length, 2, 'no time is inferred for a date-only draft');
     const second = await openMinuteInput(ui);
-    await second.enter('23:59:01');
+    await ui.flush(() => second.panel.querySelector('[role="grid"] button[data-day$="-15"]').click());
+    assert.equal(ui.changes.length, 2, 'no time is inferred for a date-only draft');
+    assert.equal(ui.partials.at(-1), true);
     assert.equal(second.apply.disabled, true);
-    await second.enter('23:59');
+    for (const value of ['23:59:01', '24:00', '23:6', '23:60', 'aa0047']) {
+      await second.enter(value);
+      assert.equal(second.input.getAttribute('aria-invalid'), 'true');
+      assert.equal(second.apply.disabled, true);
+      assert.equal(ui.changes.length, 2);
+    }
+    await second.enter('2359');
     const enter = new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
     await ui.flush(() => second.input.dispatchEvent(enter));
     assert.equal(enter.defaultPrevented, true, 'applying a minute cannot submit the surrounding registration form');
@@ -519,10 +532,10 @@ test('inquiry editing remains limited to staff and admins, including the clear a
       const { viewerId, viewerRole } = state.viewers[viewer];
       Object.assign(ui.props, { viewerId, viewerRole });
       await ui.flush(() => ui.props.onFocusTrack(ui.ids[0]));
-      const { date, time, clear, group } = inquiryPicker();
-      for (const button of [date, time, clear()]) assert.equal(button.disabled, !editable, viewer);
-      await ui.flush(() => time.click());
-      assert.equal(Boolean(group.querySelector('input[type="time"]')), editable, viewer);
+      const { trigger, clear } = inquiryPicker();
+      for (const button of [trigger, clear()]) assert.equal(button.disabled, !editable, viewer);
+      await ui.flush(() => trigger.click());
+      assert.equal(Boolean(pickerPanel(trigger)?.querySelector('input[aria-label="문의일시 시각 직접 입력"]')), editable, viewer);
       if (editable) await ui.flush(() => document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
     }
     assert.equal(ui.dirty(), false);
@@ -533,24 +546,25 @@ test('inquiry editing remains limited to staff and admins, including the clear a
 test('date-only and time-only imports stay incomplete, and invalid inquiry values never become a timestamp', async () => {
   const ui = await mountCreate('2024-02-29');
   try {
-    const { date, time, clear } = inquiryPicker();
-    assert.equal(date.getAttribute('aria-label'), '문의일시 날짜: 2024. 02. 29.');
-    assert.equal(time.getAttribute('aria-label'), '문의일시 시각');
+    const { trigger, clear } = inquiryPicker();
+    assert.equal(trigger.getAttribute('aria-label'), '문의일시: 2024.02.29 시각 선택');
+    assert.equal(trigger.getAttribute('aria-invalid'), 'true');
+    assert.equal(ui.partials.at(-1), true);
     assert.deepEqual(ui.changes, []);
     const minute = await openMinuteInput(ui);
     await minute.enter('00:47');
     await ui.flush(() => minute.apply.click());
     assert.deepEqual(ui.changes, [['inquiryAt', '2024-02-29T00:47']]);
     await ui.flush(() => ui.render('07:13'));
-    assert.equal(date.getAttribute('aria-label'), '문의일시 날짜');
-    assert.equal(time.getAttribute('aria-label'), '문의일시 시각: 오전 07:13');
+    assert.equal(trigger.getAttribute('aria-label'), '문의일시: 날짜 선택 07:13');
+    assert.equal(trigger.getAttribute('aria-invalid'), 'true');
     await ui.flush(() => clear().click());
     assert.deepEqual(ui.changes.at(-1), ['inquiryAt', '']);
     assert.equal(clear(), null);
     for (const value of ['2025-02-29', '2026-13-01T00:47', '2026-12-03T24:00', '2026-12-01T00:47garbage', '2026-12-01T00:47+26:00', '12:60', 'bad']) {
       await ui.flush(() => ui.render(value));
-      assert.equal(date.getAttribute('aria-label'), '문의일시 날짜', value);
-      assert.equal(time.getAttribute('aria-label'), '문의일시 시각', value);
+      assert.equal(trigger.getAttribute('aria-label'), '문의일시: 날짜와 시각 선택', value);
+      assert.equal(seoulDateTimeInputToIso(value), '', value);
     }
     assert.equal(ui.changes.length, 2);
   } finally { await ui.close(); }
@@ -562,30 +576,31 @@ test('editing an existing exact Seoul minute can be dismissed or applied without
   const before = networkAttempts;
   const ui = await mount(detail);
   try {
-    const { time, date, group } = inquiryPicker();
+    const { trigger } = inquiryPicker();
     const first = await openMinuteInput(ui);
     assert.equal(first.input.value, '00:49');
-    assert.equal(group.querySelector('[role="option"][aria-selected="true"]').textContent, '오전 12:49');
+    assert.equal(first.panel.querySelector('[role="option"][aria-selected="true"]').textContent, '오전 12:49');
     await first.enter('00:47');
     await ui.flush(() => first.input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
-    assert.equal(document.activeElement, time);
-    assert.equal(time.getAttribute('aria-label'), '문의일시 시각: 오전 12:49');
+    assert.equal(document.activeElement, trigger);
+    assert.equal(trigger.getAttribute('aria-label'), '문의일시: 2026.01.01 00:49');
     assert.equal(ui.dirty(), false);
     const second = await openMinuteInput(ui);
     assert.equal(second.input.value, '00:49');
     await second.enter('00:47');
     await ui.flush(() => second.apply.click());
-    assert.equal(time.getAttribute('aria-label'), '문의일시 시각: 오전 12:47');
-    assert.equal(date.getAttribute('aria-label'), '문의일시 날짜: 2026. 01. 01.');
+    assert.equal(trigger.getAttribute('aria-label'), '문의일시: 2026.01.01 00:47');
     assert.equal(ui.dirty(), true);
-    const booking = document.querySelector('[data-appointment-field="scheduled-at"]');
-    await ui.flush(() => booking.querySelector('button[aria-label*="예약 시각"]').click());
+    const bookingTrigger = document.querySelector('[data-appointment-field="scheduled-at"] button[aria-haspopup="dialog"]');
+    await ui.flush(() => bookingTrigger.click());
+    const booking = pickerPanel(bookingTrigger);
     assert.ok(booking.querySelector('[role="listbox"]'));
     assert.equal(booking.querySelector('input[type="time"]'), null);
-    // Bookings retain their existing local-time display and one saved out-of-window value.
-    const saved = new Date(detail.appointments[0].scheduledAt);
+    assert.ok(booking.querySelector('input[inputmode="numeric"]'));
+    // Keep all booking presets plus an existing out-of-window Seoul minute.
+    const [hour, minute] = toSeoulDateTimeDraft(detail.appointments[0].scheduledAt).slice(11).split(':').map(Number);
     const minutes = new Set(Array.from({ length: 73 }, (_, index) => 9 * 60 + index * 10));
-    minutes.add(saved.getHours() * 60 + saved.getMinutes());
+    minutes.add(hour * 60 + minute);
     const expected = [...minutes].sort((a, b) => a - b).map(value => {
       const hour = Math.floor(value / 60);
       return `${hour < 12 ? '오전' : '오후'} ${String(hour % 12 || 12).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`;
@@ -601,27 +616,26 @@ test('inquiry picker opens at the saved Seoul month, dismisses to its trigger, a
   detail.task.registration.inquiryAt = '2025-12-31T15:49:00Z';
   const before = networkAttempts;
   const ui = await mount(detail);
-  const inquiry = document.querySelector('[data-common-field="inquiry-at"]');
-  const date = inquiry.querySelector('button[aria-label^="문의일시 날짜"]');
-  const time = inquiry.querySelector('button[aria-label^="문의일시 시각"]');
+  const { trigger } = inquiryPicker();
   try {
-    assert.equal(date.getAttribute('aria-label'), '문의일시 날짜: 2026. 01. 01.');
-    assert.equal(time.getAttribute('aria-label'), '문의일시 시각: 오전 12:49');
-    await ui.flush(() => { date.focus(); date.click(); });
-    const grid = inquiry.querySelector('[role="grid"]');
-    assert.ok(grid, 'TIPS calendar stays inside the dialog');
+    assert.equal(trigger.getAttribute('aria-label'), '문의일시: 2026.01.01 00:49');
+    const { panel } = await openMinuteInput(ui);
+    const grid = panel.querySelector('[role="grid"]');
+    assert.equal(document.activeElement.dataset.day, '2026-01-01', 'calendar opens with arrow keys ready on the selected day');
+    assert.ok(grid, 'calendar shares a portalled dialog with the minute editor');
     assert.equal(grid.getAttribute('aria-label'), '2026년 1월 달력');
-    assert.ok(inquiry.querySelector('button[aria-label="이전 달로 이동"]'));
-    assert.ok(inquiry.querySelector('button[aria-label="다음 달로 이동"]'));
+    assert.ok(panel.querySelector('button[aria-label="이전 달로 이동"]'));
+    assert.ok(panel.querySelector('button[aria-label="다음 달로 이동"]'));
     await ui.flush(() => document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
-    assert.equal(inquiry.querySelector('[role="grid"]'), null);
-    assert.equal(document.activeElement, date);
+    assert.equal(pickerPanel(trigger), null);
+    assert.equal(document.activeElement, trigger);
     assert.equal(ui.dirty(), false);
-    await ui.flush(() => date.click());
-    const day = [...inquiry.querySelectorAll('[role="grid"] button')].find(button => button.textContent === '15');
+    const again = await openMinuteInput(ui);
+    const day = [...again.panel.querySelectorAll('[role="grid"] button')].find(button => button.textContent === '15');
     await ui.flush(() => day.click());
-    assert.equal(date.getAttribute('aria-label'), '문의일시 날짜: 2026. 01. 15.');
-    assert.equal(time.getAttribute('aria-label'), '문의일시 시각: 오전 12:49');
+    assert.equal(ui.dirty(), false);
+    await ui.flush(() => again.apply.click());
+    assert.equal(trigger.getAttribute('aria-label'), '문의일시: 2026.01.15 00:49');
     assert.equal(ui.dirty(), true);
     assert.equal(detail.task.registration.inquiryAt, '2025-12-31T15:49:00Z');
     assert.equal(networkAttempts, before);
@@ -633,10 +647,11 @@ test('registration appointment date picker opens on the saved booking without a 
   const before = networkAttempts;
   try {
     const booking = document.querySelector('[data-appointment-field="scheduled-at"]');
-    const trigger = booking.querySelector('button[aria-label*="예약 날짜"]');
-    assert.match(trigger.getAttribute('aria-label'), /2026\. 07\. 15\./);
+    const trigger = booking.querySelector('button[aria-label*="예약 일시"]');
+    assert.match(trigger.getAttribute('aria-label'), /2026\.07\.15 \d\d:\d\d/);
+    assert.equal(document.getElementById(trigger.getAttribute('aria-describedby')).textContent, '필수 입력');
     await ui.flush(() => { trigger.focus(); trigger.click(); });
-    const grid = booking.querySelector('[role="grid"]');
+    const grid = pickerPanel(trigger).querySelector('[role="grid"]');
     assert.equal(grid?.getAttribute('aria-label'), '2026년 7월 달력');
     assert.equal(grid.querySelector('[aria-selected="true"]')?.textContent, '15');
     await ui.flush(() => document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
@@ -644,5 +659,25 @@ test('registration appointment date picker opens on the saved booking without a 
     assert.equal(document.activeElement, trigger);
     assert.equal(ui.dirty(), false);
     assert.equal(networkAttempts, before);
+  } finally { await ui.close(); }
+});
+
+test('each inquiry and booking renders one complete date-time trigger with a non-native minute editor', async () => {
+  const ui = await mount(structuredClone(state.caseDetails['fixture-task-dual-test']));
+  try {
+    for (const field of [document.querySelector('[data-common-field=inquiry-at]'), document.querySelector('[data-appointment-field=scheduled-at]')]) {
+      const triggers = field.querySelectorAll('button[aria-haspopup=dialog]');
+      assert.equal(triggers.length, 1, 'date and time must share one field, even in a narrow grid column');
+      const trigger = triggers[0];
+      assert.match(trigger.textContent, /2026.*07.*\d{2}.*\d\d:\d\d/);
+      await ui.flush(() => { trigger.focus(); trigger.click(); });
+      const panel = document.getElementById(trigger.getAttribute('aria-controls'));
+      assert.ok(panel.querySelector('[role=grid]'));
+      assert.ok(panel.querySelector('input[type=text][inputmode=numeric]'));
+      assert.equal(panel.querySelector('input:is([type=datetime-local],[type=date],[type=time])'), null);
+      await ui.flush(() => document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+      assert.equal(document.activeElement, trigger);
+    }
+    assert.equal(ui.dirty(), false);
   } finally { await ui.close(); }
 });

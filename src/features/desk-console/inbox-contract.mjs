@@ -15,14 +15,14 @@ function validCreatedAt(value) {
   return Number.isFinite(date.getTime()) && date.toISOString().startsWith(value.slice(0, 10));
 }
 
-function parseList(data) {
+function parseList(data, site) {
   if (!exact(data, ['items','hasMore','serverNow']) || !validCreatedAt(data.serverNow) || !Array.isArray(data.items)
     || data.items.length > 20 || typeof data.hasMore !== 'boolean') return unavailable;
   const ids = new Set();
   for (const item of data.items) {
-    if (!exact(item, ['id','name','purpose','createdAt'])
+    if (!exact(item, ['id','site','purpose','createdAt'])
       || typeof item.id !== 'string' || !uuid.test(item.id) || ids.has(item.id.toLowerCase())
-      || typeof item.name !== 'string' || item.name.length < 2 || item.name.length > 40 || !purposes.has(item.purpose)
+      || item.site !== site || !purposes.has(item.purpose)
       || !validCreatedAt(item.createdAt)) return unavailable;
     ids.add(item.id.toLowerCase());
   }
@@ -33,7 +33,7 @@ export async function loadDeskInbox(rpc, site) {
   if (!sites.has(site)) return unavailable;
   try {
     const result = await rpc('desk_management_inbox_timed_v1', { p_site: site });
-    return result?.error ? unavailable : parseList(result?.data);
+    return result?.error ? unavailable : parseList(result?.data, site);
   } catch {
     return unavailable;
   }

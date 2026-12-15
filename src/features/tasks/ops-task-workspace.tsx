@@ -48,6 +48,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty"
+import { toSeoulDateTimeDraft } from "@/lib/seoul-datetime-input"
 import type { DateTimePickerDraftState } from "@/components/ui/date-time-picker"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Input } from "@/components/ui/input"
@@ -75,12 +76,7 @@ function DateControlLoading() {
 }
 
 function DateTimeControlLoading() {
-  return (
-    <div role="status" aria-label="날짜와 시각 입력 불러오는 중" className="grid min-w-0 gap-2 sm:grid-cols-2">
-      <Skeleton className="h-9 w-full" />
-      <Skeleton className="h-9 w-full" />
-    </div>
-  )
+  return <Skeleton role="status" aria-label="날짜와 시각 입력 불러오는 중" className="h-9 w-full" />
 }
 
 const DatePickerControl = dynamic(() => import("@/components/ui/date-time-picker").then((module) => module.DatePickerControl), {
@@ -2680,28 +2676,6 @@ function timeLabel(value: string) {
 
   const parsedTime = `${String(parsed.getHours()).padStart(2, "0")}:${String(parsed.getMinutes()).padStart(2, "0")}`
   return parsedTime === "09:00" ? "" : parsedTime
-}
-
-function dateTimeInputValue(value?: string) {
-  const raw = String(value || "")
-  if (!raw) return ""
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(raw) && /(Z|[+-]\d{2}:?\d{2})$/i.test(raw)) {
-    const date = new Date(raw)
-    if (Number.isNaN(date.getTime())) return ""
-    return dateTimeInputValueFromDate(date)
-  }
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(raw)) return raw.slice(0, 16)
-  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return `${raw}T09:00`
-  return ""
-}
-
-function dateTimeInputValueFromDate(date: Date) {
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, "0")
-  const day = String(date.getDate()).padStart(2, "0")
-  const hour = String(date.getHours()).padStart(2, "0")
-  const minute = String(date.getMinutes()).padStart(2, "0")
-  return `${year}-${month}-${day}T${hour}:${minute}`
 }
 
 function quickDateTimeInputValue(dayOffset: number) {
@@ -5560,8 +5534,9 @@ function WordRetestExpectedAtField({
       <DateTimePickerControl
         value={value}
         onChange={onChange}
-        dateAriaLabel="응시예정일 날짜"
-        timeAriaLabel="응시예정일 시각"
+        ariaLabel="응시예정일시"
+        ariaDescribedBy={error ? errorId : undefined}
+        restrictToTimeOptions
         clearAriaLabel="응시예정일시 지우기"
         dateTriggerRef={dateTriggerRef}
         onDraftStateChange={onDraftStateChange}
@@ -8084,6 +8059,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   const [wordRetestEditMode, setWordRetestEditMode] = useState<WordRetestEditMode>("full")
   const [wordRetestEditIntent, setWordRetestEditIntent] = useState<WordRetestEditIntent>("standard_edit")
   const [wordRetestPendingFocus, setWordRetestPendingFocus] = useState<WordRetestPendingFocus>("")
+  const [formDateTimePartial, setFormDateTimePartial] = useState(false)
   const [expectedRetestDraft, setExpectedRetestDraft] = useState<DateTimePickerDraftState>(EMPTY_DATE_TIME_PICKER_DRAFT)
   const expectedRetestDateTriggerRef = useRef<HTMLButtonElement>(null)
   const [detailOpen, setDetailOpen] = useState(false)
@@ -9788,6 +9764,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   const isFormDirty = (formOpen || registrationApplicationHost.kind === "create")
     && (
       serializeOpsTaskInput(form) !== formBaselineRef.current
+      || formDateTimePartial
       || (form.type === "word_retest" && expectedRetestDraft.isPartial)
     )
   const hasUnsavedDialogInput = isFormDirty
@@ -9895,6 +9872,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     setWordRetestEditMode("full")
     setWordRetestEditIntent("standard_edit")
     setWordRetestPendingFocus("")
+    setFormDateTimePartial(false)
     setExpectedRetestDraft(getExpectedRetestDraftFromValue(nextForm.wordRetest?.expectedRetestAt))
     formBaselineRef.current = serializeOpsTaskInput(nextForm)
     setFormDetailStep(getDefaultFormDetailStep(type))
@@ -9971,6 +9949,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     setWordRetestEditMode("full")
     setWordRetestEditIntent("standard_edit")
     setWordRetestPendingFocus("")
+    setFormDateTimePartial(false)
     setExpectedRetestDraft(getExpectedRetestDraftFromValue(nextForm.wordRetest?.expectedRetestAt))
     formBaselineRef.current = serializeOpsTaskInput(nextForm)
     setFormDetailStep(getCompletionBlockerFormStep(task.type, blockers) || getDefaultFormDetailStep(task.type))
@@ -10020,6 +9999,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     setWordRetestEditMode("full")
     setWordRetestEditIntent("standard_edit")
     setWordRetestPendingFocus("")
+    setFormDateTimePartial(false)
     setExpectedRetestDraft(EMPTY_DATE_TIME_PICKER_DRAFT)
     formBaselineRef.current = serializeOpsTaskInput(nextForm)
     setFormDetailStep("word_retest_basic")
@@ -10466,13 +10446,23 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   }, [operationalReadOnly, openCommonRegistrationDetail, canManageRegistrationWorkflow, currentUserId, ensureRegistrationOptions, loadRegistrationCaseForWorkspace, syncTaskDeepLink, taskById])
 
   const editRegistrationTrack = useCallback(async (taskId: string, trackId: string) => {
-    const selection = await openRegistrationTrack(taskId, trackId)
-    if (!selection) return
-    if (isLegacyRegistrationTrackId(trackId)) {
-      openEdit(selection.task)
+    if (!canManageRegistrationWorkflow || operationalReadOnly) return
+    if (!isLegacyRegistrationTrackId(trackId)) {
+      await openRegistrationTrack(taskId, trackId)
       return
     }
-  }, [openEdit, openRegistrationTrack])
+    // Opening detail first pushes a task-only deep link. Its canonical read can
+    // then dismiss the legacy form while the user is editing the inquiry.
+    const task = taskById.get(taskId)
+    const tracks = task?.registrationTracks
+    if (task?.type !== "registration" || !tracks?.some((track) => track.id === trackId)
+      || !tracks.every((track) => track.legacy && track.taskId === taskId && track.id === `legacy:${taskId}:${track.subject}`)) {
+      await openRegistrationCase(taskId)
+      return
+    }
+    registrationObservationLoadOwnershipRef.current.invalidate()
+    openEdit(task)
+  }, [canManageRegistrationWorkflow, operationalReadOnly, openEdit, openRegistrationCase, openRegistrationTrack, taskById])
 
   const openRegistrationAppointment = useCallback(async (
     taskId: string,
@@ -11661,6 +11651,11 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   const submitForm = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (isTeacherReadOnlyTask(resolvedViewerRole, editingTask?.type || form.type)) return
+    if (formDateTimePartial) {
+      setMessage("날짜와 시간을 모두 선택해 주세요.")
+      event.currentTarget.querySelector<HTMLButtonElement>('[data-slot="date-time-picker"] button[aria-invalid="true"]')?.focus()
+      return
+    }
     await runWithMutationLock("form", async () => {
     const submissionViewerId = currentUserId
     const submissionViewerGeneration = workspaceViewerGenerationRef.current
@@ -13626,7 +13621,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
                 </Button>
               )}
 	              {!isEditingLockedCompletedTask && (
-	                <Button type="submit" form={taskFormId} disabled={saving || (!canSubmitCurrentForm && form.type !== "registration")} className="min-h-11 flex-1 sm:min-h-9 sm:flex-none">
+	                <Button type="submit" form={taskFormId} disabled={saving || formDateTimePartial || (!canSubmitCurrentForm && form.type !== "registration")} className="min-h-11 flex-1 sm:min-h-9 sm:flex-none">
 	                  {saving
                       ? "저장 중"
                       : wordRetestEditMode === "expected_only"
@@ -13957,6 +13952,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
                     </Button>
                   )}
                   registrationDisabled={saving}
+                  onInquiryPartialChange={setFormDateTimePartial}
                   registrationCreateApplicationRendered={registrationCreateApplicationRendered}
                   schools={registrationOptionsDataRef.current?.schools || []}
                   schoolCatalogStatus={registrationOptionsLoading
@@ -13983,7 +13979,17 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
                     onChange={(value) => updateForm("assigneeId", value)}
                   />
                   {showTemplateDueAt && (
-                    <TextField label={getDueAtDisplayLabel(form.type)} type="datetime-local" value={dateTimeInputValue(form.dueAt)} onChange={(value) => updateForm("dueAt", value)} />
+                    <div className="grid min-w-0 gap-1.5 text-sm font-medium">
+                      <span>{getDueAtDisplayLabel(form.type)}</span>
+                      <DateTimePickerControl
+                        ariaLabel={getDueAtDisplayLabel(form.type)}
+                        value={toSeoulDateTimeDraft(form.dueAt)}
+                        allowPartialValue
+                        disabled={saving}
+                        onDraftStateChange={({ isPartial }) => setFormDateTimePartial(isPartial)}
+                        onChange={(value) => updateForm("dueAt", seoulDateTimeInputToIso(value))}
+                      />
+                    </div>
                   )}
                 </div>
                 {editingTask && (
@@ -14459,6 +14465,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
                   </div>
                 ) : null}
                 <RegistrationApplicationCreate
+                  onInquiryPartialChange={setFormDateTimePartial}
                   form={form}
                   draft={registrationInitialWorkflowDraft}
                   persistence={registrationPersistence}
@@ -14499,7 +14506,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
                     {getCompletionBlockerActionLabel(formCompletionBlockers)}
                   </Button>
                 ) : null}
-                <Button type="submit" disabled={saving} className="min-h-11 w-full sm:min-h-9 sm:w-auto">
+                <Button type="submit" disabled={saving || formDateTimePartial} className="min-h-11 w-full sm:min-h-9 sm:w-auto">
                   {saving ? "저장 중" : getFormCompletionIntentSubmitLabel(formCompletionIntent, form.type, false)}
                 </Button>
               </ScrollableDialogFooter>
@@ -14967,6 +14974,7 @@ function TypeSpecificFields({
   onRegistrationInitialWorkflowChange,
   registrationCloseAction,
   registrationDisabled,
+  onInquiryPartialChange,
   registrationCreateApplicationRendered,
   schools,
   schoolCatalogStatus,
@@ -15001,6 +15009,7 @@ function TypeSpecificFields({
   onRegistrationInitialWorkflowChange?: (draft: RegistrationInitialWorkflowDraft) => void
   registrationCloseAction?: ReactNode
   registrationDisabled?: boolean
+  onInquiryPartialChange?: (partial: boolean) => void
   registrationCreateApplicationRendered?: boolean
   schools?: OpsSchoolOption[]
   schoolCatalogStatus?: "loading" | RegistrationSchoolCatalogStatus
@@ -15559,6 +15568,7 @@ function TypeSpecificFields({
     ) {
       return (
         <RegistrationApplicationCreate
+          onInquiryPartialChange={onInquiryPartialChange}
           form={form}
           draft={registrationInitialWorkflowDraft}
           persistence={registrationPersistence}
@@ -15642,6 +15652,7 @@ function TypeSpecificFields({
             <div className="grid min-w-0 gap-1.5" role="group" aria-label="문의일시">
               <RegistrationFieldLabel label="문의일시" requirement="optional" />
               <RegistrationInquiryDateTimePicker
+                onPartialChange={onInquiryPartialChange}
                 value={registration.inquiryAt}
                 disabled={registrationDisabled}
                 onChange={(value) => updateRegistration("inquiryAt", seoulDateTimeInputToIso(value))}

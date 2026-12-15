@@ -8,6 +8,7 @@ import { DATA_TABLE_LAYOUT_CLASS_NAME } from "@/components/data-table/data-table
 
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { toSeoulDateTimeDraft } from "@/lib/seoul-datetime-input"
 
 import {
   canOpenRegistrationCaseListItem,
@@ -77,6 +78,7 @@ const RegistrationCaseTrackLayout = createContext({ count: 1, aligned: false })
 const WAITING_KIND_LABELS = { ...REGISTRATION_WAITING_LABELS, "": "미정" } as const
 
 const REGISTRATION_CASE_DATE_FORMATTER = new Intl.DateTimeFormat("ko-KR", {
+  timeZone: "Asia/Seoul",
   month: "short",
   day: "numeric",
   hour: "2-digit",
@@ -175,9 +177,9 @@ function RegistrationTrackStatusBadge({ status }: { status: RegistrationObservat
 
 function formatRegistrationCaseTime(value: string) {
   if (!value) return "미정"
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return "미정"
-  return REGISTRATION_CASE_DATE_FORMATTER.format(date)
+  const local = toSeoulDateTimeDraft(value)
+  if (!local.includes("T")) return local || "미정"
+  return REGISTRATION_CASE_DATE_FORMATTER.format(new Date(`${local}:00+09:00`))
 }
 
 function getRegistrationCaseConsultationMode(track: RegistrationCaseListViewItem["matchingTracks"][number]) {

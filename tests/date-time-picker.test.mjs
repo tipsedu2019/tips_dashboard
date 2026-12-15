@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 
 import ts from "typescript";
+import { preserveUnchangedSeoulDateTime } from "../src/lib/seoul-datetime-input.ts";
 
 const root = new URL("../", import.meta.url);
 
@@ -99,31 +100,21 @@ test("combined picker keeps partial drafts internal, syncs external resets, and 
   const componentSource = source.slice(componentStart);
 
   assert.ok(componentStart >= 0, "DateTimePickerControl should be exported");
-  assert.match(componentSource, /const \[dateDraft, setDateDraft\] = React\.useState/);
-  assert.match(componentSource, /const \[timeDraft, setTimeDraft\] = React\.useState/);
-  assert.match(
-    componentSource,
-    /React\.useEffect\(\(\) => \{[\s\S]*splitLocalDateTime\(value, allowPartialValue\)[\s\S]*setDateDraft[\s\S]*setTimeDraft[\s\S]*\}, \[value, allowPartialValue\]\)/,
-  );
+  assert.match(componentSource, /const \[draft, setDraft\] = React\.useState\(\(\) => splitLocalDateTime\(value, allowPartialValue\)/);
+  assert.match(componentSource, /const next = splitLocalDateTime\(value, allowPartialValue\)\s+setDraft\(next\)\s+initialDraft.current = next\s+setOpen\(false\)\s+\}, \[value, allowPartialValue\]\)/);
   assert.match(componentSource, /allowPartialValue = false/);
-  assert.match(componentSource, /minuteInput=\{minuteInput\}/);
-  assert.match(source, /MinuteInput && open && !disabled \? \(\s*<MinuteInput [^>]*onChange=\{selectTime\}/);
-  assert.match(
-    componentSource,
-    /function commitIfComplete[\s\S]*mergeLocalDateTime\(nextDate, nextTime\)[\s\S]*if \(nextValue\) onChange\(nextValue\)/,
-  );
-  assert.match(
-    componentSource,
-    /function handleClear[\s\S]*setDateDraft\(""\)[\s\S]*setTimeDraft\(""\)[\s\S]*onChange\(""\)/,
-  );
+  assert.match(componentSource, /!restrictToTimeOptions && \(\s*<Input\s+type="text"[\s\S]*?inputMode="numeric"/);
+  assert.doesNotMatch(componentSource, /type="(?:date|time|datetime-local)"/);
+  assert.match(componentSource, /function apply[\s\S]*mergeLocalDateTime\(draft.date, nextTime\)[\s\S]*if \(disabled \|\| !nextValue \|\| \(restrictToTimeOptions && !timeOptions\.includes\(exactMinute\(nextTime\)\)\)\) return[\s\S]*if \(value !== nextValue\) onChange\(nextValue\)/);
+  assert.match(componentSource, /function handleClear[\s\S]*initialDraft\.current = \{ date: "", time: "" \}\s+setDraft\(initialDraft\.current\)[\s\S]*onChange\(""\)/);
   assert.match(source, /type DateTimePickerControlProps = \{[\s\S]*?clearAriaLabel\?: string[\s\S]*?timeOptions\?: string\[\][\s\S]*?preserveSelectedTimeOption\?: boolean/);
-  assert.match(componentSource, /clearAriaLabel = "날짜와 시각 지우기"/);
+  assert.match(componentSource, /clearAriaLabel = `\$\{ariaLabel\} 지우기`/);
   assert.match(componentSource, /aria-label=\{clearAriaLabel\}/);
   assert.match(componentSource, /timeOptions = FULL_DAY_TIME_OPTIONS/);
   assert.match(componentSource, /preserveSelectedTimeOption = true/);
   assert.match(componentSource, /options=\{timeOptions\}/);
   assert.match(componentSource, /preserveSelectedTimeOption=\{preserveSelectedTimeOption\}/);
-  assert.match(componentSource, /className=\{cn\("grid min-w-0 gap-2/);
+  assert.match(componentSource, /className=\{cn\("grid min-w-0 gap-1\.5/);
 });
 
 test("combined picker reports empty partial complete and cleared draft states", async () => {
@@ -156,9 +147,9 @@ test("combined picker reports empty partial complete and cleared draft states", 
     isPartial: false,
   });
   assert.match(combinedPickerSource, /onDraftStateChange\?: \(state: DateTimePickerDraftState\) => void/);
-  assert.match(combinedPickerSource, /getDateTimePickerDraftState\(dateDraft, timeDraft\)/);
-  assert.match(combinedPickerSource, /onDraftStateChangeRef\.current\?\.\(nextDraft\)/);
-  assert.match(combinedPickerSource, /function handleClear[\s\S]*setDateDraft\(""\)[\s\S]*setTimeDraft\(""\)/);
+  assert.match(combinedPickerSource, /getDateTimePickerDraftState\(draft\.date, draft\.time\)/);
+  assert.match(combinedPickerSource, /onDraftStateChangeRef\.current\?\.\(getDateTimePickerDraftState\(/);
+  assert.match(combinedPickerSource, /function handleClear[\s\S]*initialDraft\.current = \{ date: "", time: "" \}\s+setDraft\(initialDraft\.current\)/);
 });
 
 test("combined picker forwards its date trigger ref to the actual button", async () => {
@@ -172,7 +163,8 @@ test("combined picker forwards its date trigger ref to the actual button", async
   assert.match(datePickerSource, /triggerRef\?: React\.Ref<HTMLButtonElement>/);
   assert.match(datePickerSource, /<Button[\s\S]*ref=\{triggerRef\}/);
   assert.match(combinedPickerSource, /dateTriggerRef\?: React\.Ref<HTMLButtonElement>/);
-  assert.match(combinedPickerSource, /<DatePickerControl[\s\S]*triggerRef=\{dateTriggerRef\}/);
+  assert.match(combinedPickerSource, /React\.useImperativeHandle\(dateTriggerRef, \(\) => triggerRef\.current/);
+  assert.match(combinedPickerSource, /<PopoverTrigger asChild>\s+<Button\s+ref=\{triggerRef\}/);
 });
 
 test("date and time controls keep selected-time scrolling inside the listbox", async () => {
@@ -200,10 +192,11 @@ test("date and time controls keep selected-time scrolling inside the listbox", a
   assert.match(timePickerSource, /scrollTimeOptionWithinList\(timeListRef\.current, nextOption, "nearest"\)/);
   assert.match(
     timePickerSource,
-    /React\.useEffect\(\(\) => \{[\s\S]*?scrollTimeOptionWithinList[\s\S]*?\}, \[open\]\)/,
+    /React\.useEffect\(\(\) => \{[\s\S]*?scrollTimeOptionWithinList[\s\S]*?\}, \[autoFocus\]\)/,
     "opening may center the active option once, but only within the listbox",
   );
-  assert.doesNotMatch(timePickerSource, /\}, \[activeTime, open\]\)/);
+  assert.match(timePickerSource, /open && \(\s*<TimeOptionList[\s\S]*autoFocus/);
+  assert.doesNotMatch(timePickerSource, /\}, \[activeTime,/);
   assert.doesNotMatch(timePickerSource, /scrollIntoView/);
   assert.match(timePickerSource, /<PopoverContent[\s\S]*disablePortal=\{disablePortal\}/);
 });
@@ -219,7 +212,9 @@ test("combined date-time controls preserve the readable time label when a clear 
   assert.match(timePickerSource, /showIcon\?: boolean/);
   assert.match(timePickerSource, /showIcon = true/);
   assert.match(timePickerSource, /\{showIcon \? <Clock aria-hidden="true" \/> : null\}/);
-  assert.match(combinedPickerSource, /showIcon=\{!hasDraft\}/);
+  assert.equal(combinedPickerSource.match(/<PopoverTrigger /g).length, 1);
+  assert.match(combinedPickerSource, /<span>\{label\}<\/span>/);
+  assert.doesNotMatch(combinedPickerSource, /truncate|<Clock/);
 });
 
 test("combined picker exposes opt-in required semantics through described-by text", async () => {
@@ -241,7 +236,8 @@ test("combined picker exposes opt-in required semantics through described-by tex
   assert.match(combinedPickerSource, /required\?: boolean/);
   assert.match(combinedPickerSource, /required = false/);
   assert.match(combinedPickerSource, /const requiredDescriptionId = React\.useId\(\)/);
-  assert.match(combinedPickerSource, /ariaDescribedBy=\{required \? requiredDescriptionId : undefined\}/);
+  assert.match(combinedPickerSource, /const description = \[ariaDescribedBy, required && requiredDescriptionId/);
+  assert.match(combinedPickerSource, /aria-describedby=\{description\}/);
   assert.match(combinedPickerSource, /id=\{requiredDescriptionId\} className="sr-only">필수 입력<\/span>/);
   assert.doesNotMatch(combinedPickerSource, /aria-required/);
 });
@@ -284,4 +280,41 @@ test("picker triggers announce current values and time options use one keyboard 
   assert.match(timePickerSource, /<PopoverTrigger asChild>/);
   assert.match(timePickerSource, /onChange\(time\)[\s\S]*setOpen\(false\)/);
   assert.doesNotMatch(timePickerSource, /onCloseAutoFocus/);
+});
+
+test("all minute edits require a real Gregorian day and a complete 24-hour minute", async () => {
+  const { mergeLocalDateTime, getDateTimePickerDraftState } = loadPickerHelpers(await readPickerSource());
+  for (const day of ["2026-02-29", "2026-04-31", "0000-02-29", "2026-01-00", "2026-13-01"]) {
+    assert.equal(mergeLocalDateTime(day, "00:47"), "");
+    assert.equal(getDateTimePickerDraftState(day, "00:47").isPartial, true);
+  }
+  for (const invalid of ["0", "0:47", "24:00", "-1000", "00:60", "12:3", "12:00:05", "07xx13"]) {
+    assert.equal(mergeLocalDateTime("2024-02-29", invalid), "");
+    assert.equal(getDateTimePickerDraftState("", invalid).isPartial, true);
+  }
+  for (let minute = 0; minute < 1440; minute++) {
+    const time = String(Math.floor(minute / 60)).padStart(2, "0") + ":" + String(minute % 60).padStart(2, "0");
+    assert.equal(mergeLocalDateTime("2024-02-29", time), "2024-02-29T" + time);
+    assert.equal(mergeLocalDateTime("2024-02-29", time.replace(":", "")), "2024-02-29T" + time);
+  }
+});
+
+test("Dashboard date-times never fall back to a native date-time field", async () => {
+  const { readdir } = await import("node:fs/promises");
+  const src = new URL("src/", root);
+  const files = (await readdir(src, { recursive: true })).filter(path => /\.[jt]sx?$/.test(path));
+  const offenders = [];
+  for (const path of files) {
+    const source = await readFile(new URL(path, src), "utf8");
+    if (/["'` ]datetime-local["'` ]/.test(source)) offenders.push(path);
+  }
+  assert.ok(files.includes("features/tasks/ops-task-workspace.tsx"));
+  assert.deepEqual(offenders, []);
+});
+
+test("a non-time edit preserves the exact stored instant, not just the rendered Seoul minute", () => {
+  const stored = "2026-12-15T04:47:29.123456Z";
+  assert.equal(preserveUnchangedSeoulDateTime("2026-12-15T13:47", stored), stored);
+  assert.equal(preserveUnchangedSeoulDateTime("2026-12-15T13:48", stored), "2026-12-15T13:48");
+  assert.equal(preserveUnchangedSeoulDateTime("", stored), "");
 });
