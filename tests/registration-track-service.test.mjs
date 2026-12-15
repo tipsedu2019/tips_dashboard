@@ -3629,6 +3629,57 @@ test("parallel detail loading does not request unnecessary observation summaries
   }
 });
 
+async function caseTransport(fetch) {
+  const { createClient: makeSupabase } = await import("@supabase/supabase-js")
+  const supabase = makeSupabase("https://detail.invalid", "synthetic-anon", {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch },
+  })
+  const other = createClient({ queryHandler: query => schedulingDetailRows(query.table) })
+  const { createRegistrationTrackService } = await loadFactory()
+  return createRegistrationTrackService({
+    from: table => table === "ops_tasks" ? supabase.from(table) : other.client.from(table),
+    rpc: (name, args) => supabase.rpc(name, args),
+  }, readyOptions())
+}
+
+const reminderResponse = () => Response.json([{
+  appointment_id: "appointment-1", state: "scheduled", scheduled_for: "2026-07-13T01:00:00.000Z",
+  sent_at: null, updated_at: "2026-07-12T02:00:00.000Z",
+}])
+
+for (const status of [503, 520, 403]) {
+  test(`case transport sends one parent request on ${status} and a manual retry can reload the complete case`, async () => {
+    const calls = []
+    let unavailable = true
+    const service = await caseTransport(async (url, init) => {
+      const path = new URL(url).pathname
+      calls.push([init.method, path])
+      if (path.endsWith("/ops_tasks")) {
+        if (unavailable) return Response.json({ code: "fixture_down", message: "offline" }, {
+          status, headers: { "Retry-After": "0" },
+        })
+        return Response.json(detailRows("ops_tasks").data)
+      }
+      return reminderResponse()
+    })
+    const load = () => service.loadCaseDetail("task-1", "viewer-1", { observationAware: true, deferHistory: true })
+    const pending = load()
+    assert.strictEqual(load(), pending)
+    await assert.rejects(pending, error => error.code === "fixture_down")
+    assert.deepEqual(calls.sort(), [
+      ["GET", "/rest/v1/ops_tasks"],
+      ["POST", "/rest/v1/rpc/get_registration_customer_reminder_summaries_v1"],
+    ])
+    unavailable = false
+    const detail = await load()
+    assert.equal(detail.task.id, "task-1")
+    assert.equal(detail.appointments[0].customerReminder.state, "scheduled")
+    assert.strictEqual(await load(), detail)
+    assert.equal(calls.length, 4)
+  })
+}
+
 test("a stalled case-detail read times out and a forced retry can start fresh", async () => {
   const { createRegistrationTrackService } = await loadFactory({ setTimeout, clearTimeout });
   const stalledEvents = deferred();
