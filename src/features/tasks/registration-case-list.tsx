@@ -44,6 +44,7 @@ export type RegistrationCaseListProps = {
   classes?: OpsClassOption[]
   textbooks?: OpsTextbookOption[]
   loadClassLabels?: RegistrationClassLabelLoader
+  completedClassesPending?: boolean
   labelRevision?: number
   loadTextbooks?: RegistrationTextbookLoader
   onOpen: (taskId: string, preferredTrackId: string) => void
@@ -511,6 +512,7 @@ export function RegistrationCaseList({
   classes = [],
   textbooks: catalogTextbooks = [],
   loadClassLabels,
+  completedClassesPending = false,
   labelRevision,
   loadTextbooks,
   onOpen,
@@ -535,6 +537,7 @@ export function RegistrationCaseList({
       return (track.enrollmentDetailRows || []).flatMap(row => row.classId ? [row.classId] : [])
     })) : [], [canReadLabels, items, listLayout, scopedClasses])
   const listClasses = useRegistrationLinkedOptions(viewerId || "", classIds, loadClassLabels, labelRevision)
+  const classesPending = listClasses.loading || completedClassesPending
   const classOptions = scopedClasses ? listClasses.items : classes
   const classLabelById = useMemo(
     () => new Map(classOptions.map((classItem) => [classItem.id, classItem.label])),
@@ -588,7 +591,7 @@ export function RegistrationCaseList({
 
   return (
     <section ref={listRef} tabIndex={-1} className={embedded ? "min-w-0" : DATA_TABLE_LAYOUT_CLASS_NAME} aria-label="등록 신청 목록">
-      {listClasses.loading ? <span role="status" className="sr-only">수업명 확인 중…</span> : null}
+      {classesPending ? <span role="status" className="sr-only">수업명 확인 중…</span> : null}
       {listBooks.loading ? <span role="status" className="sr-only">교재명 확인 중…</span> : null}
       {listClasses.failed || listBooks.failed ? (
         <Alert variant="destructive">
@@ -651,7 +654,7 @@ export function RegistrationCaseList({
                   onPointerEnter={entryAvailable && onPreload ? onPreload : undefined}
                   onFocus={entryAvailable && onPreload ? onPreload : undefined}
                 >
-                  <RegistrationCaseListRow item={item} viewerId={viewerId} viewerRole={viewerRole} disabled={disabled} classes={classes} textbooks={textbooks} classLabelById={classLabelById} textbookLabelById={textbookLabelById} classesPending={listClasses.loading} textbooksPending={listBooks.loading} onOpen={onOpen} onEdit={onEdit} canDelete={canDelete} onDelete={onDelete} cellRole="cell" showActionColumn={showActionColumn} />
+                  <RegistrationCaseListRow item={item} viewerId={viewerId} viewerRole={viewerRole} disabled={disabled} classes={classes} textbooks={textbooks} classLabelById={classLabelById} textbookLabelById={textbookLabelById} classesPending={classesPending} textbooksPending={listBooks.loading} onOpen={onOpen} onEdit={onEdit} canDelete={canDelete} onDelete={onDelete} cellRole="cell" showActionColumn={showActionColumn} />
                 </div>
               )
             })}

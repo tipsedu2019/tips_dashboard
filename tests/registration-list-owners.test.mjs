@@ -105,8 +105,8 @@ test("the real list keeps one page per owner and stage, reuses existing labels a
     assert.doesNotMatch(document.body.textContent, /목록을 불러오지 못했습니다/)
     if (history(view)) assert.doesNotMatch(document.body.textContent, /1건 ·/)
   }
-  // No active page references a class or book. Only the independent completed tab reads classes.
-  const expectedReads = ["classes"]
+  // No active or history row references a class or a book.
+  const expectedReads = []
   assert.deepEqual(page.classReads, [])
   assert.deepEqual(page.bookReads, [])
   assert.deepEqual(page.tables, expectedReads)
