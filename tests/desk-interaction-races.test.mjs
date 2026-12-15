@@ -99,13 +99,45 @@ test("site remains pinned while an acknowledgement may commit, then unlocks with
   const f=await fixture(t,"management-inbox.tsx","ManagementDeskInbox");
   await act(async () => { f.query("select").value="본관"; f.event(f.query("select"),"change"); });
   await f.submit();
-  await act(async () => f.rpc[0].resolve({data:{items:[{id:receipt,name:"합성방문자",purpose:"class",createdAt:new Date().toISOString()}],hasMore:false,serverNow:new Date().toISOString()},error:null}));
+  await act(async () => f.rpc[0].resolve({data:{items:[{id:receipt,site:"본관",purpose:"class",createdAt:new Date().toISOString()}],hasMore:false,serverNow:new Date().toISOString()},error:null}));
+  assert.match(f.query("li").textContent,/본관.*수업/);
+  assert.match(f.query("[data-desk-receipt]").getAttribute("aria-label"),/본관.*수업.*확인/);
+  assert.equal(f.query("input,textarea"),null);
   await act(async () => f.query("[data-desk-receipt]").click());
   assert.equal(f.query("select").disabled,true);
   assert.deepEqual(f.rpc[1].args[1],{p_site:"본관",p_ack:receipt});
+  // A frame can run while React still has the reload button disabled.
+  globalThis.requestAnimationFrame = callback => { callback(0); return 1; };
   await act(async () => f.rpc[1].resolve({data:{status:"acknowledged"},error:null}));
+  assert.equal(document.activeElement === f.query("button[type=submit]"),true,"focus after the acknowledgement commit");
   assert.equal(f.query("select").disabled,false);
   assert.match(f.query('[role="status"]').textContent,/확인했어요/);
   assert.equal(Boolean(f.query("[data-desk-receipt]")),false,"acknowledgement removes its row");
   assert.equal(f.rpc.length,2);
+});
+
+test("the inbox drops legacy identities and uncertain acknowledgements without a second action", async t => {
+  const f=await fixture(t,"management-inbox.tsx","ManagementDeskInbox");
+  await act(async () => { f.query("select").value="본관"; f.event(f.query("select"),"change"); });
+  const serverNow=new Date().toISOString();
+  const item={id:receipt,site:"본관",purpose:"payment",createdAt:serverNow};
+  const reply=(row) => ({data:{items:[row],hasMore:false,serverNow},error:null});
+  await f.submit();
+  await act(async () => f.rpc[0].resolve(reply({...item,name:"합성방문"})));
+  assert.equal(f.query("li"),null);
+  assert.doesNotMatch(document.body.innerHTML,/합성방문/);
+  assert.match(f.query('[role="status"]').textContent,/열 수 없어요/);
+
+  await f.submit();
+  await act(async () => f.rpc[1].resolve(reply(item)));
+  const button=f.query("[data-desk-receipt]");
+  await act(async () => { button.click(); button.click(); });
+  assert.equal(f.rpc.length,3,"double click must acknowledge at most once");
+  await act(async () => f.rpc[2].resolve({data:null,error:{message:"합성방문"}}));
+  assert.equal(f.query("li"),null);
+  assert.doesNotMatch(document.body.innerHTML,/합성방문|확인했어요/);
+  assert.match(f.query('[role="status"]').textContent,/불확실/);
+  assert.equal(document.activeElement === f.query("button[type=submit]"),true);
+  assert.equal(f.rpc.length,3,"no resend or automatic refresh");
+  assert.equal(f.lookups.length,0,"a visitor request never performs a student lookup");
 });

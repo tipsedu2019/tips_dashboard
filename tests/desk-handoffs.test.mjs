@@ -1,14 +1,35 @@
 import assert from "node:assert/strict"
-import { existsSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
+import { createHash } from "node:crypto"
 import test from "node:test"
 
 test("a handoff has a separate POST endpoint, not outbound Chat or a student read", () => {
   assert.ok(existsSync(new URL("../src/app/api/desk/v1/handoffs/route.ts", import.meta.url)))
 })
 
+test("the reviewed intake SQL leaves scheduling, delivery, student reads and retained rows alone", () => {
+  const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8")
+  const guide = read("docs/runbooks/desk-handoff-retention.md")
+  const seal = "20261215012838_desk_nameless_handoffs.sql"
+  const validate = "20261215013245_desk_nameless_handoffs_validate.sql"
+  for (const file of ["migrations/" + seal, "migrations/" + validate, "rollbacks/" + validate]) {
+    const source = read("supabase/" + file)
+    assert.ok(guide.includes("supabase/" + file))
+    assert.ok(guide.includes(createHash("sha256").update(source).digest("hex")))
+    assert.match(source, /desk_retained_names' using errcode = '55000'/)
+    assert.match(source, /has_any_column_privilege/)
+    assert.match(source, /desk_device_binding_guard/)
+    assert.doesNotMatch(source, /\b(?:drop (?:table|column)|truncate table|cron\.(?!job\b)|pg_notify|notify |net\.|http_|desk_student|desk_lookup|outbox|audit_|raise log|40001)/i)
+    // Expired-receipt maintenance is defined inside routines, never run by
+    // the forward or rollback transaction itself.
+    const migration = source.replace(/\bas \$\$[\s\S]*?\$\$;/gi, "")
+    assert.doesNotMatch(migration, /\b(?:delete from|insert into|update dashboard_private\.|(?:perform|select) dashboard_private\.prune_)/i)
+  }
+})
+
 const token = "tips_desk_" + "e".repeat(64)
 const visitId = "b5840000-0000-4000-8000-000000000111"
-const submit = { action: "submit", visitId, name: "합성방문", purpose: "consultation", consent: true }
+const submit = { action: "submit", visitId, purpose: "consultation", consent: true }
 const status = { action: "status", visitId }
 function request(body, headers = {}, suffix = "") {
   return new Request("https://synthetic.invalid/api/desk/v1/handoffs" + suffix, {
@@ -41,11 +62,10 @@ test("one consented submission, bearer digest only, no routing hints; minimal pr
   assert.deepEqual(await result.json(), { status: "received" })
   assert.match(result.headers.get("cache-control"), /no-store/)
   assert.equal(result.headers.get("vary"), "Authorization")
-  const { createHash } = await import("node:crypto")
   assert.deepEqual(calls, [{
     p_token_hash: createHash("sha256").update(token).digest("hex"),
     p_action: "submit", p_visit_id: visitId, p_consent: true,
-    p_name: submit.name, p_purpose: "consultation",
+    p_purpose: "consultation",
   }])
 })
 
@@ -55,9 +75,31 @@ test("status is explicit, never a second submission or automatic verification", 
     const result = await post(request(status))
     assert.deepEqual(await result.json(), { status: statusValue })
     assert.equal(calls.length, 1)
-    assert.deepEqual([calls[0].p_action, calls[0].p_visit_id, calls[0].p_name, calls[0].p_purpose, calls[0].p_consent],
-      ["status", visitId, null, null, null])
+    assert.deepEqual(calls[0], {
+      p_token_hash: createHash("sha256").update(token).digest("hex"),
+      p_action: "status", p_visit_id: visitId, p_purpose: null, p_consent: null,
+    })
   }
+})
+
+test("legacy names and unexpected identity fields are rejected before any RPC or logging", async t => {
+  const { post, calls } = await endpoint()
+  const logged = []
+  for (const method of ["log", "info", "debug", "warn", "error"]) {
+    t.mock.method(console, method, (...args) => logged.push(args))
+  }
+  for (const body of [submit, status]) {
+    for (const fields of [{ name: "합성방문" }, { name: null }, { name: "" }, { visitorName: "합성방문" },
+      { visitor_name: "합성방문" }, { p_name: "합성방문" }, { visitor: { name: "합성방문" } },
+      { studentId: visitId }, { student: "합성방문" }, { purpose: "합성방문" }]) {
+      const response = await post(request({ ...body, ...fields }))
+      assert.equal(response.status, 400)
+      assert.deepEqual(await response.json(), { status: "failed" })
+      assert.equal(response.headers.get("x-agent-retryable"), "false")
+    }
+  }
+  assert.equal(logged.length, 0)
+  assert.equal(calls.length, 0)
 })
 
 test("no caller may choose site/team/staff or add name/teacher/phone info to a status read", async () => {
@@ -148,15 +190,21 @@ test("the actual Next handler targets one fixed RPC without preview fallback or 
     assert.equal((await POST(request(submit))).status, 503)
     assert.equal(calls.length, 0)
     process.env.TIPS_DESK_PREVIEW_SERVICE_ROLE_KEY = "synthetic-local"
+    const stale = await POST(request({ ...submit, name: "합성방문" }))
+    assert.equal(stale.status, 400)
+    assert.deepEqual(await stale.json(), { status: "failed" })
+    assert.equal(calls.length, 0)
     const response = await POST(request(submit))
     assert.deepEqual(await response.json(), { status: "received" })
     assert.equal(calls.length, 1)
-    assert.equal(calls[0].url, preview + "/rest/v1/rpc/desk_handoff_v1")
+    assert.equal(calls[0].url, preview + "/rest/v1/rpc/desk_handoff_v2")
     assert.equal(calls[0].method, "POST")
     assert.equal(calls[0].body.p_visit_id, visitId)
+    assert.deepEqual(Object.keys(calls[0].body).sort(), ["p_action", "p_consent", "p_purpose", "p_token_hash", "p_visit_id"])
     const lost = await POST(request(status))
     assert.deepEqual(await lost.json(), { status: "unknown" })
     assert.equal(calls.length, 2)
+    assert.deepEqual(calls[1].body, { ...calls[0].body, p_action: "status", p_purpose: null, p_consent: null })
   } finally {
     fake.mock.restore()
     process.env = previous

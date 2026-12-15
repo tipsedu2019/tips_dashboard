@@ -9,7 +9,7 @@ import { acknowledgeDeskVisit, loadDeskInbox, type DeskInbox, type DeskSite } fr
 
 const purposeLabels = { consultation: "상담", class: "수업", payment: "결제", other: "기타" }
 const formatTime = new Intl.DateTimeFormat("ko-KR", {
-  timeZone: "Asia/Seoul", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+  timeZone: "Asia/Seoul", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit",
 })
 
 const VISIT_VISIBLE_MS = 15 * 60 * 1000
@@ -39,6 +39,7 @@ export function ManagementDeskInbox() {
   const generation = useRef(0)
   const inFlight = useRef<{ controller: AbortController; action: InboxAction } | null>(null)
   const reloadButton = useRef<HTMLButtonElement>(null)
+  const focusAfterAck = useRef<number | null>(null)
   const expiredFocus = useRef<HTMLElement | null>(null)
   const inboxHeading = useRef<HTMLHeadingElement>(null)
 
@@ -70,6 +71,14 @@ export function ManagementDeskInbox() {
       state?.data.subscription.unsubscribe()
     }
   }, [])
+
+  // A frame can run before React commits the re-enabled button. Restore only
+  // for the same request, after a successful or uncertain acknowledgement.
+  useEffect(() => {
+    if (busy !== null || focusAfterAck.current === null) return
+    if (focusAfterAck.current === generation.current) reloadButton.current?.focus()
+    focusAfterAck.current = null
+  }, [busy, inbox])
 
   useEffect(() => {
     const priorFocus = expiredFocus.current
@@ -137,10 +146,8 @@ export function ManagementDeskInbox() {
     } finally {
       if (generation.current === current) {
         inFlight.current = null
+        if (receipt) focusAfterAck.current = current
         setBusy(null)
-        if (receipt) requestAnimationFrame(() => {
-          if (generation.current === current) reloadButton.current?.focus()
-        })
       }
     }
   }
@@ -180,15 +187,21 @@ export function ManagementDeskInbox() {
           {busy ? "처리 중…" : message || (inbox?.items.length === 0 ? "확인할 방문 요청이 없어요." : inbox ? "확인할 방문 요청" : "지점을 선택해 주세요.")}
         </p>
         {inbox && inbox.items.length > 0 && <ul className="divide-y border-t">
-          {inbox.items.map(item => <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-            <div className="min-w-0 space-y-1">
-              <p className="break-words font-medium">{item.name}</p>
-              <p className="text-sm text-muted-foreground">
-                {purposeLabels[item.purpose]} · <time dateTime={item.createdAt} className="tabular-nums">{formatTime.format(new Date(item.createdAt))}</time>
-              </p>
-            </div>
-            <Button type="button" size="form" variant="outline" className="min-h-12 min-w-12" data-desk-receipt={item.id} aria-label={`${item.name} 방문 요청 확인`} disabled={busy !== null} onClick={() => void request(undefined, item.id)}>확인</Button>
-          </li>)}
+          {inbox.items.map(item => {
+            const time = formatTime.format(new Date(item.createdAt))
+            const label = `${item.site} · ${purposeLabels[item.purpose]}`
+            return (
+              <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                <div className="min-w-0 space-y-1">
+                  <p className="font-medium">{label}</p>
+                  <time dateTime={item.createdAt} className="block text-sm tabular-nums text-muted-foreground">{time}</time>
+                </div>
+                <Button type="button" size="form" variant="outline" className="min-h-12 min-w-12"
+                  data-desk-receipt={item.id} aria-label={`${label} ${time} 방문 요청 확인`}
+                  disabled={busy !== null} onClick={() => void request(undefined, item.id)}>확인</Button>
+              </li>
+            )
+          })}
         </ul>}
         {inbox?.hasMore && <p className="border-t px-4 py-3 text-sm text-muted-foreground">더 오래 기다린 요청부터 표시해요. 확인 후 접수함을 다시 열어 다음 요청을 볼 수 있어요.</p>}
       </div>

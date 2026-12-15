@@ -26,6 +26,6 @@ export const POST = createDeskHandoff({
     const client = createClient("https://" + host, key, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     })
-    return client.rpc("desk_handoff_v1", input).abortSignal(AbortSignal.timeout(3_000)).retry(false)
+    return client.rpc("desk_handoff_v2", input).abortSignal(AbortSignal.timeout(3_000)).retry(false)
   },
 })

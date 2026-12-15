@@ -1,7 +1,7 @@
 export type DeskSite = "본관" | "별관"
 export type DeskInboxItem = {
   id: string
-  name: string
+  site: DeskSite
   purpose: "consultation" | "class" | "payment" | "other"
   createdAt: string
 }
