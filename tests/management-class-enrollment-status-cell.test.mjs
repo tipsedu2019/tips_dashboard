@@ -412,3 +412,25 @@ test("an unreported waiting total becomes exact only after the last roster page"
     assert.deepEqual(ui.names(), ["합성 대기 001", "합성 대기 002"]);
   }, { ...base, raw: { ...base.raw, numbered_waitlist_total_unavailable: true } });
 });
+
+test("an unreported total is rechecked on explicit reopen, and an abandoned response cannot repopulate it", async () => {
+  const base = rosterRow("class-changing", 2, 0);
+  await withRoster(async ui => {
+    await ui.click("대기 학생 명단 확인");
+    await ui.resolve(0, rosterPage());
+    await ui.click("대기 학생 0명 보기");
+    assert.match(ui.container.textContent, /대기 확인/);
+    assert.doesNotMatch(ui.container.textContent, /대기 0/);
+    await ui.click("대기 학생 명단 확인");
+    assert.equal(ui.requests.length, 2);
+    await ui.click("대기 학생 명단 확인");
+    await ui.click("대기 학생 명단 확인");
+    assert.equal(ui.requests.length, 3);
+    await ui.resolve(1, {rows:[{id:"old",name:"낡은 합성 학생"}],hasMore:false,nextCursor:null});
+    assert.doesNotMatch(ui.text(), /낡은 합성 학생/);
+    assert.match(ui.text(), /명단 불러오는 중/);
+    await ui.resolve(2, {rows:[{id:"new",name:"합성 대기 001"}],hasMore:false,nextCursor:null});
+    assert.match(ui.container.textContent, /대기 1/);
+    assert.match(ui.text(), /합성 대기 001/);
+  }, { ...base, raw: { ...base.raw, numbered_waitlist_total_unavailable: true } });
+});

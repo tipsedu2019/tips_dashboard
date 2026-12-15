@@ -166,6 +166,16 @@ function ClassEnrollmentStatusPopover({
   const handleOpenChange = (mode: ClassRosterMode, open: boolean) => {
     setOpenMode((current) => open ? mode : current === mode ? null : current);
     const count = getRosterCount(row, mode);
+    if (!open && count === null) {
+      // Unreported totals are only valid while inspecting a newly loaded list.
+      // Ignore an abandoned reply and wait for the next deliberate open.
+      requests.current[mode] += 1;
+      pending.current[mode] = false;
+      setLoadedRosters((current) => ({ ...current, [mode]: null }));
+      setLoading((current) => ({ ...current, [mode]: false }));
+      setErrors((current) => ({ ...current, [mode]: false }));
+      return;
+    }
     if (open && (count === null || embeddedRosters[mode].length < count) && !loadedRosters[mode] && !errors[mode]) {
       void load(mode, null);
     }
