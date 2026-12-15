@@ -3593,9 +3593,13 @@ export function createRegistrationTrackService(
   async function readLinkedClassRows(ids: readonly string[], signal: AbortSignal, metrics?: QueryMetrics) {
     const result = await readLinkedRows(ids, signal, "class", (batch, deadline, legacy) => {
       if (metrics) metrics.queryCount += 1
-      return client.from("classes").select(legacy ? "id,name" : "id,name,status")
-        .in("id", batch).order("id", { ascending: true }).limit(30)
-        .abortSignal(AbortSignal.any([deadline, AbortSignal.timeout(8_000)])).retry(false)
+      return legacy
+        ? client.from("classes").select("id,name")
+          .in("id", batch).order("id", { ascending: true }).limit(30)
+          .abortSignal(AbortSignal.any([deadline, AbortSignal.timeout(8_000)])).retry(false)
+        : client.from("classes").select("id,name,status")
+          .in("id", batch).order("id", { ascending: true }).limit(30)
+          .abortSignal(AbortSignal.any([deadline, AbortSignal.timeout(8_000)])).retry(false)
     })
     return result.filter(row => !isClearlyInactiveStatus(row.status) && text(row.name))
   }
