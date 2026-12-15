@@ -1,5 +1,6 @@
 "use client"
 
+import { preserveUnchangedSeoulDateTime } from "@/lib/seoul-datetime-input"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -234,7 +235,10 @@ export function RegistrationInquiryEditor({
     setSaving(true)
     setValidationError("")
     try {
-      const outcome = await onSave(attemptedDraft, requestKey)
+      const outcome = await onSave({
+        ...attemptedDraft,
+        inquiryAt: preserveUnchangedSeoulDateTime(attemptedDraft.inquiryAt, registration.inquiryAt),
+      }, requestKey)
       requestKeysRef.current.delete(logicalKey)
       if (outcome === "conflict") {
         const comparison = beginRegistrationConflictComparison(attemptedDraft)

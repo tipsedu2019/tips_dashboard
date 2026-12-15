@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 
-import { seoulDateTimeInputToIso, toSeoulDateTimeDraft } from "@/lib/seoul-datetime-input"
+import { preserveUnchangedSeoulDateTime, seoulDateTimeInputToIso, toSeoulDateTimeDraft } from "@/lib/seoul-datetime-input"
 import { cn } from "@/lib/utils"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -273,6 +273,7 @@ export function RegistrationAppointmentEditor({
   const initialDraft = cachedConflictDraft?.local || null
 
   const [partial, setPartial] = useState(false)
+  const [referenceScheduledAt, setReferenceScheduledAt] = useState(initialDraft?.scheduledAt || appointment?.scheduledAt)
   const [scheduledAt, setScheduledAt] = useState(() => toSeoulDateTimeDraft(initialDraft?.scheduledAt || appointment?.scheduledAt))
   const [place, setPlace] = useState(initialDraft?.place || appointment?.place || "")
   const [selectedTrackIds, setSelectedTrackIds] = useState<string[]>(() => Array.from(new Set(
@@ -400,7 +401,9 @@ export function RegistrationAppointmentEditor({
     && activity.status !== "canceled" && activity.status !== "absent")
 
   const appointmentDraft: RegistrationAppointmentDraft = {
-    scheduledAt: seoulDateTimeInputToIso(scheduledAt),
+    scheduledAt: preserveUnchangedSeoulDateTime(scheduledAt, referenceScheduledAt) === scheduledAt
+      ? seoulDateTimeInputToIso(scheduledAt)
+      : referenceScheduledAt || "",
     place: place.trim(),
     trackIds: [...(preserveLocalDraft ? selectedTrackIds : effectiveSelectedTrackIds)].sort(),
     replaceRemaining: draftReplaceRemaining,
@@ -416,7 +419,7 @@ export function RegistrationAppointmentEditor({
       }
     : null
   const initialAppointmentDraftRef = useRef<RegistrationAppointmentDraft>({
-    scheduledAt: seoulDateTimeInputToIso(toSeoulDateTimeDraft(initialDraft?.scheduledAt || appointment?.scheduledAt)),
+    scheduledAt: referenceScheduledAt || "",
     place: initialDraft?.place || appointment?.place || "",
     trackIds: [...(initialDraft?.trackIds || initialSelectedTrackIds)].sort(),
     replaceRemaining: initialDraft?.replaceRemaining ?? editMode === "replace_remaining",
@@ -594,6 +597,7 @@ export function RegistrationAppointmentEditor({
     submissionKeys.clear("registration-appointment", normalizedDraft)
     setBaseAppointmentId(rebased.appointmentId)
     setExpectedNotificationRevision(rebased.expectedNotificationRevision)
+    setReferenceScheduledAt(rebased.draft.scheduledAt)
     setScheduledAt(toSeoulDateTimeDraft(rebased.draft.scheduledAt))
     setPlace(rebased.draft.place)
     setSelectedTrackIds([...rebased.draft.trackIds])
@@ -750,7 +754,7 @@ export function RegistrationAppointmentEditor({
         expectedNotificationRevision,
         taskId,
         kind,
-        scheduledAt: seoulDateTimeInputToIso(scheduledAt),
+        scheduledAt: appointmentDraft.scheduledAt,
         place: selectedPlace,
         trackIds: appointmentDraft.trackIds,
         replaceRemaining: editMode === "replace_remaining",

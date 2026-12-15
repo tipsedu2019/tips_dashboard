@@ -4663,11 +4663,11 @@ test("inquiry wall times are serialized as Seoul instants", async () => {
   });
   await service.updateRegistrationCaseCommon({
     taskId: "task-1", studentName: "", schoolGrade: "", schoolName: "", parentPhone: "", studentPhone: "",
-    campus: "", inquiryAt: "2026-09-01T18:49", requestNote: "", priority: "normal", expectedCommonRevision: 1, requestKey: "update-local-time",
+    campus: "", inquiryAt: "2026-09-01T18:49:29.123456", requestNote: "", priority: "normal", expectedCommonRevision: 1, requestKey: "update-local-time",
   });
 
   assert.equal(harness.rpcCalls[0][1].p_inquiry_at, "2026-09-01T09:49:00.000Z");
-  assert.equal(harness.rpcCalls[1][1].p_inquiry_at, "2026-09-01T09:49:00.000Z");
+  assert.equal(harness.rpcCalls[1][1].p_inquiry_at, "2026-09-01T18:49:29.123456+09:00");
 });
 
 test("all cached registration reads require an authenticated viewer id", async () => {

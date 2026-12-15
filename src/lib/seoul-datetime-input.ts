@@ -10,6 +10,11 @@ export function seoulDateTimeInputToIso(value: string) {
   return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString()
 }
 
+// Editing other fields must not round a stored instant merely because the picker displays minutes.
+export function preserveUnchangedSeoulDateTime(value: string, original: string | null | undefined) {
+  return value && original && value === toSeoulDateTimeDraft(original) ? original : value
+}
+
 export function isoToSeoulDateTimeInput(value: string) {
   const normalized = normalizedText(value)
   if (!normalized) return ""

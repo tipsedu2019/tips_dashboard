@@ -1048,6 +1048,10 @@ function nullableRegistrationDateTime(input: unknown) {
   if (!wallTime.includes("T")) throw new Error("registration_inquiry_at_invalid")
   // Preserve supplied instants, including sub-minute precision on imported rows.
   if (/(?:Z|[+-]\d{2}(?::?\d{2})?)$/i.test(normalized)) return normalized
+  // Existing imports can carry microseconds; Date would round them to milliseconds.
+  if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:[0-5]\d(?:\.\d+)?$/i.test(normalized)) {
+    return `${normalized.replace(" ", "T")}+09:00`
+  }
   return seoulDateTimeInputToIso(wallTime)
 }
 

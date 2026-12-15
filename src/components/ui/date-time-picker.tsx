@@ -550,7 +550,8 @@ export function DateTimePickerControl({
   const today = open ? parseDateKey(isoToSeoulDateTimeInput(new Date().toISOString())) : undefined
   const minute = exactMinute(draft.time)
   const invalidTime = Boolean(draft.time && !minute)
-  const canApply = Boolean(draft.date && minute && (!restrictToTimeOptions || timeOptions.includes(minute)))
+  const unavailableTime = Boolean(minute && restrictToTimeOptions && !timeOptions.includes(minute))
+  const canApply = Boolean(draft.date && minute && !unavailableTime)
   const hasDraft = Boolean(draft.date || draft.time)
   const partial = hasDraft && (!draft.date || !minute)
   const label = hasDraft
@@ -644,7 +645,7 @@ export function DateTimePickerControl({
             </div>
             <div className="flex items-center justify-end gap-2 border-t p-2">
               <span id={errorId} role="status" className={cn("mr-auto text-xs", invalidTime ? "text-destructive" : "text-muted-foreground")}>
-                {invalidTime ? "00:00~23:59 사이로 입력하세요." : !draft.date ? "날짜를 선택하세요." : !minute ? "시각을 입력하세요." : label}
+                {invalidTime ? "00:00~23:59 사이로 입력하세요." : !draft.date ? "날짜를 선택하세요." : unavailableTime ? "목록에서 가능한 시각을 선택하세요." : !minute ? "시각을 입력하세요." : label}
               </span>
               <Button type="button" size="form" variant="outline" onClick={cancel}>취소</Button>
               <Button type="button" size="form" aria-label={`${ariaLabel} 적용`} disabled={!canApply} onClick={() => apply()}>적용</Button>

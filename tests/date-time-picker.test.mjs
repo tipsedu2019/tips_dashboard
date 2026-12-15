@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 
 import ts from "typescript";
+import { preserveUnchangedSeoulDateTime } from "../src/lib/seoul-datetime-input.ts";
 
 const root = new URL("../", import.meta.url);
 
@@ -309,4 +310,11 @@ test("Dashboard date-times never fall back to a native date-time field", async (
   }
   assert.ok(files.includes("features/tasks/ops-task-workspace.tsx"));
   assert.deepEqual(offenders, []);
+});
+
+test("a non-time edit preserves the exact stored instant, not just the rendered Seoul minute", () => {
+  const stored = "2026-12-15T04:47:29.123456Z";
+  assert.equal(preserveUnchangedSeoulDateTime("2026-12-15T13:47", stored), stored);
+  assert.equal(preserveUnchangedSeoulDateTime("2026-12-15T13:48", stored), "2026-12-15T13:48");
+  assert.equal(preserveUnchangedSeoulDateTime("", stored), "");
 });
