@@ -8,7 +8,7 @@ function noRawOrWrites(p){
  assert.equal(p.requests.some(r=>r.table),false);
  // New policy reads only this authenticated caller's director subjects; no
  // account ID, raw table, inbox write, or approval is permitted by this check.
- assert.equal(p.requests.some(r=>!/^(list_makeup_numbered_page_v1|get_makeup_detail_v1|get_my_makeup_director_subjects_v1)$/.test(r.name)),false);
+ assert.equal(p.requests.some(r=>!/^(list_makeup_numbered_page_v2|get_makeup_detail_v1|get_my_makeup_director_subjects_v1)$/.test(r.name)),false);
  const subjects=p.requests.filter(r=>r.name==='get_my_makeup_director_subjects_v1');
  assert.equal(subjects.length,1);assert.deepEqual(subjects[0].args,{});
 }
@@ -46,7 +46,7 @@ test('makeup permission recovery opens the same previously selected row after ex
  const {p,detail,pending}=await pendingPageAndDetail(t);
  await act(async()=>detail.resolve({data:row(999,{className:'SAME_DETAIL_RECOVERY'}),error:null}));
  await act(async()=>pending.resolve({data:null,error:{code:'42501',message:'SYNTHETIC_DENIED'}}));
- const retry=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='다시 시도');assert.equal(Boolean(retry),true);
+ const retry=document.querySelector('button[aria-label="휴보강 목록 다시 불러오기"]');assert.equal(Boolean(retry),true);
  await act(async()=>retry.click());
  const retried=p.numbered().at(-1);assert.notEqual(retried,pending);
  await act(async()=>p.finish(retried,12,{rows:[row(999,{className:'SAME_DETAIL_RECOVERY'}),row(998)]}));

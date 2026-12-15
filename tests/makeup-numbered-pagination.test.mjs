@@ -34,7 +34,7 @@ test('makeup condition reset preserves workflow and personal state while returni
   await act(async () => button('직접 입력 휴보강 보기').click());
   assert.equal(p.numbered().at(-1).args.p_filters.dateFrom, dates.dateFrom);
   assert.equal(p.numbered().at(-1).args.p_filters.dateTo, dates.dateTo);
-  assert.equal(p.requests.some(r => r.name && !['list_makeup_numbered_page_v1', 'get_makeup_reservation_context_v1', 'get_makeup_effective_occupancy_v1', 'get_my_makeup_director_subjects_v1'].includes(r.name)), false);
+  assert.equal(p.requests.some(r => r.name && !['list_makeup_numbered_page_v2', 'get_makeup_reservation_context_v1', 'get_makeup_effective_occupancy_v1', 'get_my_makeup_director_subjects_v1'].includes(r.name)), false);
 });
 
 test('makeup read feedback keeps search, create and column settings mounted while retry retains accepted rows', async t => {
@@ -84,7 +84,7 @@ test('makeup initial failure is not a successful empty result and the two empty 
   await act(async () => button('조건 초기화').click());
   assert.equal(p.numbered().at(-1).args.p_filters.filterColumn, 'className');
   assert.equal(p.numbered().at(-1).args.p_filters.teacher, 'all');
-  assert.equal(p.requests.some(r => r.name && !['list_makeup_numbered_page_v1', 'get_my_makeup_director_subjects_v1'].includes(r.name)), false, 'teacher reset must not invoke restricted reservation or write RPCs');
+  assert.equal(p.requests.some(r => r.name && !['list_makeup_numbered_page_v2', 'get_my_makeup_director_subjects_v1'].includes(r.name)), false, 'teacher reset must not invoke restricted reservation or write RPCs');
 });
 
 test('makeup open request draft and its return trigger survive an in-flight list read failure', async t => {
@@ -209,10 +209,10 @@ test('page11 uses one full-filter RPC, preserves server order and independent fa
   const io = transport(), service = modules(io.supabase)(servicePath);
   const combined = { ...filters, subject: '영어', teacher: 'name:교사', period: 'custom', dateFrom: '2026-08-01', dateTo: '2026-08-31', filterColumn: 'finalNote', search: '승인', sortColumn: 'revisionRequestedAt', sortDirection: 'desc' };
   const pending = service.readMakeupNumberedPage({ filters: combined, page: 11, pageSize: 10 });
-  assert.equal(io.requests.length, 1); assert.equal(io.requests[0].name, 'list_makeup_numbered_page_v1');
+  assert.equal(io.requests.length, 1); assert.equal(io.requests[0].name, 'list_makeup_numbered_page_v2');
   assert.deepEqual(io.requests[0].args, { p_filters: combined, p_page: 11, p_page_size: 10 }); assert.equal(io.requests[0].retry, false);
   io.requests[0].resolve({ data: response(io.requests[0]), error: null });
-  const result = await pending; assert.equal(result.rows[0].id, id(101)); assert.deepEqual(result.viewCounts, counts); assert.deepEqual(result.teacherOptions, facets.teacherOptions);
+  const result = await pending; assert.equal(result.rows[0].id, id(101)); assert.deepEqual(result.viewCounts, { mine: counts.mine, approvalPending: counts.approvalPending, makeupPending: counts.makeupPending, refundPending: counts.refundPending }); assert.deepEqual(result.teacherOptions, facets.teacherOptions);
 });
 test('independent reservation context retains off-page rooms and active event IDs', async () => {
   assert.ok(existsSync(servicePath), 'makeup numbered adapter is missing');
@@ -381,7 +381,7 @@ function isolatePeriodClock(t, timezone = 'Asia/Seoul') {
   });
 }
 function assertPeriodReadsOnly(page) {
-  const allowed = new Set(['list_makeup_numbered_page_v1', 'get_makeup_reservation_context_v1', 'get_makeup_effective_occupancy_v1', 'get_my_makeup_director_subjects_v1']);
+  const allowed = new Set(['list_makeup_numbered_page_v2', 'get_makeup_reservation_context_v1', 'get_makeup_effective_occupancy_v1', 'get_my_makeup_director_subjects_v1']);
   assert.deepEqual(page.requests.filter(request => request.name && !allowed.has(request.name)).map(request => request.name), []);
   assert.equal(page.requests.some(request => request.steps?.some(step => ['insert', 'update', 'delete', 'upsert'].includes(step.name))), false);
 }
@@ -457,8 +457,9 @@ test('makeup saved period retry and Back retain explicit dates after the clock a
   const failed = p.numbered().at(-1);
   assert.deepEqual(periodBounds(failed), ['2026-08-31', '2026-08-31'], 'search does not silently reinterpret a saved period');
   await act(async () => failed.reject(new Error('Synthetic period query failure')));
-  await act(async () => button('다시 시도').click());
+  await act(async () => button('휴보강 목록 다시 불러오기').click());
   const retry = p.numbered().at(-1);
+  assert.notEqual(retry, failed);
   assert.deepEqual(retry.args.p_filters, failed.args.p_filters);
   await act(async () => p.finish(retry, 1));
   await act(async () => button('이번달 휴보강 보기').click());
@@ -492,10 +493,21 @@ test('closed list paginates without a background reservation or calendar scan', 
   const p = await setup(t, { search: '?view=closed' });
   await act(async () => p.finish(p.numbered()[0], 112, { rows: Array.from({ length: 10 }, (_, i) => row(i + 1, { status: 'completed' })) }));
   assert.equal(button('승인'), undefined);
-  await act(async () => button('2 페이지').click());
+  assert.equal(button('2 페이지'), undefined);
+  assert.equal(button('다음 페이지').disabled, false);
+  assert.equal(button('이전 페이지').disabled, true);
+  assert.doesNotMatch(document.body.textContent, /112건/);
+  await act(async () => button('다음 페이지').click());
   const next = p.numbered().at(-1);
   assert.equal(next.args.p_page, 2);
   await act(async () => p.finish(next, 112, { rows: Array.from({ length: 10 }, (_, i) => row(i + 11, { status: 'completed' })) }));
+  assert.match(document.body.textContent, /수업 11/);
+  assert.equal(button('이전 페이지').disabled, false);
+  await act(async () => button('이전 페이지').click());
+  const previous = p.numbered().at(-1);
+  assert.equal(previous.args.p_page, 1);
+  await act(async () => p.finish(previous, 112, { rows: Array.from({ length: 10 }, (_, i) => row(i + 1, { status: 'completed' })) }));
+  assert.equal(p.numbered().length, 3);
   assert.equal(p.context().length, 0);
   assert.equal(p.requests.filter(r => r.table).length, 0);
   assert.doesNotMatch(document.body.textContent, /예약 충돌|예약 다시 확인/);

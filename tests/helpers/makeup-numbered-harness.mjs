@@ -104,7 +104,7 @@ async function setup(t, initial = {}) {
   const render = async () => act(async () => root.render(initial.strict ? createElement(StrictMode,null,createElement(Workspace)) : createElement(Workspace)));
   t.after(async () => { await act(async () => root.unmount()); dom.window.close(); });
   await render();
-  const numberedRpc = initial.numberedVersion === 2 ? 'list_makeup_numbered_page_v2' : 'list_makeup_numbered_page_v1';
+  const numberedRpc = initial.numberedVersion === 1 ? 'list_makeup_numbered_page_v1' : 'list_makeup_numbered_page_v2';
   return { ...io, load, render, get observed() { return observed; }, numbered: () => io.requests.filter((r) => r.name === numberedRpc), context: () => io.requests.filter((r) => r.name === 'get_makeup_reservation_context_v1'),
     finish: (request, total, patch) => {
       assert.ok(request, `expected pending ${numberedRpc}`);
