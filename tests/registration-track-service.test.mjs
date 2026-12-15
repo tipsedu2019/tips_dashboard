@@ -6330,3 +6330,54 @@ test("class label reads retry only an absent status column and reject a failed o
     }
   }
 });
+
+test("completed labels scope their cache to the current viewer and linked ids without priming the editor", async () => {
+  const { createRegistrationTrackService } = await loadFactory();
+  const ids = Array.from({length: 31}, (_, i) => "12000000-1111-4000-8000-" + String(i + 1).padStart(12, "0"));
+  const harness = createClient({ queryHandler(q) {
+    assert.equal(q.table, "classes");
+    assert.equal(q.columns, "id,name,status");
+    const batch = q.filters.find(([op]) => op === "in")[2];
+    return {data: batch.map(id => ({id, name: id === ids[1] ? "" : "수업 " + ids.indexOf(id), status: "active"})), error: null};
+  }});
+  const service = createRegistrationTrackService(harness.client, readyOptions());
+  const read = (classIds, viewerId = "staff", force = false) => service.loadCompletedClassOptions({viewerId, classIds, force});
+  assert.deepEqual(Array.from(await read([])), []);
+  assert.equal(harness.queries.length, 0);
+  const current = await read([ids[1], ids[0], ids[1]]);
+  assert.deepEqual(Array.from(current, row => row.label), ["수업 0"]);
+  assert.strictEqual(await read([ids[0], ids[1]]), current);
+  assert.equal(harness.queries.length, 1);
+  assert.notEqual(await read([ids[0], ids[1]], "other"), current);
+  assert.equal((await read(ids)).length, 30);
+  assert.deepEqual(harness.queries.map(q => q.filters.find(([op]) => op === "in")[2].length), [2, 2, 30, 1]);
+  await read(ids, "staff", true);
+  assert.equal(harness.queries.length, 6);
+  await assert.rejects(read(["not-a-uuid"]), /registration_class_ids_invalid/);
+  assert.equal(harness.queries.length, 6);
+});
+
+test("aborted completed class scopes cannot repopulate a later visit or share its pending promise", async () => {
+  const { createRegistrationTrackService } = await loadFactory();
+  const gates = [];
+  const harness = createClient({queryHandler() { const gate = deferred(); gates.push(gate); return gate.promise; }});
+  const service = createRegistrationTrackService(harness.client, readyOptions());
+  const id = "12000000-1111-4000-8000-000000000001";
+  const read = signal => service.loadCompletedClassOptions({ viewerId: "staff", classIds: [id], signal });
+  const controller = new AbortController();
+  const first = read(controller.signal);
+  const rejected = assert.rejects(first, e => e.name === "AbortError");
+  await new Promise(setImmediate);
+  controller.abort();
+  const fresh = read(new AbortController().signal);
+  await new Promise(setImmediate);
+  assert.equal(harness.queries[0].signal.aborted, true);
+  assert.equal(gates.length, 2);
+  gates[1].resolve({ data: [{ id, name: "최신" }], error: null });
+  const current = await fresh;
+  gates[0].resolve({ data: [{ id, name: "오래된" }], error: null });
+  await rejected;
+  assert.equal(current[0].label, "최신");
+  assert.strictEqual(await read(), current);
+  assert.equal(harness.queries.length, 2);
+});
