@@ -22,6 +22,7 @@ import {
   parseRegistrationSubjects,
   shouldEnsureRegistrationStudent,
 } from "./registration-workflow"
+import { isRegistrationListScope, type RegistrationListScope } from "./registration-list-owners"
 import { getRegistrationWorkflowStatusFromLegacyTrack, isRegistrationWorkflowListView, type RegistrationWorkflowViewKey } from "./registration-workflow-status.js"
 import {
   clearRegistrationTrackServiceCaches,
@@ -339,6 +340,7 @@ export type OpsTaskPageFilters =
       statuses: string[]
       view: RegistrationWorkflowViewKey
       consultationOwnerId: string | null
+      registrationScope?: RegistrationListScope
     }
   | {
       taskType: "withdrawal"
@@ -777,7 +779,14 @@ export function assertOpsTaskPageFilters(filters: OpsTaskPageFilters) {
     transfer: ["dateFrom", "dateTo", "filterColumn", "period", "search", "sortColumn", "sortDirection", "statuses", "subject", "taskType", "teacher", "view"],
     word_retest: ["branch", "classId", "dateFrom", "dateTo", "includeClosed", "period", "queue", "search", "statuses", "tableSortColumn", "tableSortDirection", "taskType", "teacherId"],
   }
-  const expectedKeys = exactKeys[filters.taskType]?.slice().sort()
+  const expectedKeys = exactKeys[filters.taskType]?.slice()
+  if (filters.taskType === "registration" && Object.prototype.hasOwnProperty.call(filters, "registrationScope")) {
+    if (filters.consultationOwnerId !== null || !isRegistrationListScope(filters.registrationScope)) {
+      throw new Error("ops_task_filters_invalid")
+    }
+    expectedKeys.push("registrationScope")
+  }
+  expectedKeys?.sort()
   if (!expectedKeys || canonicalJson(Object.keys(filters).sort()) !== canonicalJson(expectedKeys)) throw new Error("ops_task_filters_invalid")
   if (!filters.statuses.every((status) => OPS_TASK_STATUS_VALUES.has(status as OpsTaskStatus))) throw new Error("ops_task_filters_invalid")
 
@@ -1860,6 +1869,7 @@ export async function loadOpsTaskPage(options: OpsTaskPageLoadOptions): Promise<
   if (!viewerId) throw new Error("인증된 사용자 정보를 확인할 수 없습니다.")
   if (options.limit !== OPS_TASK_PAGE_SIZE) throw new Error("ops_task_page_limit_invalid")
   assertOpsTaskPageFilters(options.filters)
+  if ("registrationScope" in options.filters) throw new Error("ops_task_filters_invalid")
   const scopeHash = await getOpsTaskPageScope(options.filters, viewerId)
   if (options.cursor?.scopeHash && options.cursor.scopeHash !== scopeHash) {
     throw new Error("cursor_scope_mismatch")

@@ -1085,7 +1085,7 @@ test("registration toolbar keeps search without a manual or refresh button", asy
   assert.match(workspaceSource, /const showSearch = isRegistrationWorkspace\s*\? registrationMode === "list"\s*:/);
   assert.match(
     workspaceSource,
-    /filterRegistrationCaseListItems\(\s*registrationCaseItems,\s*registrationView,\s*deferredQuery,\s*\{ consultationOwnerId \},\s*\)/,
+    /filterRegistrationCaseListItems\(\s*registrationCaseItems, registrationView, numberedServerPage \? "" : deferredQuery, \{\s*subject: registrationSubject,\s*ownerId: registrationOwnerId,\s*serverOrdered: numberedServerPage,/,
   );
   const registrationToolbar = workspaceSource.slice(
     workspaceSource.indexOf("{isRegistrationWorkspace && ("),
@@ -2245,7 +2245,8 @@ test("registration application rows retain every subject during class sync", asy
   assertIncludesAll(workspaceSource, [
     "buildRegistrationCaseListItems(scopedTasks)",
     "filterRegistrationCaseListItems(",
-    "{ consultationOwnerId }",
+    "subject: registrationSubject,",
+    "ownerId: registrationOwnerId,",
     'form.type !== "registration" || !form.subject',
   ]);
   assertIncludesAll(caseListModelSource, [

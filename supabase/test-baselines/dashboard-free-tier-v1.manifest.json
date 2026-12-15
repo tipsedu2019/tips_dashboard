@@ -1159,6 +1159,11 @@
       "fileName": "20261215013245_desk_nameless_handoffs_validate.sql",
       "status": "final",
       "sha256": "055caea9adab1e32765c9f8ce5d2ebf32cb58b751f2a02e01aac004f95ea7626"
+    },
+    {
+      "fileName": "20261215020759_registration_list_owner_scope.sql",
+      "status": "final",
+      "sha256": "cf79555c00cdcf0a9d4c123b85d53ac7f09360fec691c43f2d3cb1c1f1a04aed"
     }
   ]
 }

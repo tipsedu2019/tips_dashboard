@@ -93,7 +93,7 @@ async function loadMountedRegistrationWorkspaceRoute(hookHarness) {
   const runtimeModule = { exports: {} }
   const runtimeRequire = (specifier) => {
     if (specifier === "react") return hookHarness.react
-    return require(specifier)
+    return createRequire(fileName)(specifier)
   }
   const factory = vm.runInThisContext(`(function(require, module, exports) {${output}\n})`, {
     filename: fileName.pathname,
@@ -825,4 +825,25 @@ test("list targets restore flow and encode only explicit all scope", () => {
     ownerScope: "all",
   })
   assert.equal(waiting.has("owner"), false)
+})
+
+test("registration subject and named owner round-trip through every list, never through calendar", () => {
+  const { registrationListRoute } = registrationWorkspaceRoute
+  const old = new URLSearchParams("taskId=one&trackId=two&flow=waiting")
+  for (const view of ["inquiry", "consultation_requested", "level_test_requested", "registered"]) {
+    for (const scope of ["mine", "all", "science-1"]) {
+      const next = buildRegistrationWorkspaceSearchParams(old, { mode: "list", view, ownerScope: scope, subject: "과학" })
+      assert.deepEqual(registrationListRoute(next, view), { subject: "과학", ownerScope: scope })
+      assert.equal(next.has("taskId"), false)
+      const calendar = buildRegistrationWorkspaceSearchParams(next, { mode: "calendar", calendarKind: "level_test" })
+      assert.equal(calendar.has("owner") || calendar.has("subject"), false)
+    }
+  }
+  assert.deepEqual(registrationListRoute(new URLSearchParams("subject=수학&owner=english-1"), "inquiry"), {
+    subject: "수학", ownerScope: "all",
+  })
+  assert.deepEqual(registrationListRoute(new URLSearchParams("subject=unknown&owner=unknown"), "inquiry"), {
+    subject: "all", ownerScope: "all",
+  })
+  assert.equal(registrationListRoute(new URLSearchParams(), "consultation_requested").ownerScope, "mine")
 })

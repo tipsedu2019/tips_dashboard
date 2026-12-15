@@ -23,7 +23,7 @@ const PINNED_SUPABASE_CLI_ARCHIVE_SHA256 =
 const POSTDEPLOY_READONLY_SQL =
   "supabase/tests/active_registration_workflow_postdeploy_readonly.sql"
 const POSTDEPLOY_READONLY_SQL_SHA256 =
-  "630b39b6778da2c0b36261d0419057590091fb0f8bc73ff3e2964b8122bae1cb"
+  "30fed46243140f07806a025ee6c608a3b8ac2feec05909bdd2130dde9103afa1"
 const POSTDEPLOY_VERIFIER = "scripts/verify-supabase-postdeploy-contract.mjs"
 // Independent fixed inventories preserve every existing SQL/probe in both jobs.
 // PR-only additions do not alter the separately reviewed main workflow.
@@ -162,6 +162,7 @@ const PR_ISOLATED_SQL_TESTS = Object.freeze([
   "supabase/tests/agent_compact_class_directory_test.sql",
   "supabase/tests/agent_legacy_class_directory_parity_test.sql",
   "supabase/tests/independent_app_session_bridge_test.sql",
+  "supabase/tests/registration_list_owner_scope_test.sql",
 ])
 const ISOLATED_PROBES = Object.freeze([
   "tests/probe-agent-class-edit-dto.mjs",
@@ -230,7 +231,7 @@ const AI_STATIC_TESTS = Object.freeze([
 // step reordering cannot expand the isolated CI execution boundary.
 const REQUIRED_DB_PUSH_WORKFLOW_SHA256 = "7dee68ff75ad51e6052cc5b23cada9e719bf463dadbefd55ae05a6cb19e177c8"
 const REQUIRED_SQL_REVIEW_WORKFLOW_SHA256 =
-  "c0c6a40d887053477c555b303d5512a3970136471faebfde66950ad5d3a36d0d"
+  "49c758615e866b4c920d242ac6eb9809582a264394666466b3b29665b0ed5e47"
 const REQUIRED_SQUAWK_CONFIG_SHA256 =
   "faca6a64c8daa98c8ffed72e0cf41c723756cc518e09ff753d754dcc846c4803"
 // This separately reviewed, owner-approved manual release is not isolated CI.
@@ -246,7 +247,7 @@ const DESIGN_TOKEN_WORKFLOW_SHA256 =
   "ead60ec7b0bd0f8a0a84414898e16e06d2c97db11a5a28d7ab1b5c8c0b5809eb"
 const ALLOWED_WORKFLOW_HASHES = Object.freeze([
   [DESIGN_TOKEN_WORKFLOW, DESIGN_TOKEN_WORKFLOW_SHA256],
-  ["free-tier-guardrails.yml", "4736769015902c7184ebe586ee6e5502213054f818cd8be704cb5ce198423a68"],
+  ["free-tier-guardrails.yml", "17d53b99f7be30a4739d380312728e3c1983456931fb0e002df96026b22a0c3b"],
   [REQUIRED_DB_PUSH_WORKFLOW, REQUIRED_DB_PUSH_WORKFLOW_SHA256],
   [REQUIRED_SQL_REVIEW_WORKFLOW, REQUIRED_SQL_REVIEW_WORKFLOW_SHA256],
   [APPROVED_MANUAL_PRODUCTION_WORKFLOW, APPROVED_MANUAL_PRODUCTION_WORKFLOW_SHA256],
