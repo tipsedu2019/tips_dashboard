@@ -76,6 +76,15 @@ function registrationPatch(n, studentName = '등록 학생') {
     enrollmentDetailRows: [], migrationReviewRequired: false, observationSummaryVisible: true,
   })) };
 }
+// The fake transport retains the requested procedure name. Assert V2 only
+// on workspaces whose terminal pages have switched to lookahead.
+const version2Workspace = kind => ['registration', 'transfer', 'withdrawal'].includes(kind);
+const listRpc = kind => version2Workspace(kind) ? 'list_ops_task_numbered_page_v2' : 'list_ops_task_numbered_page_v1';
+const statsRpc = kind => version2Workspace(kind) ? 'get_ops_task_list_stats_v2' : 'get_ops_task_list_stats_v1';
+function terminalFixture({ taskType, view }) {
+  return taskType === 'registration' ? ['registered', 'not_registered', 'inquiry_only', 'completed'].includes(view)
+    : ['transfer', 'withdrawal'].includes(taskType) && view === 'closed';
+}
 function transport(pendingRpcNames = []) {
   const requests = [];
   return { requests, supabase: { rpc(name, args) {
@@ -84,7 +93,10 @@ function transport(pendingRpcNames = []) {
     return { ...(name === 'add_ops_task_comment_v2' || pendingRpcNames.includes(name) ? { then: pending.promise.then.bind(pending.promise) } : {}), abortSignal(signal) { request.signal = signal; return this; }, retry() { return pending.promise; } };
   } }, finish(index, totalCount = 260, patches = []) {
     const request = requests[index], { p_page: page, p_page_size: pageSize } = request.args;
-    request.resolve({ error: null, data: { page, pageSize, totalCount,
+    const terminal = terminalFixture(request.args.p_filters);
+    if (terminal) assert.equal(request.name, 'list_ops_task_numbered_page_v2');
+    request.resolve({ error: null, data: { page, pageSize,
+      ...(terminal ? { totalCount: null, hasNextPage: page * pageSize < totalCount } : { totalCount }),
       rows: Array.from({ length: Math.min(pageSize, Math.max(0, totalCount - (page - 1) * pageSize)) }, (_, i) => row((page - 1) * pageSize + i + 1, patches[i])),
     } });
   } };
@@ -351,7 +363,7 @@ for (const storedLabel of ['STORED ACTOR', '']) test(`completed workspace catalo
   const page = await workspace(t, { workspace: 'withdrawal', deferTables: true });
   const completed = [...document.querySelectorAll('[role="tab"]')].find((tab) => tab.textContent.includes('완료'));
   await act(async () => clickTab(completed));
-  const numbered = () => page.requests.filter((request) => request.name === 'list_ops_task_numbered_page_v1');
+  const numbered = () => page.requests.filter((request) => request.name === 'list_ops_task_numbered_page_v2');
   assert.equal(numbered().at(-1).args.p_filters.view, 'closed');
   const patch = { ...operationPatch('withdrawal'), status: 'done', completedAt: '2026-08-30T00:00:00Z', completedById: id(800), completedByLabel: storedLabel,
     requestedById: id(800), requestedByLabel: 'OLD REQUESTER', assigneeId: id(800), assigneeLabel: 'OLD ASSIGNEE' };
@@ -382,7 +394,11 @@ for (const storedLabel of ['STORED ACTOR', '']) test(`completed workspace catalo
   await act(async () => currentComponentProps('DataTablePagination').onPageChange(1));
   assert.equal(numbered().at(-1).args.p_page, 1);
   await finish(); await assertStored(id(1));
-  await act(async () => document.querySelector('button[aria-label="2 페이지"]').click());
+  assert.equal(document.querySelector('button[aria-label="2 페이지"]'), null, 'uncounted history has no guessed page numbers');
+  const next = document.querySelector('button[aria-label="다음 페이지"]');
+  assert.equal(next.disabled, false);
+  await act(async () => next.click());
+  assert.equal(numbered().at(-1).args.p_page, 2);
   await finish(); await assertStored(id(11));
 });
 test('catalog preserves absent actor snapshots while enriching live comment attachment and event labels', () => {
@@ -551,10 +567,10 @@ for (const type of ['withdrawal', 'transfer', 'word_retest']) test(`${type} rest
     : { taskType: type, search: '복원', statuses: [], view: 'applicant', subject: '영어', teacher: '담당', period: 'all', dateFrom: null, dateTo: null, filterColumn: 'student', sortColumn: 'student', sortDirection: 'desc' };
   const saved = { version: 1, actorScope: '["actor-a","staff"]', pathname: `/admin/${type}`, filters, page: 7, pageSize: 10, scrollY: 0 };
   const page = await workspace(t, { workspace: type, historyState: { tipsOpsTaskList: saved } });
-  let requests = page.requests.filter((r) => r.name === 'list_ops_task_numbered_page_v1');
+  let requests = page.requests.filter((r) => r.name === listRpc(type));
   assert.equal(requests.length, 1); assert.equal(requests[0].args.p_page, 7); assert.deepEqual(requests[0].args.p_filters, filters);
   await act(async () => page.finish(page.requests.indexOf(requests[0]), 62, [operationPatch(type, 'Z 학생'), operationPatch(type, 'A 학생')]));
-  requests = page.requests.filter((r) => r.name === 'list_ops_task_numbered_page_v1');
+  requests = page.requests.filter((r) => r.name === listRpc(type));
   assert.equal(requests.length, 1, 'child mount cannot replace restored controls with defaults');
   assert.ok(document.body.textContent.includes('Z 학생'));
   assert.ok(document.body.textContent.indexOf('Z 학생') < document.body.textContent.indexOf('A 학생'));
@@ -943,11 +959,14 @@ for (const statsOutcome of ['pending', 'unavailable']) test(`ordinary catalogs b
 test('registration linked catalogs render independently while optional stats remain pending', async (t) => {
   const page = await workspace(t, { workspace: 'registration', search: '?flow=waiting_current_class', deferTables: true, pendingRpcNames: ['registration_subject_tracks_runtime_version'] });
   t.after(async () => act(async () => { for (const request of page.requests.filter((r) => r.name === 'registration_subject_tracks_runtime_version')) request.resolve({ error: null, data: 1 }); }));
-  const request = page.requests.find((r) => r.name === 'list_ops_task_numbered_page_v1');
+  const request = page.requests.find((r) => r.name === 'list_ops_task_numbered_page_v2');
   const patch = registrationPatch(1);
   patch.registrationTracks = patch.registrationTracks.map((track) => ({ ...track, status: 'waiting', workflowStatus: 'waiting_current_class', waitingKind: 'current_class', waitingDetailKind: 'current_class', waitingDetailClassId: id(800) }));
   await act(async () => page.finish(page.requests.indexOf(request), 1, [patch]));
-  assert.ok(document.body.textContent.includes('수업 정보 확인 필요'), document.body.textContent);
+  assert.ok(document.body.textContent.includes('수업 확인 중…'), document.body.textContent);
+  assert.doesNotMatch(document.body.textContent, /수업 정보 확인 필요/, 'loading is distinct from a missing label');
+  assert.deepEqual(page.tableRequests.map(q=>q.table), ['classes']);
+  assert.deepEqual(page.tableRequests[0].filters.find(([key])=>key==='in'), ['in','id',[id(800)]]);
   assert.equal(document.body.textContent.includes(id(800)), false, 'waiting rows must not display the internal class ID while the catalog loads');
   await act(async () => {
     for (const pending of page.tableRequests) pending.resolve({ error: null, data: pending.table === 'classes'
@@ -1404,14 +1423,14 @@ test('eligible nonfixture word task still starts the existing automatic absent m
 test('registration numbered DTO traverses real case models as one parent with two tracks and exact observation URLs stay unchanged', async (t) => {
   const search = `?taskId=${id(900)}&trackId=${id(901)}&appointmentId=${id(902)}&observationId=${id(903)}&view=calendar`;
   const page = await workspace(t, { workspace: 'registration', search });
-  const request = page.requests.find((r) => r.name === 'list_ops_task_numbered_page_v1');
+  const request = page.requests.find((r) => r.name === 'list_ops_task_numbered_page_v2');
   assert.ok(request);
   await act(async () => page.finish(page.requests.indexOf(request), 1, [registrationPatch(1)]));
   assert.deepEqual([...new URLSearchParams(window.location.search).keys()].sort(), ['appointmentId', 'observationId', 'taskId', 'trackId', 'view']);
   assert.equal(window.history.state.tipsOpsTaskList.page, 1);
   window.history.replaceState(window.history.state, '', '/admin/registration');
   await page.remount();
-  const next = page.requests.filter((r) => r.name === 'list_ops_task_numbered_page_v1').at(-1);
+  const next = page.requests.filter((r) => r.name === 'list_ops_task_numbered_page_v2').at(-1);
   await act(async () => page.finish(page.requests.indexOf(next), 1, [registrationPatch(1)]));
   assert.equal(document.querySelectorAll('[data-testid="registration-case-desktop-list"] [data-registration-case-row]').length, 1);
   assert.ok(document.body.textContent.includes('영어')); assert.ok(document.body.textContent.includes('수학'));
@@ -1420,7 +1439,7 @@ test('registration numbered DTO traverses real case models as one parent with tw
 
 test('registration tab pending and failure hide the unrelated parent and matching tracks with its pager', async (t) => {
   const page = await workspace(t, { workspace: 'registration' });
-  const first = page.requests.find((request) => request.name === 'list_ops_task_numbered_page_v1');
+  const first = page.requests.find((request) => request.name === 'list_ops_task_numbered_page_v2');
   await act(async () => page.finish(page.requests.indexOf(first), 1, [registrationPatch(1, '유지 학생')]));
   const list = () => document.querySelector('[data-testid="registration-case-desktop-list"]');
   assert.match(list().textContent, /유지 학생/);
@@ -1428,7 +1447,7 @@ test('registration tab pending and failure hide the unrelated parent and matchin
   const nextTab = [...document.querySelectorAll('[role="tab"]')].find((tab) => tab.getAttribute('aria-selected') === 'false' && /대기/.test(tab.textContent));
   assert.ok(nextTab);
   await act(async () => clickTab(nextTab));
-  const pending = page.requests.filter((request) => request.name === 'list_ops_task_numbered_page_v1').at(-1);
+  const pending = page.requests.filter((request) => request.name === 'list_ops_task_numbered_page_v2').at(-1);
   assert.notEqual(pending, first);
   assert.equal(list(), null, 'pending tab must not expose prior tracks');
   assert.ok(document.querySelector('[data-ops-list-skeleton]'));
@@ -1440,8 +1459,8 @@ test('registration tab pending and failure hide the unrelated parent and matchin
 });
 for (const kind of ['normalized', 'canonical']) test(`registration enrollment tab accepts ${kind} textbookIds and retains its page after refresh failure`, async (t) => {
   const page = await workspace(t, { workspace: 'registration', search: '?flow=enrollment' });
-  const numbered = () => page.requests.filter((request) => request.name === 'list_ops_task_numbered_page_v1');
-  assert.deepEqual(numbered()[0].args.p_filters, { taskType: 'registration', search: '', statuses: [], view: 'enrollment', consultationOwnerId: null });
+  const numbered = () => page.requests.filter((request) => request.name === 'list_ops_task_numbered_page_v2');
+  assert.deepEqual(numbered()[0].args.p_filters, { taskType: 'registration', search: '', statuses: [], view: 'enrollment', consultationOwnerId: null, registrationScope: { subject: 'all', owner: 'all' } });
   const enrollment = {
     id: kind === 'canonical' ? id(920) : null, classId: id(921), sortOrder: 0,
     textbookId: id(922), textbookIds: [id(922), id(923)], classStartDate: null, classStartSessionKey: null,
@@ -1475,8 +1494,9 @@ for (const view of ['consultation_requested', 'consultation_completed']) for (co
     historyState: { tipsOpsTaskList: { version: 1, actorScope: JSON.stringify([id(800), 'staff']), pathname: '/admin/registration',
       filters: { taskType: 'registration', search: 'SERVER MATCHED METADATA', statuses: [], view, consultationOwnerId: id(800) }, page: 1, pageSize: 10, scrollY: 0 } },
   });
-  const numbered = () => page.requests.filter((request) => request.name === 'list_ops_task_numbered_page_v1');
-  assert.equal(numbered()[0].args.p_filters.consultationOwnerId, id(800));
+  const numbered = () => page.requests.filter((request) => request.name === 'list_ops_task_numbered_page_v2');
+  assert.equal(numbered()[0].args.p_filters.consultationOwnerId, null);
+  assert.deepEqual(numbered()[0].args.p_filters.registrationScope, { subject: 'all', owner: 'mine' });
   assert.equal(numbered()[0].args.p_filters.search, 'SERVER MATCHED METADATA', 'server search must not be reapplied to the narrower displayed fields');
   const patch = registrationPatch(1, 'MATCHED PARENT');
   patch.registrationTracks = patch.registrationTracks.map((track, i) => ({ ...track,
@@ -1490,7 +1510,8 @@ for (const view of ['consultation_requested', 'consultation_completed']) for (co
   if (transition !== 'mine') {
     const all = [...document.querySelectorAll('[aria-label="상담 목록 범위"] button')].find((button) => button.textContent.startsWith('전체'));
     await act(async () => all.click());
-    assert.equal(numbered()[1].args.p_filters.consultationOwnerId, null, 'wire null means all');
+    assert.equal(numbered()[1].args.p_filters.consultationOwnerId, null);
+    assert.deepEqual(numbered()[1].args.p_filters.registrationScope, { subject: 'all', owner: 'all' });
     if (transition !== 'all') {
       assert.equal(document.querySelector('[data-registration-case-row]'), null);
       assert.equal(document.querySelector('[aria-label="페이지당 행 수"]'), null);
@@ -1504,11 +1525,18 @@ for (const view of ['consultation_requested', 'consultation_completed']) for (co
       assert.equal(document.querySelector('[aria-label="페이지당 행 수"]'), null);
       await act(async () => document.querySelector('button[aria-label="목록 다시 불러오기"]').click());
     }
-    await act(async () => page.finish(page.requests.indexOf(numbered().at(-1)), 2, [patch, second]));
+    // V2 projects the selected subject first and keeps authorized siblings.
+    // Only the all-scope consultation queue picks the earlier phone-ready track.
+    const projected = view === 'consultation_requested'
+      ? { ...patch, registrationTracks: [...patch.registrationTracks].reverse() }
+      : patch;
+    await act(async () => page.finish(page.requests.indexOf(numbered().at(-1)), 2, [projected, second]));
   }
   const item = currentComponentProps('RegistrationCaseList').items[0];
   assert.equal(item.viewKey, view);
-  assert.deepEqual(item.task.registrationTracks.map((track) => track.directorProfileId), [id(800), id(801)], 'all authorized siblings stay on detail DTO');
+  assert.deepEqual(item.task.registrationTracks.map((track) => track.directorProfileId),
+    transition !== 'mine' && view === 'consultation_requested' ? [id(801), id(800)] : [id(800), id(801)],
+    'the server-selected track stays first and the authorized sibling remains on the detail DTO');
   const owners = transition !== 'mine' ? (view === 'consultation_requested' ? [id(801), id(800)] : [id(800), id(801)]) : [id(800)];
   assert.deepEqual(item.matchingTracks.map((track) => track.directorProfileId), owners);
   const representative = transition !== 'mine' && view === 'consultation_requested' ? id(1003) : id(1002);
@@ -1531,7 +1559,7 @@ for (const kind of ['todo', 'registration', 'withdrawal', 'transfer', 'word_rete
     const panel = document.querySelector('[role="tabpanel"]');
     assert.ok(accepted); assert.ok(panel);
     const originalUrl = window.location.href;
-    const numbered = () => page.requests.filter((r) => r.name === 'list_ops_task_numbered_page_v1');
+    const numbered = () => page.requests.filter((r) => r.name === listRpc(kind));
     const count = numbered().length;
     await act(async () => accepted.focus());
     await act(async () => pressTabKey(accepted, 'End'));
@@ -1572,7 +1600,7 @@ test('registration calendar kind tabs use manual activation and keep their share
 
 for (const first of ['list', 'runtime']) {
   test(`registration keeps the fast calendar click when ${first} settles before the other read`, async (t) => {
-    const listName = 'list_ops_task_numbered_page_v1';
+    const listName = 'list_ops_task_numbered_page_v2';
     const runtimeName = 'registration_observation_runtime_version';
     // Next can expose the initial search snapshot until its history update
     // settles; live location already reflects the explicit view click.
@@ -1867,7 +1895,7 @@ test('retired task hotkeys do not move focus or request form submission', async 
 
 for (const type of ['withdrawal', 'transfer', 'word_retest']) test(`${type} date drafts issue no page or stats requests until the range is complete`, async t => {
   const page = await workspace(t, { workspace: type, search: type === 'word_retest' ? '' : '?flow=closed' });
-  const first = page.requests.find(r => r.name === 'list_ops_task_numbered_page_v1');
+  const first = page.requests.find(r => r.name === listRpc(type));
   await act(async () => page.finish(page.requests.indexOf(first), 1, [operationPatch(type, '기간 유지 학생')]));
   const initialRequestCount = page.requests.length;
   const custom = [...document.querySelectorAll('button')].find(b => b.textContent === (type === 'word_retest' ? '직접입력' : '직접 입력'));
@@ -1885,19 +1913,19 @@ for (const type of ['withdrawal', 'transfer', 'word_retest']) test(`${type} date
   assert.ok(document.querySelector('[role="alert"]')?.textContent.includes('종료일은 시작일보다 빠를 수 없습니다.'));
   await act(async () => period().onEndDateChange('2026-09-30'));
   const reads = page.requests.slice(initialRequestCount);
-  assert.deepEqual(reads.map(r => r.name).sort(), ['get_ops_task_list_stats_v1', 'list_ops_task_numbered_page_v1']);
+  assert.deepEqual(reads.map(r => r.name).sort(), [statsRpc(type), listRpc(type)]);
   for (const request of reads) {
     assert.equal(request.args.p_filters.period, 'custom');
     assert.equal(request.args.p_filters.dateFrom, '2026-09-01');
     assert.equal(request.args.p_filters.dateTo, '2026-09-30');
   }
-  assert.equal(reads.find(r => r.name === 'list_ops_task_numbered_page_v1').args.p_page, 1);
+  assert.equal(reads.find(r => r.name === listRpc(type)).args.p_page, 1);
   assert.equal(document.querySelector('[role="alert"]'), null);
 });
 
 for (const type of ['withdrawal', 'transfer', 'word_retest']) test(`${type} incomplete period cannot retain another tab's results`, async t => {
   const page = await workspace(t, { workspace: type, search: type === 'word_retest' ? '' : '?flow=closed' });
-  const first = page.requests.find(r => r.name === 'list_ops_task_numbered_page_v1');
+  const first = page.requests.find(r => r.name === listRpc(type));
   await act(async () => page.finish(page.requests.indexOf(first), 1, [operationPatch(type, '이전 탭 학생')]));
   await act(async () => [...document.querySelectorAll('button')].find(b => b.textContent === (type === 'word_retest' ? '직접입력' : '직접 입력')).click());
   const before = page.requests.length;
@@ -1909,7 +1937,7 @@ for (const type of ['withdrawal', 'transfer', 'word_retest']) test(`${type} inco
   await act(async () => pressTabKey(target, 'Enter'));
   const reads = page.requests.slice(before);
   const key = type === 'word_retest' ? 'queue' : 'view';
-  const latest = reads.find(r => r.name === 'list_ops_task_numbered_page_v1');
+  const latest = reads.find(r => r.name === listRpc(type));
   assert.ok(latest, 'the newly selected tab must load its own page');
   assert.notEqual(latest.args.p_filters[key], first.args.p_filters[key]);
   for (const request of reads) {
@@ -1957,7 +1985,7 @@ test('period draft commitment preserves prior scope and resets on viewer change 
 
 for (const type of ['withdrawal', 'transfer', 'word_retest']) test(`${type} first read failure is recoverable without a false empty result`, async t => {
   const page = await workspace(t, { workspace: type });
-  const request = page.requests.find(r => r.name === 'list_ops_task_numbered_page_v1');
+  const request = page.requests.find(r => r.name === listRpc(type));
   await act(async () => request.resolve({ error: { message: 'private timeout' }, data: null }));
   assert.equal(document.body.textContent.includes(type === 'word_retest' ? '영어 단어 재시험 없음' : type === 'transfer' ? '전반 신청 없음' : '퇴원 신청 없음'), false);
   const alert = document.querySelector('[role="alert"]');
@@ -2001,7 +2029,7 @@ for(const type of ['withdrawal','transfer']) test(`${type} failed search identif
   const table=()=>currentComponentProps(type==='withdrawal'?'WithdrawalDataTable':'TransferDataTable');
   await act(async()=>p.finish(0,1,[operationPatch(type,'기존학생')]));
   await act(async()=>table().onPageControlsChange({...table().initialControls,search:'기존학생',filterColumn:'student'}));
-  const reads=()=>p.requests.filter(r=>r.name==='list_ops_task_numbered_page_v1');
+  const reads=()=>p.requests.filter(r=>r.name==='list_ops_task_numbered_page_v2');
   await act(async()=>p.finish(p.requests.indexOf(reads().at(-1)),1,[operationPatch(type,'기존학생')]));
   await act(async()=>table().onPageControlsChange({...table().initialControls,search:'새학생',filterColumn:'student'}));
   await act(async()=>reads().at(-1).reject(new Error('Synthetic unavailable')));
@@ -2018,11 +2046,24 @@ const completedPatch = (n) => {
   }));
   return patch;
 };
-const registrationReads = (page, name = 'list_ops_task_numbered_page_v1') => page.requests.filter(request => request.name === name);
+const registrationReads = (page, name = 'list_ops_task_numbered_page_v2') => page.requests.filter(request => request.name === name);
 const finishRegistrationStats = (page, total, view = 'registered', byView = { registered: 44 }, metrics = {}) => {
-  const request = registrationReads(page, 'get_ops_task_list_stats_v1').findLast(request => request.args.p_filters.view === view);
+  const request = registrationReads(page, 'get_ops_task_list_stats_v2').findLast(request => request.args.p_filters.view === view);
   assert.ok(request, 'requested stats scope exists');
-  request.resolve({ error: null, data: { total, byStatus: {}, byView, metrics, facets: {} } });
+  request.resolve({ error: null, data: { total: terminalFixture(request.args.p_filters) ? null : total, byStatus: {}, byView, metrics, facets: {} } });
+};
+const assertNoHistoryStats = page => {
+  for (const view of ['registered', 'not_registered', 'inquiry_only', 'completed']) {
+    assert.equal(registrationReads(page, 'get_ops_task_list_stats_v2').some(r => r.args.p_filters.view === view), false);
+    const tab = document.querySelector('[data-registration-view-tab="' + view + '"]');
+    if (tab) assert.doesNotMatch(tab.textContent, /[0-9]/, 'lookahead pages never show old totals');
+  }
+};
+const registeredTab = () => {
+  const tab = document.querySelector('[data-registration-view-tab="registered"]');
+  assert.ok(tab);
+  assert.equal(tab.textContent, '등록 완료');
+  return tab;
 };
 const assertNoRegistrationFalseEmpty = () => assert.doesNotMatch(document.body.textContent, /단계에 등록 업무가 없습니다/);
 
@@ -2058,7 +2099,7 @@ for (const order of ['stats-first', 'page-first']) test('registration server-sel
   assert.equal(document.querySelector('[role="alert"]'), null);
   assert.match(document.body.textContent, /1건 · 1–1번째/);
   assert.deepEqual(currentComponentProps('RegistrationCaseList').items[0].task.registrationTracks, []);
-  const readRpcNames = new Set(['list_ops_task_numbered_page_v1', 'get_ops_task_list_stats_v1', 'registration_observation_runtime_version', 'registration_subject_tracks_runtime_version', 'list_registration_subject_capabilities_v1']);
+  const readRpcNames = new Set(['list_ops_task_numbered_page_v2', 'get_ops_task_list_stats_v2', 'registration_observation_runtime_version', 'registration_subject_tracks_runtime_version', 'list_registration_subject_capabilities_v1']);
   assert.deepEqual(page.requests.filter(request => !readRpcNames.has(request.name)).map(request => request.name), [], 'display performs only known read RPCs');
 });
 
@@ -2129,7 +2170,7 @@ test('the registration page reads its own list and never starts retired dashboar
   }
 });
 
-test('registration shared search preserves deferred page resets and guards composing Escape without a new submit policy', async t => {
+test('registration shared search commits after a quiet interval and guards composing Escape', async t => {
   const page = await workspace(t, { workspace: 'registration', search: '?taskPage=2&taskPageType=registration' });
   supportRegistrationRetryFocus();
   const first = registrationReads(page)[0];
@@ -2137,10 +2178,18 @@ test('registration shared search preserves deferred page resets and guards compo
   await act(async () => page.finish(page.requests.indexOf(first), 12, [registrationPatch(11), registrationPatch(12)]));
   const input = document.querySelector('input[aria-label="등록 검색"]');
   const change = value => input[Object.keys(input).find(key => key.startsWith('__reactProps'))].onChange({ target: { value } });
-  await act(async () => { input.focus(); change('가상 한글'); });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    await act(async () => { input.focus(); change('가상 한글'); });
+    await act(async () => t.mock.timers.tick(249));
+    assert.equal(registrationReads(page).length, 1, 'typing does not query an intermediate name');
+    await act(async () => t.mock.timers.tick(1));
+  } finally {
+    t.mock.timers.reset();
+  }
   const selected = registrationReads(page).at(-1);
   assert.equal(selected.args.p_page, 1);
-  assert.deepEqual(selected.args.p_filters, { taskType: 'registration', search: '가상 한글', statuses: [], view: 'inquiry', consultationOwnerId: null });
+  assert.deepEqual(selected.args.p_filters, { taskType: 'registration', search: '가상 한글', statuses: [], view: 'inquiry', consultationOwnerId: null, registrationScope: { subject: 'all', owner: 'all' } });
   const reads = registrationReads(page).length;
   for (const composition of [{ isComposing: true }, { keyCode: 229 }]) {
     await act(async () => input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, ...composition })));
@@ -2148,7 +2197,7 @@ test('registration shared search preserves deferred page resets and guards compo
     assert.equal(registrationReads(page).length, reads);
   }
   await act(async () => input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
-  assert.equal(registrationReads(page).length, reads, 'Enter does not add an explicit commit to deferred registration search');
+  assert.equal(registrationReads(page).length, reads, 'Enter on the same committed value must not refetch it');
   await act(async () => input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
   assert.equal(input.value, '');
   assert.ok(document.activeElement === input);
@@ -2176,8 +2225,13 @@ test('registration changed search hides previous rows and keeps consultation sco
   assert.match(list.textContent, /합성 상담 학생/);
   assert.ok(document.querySelector('[aria-label="페이지당 행 수"]'));
   await act(async () => input[Object.keys(input).find(key => key.startsWith('__reactProps'))].onChange({ target: { value: '새 합성 조건' } }));
+  assert.equal(registrationReads(page).length, 1);
+  assert.equal(document.querySelector('[data-registration-case-row]'), null);
+  await act(async () => input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
   const failed = registrationReads(page).at(-1);
-  assert.equal(failed.args.p_filters.consultationOwnerId, id(800));
+  assert.equal(failed.args.p_filters.search, '새 합성 조건');
+  assert.equal(failed.args.p_filters.consultationOwnerId, null);
+  assert.deepEqual(failed.args.p_filters.registrationScope, { subject: 'all', owner: 'mine' });
   assert.ok(command.querySelector('[role="status"]'));
   assert.ok(document.querySelector('[data-ops-list-skeleton]'));
   assert.equal(document.querySelector('[data-registration-case-row]'), null);
@@ -2254,16 +2308,16 @@ for (const [bookmark, aggregate] of [['waiting', 'waiting'], ['completed', 'comp
     assert.equal(document.querySelector('[data-registration-view-tab="' + aggregate + '"]'), null);
   });
 }
-for (const order of ['stats-first', 'page-first']) test('registration completed count conflict is explicit and manual retry reloads both reads: ' + order, async t => {
-  const page = await workspace(t, { workspace: 'registration', search: '?flow=registered' });
+for (const order of ['stats-first', 'page-first']) test('registration counted inquiry conflict is explicit and manual retry reloads both reads: ' + order, async t => {
+  const page = await workspace(t, { workspace: 'registration', search: '?flow=inquiry' });
   supportRegistrationRetryFocus();
   const finishPage = () => page.finish(page.requests.indexOf(registrationReads(page)[0]), 0);
   if (order === 'stats-first') {
-    await act(async () => finishRegistrationStats(page, 44));
+    await act(async () => finishRegistrationStats(page, 44, 'inquiry', { inquiry: 44 }));
     await act(async () => finishPage());
   } else {
     await act(async () => finishPage());
-    await act(async () => finishRegistrationStats(page, 44));
+    await act(async () => finishRegistrationStats(page, 44, 'inquiry', { inquiry: 44 }));
   }
   assert.equal(document.querySelectorAll('[data-registration-case-row]').length, 0);
   assert.ok(document.querySelector('[role="tab"][aria-selected="true"]').textContent.includes('44'));
@@ -2274,12 +2328,12 @@ for (const order of ['stats-first', 'page-first']) test('registration completed 
   const retry = [...alert.querySelectorAll('button')].find(button => button.textContent.includes('다시'));
   await act(async () => retry.click());
   assert.equal(document.activeElement, document.querySelector('input[type="search"]'));
-  assert.deepEqual(page.requests.slice(before).filter(r => ['list_ops_task_numbered_page_v1','get_ops_task_list_stats_v1'].includes(r.name)).map(r => r.name).sort(), ['get_ops_task_list_stats_v1', 'list_ops_task_numbered_page_v1']);
+  assert.deepEqual(page.requests.slice(before).filter(r => ['list_ops_task_numbered_page_v2','get_ops_task_list_stats_v2'].includes(r.name)).map(r => r.name).sort(), ['get_ops_task_list_stats_v2', 'list_ops_task_numbered_page_v2']);
   const next = registrationReads(page).at(-1);
   assert.equal(next.args.p_page, 1);
   assert.equal(next.args.p_filters.search, '');
-  await act(async () => page.finish(page.requests.indexOf(next), 44, Array.from({ length: 10 }, (_, i) => completedPatch(i + 1))));
-  await act(async () => finishRegistrationStats(page, 44));
+  await act(async () => page.finish(page.requests.indexOf(next), 44, Array.from({ length: 10 }, (_, i) => registrationPatch(i + 1))));
+  await act(async () => finishRegistrationStats(page, 44, 'inquiry', { inquiry: 44 }));
   for (const mirror of ['desktop', 'mobile']) assert.equal(document.querySelectorAll('[data-testid="registration-case-' + mirror + '-list"] [data-registration-case-row]').length, 10);
   assert.equal(document.querySelector('[role="alert"]'), null);
   assertNoRegistrationFalseEmpty();
@@ -2289,10 +2343,11 @@ for (const outcome of ['pending', 'failed']) test('registration empty previous s
   const page = await workspace(t, { workspace: 'registration', search: '?flow=enrollment' });
   await act(async () => page.finish(page.requests.indexOf(registrationReads(page)[0]), 0));
   await act(async () => finishRegistrationStats(page, 0, 'enrollment'));
-  const completed = [...document.querySelectorAll('[role="tab"]')].find(tab => tab.textContent.includes('등록 완료44'));
+  const completed = registeredTab();
   await act(async () => clickTab(completed));
   const read = registrationReads(page).at(-1);
-  await act(async () => finishRegistrationStats(page, 44));
+  assert.equal(read.args.p_filters.view, 'registered');
+  assertNoHistoryStats(page);
   if (outcome === 'failed') await act(async () => read.reject(new Error('synthetic private timeout')));
   assertNoRegistrationFalseEmpty();
   assert.equal(document.body.textContent.includes('synthetic private timeout'), false);
@@ -2305,11 +2360,16 @@ for (const scope of ['empty', 'search', 'mine']) test('registration legitimate e
   if (scope === 'search') {
     const input = document.querySelector('input[type="search"]');
     await act(async () => input[Object.keys(input).find(key => key.startsWith('__reactProps'))].onChange({ target: { value: '일치없음' } }));
+    await act(async () => input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
+    assert.equal(registrationReads(page).at(-1).args.p_filters.search, '일치없음');
   }
   const read = registrationReads(page).at(-1);
   await act(async () => page.finish(page.requests.indexOf(read), 0));
-  await act(async () => finishRegistrationStats(page, 0, read.args.p_filters.view,
-    scope === 'mine' ? { consultation_requested: 6, registered: 44 } : { registered: 0 }, { consultationMine: 0, consultationAll: 6 }));
+  if (scope === 'mine') {
+    await act(async () => finishRegistrationStats(page, 0, read.args.p_filters.view,
+      { consultation_requested: 6, registered: 44 }, { consultationMine: 0, consultationAll: 6 }));
+  }
+  assertNoHistoryStats(page);
   assert.equal(document.querySelector('[role="alert"]'), null);
   assert.match(document.body.textContent, scope === 'mine' ? /내 담당 상담 신청이 없습니다/ : scope === 'search' ? /검색 결과가 없습니다/ : /등록 완료 단계에 등록 업무가 없습니다/);
 });
@@ -2325,15 +2385,15 @@ for (const tracks of ['missing', 'wrong-stage']) test('registration nonempty pag
 });
 
 test('registration late previous stats and rejected page cannot create a count conflict for a valid empty scope', async t => {
-  const page = await workspace(t, { workspace: 'registration', search: '?flow=registered' });
+  const page = await workspace(t, { workspace: 'registration', search: '?flow=inquiry' });
   const oldPage = registrationReads(page)[0];
-  const oldStats = registrationReads(page, 'get_ops_task_list_stats_v1')[0];
+  const oldStats = registrationReads(page, 'get_ops_task_list_stats_v2')[0];
   await act(async () => clickTab([...document.querySelectorAll('[role="tab"]')].find(tab => tab.textContent === '등록 신청')));
   const nextPage = registrationReads(page).at(-1);
   await act(async () => page.finish(page.requests.indexOf(nextPage), 0));
   await act(async () => finishRegistrationStats(page, 0, 'enrollment'));
   await act(async () => {
-    oldStats.resolve({ error: null, data: { total: 44, byView: { registered: 44 }, metrics: {}, facets: {} } });
+    oldStats.resolve({ error: null, data: { total: 44, byView: { inquiry: 44 }, metrics: {}, facets: {} } });
     oldPage.reject(new Error('obsolete private failure'));
   });
   assert.equal(document.querySelector('[role="alert"]'), null);
@@ -2345,7 +2405,7 @@ test('registration registered 44 parents paginate 15 rows without including term
   const page = await workspace(t, { workspace: 'registration', search: '?flow=enrollment' });
   await act(async () => page.finish(page.requests.indexOf(registrationReads(page)[0]), 0));
   await act(async () => finishRegistrationStats(page, 0, 'enrollment'));
-  await act(async () => clickTab([...document.querySelectorAll('[role="tab"]')].find(tab => tab.textContent.includes('등록 완료44'))));
+  await act(async () => clickTab(registeredTab()));
   assert.equal(document.querySelector('[aria-label="페이지당 행 수"]'), null);
   await act(async () => page.finish(page.requests.indexOf(registrationReads(page).at(-1)), 0));
   await act(async () => currentComponentProps('DataTablePagination').onPageSizeChange(15));
@@ -2354,38 +2414,61 @@ test('registration registered 44 parents paginate 15 rows without including term
   const patches = Array.from({ length: 15 }, (_, i) => completedPatch(i + 1));
   patches[0].registrationTracks[1] = { ...patches[0].registrationTracks[1], status: 'inquiry_closed', workflowStatus: 'inquiry_only' };
   await act(async () => page.finish(page.requests.indexOf(read), 44, patches));
-  await act(async () => finishRegistrationStats(page, 44));
+  assertNoHistoryStats(page);
+  const next = () => document.querySelector('button[aria-label="다음 페이지"]');
+  const assertPage = n => {
+    const pagination = currentComponentProps('DataTablePagination');
+    assert.equal(pagination.page, n);
+    assert.equal(pagination.totalCount, null);
+    assert.equal(pagination.hasNextPage, n < 3);
+    assert.equal(next().disabled, n === 3);
+    assert.match(document.querySelector('[aria-current="page"]').textContent, new RegExp(n + '페이지'));
+    assert.doesNotMatch(document.body.textContent, /44건/);
+  };
   for (const width of [390, 1200]) {
     Object.defineProperty(window, 'innerWidth', { value: width, configurable: true });
     await act(async () => window.dispatchEvent(new window.Event('resize')));
     for (const mirror of ['desktop', 'mobile']) assert.equal(document.querySelectorAll('[data-testid="registration-case-' + mirror + '-list"] [data-registration-case-row]').length, 15);
-    assert.match(document.body.textContent, /44건 · 1–15번째/);
+    assertPage(1);
+    const list = document.querySelector('[data-testid="registration-case-mobile-list"]');
+    assert.equal(list.querySelectorAll('[data-registration-subject-anchor]').length, 15);
+    assert.doesNotMatch(list.textContent, /문의만|미등록/);
     assert.equal(document.querySelector('[role="alert"]'), null);
   }
   assert.equal(registrationReads(page).at(-1), read, 'viewport alone makes no new read');
-  await act(async () => document.querySelector('button[aria-label="3 페이지"]').click());
+  await act(async () => next().click());
+  const middle = registrationReads(page).at(-1);
+  assert.equal(middle.args.p_page, 2);
+  await act(async () => page.finish(page.requests.indexOf(middle), 44, Array.from({ length: 15 }, (_, i) => completedPatch(i + 16))));
+  assertPage(2);
+  assert.equal(document.querySelectorAll('[data-registration-case-row]').length, 15);
+  await act(async () => next().click());
   const last = registrationReads(page).at(-1);
   await act(async () => page.finish(page.requests.indexOf(last), 44, Array.from({ length: 14 }, (_, i) => completedPatch(i + 31))));
-  assert.match(document.body.textContent, /44건 · 31–44번째/);
+  assertPage(3);
+  assert.equal(last.args.p_page, 3);
+  assert.equal(document.querySelectorAll('[data-registration-case-row]').length, 14);
+  assert.match(document.body.textContent, /합성 완료 44/);
+  assertNoHistoryStats(page);
 });
 
-test('registration count conflict retry can confirm a genuinely empty completed scope', async t => {
-  const page = await workspace(t, { workspace: 'registration', search: '?flow=registered' });
+test('registration count conflict retry can confirm a genuinely empty counted inquiry scope', async t => {
+  const page = await workspace(t, { workspace: 'registration', search: '?flow=inquiry' });
   supportRegistrationRetryFocus();
-  await act(async () => finishRegistrationStats(page, 44));
+  await act(async () => finishRegistrationStats(page, 44, 'inquiry', { inquiry: 44 }));
   await act(async () => page.finish(page.requests.indexOf(registrationReads(page)[0]), 0));
   const retry = [...document.querySelector('[role="alert"]').querySelectorAll('button')].find(button => button.textContent.includes('다시'));
   await act(async () => retry.click());
-  await act(async () => finishRegistrationStats(page, 0, 'registered', { registered: 0 }));
+  await act(async () => finishRegistrationStats(page, 0, 'inquiry', { inquiry: 0 }));
   await act(async () => page.finish(page.requests.indexOf(registrationReads(page).at(-1)), 0));
   assert.equal(document.querySelector('[role="alert"]'), null);
-  assert.match(document.body.textContent, /등록 완료 단계에 등록 업무가 없습니다/);
-  assert.equal(document.querySelector('[role="tab"][aria-selected="true"]').textContent, '등록 완료');
+  assert.match(document.body.textContent, /문의 단계에 등록 업무가 없습니다/);
+  assert.equal(document.querySelector('[role="tab"][aria-selected="true"]').textContent, '문의');
 });
 
-test('registration first-read permission failure remains an error despite completed stats', async t => {
+test('registration first-read permission failure remains an error on uncounted history', async t => {
   const page = await workspace(t, { workspace: 'registration', search: '?flow=registered', viewerRole: 'teacher' });
-  await act(async () => finishRegistrationStats(page, 44));
+  assertNoHistoryStats(page);
   await act(async () => registrationReads(page)[0].resolve({ data: null, error: { code: '42501', message: 'private denied' } }));
   assert.match(document.querySelector('[role="alert"]')?.textContent || '', /목록을 불러오지 못했습니다/);
   assertNoRegistrationFalseEmpty();
@@ -2404,14 +2487,15 @@ const completedLabelRows = {
 async function completedLabelPage(t, options = {}) {
   const page = await workspace(t, { workspace: 'registration', search: '?flow=registered', deferTables: true, pendingRpcNames: ['registration_subject_tracks_runtime_version'], ...options });
   supportRegistrationRetryFocus();
+  assert.deepEqual(page.tableRequests, [], 'wait for the authorized rows before reading labels');
+  assertNoHistoryStats(page);
   const patch = registrationPatch(1, '합성 완료 학생');
   patch.registrationTracks = [{ ...patch.registrationTracks[0], status: 'registered', workflowStatus: 'registered', directorName: '기록된 책임자', enrollmentDetailRows: [{
     id: null, classId: id(800), sortOrder: 0, textbookId: id(901), textbookIds: [id(901)], classStartDate: null, classStartSessionKey: null, classStartLessonSessionId: null, classStartSession: null, classStartSourceObservationId: null,
   }] }];
   await act(async () => {
-    page.finish(page.requests.findIndex(r => r.name === 'list_ops_task_numbered_page_v1'), options.pageTotal ?? 1, [patch]);
+    page.finish(page.requests.findIndex(r => r.name === 'list_ops_task_numbered_page_v2'), options.pageTotal ?? 1, [patch]);
     for (const r of page.requests) {
-      if (r.name === 'get_ops_task_list_stats_v1') r.resolve({ error: null, data: { total: options.statsTotal ?? 1, byView: { registered: options.statsTotal ?? 1 }, metrics: {}, facets: {} } });
       if (r.name === 'registration_subject_tracks_runtime_version' || r.name === 'registration_observation_runtime_version') r.resolve({ error: null, data: 1 });
     }
   });
@@ -2458,23 +2542,34 @@ for (const outcome of ['success', 'failure']) test(`008 late completed classes $
   const page = await completedLabelPage(t);
   const oldClasses = page.tableRequests[0];
   await act(async () => clickTab(document.querySelector('[data-registration-view-tab="enrollment"]')));
+  assert.ok(oldClasses.filters.find(([op]) => op === 'abortSignal')[1].aborted);
+  assert.equal(page.tableRequests.length, 1);
+  const enrollment = { ...page.completedPatch, registrationTracks: page.completedPatch.registrationTracks.map(track => ({
+    ...track, status: 'enrollment_decided', workflowStatus: 'enrollment_requested',
+  })) };
+  await act(async () => page.finish(page.requests.indexOf(registrationReads(page).at(-1)), 1, [enrollment]));
   const full = page.tableRequests.slice(1);
-  assert.deepEqual(full.map(r => r.table).sort(), Object.keys(completedLabelRows).sort());
+  assert.deepEqual(full.map(r => r.table).sort(), ['classes', 'textbooks']);
+  for (const request of full) {
+    assert.deepEqual(request.filters.find(([op]) => op === 'in'), ['in', 'id', [id(request.table === 'classes' ? 800 : 901)]]);
+  }
   await act(async () => { for (const r of full) r.resolve({ data: r.table === 'classes' ? [{ ...completedLabelRows.classes[0], name: '현재 수강 수업' }] : completedLabelRows[r.table], error: null }); });
-  await act(async () => page.finish(page.requests.findLastIndex(r => r.name === 'list_ops_task_numbered_page_v1'), 0));
-  const before = currentComponentProps('RegistrationCaseList');
-  assert.equal(before.classes[0].label, '현재 수강 수업');
-  assert.equal(before.textbooks[0].label, '합성 교재');
+  const assertEnrollment = () => {
+    const row = document.querySelector('[data-registration-case-row]');
+    assert.match(row.textContent, /현재 수강 수업/);
+    assert.match(row.textContent, /합성 교재/);
+    assert.doesNotMatch(row.textContent, /오래된 완료 수업/);
+  };
+  assertEnrollment();
   await act(async () => oldClasses.resolve(outcome === 'success' ? { data: [{ ...completedLabelRows.classes[0], name: '오래된 완료 수업' }], error: null } : { data: null, error: new Error('old classes failure') }));
-  assert.equal(currentComponentProps('RegistrationCaseList').classes[0].label, '현재 수강 수업');
-  assert.equal(currentComponentProps('RegistrationCaseList').textbooks[0].label, '합성 교재');
+  assertEnrollment();
   assert.equal(document.body.textContent.includes('수업명을 불러오지 못했습니다.'), false);
   await act(async () => clickTab(document.querySelector('[data-registration-view-tab="registered"]')));
+  await act(async () => page.finish(page.requests.indexOf(registrationReads(page).at(-1)), 1, [page.completedPatch]));
   const fresh = page.tableRequests.at(-1);
   assert.notEqual(fresh, oldClasses);
   assert.equal(fresh.table, 'classes');
   await act(async () => {
-    page.finish(page.requests.findLastIndex(r => r.name === 'list_ops_task_numbered_page_v1'), 1, [page.completedPatch]);
     fresh.resolve({ data: completedLabelRows.classes, error: null });
   });
   assert.equal(currentComponentProps('RegistrationCaseList').classes[0].label, '합성 완료 수업 A');
@@ -2484,13 +2579,20 @@ for (const outcome of ['success', 'failure']) for (const actorChange of [{ viewe
   const page = await completedLabelPage(t);
   const old = page.tableRequests[0];
   await page.render(actorChange);
-  const fresh = page.tableRequests.at(-1);
-  assert.notEqual(fresh, old);
-  await act(async () => page.finish(page.requests.findLastIndex(r => r.name === 'list_ops_task_numbered_page_v1'), 1, [page.completedPatch]));
-  await act(async () => fresh.resolve({ data: [{ ...completedLabelRows.classes[0], name: '새 사용자 수업' }], error: null }));
-  assert.equal(currentComponentProps('RegistrationCaseList').classes[0].label, '새 사용자 수업');
+  assert.ok(old.filters.find(([op]) => op === 'abortSignal')[1].aborted);
+  await act(async () => page.finish(page.requests.indexOf(registrationReads(page).at(-1)), 1, [page.completedPatch]));
+  if (!actorChange.viewerRole) {
+    const fresh = page.tableRequests.at(-1);
+    assert.notEqual(fresh, old);
+    await act(async () => fresh.resolve({ data: [{ ...completedLabelRows.classes[0], name: '새 사용자 수업' }], error: null }));
+    assertCompletedClassLabel('새 사용자 수업');
+  } else {
+    assert.equal(page.tableRequests.length, 1, 'the teacher must never read raw classes');
+    assertCompletedClassLabel('수업 정보 확인 필요');
+  }
   await act(async () => old.resolve(outcome === 'success' ? { data: [{ ...completedLabelRows.classes[0], name: '이전 사용자 수업' }], error: null } : { data: null, error: new Error('old actor failure') }));
-  assert.equal(currentComponentProps('RegistrationCaseList').classes[0].label, '새 사용자 수업');
+  assertCompletedClassLabel(actorChange.viewerRole ? '수업 정보 확인 필요' : '새 사용자 수업');
+  assert.doesNotMatch(document.body.textContent, /이전 사용자 수업|수업명을 불러오지 못했습니다/);
 });
 
 
@@ -2499,7 +2601,7 @@ for (const outcome of ['pending', 'failure']) test(`008 completed class labels r
   await act(async () => page.tableRequests[0].resolve({ data: completedLabelRows.classes, error: null }));
   assertCompletedClassLabel('합성 완료 수업 A');
   await act(async () => clickTab(document.querySelector('[data-registration-view-tab="enrollment"]')));
-  if (outcome === 'failure') await act(async () => page.requests.findLast(r => r.name === 'list_ops_task_numbered_page_v1').resolve({ data: null, error: new Error('next page unavailable') }));
+  if (outcome === 'failure') await act(async () => page.requests.findLast(r => r.name === 'list_ops_task_numbered_page_v2').resolve({ data: null, error: new Error('next page unavailable') }));
   assert.equal(document.querySelector('[data-registration-case-row]'), null);
   assert.doesNotMatch(document.body.textContent, /합성 완료 수업 A/);
   assert.equal(Boolean(document.querySelector('[data-ops-list-skeleton]')), outcome === 'pending');
@@ -2507,16 +2609,23 @@ for (const outcome of ['pending', 'failure']) test(`008 completed class labels r
   const read = registrationReads(page).at(-1);
   await act(async () => page.finish(page.requests.indexOf(read), 1, [page.completedPatch]));
   assertCompletedClassLabel('합성 완료 수업 A');
-  assert.ok(page.tableRequests.filter(r => r.table === 'classes').length >= 2, 'return retains its accepted label while class reads refresh');
+  assert.deepEqual(page.tableRequests.map(r => r.table), ['classes'], 'the same actor and IDs reuse accepted labels on a return without refresh');
 });
 
 test('008 same-view refresh retains loaded class catalog through failure then retries', async t => {
-  const page = await completedLabelPage(t, { statsTotal: 1, pageTotal: 0 });
+  const page = await completedLabelPage(t);
   await act(async () => page.tableRequests[0].resolve({ data: completedLabelRows.classes, error: null }));
+  assertCompletedClassLabel('합성 완료 수업 A');
+  // History has no count RPC. An unpresentable parent still requires the same
+  // explicit reload, which must refresh an already accepted set of labels.
+  await act(async () => currentComponentProps('DataTablePagination').onPageChange(1));
+  assert.equal(registrationReads(page).length, 2);
+  await act(async () => page.finish(page.requests.indexOf(registrationReads(page).at(-1)), 1, [registrationPatch(1)]));
+  assert.match(document.querySelector('[role="alert"]')?.textContent || '', /목록.*건수.*일치하지/);
   const reload = [...document.querySelectorAll('button')].find(b => b.textContent === '다시 조회');
   assert.ok(reload);
   await act(async () => reload.click());
-  await act(async () => page.finish(page.requests.findLastIndex(r => r.name === 'list_ops_task_numbered_page_v1'), 1, [page.completedPatch]));
+  await act(async () => page.finish(page.requests.findLastIndex(r => r.name === 'list_ops_task_numbered_page_v2'), 1, [page.completedPatch]));
   assert.equal(currentComponentProps('RegistrationCaseList').classes[0].label, '합성 완료 수업 A');
   assert.deepEqual(page.tableRequests.map(r => r.table), ['classes', 'classes']);
   await act(async () => page.tableRequests[1].resolve({ data: null, error: new Error('refresh unavailable') }));
@@ -2537,8 +2646,9 @@ test('008 opening registration create still requests the full catalog and ignore
   await act(async () => create.click());
   const full = page.tableRequests.slice(1);
   assert.equal(currentComponentProps('RegistrationApplicationCreate').catalogStatus, 'loading');
-  assert.deepEqual(full.map(r => r.table).sort(), Object.keys(completedLabelRows).sort());
+  assert.deepEqual(full.map(r => r.table).sort(), ['academic_schools', 'classes', 'profiles', 'teacher_catalogs']);
   await act(async () => { for (const r of full) r.resolve({ data: r.table === 'classes' ? [{ ...completedLabelRows.classes[0], name: '등록 화면 수업' }] : completedLabelRows[r.table], error: null }); });
+  assert.equal(full.some(r => r.table === 'textbooks'), false, 'the editor reads books on demand');
   const form = currentComponentProps('RegistrationApplicationCreate');
   assert.equal(form.catalogStatus, 'ready');
   assert.equal(form.schools[0].name, '합성 학교');
@@ -2549,8 +2659,8 @@ test('008 opening registration create still requests the full catalog and ignore
 });
 
 
-function generalStatsReads(page) { return page.requests.filter(r => r.name === 'get_ops_task_list_stats_v1'); }
-function generalPageReads(page) { return page.requests.filter(r => r.name === 'list_ops_task_numbered_page_v1'); }
+function generalStatsReads(page) { return page.requests.filter(r => r.name === statsRpc(page.props.workspace)); }
+function generalPageReads(page) { return page.requests.filter(r => r.name === listRpc(page.props.workspace)); }
 for (const kind of ['transfer', 'withdrawal']) test(`ops auxiliary stats recovery: ${kind} reports stats failure after a successful primary page`, async t => {
   // The real service receives only this file's deferred Supabase transport.
   // Fail immediately if an unexpected code path tries a real network request.
@@ -2569,7 +2679,7 @@ for (const kind of ['transfer', 'withdrawal']) test(`ops auxiliary stats recover
   assert.match(document.body.textContent, /합성 보존 행 B/);
   assert.equal(generalPageReads(page).length, 1, 'stats failure must not replay the successful primary read');
   assert.equal(networkCalls, 0);
-  assert.deepEqual(page.requests.filter(request => !['list_ops_task_numbered_page_v1', 'get_ops_task_list_stats_v1'].includes(request.name)).map(request => request.name), [], 'this read-only recovery starts no writes or extra permission requests');
+  assert.deepEqual(page.requests.filter(request => !['list_ops_task_numbered_page_v2', 'get_ops_task_list_stats_v2'].includes(request.name)).map(request => request.name), [], 'this read-only recovery starts no writes or extra permission requests');
   assert.doesNotMatch(document.body.textContent, /SYNTHETIC_PRIVATE_STATS_FAILURE/);
   const alert = [...document.querySelectorAll('[role="alert"]')].find(node => node.textContent.includes('건수와 필터 선택 정보를 불러오지 못했습니다.'));
   assert.ok(alert, 'successful primary rows need a separate visible warning when their supplemental stats fail');
@@ -2597,7 +2707,7 @@ async function acceptOperationStats(read, total = 12, facets = {}) {
   await act(async () => read.resolve({ error: null, data: { total, byStatus: { requested: total }, byView: { applicant: total, operations: 0, closed: 0 }, metrics: {}, facets } }));
 }
 function assertOnlyOperationReads(page) {
-  assert.deepEqual(page.requests.filter(request => !['list_ops_task_numbered_page_v1', 'get_ops_task_list_stats_v1'].includes(request.name)).map(request => request.name), [], 'recovery starts no writes or extra permission RPCs');
+  assert.deepEqual(page.requests.filter(request => !['list_ops_task_numbered_page_v2', 'get_ops_task_list_stats_v2'].includes(request.name)).map(request => request.name), [], 'recovery starts no writes or extra permission RPCs');
 }
 async function changeOperationSearch(search, value) {
   await act(async () => search[Object.keys(search).find(key => key.startsWith('__reactProps'))].onChange({ target: { value } }));
@@ -2860,7 +2970,7 @@ test('general stats service shares settled sorts but isolates selecting filters 
 
 for (const kind of ['transfer', 'withdrawal']) test(`teacher operational ${kind} offers own application creation while shared rows stay read-only`, async t => {
   const page = await workspace(t, { workspace: kind, viewerRole: 'teacher' });
-  const numbered = page.requests.find(r => r.name === 'list_ops_task_numbered_page_v1');
+  const numbered = page.requests.find(r => r.name === 'list_ops_task_numbered_page_v2');
   await act(async () => numbered.resolve({ data: { rows: [row(1, operationPatch(kind))], page: numbered.args.p_page, pageSize: numbered.args.p_page_size, totalCount: 1 }, error: null }));
   assert.ok(document.body.textContent.includes("서버 학생"), "actual teacher row renders before asserting read-only controls");
   const controls = [...document.querySelectorAll('button')];
@@ -2883,7 +2993,7 @@ for (const kind of ['transfer', 'withdrawal']) test(`teacher operational ${kind}
 // Role-specific common-reader regressions use the same real workspace harness.
 const rpc = (h, name) => h.requests.filter(r => r.name === name);
 const commonReads = h => rpc(h, 'get_operational_common_detail_v1');
-const pages = h => rpc(h, 'list_ops_task_numbered_page_v1');
+const pages = h => rpc(h, 'list_ops_task_numbered_page_v2');
 async function settle(h, request, data) { await act(async()=> { request.resolve({data,error:null}); await Promise.resolve(); }); }
 async function finishOneRegistration(h, name='LIST COMMON') {
   const request=pages(h).at(-1); assert.ok(request,'numbered registration page starts');
@@ -2983,7 +3093,7 @@ async function acceptedWithPendingNextPage(t){
   const h=await workspace(t,{workspace:'registration',viewerRole:'teacher'});
   const first=pages(h)[0];assert.ok(first);
   await act(async()=>h.finish(h.requests.indexOf(first),12,Array.from({length:10},(_,i)=>registrationPatch(i+1,`AUTH OLD STUDENT ${i+1}`))));
-  const stats=rpc(h,'get_ops_task_list_stats_v1').at(-1);
+  const stats=rpc(h,'get_ops_task_list_stats_v2').at(-1);
   if(stats)await settle(h,stats,{total:12,byView:{inquiry:12},byStatus:{requested:12},metrics:{},facets:{}});
   const next=document.querySelector('[aria-label="2 페이지"]');assert.ok(next,'actual page2 control');
   await act(async()=>next.click());
@@ -3055,7 +3165,7 @@ for (const kind of ['transfer', 'withdrawal']) test(`ops aggregate feedback stay
 for (const type of ['todo', 'word_retest', 'transfer', 'withdrawal']) test(`long task dialog keeps the native form and draft owner: ${type}`, async t => {
   const page = await workspace(t, { workspace: type });
   exposeSyntheticDetailLayout(t);
-  const initialRead = page.requests.findIndex(request => request.name === 'list_ops_task_numbered_page_v1');
+  const initialRead = page.requests.findIndex(request => request.name === listRpc(type));
   await act(async () => page.finish(initialRead, 0));
   const create = [...document.querySelectorAll('button')].find(button => /^(추가|할 일 추가|전반 신청|퇴원 신청)$/.test(button.textContent.trim()));
   assert.ok(create, 'existing allowed create action');
@@ -3197,7 +3307,7 @@ for (const [kind, viewerRole] of [['transfer', 'staff'], ['withdrawal', 'staff']
 
 for (const type of ['withdrawal','transfer']) test(`${type} requests this week only for history with matching controls and can still read older history when empty`, async t => {
   const page = await workspace(t, { workspace: type, search: '?flow=closed' });
-  const first = page.requests.find(r => r.name === 'list_ops_task_numbered_page_v1');
+  const first = page.requests.find(r => r.name === 'list_ops_task_numbered_page_v2');
   assert.equal(first.args.p_filters.period, 'week');
   const scope = document.querySelector('[data-slot="data-table-search"]');
   const input = scope.querySelector('input[type="search"]');
@@ -3228,7 +3338,7 @@ for (const type of ['withdrawal','transfer']) test(`${type} restores legacy toda
   const page=await workspace(t,{workspace:type,historyState:{tipsOpsTaskList:{
     version:1,actorScope:'["actor-a","staff"]',pathname:'/admin/'+type,filters,page:3,pageSize:10,scrollY:0,
   }}});
-  const first=page.requests.find(r=>r.name==='list_ops_task_numbered_page_v1');
+  const first=page.requests.find(r=>r.name==='list_ops_task_numbered_page_v2');
   assert.deepEqual([first.args.p_filters.view, first.args.p_filters.period, first.args.p_filters.dateFrom, first.args.p_filters.dateTo,first.args.p_page],
     ['closed','custom','2026-08-31','2026-08-31',1]);
 });
@@ -3240,13 +3350,13 @@ for (const type of ['withdrawal', 'transfer']) test(`${type} old active bookmark
     version:1, actorScope:'["actor-a","staff"]', pathname:'/admin/'+type, filters, page:3, pageSize:10, scrollY:0
   } } });
   const reads = name => page.requests.filter(r => r.name === name);
-  const list = () => reads('list_ops_task_numbered_page_v1').at(-1);
+  const list = () => reads('list_ops_task_numbered_page_v2').at(-1);
   const active = list();
   assert.equal(active.args.p_page, 1, 'when an old narrower active scope is widened, start on page one');
   assert.deepEqual(active.args.p_filters, { ...filters, period:'all', dateFrom:null, dateTo:null });
-  assert.equal(reads('get_ops_task_list_stats_v1').at(-1).args.p_filters.period, 'all');
+  assert.equal(reads('get_ops_task_list_stats_v2').at(-1).args.p_filters.period, 'all');
   assert.equal(document.querySelector('[data-ops-period-buttons]'), null);
-  await acceptOperationStats(reads('get_ops_task_list_stats_v1').at(-1), 11);
+  await acceptOperationStats(reads('get_ops_task_list_stats_v2').at(-1), 11);
   assert.equal(operationApplicantTab().getAttribute('aria-label'), '신청 11건');
   await act(async () => page.finish(page.requests.indexOf(active), 1, [operationPatch(type, '오래 전부터 진행 중')]));
   assert.match(document.body.textContent, /오래 전부터 진행 중/);
@@ -3257,7 +3367,7 @@ for (const type of ['withdrawal', 'transfer']) test(`${type} old active bookmark
   assert.equal(list().args.p_filters.view, 'closed');
   assert.equal(list().args.p_filters.period, 'week');
   assert.doesNotMatch(document.body.textContent, /오래 전부터 진행 중/, 'active rows are not shown in history');
-  await acceptOperationStats(reads('get_ops_task_list_stats_v1').at(-1), 2);
+  await acceptOperationStats(reads('get_ops_task_list_stats_v2').at(-1), 2);
   assert.equal(operationApplicantTab().getAttribute('aria-label'), '신청', 'a narrowed history query must not give an active badge a misleading number');
   await act(async () => page.finish(page.requests.indexOf(list()), 0));
   assert.equal(document.querySelector('[data-ops-period-buttons] [aria-pressed="true"]').textContent.trim(), '이번주');
@@ -3311,8 +3421,10 @@ test('registration held same-scope pagination retains acceptance; a different st
   assert.equal(row(), accepted, 'true same-scope refresh retains the original mounted row');
   assert.equal(skeleton(), null);
   assert.ok(document.querySelector('[data-ops-list-read-status]').classList.contains('sr-only'));
-  const completed = [...document.querySelectorAll('[role="tab"]')].find(tab => tab.textContent.includes('등록 완료44'));
-  assert.ok(completed, 'accepted stats were visible before selection');
+  const completed = registeredTab();
+  const inquiry = document.querySelector('[data-registration-view-tab="inquiry"]');
+  assert.match(inquiry.textContent, /20/, 'accepted active stats remain visible before selection');
+  assertNoHistoryStats(page);
   await act(async () => clickTab(completed));
   const changed = registrationReads(page).at(-1);
   assert.equal(changed.args.p_page, 1);
@@ -3320,7 +3432,8 @@ test('registration held same-scope pagination retains acceptance; a different st
   assert.equal(row(), null);
   assert.equal(pager(), null);
   assert.ok(skeleton());
-  assert.doesNotMatch(completed.textContent, /44/, 'prior stats disappear before the new scope is accepted');
+  assert.doesNotMatch(inquiry.textContent, /20/, 'prior stats disappear before the new scope is accepted');
+  assertNoHistoryStats(page);
   await act(async () => changed.reject(new Error('synthetic changed-scope failure')));
   assert.match(document.body.textContent, /목록을 불러오지 못했습니다/);
   assert.equal(row(), null);
@@ -3332,4 +3445,41 @@ test('registration held same-scope pagination retains acceptance; a different st
   assert.ok(row(), 'fresh accepted scope makes its own actions visible');
   assert.doesNotMatch(document.body.textContent, /합성 이전학생/);
   assert.equal(skeleton(), null);
+});
+
+for (const next of [{ viewerId: 'actor-b' }, { viewerRole: 'teacher' }]) {
+  test('completed labels never cross a viewer or role change ' + JSON.stringify(next), async t => {
+    const page = await completedLabelPage(t);
+    await act(async () => page.tableRequests[0].resolve({ data: completedLabelRows.classes, error: null }));
+    assertCompletedClassLabel('합성 완료 수업 A');
+    await page.render(next);
+    const request = registrationReads(page).at(-1);
+    assert.notEqual(request, registrationReads(page)[0], 'replacement must request the new scope');
+    await act(async () => page.finish(page.requests.indexOf(request), 1, [page.completedPatch]));
+    const list = document.querySelector('[data-registration-case-row]');
+    assert.ok(list, 'a replacement actor has a real matching row');
+    assert.doesNotMatch(list.textContent, /합성 완료 수업 A/, 'do not reuse accepted class labels across identities');
+    if (next.viewerRole === 'teacher') assert.equal(page.tableRequests.length, 1, 'teachers use their existing projection');
+    else {
+      assert.equal(page.tableRequests.length, 2);
+      await act(async () => page.tableRequests[1].resolve({ data: [{ ...completedLabelRows.classes[0], name: '다른 직원의 수업' }], error: null }));
+      assertCompletedClassLabel('다른 직원의 수업');
+    }
+  });
+}
+
+test('completed list fetches one linked label after the page and never loads unrelated classes on an empty result', async t => {
+  const page = await completedLabelPage(t);
+  assert.equal(page.tableRequests.length, 1);
+  const req = page.tableRequests[0];
+  assert.equal(req.table, 'classes');
+  assert.deepEqual(req.filters.find(([op]) => op === 'in'), ['in', 'id', [id(800)]]);
+  assert.deepEqual(req.filters.find(([op]) => op === 'select'), ['select', 'id,name,status']);
+  await act(async () => req.resolve({ data: completedLabelRows.classes, error: null }));
+  assertCompletedClassLabel('합성 완료 수업 A');
+  await act(async () => clickTab(document.querySelector('[data-registration-view-tab="not_registered"]')));
+  const read = registrationReads(page).at(-1);
+  await act(async () => page.finish(page.requests.indexOf(read), 0));
+  assert.equal(document.querySelector('[data-registration-case-row]'), null);
+  assert.equal(page.tableRequests.length, 1);
 });

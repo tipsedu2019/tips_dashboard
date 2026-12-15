@@ -2418,9 +2418,13 @@ export function createRegistrationTrackService(
   const optionCache = new Map<string, { data: OpsRegistrationWorkspaceOptionData; expiresAt: number }>()
   const optionInFlight = new Map<string, Promise<OpsRegistrationWorkspaceOptionData>>()
   const optionEpochs = new Map<string, number>()
-  const completedClassCache = new Map<string, OpsClassOption[]>()
-  const completedClassInFlight = new Map<string, Promise<OpsClassOption[]>>()
-  const completedClassEpochs = new Map<string, number>()
+  // A single accepted page per viewer bounds the cache across arbitrary histories.
+  const completedClassCache = new Map<string, { selection: string; classes: OpsClassOption[] }>()
+  const completedClassInFlight = new Map<string, {
+    selection: string
+    signal?: AbortSignal
+    request: Promise<OpsClassOption[]>
+  }>()
   const scienceConsultationClassOptionCache = new Map<string, {
     data: OpsClassOption[]
     expiresAt: number
@@ -2446,7 +2450,6 @@ export function createRegistrationTrackService(
     optionEpochs.clear()
     completedClassCache.clear()
     completedClassInFlight.clear()
-    completedClassEpochs.clear()
     scienceConsultationClassOptionCache.clear()
     scienceConsultationClassOptionInFlight.clear()
     scienceConsultationClassOptionEpochs.clear()
@@ -3500,38 +3503,44 @@ export function createRegistrationTrackService(
 
   // List labels never mark the detail's full option catalog as ready.
   function loadCompletedClassOptions(
-    loadOptions: { viewerId: string; force?: boolean },
+    loadOptions: { viewerId: string; force?: boolean; classIds?: readonly string[]; signal?: AbortSignal },
   ): Promise<OpsClassOption[]> {
     const cacheKey = requireViewerId(loadOptions.viewerId)
+    const { classIds, signal } = loadOptions
+    if (signal?.aborted) return Promise.reject(signal.reason)
+    // Unscoped callers still need the full historical option shape and legacy
+    // projections. An empty page must not turn into an unscoped read.
+    const ids = classIds && [...new Set(classIds)].sort()
+    const selection = ids ? JSON.stringify(ids) : "all"
     if (loadOptions.force) {
-      advanceEpoch(completedClassEpochs, cacheKey)
       completedClassCache.delete(cacheKey)
       completedClassInFlight.delete(cacheKey)
     }
+    if (ids?.length === 0) return Promise.resolve([])
     const cached = completedClassCache.get(cacheKey)
-    if (cached) return Promise.resolve(cached)
+    if (cached?.selection === selection) return Promise.resolve(cached.classes)
     const pending = completedClassInFlight.get(cacheKey)
-    if (pending) return pending
-    const generation = cacheGeneration
-    const requestEpoch = completedClassEpochs.get(cacheKey) || 0
+    if (pending?.selection === selection && pending.signal === signal) return pending.request
     const controller = new AbortController()
+    const deadline = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal
     const request = measure("registration:completed-class-labels", false, async (metrics) => {
       const classes = await withRegistrationRequestTimeout(
-        readCompletedClassRows(metrics, controller.signal),
+        ids ? readLinkedClassRows(ids, deadline, metrics) : readCompletedClassRows(metrics, deadline),
         requestTimeoutMs,
         "registration_class_labels_timeout",
         () => controller.abort(),
       )
       return mapRegistrationClassOptions(classes)
-    }).then((result) => {
-      if (generation === cacheGeneration && requestEpoch === (completedClassEpochs.get(cacheKey) || 0)) {
-        completedClassCache.set(cacheKey, result)
+    }).then((classes) => {
+      deadline.throwIfAborted()
+      if (completedClassInFlight.get(cacheKey)?.request === request) {
+        completedClassCache.set(cacheKey, { selection, classes })
       }
-      return result
+      return classes
     }).finally(() => {
-      if (completedClassInFlight.get(cacheKey) === request) completedClassInFlight.delete(cacheKey)
+      if (completedClassInFlight.get(cacheKey)?.request === request) completedClassInFlight.delete(cacheKey)
     })
-    completedClassInFlight.set(cacheKey, request)
+    completedClassInFlight.set(cacheKey, { selection, signal, request })
     return request
   }
 
@@ -3581,16 +3590,23 @@ export function createRegistrationTrackService(
     return mapRegistrationTextbookOptions(result)
   }
 
-  async function loadLinkedClassLabels(ids: readonly string[], signal: AbortSignal) {
-    const result = await readLinkedRows(ids, signal, "class", (batch, deadline, legacy) => legacy
-      ? client.from("classes").select("id,name")
-        .in("id", batch).order("id", { ascending: true }).limit(30)
-        .abortSignal(AbortSignal.any([deadline, AbortSignal.timeout(8_000)])).retry(false)
-      : client.from("classes").select("id,name,status")
-        .in("id", batch).order("id", { ascending: true }).limit(30)
-        .abortSignal(AbortSignal.any([deadline, AbortSignal.timeout(8_000)])).retry(false))
+  async function readLinkedClassRows(ids: readonly string[], signal: AbortSignal, metrics?: QueryMetrics) {
+    const result = await readLinkedRows(ids, signal, "class", (batch, deadline, legacy) => {
+      if (metrics) metrics.queryCount += 1
+      return legacy
+        ? client.from("classes").select("id,name")
+          .in("id", batch).order("id", { ascending: true }).limit(30)
+          .abortSignal(AbortSignal.any([deadline, AbortSignal.timeout(8_000)])).retry(false)
+        : client.from("classes").select("id,name,status")
+          .in("id", batch).order("id", { ascending: true }).limit(30)
+          .abortSignal(AbortSignal.any([deadline, AbortSignal.timeout(8_000)])).retry(false)
+    })
     return result.filter(row => !isClearlyInactiveStatus(row.status) && text(row.name))
-      .map(row => ({ id: text(row.id), label: text(row.name) }))
+  }
+
+  async function loadLinkedClassLabels(ids: readonly string[], signal: AbortSignal) {
+    const result = await readLinkedClassRows(ids, signal)
+    return result.map(row => ({ id: text(row.id), label: text(row.name) }))
   }
 
   function loadWorkspaceOptionData(
@@ -3614,7 +3630,6 @@ export function createRegistrationTrackService(
     const pending = optionInFlight.get(cacheKey)
     if (pending) return pending
     // A fresh detail catalog supersedes older list-label reads for this viewer.
-    advanceEpoch(completedClassEpochs, viewerId)
     completedClassCache.delete(viewerId)
     completedClassInFlight.delete(viewerId)
     const generation = cacheGeneration
@@ -5185,7 +5200,7 @@ export async function loadRegistrationAppointmentCalendar(
 }
 
 export function loadRegistrationCompletedClassOptions(
-  options: { viewerId: string; force?: boolean },
+  options: { viewerId: string; force?: boolean; classIds?: readonly string[]; signal?: AbortSignal },
 ): Promise<OpsClassOption[]> {
   return defaultRegistrationTrackService.loadCompletedClassOptions(options)
 }

@@ -7999,11 +7999,6 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   const registrationFixtureTransitioning = registrationFixtureRequested !== registrationFixtureRuntimeReady
   const [registrationOptionsLoading, setRegistrationOptionsLoading] = useState(false)
   const [registrationOptionsError, setRegistrationOptionsError] = useState("")
-  const [registrationCompletedClasses, setRegistrationCompletedClasses] = useState<OpsClassOption[]>([])
-  const [registrationCompletedClassesLoading, setRegistrationCompletedClassesLoading] = useState(false)
-  const [registrationCompletedClassesError, setRegistrationCompletedClassesError] = useState(false)
-  const registrationCompletedClassesGenerationRef = useRef(0)
-  const registrationCompletedClassesRefreshRef = useRef(0)
   const [registrationSubjectCapabilities, setRegistrationSubjectCapabilities] = useState<readonly RegistrationSubjectCapability[]>(
     () => getRegistrationSubjectCompatibilityCapabilities(),
   )
@@ -8751,35 +8746,6 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     ) return
     void ensureRegistrationOptions()
   }, [ensureRegistrationOptions, isRegistrationWorkspace, registrationFixtureRequested, registrationMode, registrationView])
-
-  const useCompletedClassLabels = isRegistrationWorkspace && !registrationFixtureRequested
-    && canManageRegistrationWorkflow && !operationalReadOnly
-    && registrationMode === "list" && getRegistrationListLayoutView(registrationView) === "completed"
-    && !formOpen && !detailOpen && registrationApplicationHost.kind === "closed"
-  const readCompletedClassLabels = useCallback(async (force = false) => {
-    const generation = ++registrationCompletedClassesGenerationRef.current
-    const current = () => workspaceMountedRef.current
-      && latestWorkspaceViewerIdRef.current === currentUserId
-      && registrationCompletedClassesGenerationRef.current === generation
-    setRegistrationCompletedClassesLoading(true)
-    setRegistrationCompletedClassesError(false)
-    try {
-      const result = await loadRegistrationCompletedClassOptions({ viewerId: currentUserId, force })
-      if (current()) setRegistrationCompletedClasses(result)
-    } catch {
-      if (current()) setRegistrationCompletedClassesError(true)
-    } finally {
-      if (current()) setRegistrationCompletedClassesLoading(false)
-    }
-  }, [currentUserId])
-
-  useEffect(() => {
-    const refresh = registrationCompletedClassesRefreshRef.current !== supplementRevision
-    registrationCompletedClassesRefreshRef.current = supplementRevision
-    if (!useCompletedClassLabels) return
-    void readCompletedClassLabels(refresh)
-    return () => { registrationCompletedClassesGenerationRef.current += 1 }
-  }, [readCompletedClassLabels, supplementRevision, useCompletedClassLabels])
 
   useEffect(() => {
     // Registration controls update native history immediately. During startup
@@ -9622,6 +9588,51 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   const canReadRegistrationOptions = isRegistrationWorkspace && canManageRegistrationWorkflow
     && !operationalReadOnly && !registrationFixtureRequested
   const canReadLinkedLabels = canReadRegistrationOptions && registrationMode === "list"
+  const completedClassSelection = useMemo(() => {
+    if (!displayCompletedClassLabels || !canReadLinkedLabels) return ""
+    const ids = new Set<string>()
+    for (const item of displayedRegistrationCaseItems) {
+      for (const track of item.matchingTracks) {
+        for (const row of track.enrollmentDetailRows ?? []) if (row.classId) ids.add(row.classId)
+      }
+    }
+    return ids.size ? JSON.stringify([...ids].sort()) : ""
+  }, [displayCompletedClassLabels, canReadLinkedLabels, displayedRegistrationCaseItems])
+  const completedClassScope = JSON.stringify([currentUserId, registrationViewerRole, completedClassSelection])
+  const [classRetry, setClassRetry] = useState(0)
+  const showCompletedLabels = Boolean(completedClassSelection)
+    && !formOpen && !detailOpen && registrationApplicationHost.kind === "closed"
+  const completedClassRequest = useMemo(() => showCompletedLabels
+    ? { scope: completedClassScope, revision: supplementRevision, retry: classRetry }
+    : null, [showCompletedLabels, completedClassScope, supplementRevision, classRetry])
+  const [completedLabels, setCompletedLabels] = useState<{
+    request: NonNullable<typeof completedClassRequest>
+    items: OpsClassOption[]
+    failed: boolean
+  } | null>(null)
+  const acceptedCompletedLabels = completedLabels?.request.scope === completedClassScope ? completedLabels.items : []
+  const completedClassesPending = !!completedClassRequest && !acceptedCompletedLabels.length
+    && completedLabels?.request !== completedClassRequest
+  const completedRevision = useRef(supplementRevision)
+  useEffect(() => {
+    const request = completedClassRequest
+    if (!request) return
+    const force = completedRevision.current !== request.revision
+    completedRevision.current = request.revision
+    const controller = new AbortController()
+    void loadRegistrationCompletedClassOptions({
+      viewerId: currentUserId, classIds: JSON.parse(completedClassSelection), force, signal: controller.signal,
+    }).then(items => {
+      if (!controller.signal.aborted) setCompletedLabels({ request, items, failed: false })
+    }, () => {
+      if (!controller.signal.aborted) setCompletedLabels(previous => ({
+        request,
+        items: previous?.request.scope === request.scope ? previous.items : [],
+        failed: true,
+      }))
+    })
+    return () => controller.abort()
+  }, [completedClassRequest, currentUserId, completedClassSelection])
   const loadRegistrationBooks = canReadRegistrationOptions ? loadRegistrationLinkedTextbooks : undefined
   // Counts and rows are separate reads. Only compare accepted matching scopes;
   // a legitimate empty owner/search scope must not inherit another tab's count.
@@ -13335,12 +13346,12 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
           </div>
         ) : null}
 
-        {useCompletedClassLabels && registrationCompletedClassesError ? (
+        {completedLabels?.failed && completedLabels.request === completedClassRequest ? (
           <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
             수업명을 불러오지 못했습니다.
-            <Button variant="outline" size="form" disabled={registrationCompletedClassesLoading} onClick={() => {
+            <Button variant="outline" size="form" onClick={() => {
               workspaceRef.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus()
-              void readCompletedClassLabels(true)
+              setClassRetry(attempt => attempt + 1)
             }}>수업명 다시 불러오기</Button>
           </div>
         ) : null}
@@ -13382,7 +13393,8 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
                 activeView={displayedRegistrationCaseItems[0]?.viewKey ?? registrationView}
 	              viewerId={registrationViewerId}
 	              viewerRole={registrationViewerRole}
-	              classes={displayCompletedClassLabels ? registrationCompletedClasses : classes}
+	              classes={displayCompletedClassLabels ? acceptedCompletedLabels : classes}
+                completedClassesPending={completedClassesPending}
 	              textbooks={textbooks}
                 loadClassLabels={canReadLinkedLabels ? loadRegistrationLinkedClassLabels : undefined}
                 loadTextbooks={canReadLinkedLabels ? loadRegistrationLinkedTextbooks : undefined}
