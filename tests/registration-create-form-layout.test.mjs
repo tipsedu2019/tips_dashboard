@@ -5,6 +5,8 @@ import test from "node:test";
 import vm from "node:vm";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { getRegistrationApplicationProgress } from "../src/features/tasks/registration-application-model.ts";
+import { loadNotificationComponent } from "./helpers/notification-component-loader.mjs";
 import * as workflowStatus from "../src/features/tasks/registration-workflow-status.js";
 
 const require = createRequire(import.meta.url);
@@ -84,7 +86,7 @@ function DateTimePickerControl({
   ...props
 }) {
   return createElement("div", {
-    ...withoutProps(props, ["onChange", "timeOptions", "disablePortal", "value"]),
+    ...withoutProps(props, ["onChange", "timeOptions", "disablePortal", "value", "openAtSelectedDate"]),
     "aria-label": `${dateAriaLabel} ${timeAriaLabel}`,
   });
 }
@@ -104,6 +106,7 @@ test("new registration inquiry fields follow the requested three-column reading 
     "../src/features/tasks/registration-application-inquiry-fields.tsx",
     {
       "@/components/ui/button": { Button },
+      "@/components/ui/date-time-picker": loadNotificationComponent("src/components/ui/date-time-picker.tsx"),
       "@/components/ui/input": { Input },
       "@/components/ui/label": { Label },
       "@/components/ui/textarea": { Textarea },
@@ -142,8 +145,9 @@ test("new registration inquiry fields follow the requested three-column reading 
   ]);
   assert.match(html, /data-common-field="school-name"/);
   assert.match(html, /data-common-field="inquiry-at"/);
-  assert.match(html, /type="datetime-local"/);
-  assert.match(html, /value="2026-09-01T18:49"/);
+  assert.doesNotMatch(html, /type="(?:datetime-local|date)"/);
+  assert.match(html, /aria-label="문의일시 날짜: 2026\. 09\. 01\."/);
+  assert.match(html, /aria-label="문의일시 시각: 오후 06:49"/);
   assert.doesNotMatch(html, /\srequired=""/);
   assert.doesNotMatch(html, /문의일시 자동/);
 });
@@ -254,6 +258,7 @@ test("new registration shell hides the process stepper while detail mode can sti
     {
       "./registration-workflow-status.js": workflowStatus,
       "./registration-application-model": {
+        getRegistrationApplicationProgress,
         isRegistrationApplicationSectionContentDisabled: () => false,
       },
     },

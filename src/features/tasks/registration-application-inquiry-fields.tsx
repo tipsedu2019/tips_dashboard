@@ -1,3 +1,4 @@
+import { DateTimePickerControl } from "@/components/ui/date-time-picker"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
@@ -119,17 +120,19 @@ export function RegistrationInquiryCommonFields({
         />
       </Label>
 
-      <Label className="grid min-w-0 gap-1.5">
+      <div className="grid min-w-0 gap-1.5" role="group" aria-label="문의일시" data-common-field="inquiry-at">
         <span className="text-xs font-medium text-muted-foreground">문의일시</span>
-        <Input
-          data-common-field="inquiry-at"
-          type="datetime-local"
-          className="dark:[color-scheme:dark]"
+        <DateTimePickerControl
+          openAtSelectedDate
+          dateAriaLabel="문의일시 날짜"
+          timeAriaLabel="문의일시 시각"
+          clearAriaLabel="문의일시 지우기"
+          disablePortal
           value={toRegistrationInquiryDateTimeLocal(values.inquiryAt)}
           disabled={disabled || disabledFields.inquiryAt}
-          onChange={(event) => onChange("inquiryAt", event.target.value)}
+          onChange={(value) => onChange("inquiryAt", value)}
         />
-      </Label>
+      </div>
 
       <Label className="grid min-w-0 gap-1.5 sm:col-span-2 lg:col-span-3 xl:col-span-3">
         <span className="text-xs font-medium text-muted-foreground">요청 사항</span>

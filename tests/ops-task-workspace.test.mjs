@@ -1867,9 +1867,9 @@ test("registration create persists one flat fact row without runtime, workflow, 
     );
   }
   assertIncludesAll(inquirySource, ["문의 과목", "학생명", "문의일시", "학년", "학교", "학부모 전화", "학생 전화"]);
-  assert.match(inquiryFieldsSource, /data-common-field="inquiry-at"[\s\S]*?type="datetime-local"/);
+  assert.match(inquiryFieldsSource, /data-common-field="inquiry-at"[\s\S]*?<DateTimePickerControl[\s\S]*?dateAriaLabel="문의일시 날짜"/);
   assert.match(inquiryFieldsSource, /data-common-field="school-name"/);
-  assert.doesNotMatch(inquirySource, /focusKey="inquiryAt"|DateTimePickerControl|required/);
+  assert.doesNotMatch(inquirySource, /focusKey="inquiryAt"|type="datetime-local"|required/);
   assert.doesNotMatch(createSource, /label="캠퍼스"|updateForm\("campus"/);
   assert.doesNotMatch(inquirySource, /autoFocus=/);
   assert.match(createSource, /options=\{ACADEMIC_SUBJECT_VALUES\}/);

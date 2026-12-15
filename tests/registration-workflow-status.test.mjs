@@ -192,7 +192,9 @@ test("split tabs map historical facts without requiring a generic status editor"
   const source = name => readFileSync(new URL("../src/features/tasks/" + name, import.meta.url), "utf8")
   const detail = source("registration-track-editor.tsx")
   const list = source("registration-case-list.tsx")
-  assert.match(detail, /data-registration-workflow-status[\s\S]{0,450}role="status"[\s\S]{0,120}\{statusLabel\}/u)
+  assert.match(detail, /statusLabel: track\.id === activeTrackId \? statusLabel/u)
+  assert.doesNotMatch(detail, /data-registration-workflow-status/u)
+  assert.match(source("registration-application-subject-tabs.tsx"), /data-registration-workflow-status[\s\S]{0,450}role="status"[\s\S]{0,120}\{track\.statusLabel\}/u)
   assert.match(list, /<RegistrationTrackStatusBadge status=\{track\.workflowStatus\}/u)
   // Retained compatibility functions are not shortcuts in the live row, detail, or workspace.
   for (const section of [detail, list, source("ops-task-workspace.tsx")]) {

@@ -12,6 +12,28 @@ type RegistrationApplicationSubjectTabTrack = {
   viewKey: RegistrationWorkflowViewKey
 }
 
+function revealSubjectTab(tab: HTMLButtonElement) {
+  const strip = tab.closest<HTMLElement>("[data-registration-subject-toolbar]")
+  if (!strip) return
+  const viewport = strip.getBoundingClientRect()
+  const target = tab.getBoundingClientRect()
+  if (target.left < viewport.left) strip.scrollLeft += target.left - viewport.left
+  else if (target.right > viewport.right) strip.scrollLeft += target.right - viewport.right
+}
+
+// The selected subject now carries the only visible mobile status. Keep it
+// in view on direct open, subject change and resize without moving focus.
+function observeSelectedSubject(tab: HTMLButtonElement | null) {
+  const strip = tab?.closest<HTMLElement>("[data-registration-subject-toolbar]")
+  if (!tab || !strip) return
+  revealSubjectTab(tab)
+  if (typeof ResizeObserver === "undefined") return
+  const observer = new ResizeObserver(() => revealSubjectTab(tab))
+  observer.observe(strip)
+  observer.observe(tab)
+  return () => observer.disconnect()
+}
+
 export function RegistrationApplicationSubjectTabs({
   tracks,
   value,
@@ -52,6 +74,7 @@ export function RegistrationApplicationSubjectTabs({
         return (
           <Button
             key={track.id}
+            ref={selected ? observeSelectedSubject : undefined}
             id={`registration-subject-tab-${track.id}`}
             type="button"
             role="tab"
@@ -65,22 +88,16 @@ export function RegistrationApplicationSubjectTabs({
               ? "border-primary/35 bg-background text-foreground shadow-2xs hover:bg-background"
               : "border-transparent text-muted-foreground hover:bg-background/60 hover:text-foreground"
             }`}
-            onFocus={(event) => {
-              const tab = event.currentTarget
-              const strip = tab.closest<HTMLElement>("[data-registration-subject-toolbar]")
-              if (!strip) return
-              const viewport = strip.getBoundingClientRect()
-              const target = tab.getBoundingClientRect()
-              if (target.left < viewport.left) strip.scrollLeft += target.left - viewport.left
-              else if (target.right > viewport.right) strip.scrollLeft += target.right - viewport.right
-            }}
+            onFocus={(event) => revealSubjectTab(event.currentTarget)}
             onKeyDown={(event) => handleSubjectTabKeyDown(event, track.id)}
             onClick={() => onValueChange(track.id)}
           >
             <span className="text-sm font-semibold">{track.subject}</span>
-            <span className={`hidden sm:inline max-w-36 truncate text-xs ${selected ? "font-medium text-primary" : "font-normal text-muted-foreground"}`}>
-              {track.statusLabel}
-            </span>
+            {selected ? (
+              <span data-registration-workflow-status="" role="status" aria-live="polite" className="whitespace-nowrap text-xs font-medium text-primary">{track.statusLabel}</span>
+            ) : (
+              <span className="hidden whitespace-nowrap text-xs text-muted-foreground sm:inline">{track.statusLabel}</span>
+            )}
           </Button>
         )
       })}

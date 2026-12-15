@@ -144,6 +144,7 @@ function getNextTimeOptionIndex(key: string, currentIndex: number, optionCount: 
 }
 
 type DatePickerControlProps = {
+  defaultMonth?: Date
   month?: Date
   onMonthChange?: (month: Date) => void
   strictLinkedDates?: boolean
@@ -163,7 +164,7 @@ type DatePickerControlProps = {
   triggerRef?: React.Ref<HTMLButtonElement>
 }
 
-export function DatePickerControl({ month, onMonthChange, strictLinkedDates = false,
+export function DatePickerControl({ defaultMonth, month, onMonthChange, strictLinkedDates = false,
   id,
   value,
   onChange,
@@ -220,6 +221,7 @@ export function DatePickerControl({ month, onMonthChange, strictLinkedDates = fa
       </PopoverTrigger>
       <PopoverContent align="start" sideOffset={6} disablePortal={disablePortal} className="w-auto p-0">
         <Calendar
+          defaultMonth={defaultMonth}
           month={month}
           onMonthChange={onMonthChange}
           mode="single"
@@ -407,6 +409,7 @@ export function TimePickerControl({
 }
 
 type DateTimePickerControlProps = {
+  openAtSelectedDate?: boolean
   value: string
   onChange: (value: string) => void
   dateAriaLabel?: string
@@ -425,6 +428,7 @@ type DateTimePickerControlProps = {
 }
 
 export function DateTimePickerControl({
+  openAtSelectedDate = false,
   value,
   onChange,
   dateAriaLabel = "날짜 선택",
@@ -492,6 +496,7 @@ export function DateTimePickerControl({
     <div className={cn("grid min-w-0 gap-2 sm:grid-cols-2", className)}>
       {required ? <span id={requiredDescriptionId} className="sr-only">필수 입력</span> : null}
       <DatePickerControl
+        defaultMonth={openAtSelectedDate ? parseDateKey(dateDraft) : undefined}
         triggerRef={dateTriggerRef}
         value={dateDraft}
         onChange={handleDateChange}

@@ -10,7 +10,8 @@ const state = loadNotificationComponent('src/features/tasks/registration-track-f
 const service = loadNotificationComponent('src/features/tasks/registration-track-service.ts');
 const writes = [];
 const visitCancellations = [];
-const { RegistrationApplication } = loadNotificationComponent(
+// Radix chooses browser layout effects at module initialization. Load it after installing the test window.
+const loadApplication = () => loadNotificationComponent(
   'src/features/tasks/registration-track-editor.tsx',
   new Map([['./registration-track-service', {
     ...service,
@@ -27,6 +28,7 @@ const { RegistrationApplication } = loadNotificationComponent(
 let networkAttempts = 0;
 globalThis.fetch = async () => { networkAttempts += 1; throw new Error('Network prohibited by audit reproducer'); };
 
+let applicationModule;
 async function mount(detail) {
   const dom = new JSDOM('<div id="root"></div>', { url: 'https://test.invalid/admin/registration' });
   globalThis.window = dom.window;
@@ -48,6 +50,7 @@ async function mount(detail) {
   globalThis.cancelAnimationFrame = window.cancelAnimationFrame = window.clearTimeout;
   window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
   window.HTMLElement.prototype.scrollIntoView = () => {};
+  const { RegistrationApplication } = applicationModule ??= loadApplication();
   const { createRoot } = require('react-dom/client');
   const root = createRoot(document.getElementById('root'));
   const ids = detail.tracks.map((track) => track.id);
@@ -140,41 +143,43 @@ test('the registration progress strip reveals the current step after narrowing a
   assert.equal(ui.observers.has(strip), false);
 });
 
-test('only an overflowing subject toolbar adds a keyboard stop for its read-only status', async () => {
+test('overflow reveals the selected subject and its sole status without another tab stop', async () => {
   const ui = await mount(structuredClone(state.caseDetails['fixture-task-dual-test']));
   const strip = document.querySelector('[data-registration-subject-toolbar]');
-  const status = strip.querySelector('[data-registration-workflow-status]');
   const before = networkAttempts;
   try {
     let width = 297;
-    Object.defineProperties(strip, {
-      clientWidth: { get: () => width },
-      scrollWidth: { get: () => Math.max(width, 268) },
+    const tabs = strip.querySelectorAll('[role="tab"]');
+    strip.getBoundingClientRect = () => ({ left: 0, right: width });
+    tabs.forEach((tab, index) => {
+      tab.getBoundingClientRect = () => ({ left: index * 134 - strip.scrollLeft, right: (index + 1) * 134 - strip.scrollLeft });
     });
     const resize = next => {
       width = next;
-      ui.observers.get(strip)?.([{ target: strip, contentRect: { width } }]);
+      ui.observers.get(strip)([{ target: strip, contentRect: { width } }]);
     };
-    resize(297);
-    assert.equal(status.tabIndex, -1);
     resize(227);
-    assert.equal(status.tabIndex, 0, 'the status extends beyond the visible 320px dialog toolbar');
-    const tabs = strip.querySelectorAll('[role="tab"]');
+    assert.equal(strip.scrollLeft, 0);
     await ui.flush(() => {
       tabs[0].focus();
       tabs[0].dispatchEvent(new window.KeyboardEvent('keydown', { key: 'End', bubbles: true }));
     });
     assert.equal(document.activeElement, tabs[1]);
-    status.focus();
-    assert.equal(document.activeElement, status);
     assert.equal(strip.scrollLeft, 41);
-    assert.equal(status.querySelector('[role="status"]').textContent, '레벨테스트 신청');
+    const statuses = strip.querySelectorAll('[data-registration-workflow-status]');
+    assert.equal(statuses.length, 1);
+    assert.equal(statuses[0].closest('[role="tab"]'), tabs[1]);
+    assert.equal(statuses[0].tabIndex, -1);
+    assert.equal(statuses[0].textContent, '레벨테스트 신청');
     assert.equal(ui.props.focusTrackId, ui.ids[1]);
+    resize(207);
+    assert.equal(strip.scrollLeft, 61);
+    assert.equal(document.activeElement, tabs[1]);
+    await ui.flush(() => tabs[1].dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Home', bubbles: true })));
+    assert.equal(document.activeElement, tabs[0]);
+    assert.equal(strip.scrollLeft, 0);
     assert.equal(ui.dirty(), false);
     assert.equal(networkAttempts, before);
-    resize(297);
-    assert.equal(status.getAttribute('tabindex'), '-1', 'removing tabindex while focused blurs the status in Chrome');
-    assert.equal(document.activeElement, status);
   } finally { await ui.close(); }
   assert.equal(ui.observers.has(strip), false);
 });
@@ -345,5 +350,80 @@ test('visit booking stays closed until the active subject has its own saved visi
     assert.equal(writes.length, 0);
     assert.equal(visitCancellations.length, 0);
     assert.equal(networkAttempts, networkBefore, 'showing the booking controls must not save or notify');
+  } finally { await ui.close(); }
+});
+
+test('registration detail keeps the status inside the subject tab only, with separate step navigation', async () => {
+  const ui = await mount(structuredClone(state.caseDetails['fixture-task-dual-test']));
+  try {
+    const strip = document.querySelector('[data-registration-subject-toolbar]');
+    const selected = strip.querySelector('[role="tab"][aria-selected="true"]');
+    assert.match(selected.textContent, /레벨테스트 신청/);
+    assert.equal(strip.querySelectorAll('[data-registration-workflow-status]:not([role=tab] *)').length, 0,
+      'there must be no second readout next to the subject tabs');
+    assert.ok(document.querySelector('ol[aria-label="과목별 등록 진행 상황"] button'));
+  } finally { await ui.close(); }
+});
+
+test('inquiry date is a Korean TIPS date and time picker in an appointment case', async () => {
+  const ui = await mount(structuredClone(state.caseDetails['fixture-task-dual-test']));
+  try {
+    const inquiry = document.querySelector('[data-common-field="inquiry-at"]');
+    assert.ok(inquiry);
+    assert.equal(inquiry.matches('input[type="datetime-local"]'), false, 'a native datetime-local opens a browser-specific calendar');
+    assert.ok(inquiry.querySelector('button[aria-label^="문의일시 날짜"]'));
+    assert.ok(inquiry.querySelector('button[aria-label^="문의일시 시각"]'));
+    assert.equal(document.querySelectorAll('[data-registration-application-mode] input[type=date], [data-registration-application-mode] input[type=datetime-local]').length, 0);
+  } finally { await ui.close(); }
+});
+
+test('inquiry picker opens at the saved Seoul month, dismisses to its trigger, and selects only a local draft', async () => {
+  const detail = structuredClone(state.caseDetails['fixture-task-dual-test']);
+  detail.task.registration.inquiryAt = '2025-12-31T15:49:00Z';
+  const before = networkAttempts;
+  const ui = await mount(detail);
+  const inquiry = document.querySelector('[data-common-field="inquiry-at"]');
+  const date = inquiry.querySelector('button[aria-label^="문의일시 날짜"]');
+  const time = inquiry.querySelector('button[aria-label^="문의일시 시각"]');
+  try {
+    assert.equal(date.getAttribute('aria-label'), '문의일시 날짜: 2026. 01. 01.');
+    assert.equal(time.getAttribute('aria-label'), '문의일시 시각: 오전 12:49');
+    await ui.flush(() => { date.focus(); date.click(); });
+    const grid = inquiry.querySelector('[role="grid"]');
+    assert.ok(grid, 'TIPS calendar stays inside the dialog');
+    assert.equal(grid.getAttribute('aria-label'), '2026년 1월 달력');
+    assert.ok(inquiry.querySelector('button[aria-label="이전 달로 이동"]'));
+    assert.ok(inquiry.querySelector('button[aria-label="다음 달로 이동"]'));
+    await ui.flush(() => document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    assert.equal(inquiry.querySelector('[role="grid"]'), null);
+    assert.equal(document.activeElement, date);
+    assert.equal(ui.dirty(), false);
+    await ui.flush(() => date.click());
+    const day = [...inquiry.querySelectorAll('[role="grid"] button')].find(button => button.textContent === '15');
+    await ui.flush(() => day.click());
+    assert.equal(date.getAttribute('aria-label'), '문의일시 날짜: 2026. 01. 15.');
+    assert.equal(time.getAttribute('aria-label'), '문의일시 시각: 오전 12:49');
+    assert.equal(ui.dirty(), true);
+    assert.equal(detail.task.registration.inquiryAt, '2025-12-31T15:49:00Z');
+    assert.equal(networkAttempts, before);
+  } finally { await ui.close(); }
+});
+
+test('registration appointment date picker opens on the saved booking without a mutation', async () => {
+  const ui = await mount(structuredClone(state.caseDetails['fixture-task-dual-test']));
+  const before = networkAttempts;
+  try {
+    const booking = document.querySelector('[data-appointment-field="scheduled-at"]');
+    const trigger = booking.querySelector('button[aria-label*="예약 날짜"]');
+    assert.match(trigger.getAttribute('aria-label'), /2026\. 07\. 15\./);
+    await ui.flush(() => { trigger.focus(); trigger.click(); });
+    const grid = booking.querySelector('[role="grid"]');
+    assert.equal(grid?.getAttribute('aria-label'), '2026년 7월 달력');
+    assert.equal(grid.querySelector('[aria-selected="true"]')?.textContent, '15');
+    await ui.flush(() => document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    await ui.flush();
+    assert.equal(document.activeElement, trigger);
+    assert.equal(ui.dirty(), false);
+    assert.equal(networkAttempts, before);
   } finally { await ui.close(); }
 });

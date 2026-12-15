@@ -15635,12 +15635,20 @@ function TypeSpecificFields({
               inputMode="tel"
               onChange={(value) => updateRegistration("studentPhone", normalizeRegistrationPhone(value))}
             />
-            <TextField
-              label={<RegistrationFieldLabel label="문의일시" requirement="optional" />}
-              type="datetime-local"
-              value={registration.inquiryAt || ""}
-              onChange={(value) => updateRegistration("inquiryAt", value)}
-            />
+            <div className="grid min-w-0 gap-1.5" role="group" aria-label="문의일시">
+              <RegistrationFieldLabel label="문의일시" requirement="optional" />
+              <DateTimePickerControl
+                openAtSelectedDate
+                dateAriaLabel="문의일시 날짜"
+                timeAriaLabel="문의일시 시각"
+                clearAriaLabel="문의일시 지우기"
+                disablePortal
+                value={registration.inquiryAt && /(Z|[+-]\d{2}:?\d{2})$/i.test(registration.inquiryAt)
+                  ? isoToSeoulDateTimeInput(registration.inquiryAt)
+                  : dateTimeInputValue(registration.inquiryAt || "")}
+                onChange={(value) => updateRegistration("inquiryAt", value)}
+              />
+            </div>
           </div>
           <TextField
             label="요청 사항"
