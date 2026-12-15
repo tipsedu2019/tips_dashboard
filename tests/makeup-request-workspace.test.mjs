@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import vm from "node:vm";
 import { act } from "react";
-import { setup, button, tab, row, id, facets, modules, stamp } from "./helpers/makeup-numbered-harness.mjs";
+import { setup as setupWorkspace, button, tab, row, id, facets, modules, stamp } from "./helpers/makeup-numbered-harness.mjs";
 
 import ts from "typescript";
 
@@ -20,6 +20,9 @@ import {
 function readOptionalSource(path) {
   return existsSync(path) ? readFileSync(path, "utf8") : "";
 }
+
+// Mount the same v2 read contract used by the live makeup workspace.
+const setup = (t, options = {}) => setupWorkspace(t, { ...options, numberedVersion: 2 });
 
 const navigationSource = readFileSync("src/lib/navigation.ts", "utf8");
 const authGuardSource = readFileSync("src/components/auth/auth-guard.tsx", "utf8");
@@ -980,8 +983,13 @@ test("makeup datetime and room controls stay within operational candidates", () 
   assert.match(dateTimePickerSource, /TIME_OPTION_END_MINUTES - TIME_OPTION_START_MINUTES/);
   assert.doesNotMatch(dateTimePickerSource, /6 \* 60/);
   assert.doesNotMatch(dateTimePickerSource, /오전 06:00/);
-  assert.doesNotMatch(dateTimePickerSource, /placeholder="HH:MM"/);
-  assert.doesNotMatch(dateTimePickerSource, />\s*적용\s*</);
+  // Makeup uses date-only and time-only controls for a same-day interval.
+  const standalone = dateTimePickerSource.slice(0, dateTimePickerSource.indexOf("type DateTimePickerControlProps"));
+  assert.match(standalone, /export function TimePickerControl/);
+  assert.match(workspaceSource, /<DatePickerControl/);
+  assert.match(workspaceSource, /<TimePickerControl/);
+  assert.doesNotMatch(workspaceSource, /<DateTimePickerControl/);
+  assert.doesNotMatch(standalone, /placeholder="HH:mm"|<Input|>\s*적용\s*</i);
   assert.match(dateTimePickerSource, /onWheelCapture=\{\(event\) => event\.stopPropagation\(\)\}/);
   assert.match(dateTimePickerSource, /onTouchMoveCapture=\{\(event\) => event\.stopPropagation\(\)\}/);
   assert.match(workspaceSource, /getSlotRoomCollisionState\(formSlot, data, request\.id, request\.subject, false, request\)/);
@@ -1300,7 +1308,11 @@ test("makeup table sends combined full filters atomically and keeps accepted con
  assert.equal(requested.args.p_page,1);assert.equal(requested.args.p_filters.subject,'수학');assert.equal(requested.args.p_filters.filterColumn,'finalNote');assert.equal(requested.args.p_filters.search,'메모');
  await act(async()=>requested.reject(new Error('FILTER ERROR')));
  assert.match(document.body.textContent,/수업 101/);assert.equal(tab('결재대기').getAttribute('aria-selected'),'true');
- await act(async()=>button('다시 시도').click());assert.deepEqual(p.numbered().at(-1).args,requested.args);
+ const retry = button('휴보강 목록 다시 불러오기');
+ assert.ok(retry);
+ await act(async()=>retry.click());
+ assert.notEqual(p.numbered().at(-1), requested);
+ assert.deepEqual(p.numbered().at(-1).args,requested.args);
 });
 
 test("makeup workspace opens row details and uses cards on narrow viewports", () => {

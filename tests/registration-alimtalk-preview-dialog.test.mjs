@@ -9,7 +9,10 @@ import { createRoot } from "react-dom/client"
 import ts from "typescript"
 import { createRegistrationCustomerMessageClient } from "../src/features/tasks/registration-customer-message-service.ts"
 import { formatRegistrationMessageTimestamp } from "../src/features/tasks/registration-customer-message-labels.ts"
+import { createNotificationComponentLoader } from "./helpers/notification-component-loader.mjs"
 import { createBookingPreviewHarness } from "./helpers/registration-booking-preview-harness.mjs"
+
+const loadDialogDependency = createNotificationComponentLoader()
 
 async function withBookingDialog(harness, run) {
   const Dialog = await loadMountedDialog()
@@ -369,6 +372,8 @@ async function loadMountedDialog() {
   const runtimeModule = { exports: {} }
   const localModules = new Map([
     ["@/components/ui/button", { Button }],
+    ["@/components/ui/date-time-picker", loadDialogDependency("src/components/ui/date-time-picker.tsx")],
+    ["@/lib/seoul-datetime-input", loadDialogDependency("src/lib/seoul-datetime-input.ts")],
     ["@/components/ui/dialog", {
       Dialog,
       DialogClose: ({ children }) => children,

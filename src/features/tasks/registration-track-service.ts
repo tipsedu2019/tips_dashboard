@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase"
+import { seoulDateTimeInputToIso, toSeoulDateTimeDraft } from "../../lib/seoul-datetime-input.ts"
 import {
   createRegistrationDetailObservation,
   type RegistrationDetailKind,
@@ -1043,11 +1044,11 @@ function nullableText(input: unknown) {
 function nullableRegistrationDateTime(input: unknown) {
   const normalized = text(input)
   if (!normalized) return null
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(normalized)) {
-    const parsed = new Date(`${normalized}:00+09:00`)
-    return Number.isNaN(parsed.getTime()) ? normalized : parsed.toISOString()
-  }
-  return normalized
+  const wallTime = toSeoulDateTimeDraft(normalized)
+  if (!wallTime.includes("T")) throw new Error("registration_inquiry_at_invalid")
+  // Preserve supplied instants, including sub-minute precision on imported rows.
+  if (/(?:Z|[+-]\d{2}(?::?\d{2})?)$/i.test(normalized)) return normalized
+  return seoulDateTimeInputToIso(wallTime)
 }
 
 function bool(input: unknown) {

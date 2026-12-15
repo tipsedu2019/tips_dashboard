@@ -81,19 +81,16 @@ export function RegistrationInitialLevelTestFields({
           onToggle={(subject, checked) => onChange(setRegistrationInitialSubjectAction(draft, subject, checked ? "level_test" : "inquiry"))}
         />
       </div>
-      <Label className="grid gap-1.5" aria-label="레벨테스트 예약일시" data-registration-focus="levelTestAt">
+      <div role="group" className="grid gap-1.5" aria-label="레벨테스트 예약일시" data-registration-focus="levelTestAt">
         <span>레벨테스트 예약일시</span>
         <DateTimePickerControl
-          openAtSelectedDate
+          ariaLabel="레벨테스트 예약일시"
           value={draft.levelTestScheduledAt}
           onChange={(value) => onChange({ ...draft, levelTestScheduledAt: value })}
-          dateAriaLabel="레벨테스트 예약일 날짜"
-          timeAriaLabel="레벨테스트 예약일 시각"
           timeOptions={REGISTRATION_TIME_OPTIONS}
-          disablePortal
           disabled={fieldsDisabled}
         />
-      </Label>
+      </div>
       <Label className="grid gap-1.5" aria-label="레벨테스트 장소" data-registration-focus="levelTestPlace">
         <span>장소</span>
         <RegistrationSelect value={draft.levelTestPlace} placeholder="장소 선택" disabled={fieldsDisabled} options={REGISTRATION_LEVEL_TEST_PLACES.map((place) => ({ value: place, label: place }))} onValueChange={(value) => onChange({ ...draft, levelTestPlace: value })} />
@@ -213,19 +210,16 @@ export function RegistrationInitialConsultationFields({
       ) : null}
       {visitSubjects.length > 0 ? (
         <div className="grid gap-3 md:grid-cols-2">
-          <Label className="grid gap-1.5" data-registration-focus="visitConsultationAt">
+          <div role="group" className="grid gap-1.5" data-registration-focus="visitConsultationAt">
             <span>방문상담 예약일시</span>
             <DateTimePickerControl
-              openAtSelectedDate
+              ariaLabel="방문상담 예약일시"
               value={draft.visitScheduledAt}
               onChange={(value) => onChange({ ...draft, visitScheduledAt: value })}
-              dateAriaLabel="방문상담일 날짜"
-              timeAriaLabel="방문상담일 시각"
               timeOptions={REGISTRATION_TIME_OPTIONS}
-              disablePortal
               disabled={visitFieldsDisabled}
             />
-          </Label>
+          </div>
           <Label className="grid gap-1.5" data-registration-focus="visitConsultationPlace">
             <span>장소</span>
             <RegistrationSelect

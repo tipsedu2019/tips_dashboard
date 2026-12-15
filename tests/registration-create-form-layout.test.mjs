@@ -81,13 +81,12 @@ function RegistrationSelect({
 }
 
 function DateTimePickerControl({
-  dateAriaLabel,
-  timeAriaLabel,
+  ariaLabel,
   ...props
 }) {
   return createElement("div", {
     ...withoutProps(props, ["onChange", "timeOptions", "disablePortal", "value", "openAtSelectedDate"]),
-    "aria-label": `${dateAriaLabel} ${timeAriaLabel}`,
+    "aria-label": ariaLabel,
   });
 }
 
@@ -106,6 +105,7 @@ test("new registration inquiry fields follow the requested three-column reading 
     "../src/features/tasks/registration-application-inquiry-fields.tsx",
     {
       "@/components/ui/button": { Button },
+      "@/lib/seoul-datetime-input": await import("../src/lib/seoul-datetime-input.ts"),
       "@/components/ui/date-time-picker": loadNotificationComponent("src/components/ui/date-time-picker.tsx"),
       "@/components/ui/input": { Input },
       "@/components/ui/label": { Label },
@@ -146,8 +146,8 @@ test("new registration inquiry fields follow the requested three-column reading 
   assert.match(html, /data-common-field="school-name"/);
   assert.match(html, /data-common-field="inquiry-at"/);
   assert.doesNotMatch(html, /type="(?:datetime-local|date)"/);
-  assert.match(html, /aria-label="문의일시 날짜: 2026\. 09\. 01\."/);
-  assert.match(html, /aria-label="문의일시 시각: 오후 06:49"/);
+  assert.match(html, /aria-label="문의일시: 2026\.09\.01 18:49"/);
+  assert.equal(html.match(/data-slot="date-time-picker"/g).length, 1);
   assert.doesNotMatch(html, /\srequired=""/);
   assert.doesNotMatch(html, /문의일시 자동/);
 });

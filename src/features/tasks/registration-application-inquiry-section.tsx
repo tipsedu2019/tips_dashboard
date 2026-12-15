@@ -170,7 +170,8 @@ export function RegistrationInquiryEditor({
   const [refreshPending, setRefreshPending] = useState(false)
   const [validationError, setValidationError] = useState("")
   const [conflictAttempt, setConflictAttempt] = useState<RegistrationConflictComparison<RegistrationInquiryDraft> | null>(null)
-  const dirty = JSON.stringify(draft) !== canonicalDraftValue || Boolean(conflictAttempt)
+  const [inquiryPartial, setInquiryPartial] = useState(false)
+  const dirty = inquiryPartial || JSON.stringify(draft) !== canonicalDraftValue || Boolean(conflictAttempt)
   useOwnedDirtyState(dirty && !refreshPending, onDirtyChange)
 
   useEffect(() => {
@@ -207,7 +208,7 @@ export function RegistrationInquiryEditor({
   }
 
   async function submit() {
-    if (!canEdit || saving || refreshPending || conflictAttempt) return
+    if (!canEdit || saving || refreshPending || conflictAttempt || inquiryPartial) return
     const attemptedDraft: RegistrationInquiryDraft = {
       ...draft,
       studentName: draft.studentName.trim(),
@@ -350,6 +351,7 @@ export function RegistrationInquiryEditor({
       />
       <RegistrationInquiryCommonFields
         values={draft}
+        onPartialChange={setInquiryPartial}
         disabled={!canEdit || saving || refreshPending || Boolean(conflictAttempt)}
         onChange={updateInquiryField}
       />
@@ -360,7 +362,7 @@ export function RegistrationInquiryEditor({
             size="form"
             dirty={dirty}
             saving={saving}
-            blocked={refreshPending || Boolean(conflictAttempt)}
+            blocked={inquiryPartial || refreshPending || Boolean(conflictAttempt)}
             actionLabel="변경사항 저장"
             cleanLabel="저장됨"
             aria-label="문의 정보 저장"
