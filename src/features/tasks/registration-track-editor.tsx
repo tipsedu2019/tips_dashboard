@@ -1315,16 +1315,21 @@ export function RegistrationApplication({
       })
   }
 
-  const activeLevelTestPlan = activeAppointmentActionPlans.find((plan) => (
-    plan.kind === "level_test" && plan.appointmentId === initialAppointmentId
-  )) || activeAppointmentActionPlans.find((plan) => plan.kind === "level_test") || null
-  const currentConsultation = focusedContext?.latestConsultation ?? null
-  const openConsultation = focusedContext?.activeConsultation ?? null
-  // A calendar visit link may only open that visit for a participating
-  // subject. A stale consultation must not open a different booking.
+  // An explicit calendar booking may only open the same booking for a
+  // participating subject. If it disappeared, neither editor can fall back.
   const initialAppointment = detail.appointments.find((item) => (
     item.id === initialAppointmentId && item.taskId === detail.task.id
   ))
+  const restrictLevelTestToInitialAppointment = Boolean(
+    initialAppointmentId && (!initialAppointment || initialAppointment.kind === "level_test"),
+  )
+  const activeLevelTestPlan = (restrictLevelTestToInitialAppointment
+    ? activeAppointmentActionPlans.find((plan) => (
+      plan.kind === "level_test" && plan.appointmentId === initialAppointmentId
+    ))
+    : activeAppointmentActionPlans.find((plan) => plan.kind === "level_test")) || null
+  const currentConsultation = focusedContext?.latestConsultation ?? null
+  const openConsultation = focusedContext?.activeConsultation ?? null
   const restrictVisitToInitialAppointment = Boolean(
     initialAppointmentId && (!initialAppointment || initialAppointment.kind === "visit_consultation"),
   )
@@ -1339,6 +1344,7 @@ export function RegistrationApplication({
   const activeLevelTestAppointment = activeLevelTestPlan
     ? detail.appointments.find((item) => item.id === activeLevelTestPlan.appointmentId) || null
     : null
+  const showLevelTestAppointmentEditor = !restrictLevelTestToInitialAppointment || Boolean(activeLevelTestAppointment)
   const activeVisitAppointment = activeVisitPlan
     ? detail.appointments.find((item) => item.id === activeVisitPlan.appointmentId
       && item.taskId === detail.task.id && item.kind === "visit_consultation" && item.status === "scheduled") || null
@@ -1682,7 +1688,7 @@ export function RegistrationApplication({
       )}
       levelTest={(
         <RegistrationApplicationLevelTestSection editable={openSectionStates.level_test.editable}>
-          {activeGenericTrack ? (
+          {activeGenericTrack && showLevelTestAppointmentEditor ? (
             <RegistrationAppointmentEditor
               key={`level_test:${activeGenericTrack.id}:${activeLevelTestAppointment?.id || "new"}:${activeLevelTestAppointment?.notificationRevision ?? "new"}`}
               kind="level_test"
@@ -1710,7 +1716,7 @@ export function RegistrationApplication({
       )}
       levelTestResult={(
         <RegistrationApplicationLevelTestSection editable={openSectionStates.level_test.editable}>
-          {activeGenericTrack ? (
+          {activeGenericTrack && showLevelTestAppointmentEditor ? (
             <RegistrationAppointmentEditor
               key={`level_test:${activeGenericTrack.id}:${activeLevelTestAppointment?.id || "new"}:${activeLevelTestAppointment?.notificationRevision ?? "new"}`}
               kind="level_test"

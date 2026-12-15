@@ -673,6 +673,14 @@ test('registration appointment date picker opens on the saved booking without a 
     await ui.flush();
     assert.equal(document.activeElement, trigger);
     assert.equal(ui.dirty(), false);
+    ui.props.initialAppointmentId = 'fixture-missing-stale-level-test';
+    await ui.flush(() => ui.props.onFocusTrack(ui.ids[0]));
+    assert.equal(Boolean(document.querySelector('[data-appointment-field="scheduled-at"]')), false,
+      'a missing explicit calendar link must not open an unrelated level test');
+    ui.props.initialAppointmentId = null;
+    await ui.flush(() => ui.props.onFocusTrack(ui.ids[0]));
+    assert.ok(document.querySelector('[data-appointment-field="scheduled-at"]'),
+      'the ordinary detail continues to show its active level test');
     assert.equal(networkAttempts, before);
   } finally { await ui.close(); }
 });
