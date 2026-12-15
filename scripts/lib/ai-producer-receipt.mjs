@@ -142,7 +142,7 @@ export const AI_SOURCE_CLOSURE=Object.freeze([
  'supabase/tests/registration_enrollment_guarded_save_test.sql',
  'supabase/migrations/20261215120600_ops_task_events_task_cursor.sql',
  'supabase/rollbacks/20261215120600_ops_task_events_task_cursor.sql',
- 'supabase/tests/registration_observation_shared_event_filter_test.sql',
+ 'supabase/tests/ops_task_events_task_cursor_test.sql',
  'supabase/ops/desk-handoff-retention-activate.sql',
  'supabase/tests/registration_consultation_progress_test.sql',
  'supabase/tests/registration_consultation_saved_facts_counter_test.sql',
@@ -707,7 +707,7 @@ export const PR_AI_SQL_TESTS = Object.freeze([
   "supabase/tests/registration_list_owner_scope_test.sql",
   "supabase/tests/registration_visit_booking_required_test.sql",
   "supabase/tests/registration_enrollment_guarded_save_test.sql",
-  "supabase/tests/registration_observation_shared_event_filter_test.sql",
+  "supabase/tests/ops_task_events_task_cursor_test.sql",
 ]);
 export function isApprovedAiSqlInventory(tests){
  return Array.isArray(tests)&&[AI_SQL_TESTS,PR_AI_SQL_TESTS].some(expected=>

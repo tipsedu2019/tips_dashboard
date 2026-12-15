@@ -165,7 +165,7 @@ const PR_ISOLATED_SQL_TESTS = Object.freeze([
   "supabase/tests/registration_list_owner_scope_test.sql",
   "supabase/tests/registration_visit_booking_required_test.sql",
   "supabase/tests/registration_enrollment_guarded_save_test.sql",
-  "supabase/tests/registration_observation_shared_event_filter_test.sql",
+  "supabase/tests/ops_task_events_task_cursor_test.sql",
 ])
 const ISOLATED_PROBES = Object.freeze([
   "tests/probe-agent-class-edit-dto.mjs",

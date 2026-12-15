@@ -12,8 +12,7 @@ const runnerPath = path.join(
   repositoryRoot,
   "scripts/run-registration-observation-local-db-qa.mjs",
 );
-const pinnedSupabaseGo =
-  "/Users/hyunjun/.npm/_npx/aa8e5c70f9d8d161/node_modules/@supabase/cli-darwin-arm64/bin/supabase-go";
+const pinnedSupabaseGo = "supabase-go";
 const loopbackDbUrl =
   "postgresql://postgres:postgres@127.0.0.1:61002/postgres";
 const runtimePortManifest = Object.freeze({

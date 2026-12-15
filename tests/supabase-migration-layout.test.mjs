@@ -193,7 +193,7 @@ const EXPECTED_PR_CI_SQL_TESTS = Object.freeze([
   "supabase/tests/registration_list_owner_scope_test.sql",
   "supabase/tests/registration_visit_booking_required_test.sql",
   "supabase/tests/registration_enrollment_guarded_save_test.sql",
-  "supabase/tests/registration_observation_shared_event_filter_test.sql",
+  "supabase/tests/ops_task_events_task_cursor_test.sql",
 ])
 const EXPECTED_CI_PROBES = Object.freeze([
   "tests/probe-agent-class-edit-dto.mjs",
@@ -2510,6 +2510,33 @@ async function assertPinnedPostdeployPredicates(source, requiredPredicates) {
   await writeFile(fixturePath, source)
   assert.deepEqual(await validateSupabaseMigrationLayout({ repoRoot: fixtureRoot }), [])
 }
+
+test("workspace keeps the August event filter while the current cursor suite checks the full policy set", async () => {
+  const olderPath = "supabase/tests/registration_observation_shared_event_filter_test.sql"
+  const currentPath = "supabase/tests/ops_task_events_task_cursor_test.sql"
+  const workspace = await readFile(join(repoRoot, olderPath), "utf8")
+  assert.match(workspace, /select plan\(11\);/)
+  assert.doesNotMatch(workspace, /ops_task_events_task_id_id_idx|ops_task_events_teacher_ops_insert_deny_v1/)
+  assert.match(workspace, /computed filtering leaves the original task-event SELECT and INSERT RLS authorities intact/)
+  const latest = await readFile(join(repoRoot, currentPath), "utf8")
+  assert.match(latest, /select plan\(12\);/)
+  assert.match(latest, /CREATE INDEX ops_task_events_task_id_id_idx ON public\.ops_task_events USING btree \(task_id, id\)/)
+  assert.match(latest, /'restrictive', policy\.permissive = 'RESTRICTIVE'/)
+  assert.match(latest, /"policy": "ops_task_events_teacher_ops_insert_deny_v1",\s+"command": "INSERT",[^}]*"restrictive": true/)
+  const shared = sql => {
+    const start = sql.indexOf("select has_function(")
+    const end = sql.lastIndexOf("select is(")
+    assert.ok(start >= 0 && end > start)
+    const common = sql.slice(start, end)
+    assert.equal([...common.matchAll(/^select (?:function_privs_are|has_function|hasnt_column|is|is_empty|ok|results_eq)\(/gm)].length, 10)
+    return common
+  }
+  // Both runners stage self-contained SQL files. Their shared visibility,
+  // computed field, ACL and payload checks must not drift independently.
+  assert.equal(shared(latest), shared(workspace))
+  assert.ok(EXPECTED_PR_CI_SQL_TESTS.includes(currentPath))
+  assert.ok(!EXPECTED_PR_CI_SQL_TESTS.includes(olderPath))
+})
 
 test("isolated main·PR는 기존 회귀와 데스크 SQL 2개를 정확히 포함한다 (main 116개·27 probe, PR 134개·29 probe)", async () => {
   const main = await readFile(requiredWorkflowPath, "utf8")

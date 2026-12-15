@@ -1,22 +1,9 @@
 begin;
-select plan(12);
+select plan(11);
 
 set local timezone = 'Asia/Seoul';
 set local statement_timeout = '30s';
 set local lock_timeout = '5s';
-
--- The shared history cursor seeks a single task in ascending UUID order.
--- Neither partial status events nor request-id uniqueness cover this query.
-select ok(exists (
-  select 1 from pg_catalog.pg_index i
-  where i.indexrelid = pg_catalog.to_regclass('public.ops_task_events_task_id_id_idx')
-    and i.indrelid = 'public.ops_task_events'::regclass
-    and i.indisvalid and i.indisready and i.indislive
-    and not i.indisunique and not i.indisprimary and not i.indisreplident
-    and i.indnatts = 2 and i.indnkeyatts = 2 and i.indpred is null and i.indexprs is null
-    and pg_catalog.pg_get_indexdef(i.indexrelid) =
-        'CREATE INDEX ops_task_events_task_id_id_idx ON public.ops_task_events USING btree (task_id, id)'
-), 'task history has a valid general (task_id, id) cursor index');
 
 select has_function(
   'public',
@@ -218,7 +205,6 @@ select is(
       pg_catalog.jsonb_build_object(
         'policy', policy.policyname,
         'command', policy.cmd,
-        'restrictive', policy.permissive = 'RESTRICTIVE',
         'authenticatedOnly', policy.roles = array['authenticated']::name[],
         'selectUsesExistingGuard',
           coalesce(policy.qual like '%can_read_ops_task_v1(task_id)%', false),
@@ -230,33 +216,8 @@ select is(
     where policy.schemaname = 'public'
       and policy.tablename = 'ops_task_events'
   ),
-  '[
-  {
-    "policy": "ops_task_events_select_v2",
-    "command": "SELECT",
-    "authenticatedOnly": true,
-    "writeCheckPresent": false,
-    "selectUsesExistingGuard": true,
-    "restrictive": false
-  },
-  {
-    "policy": "ops_task_events_teacher_ops_insert_deny_v1",
-    "command": "INSERT",
-    "authenticatedOnly": true,
-    "writeCheckPresent": true,
-    "selectUsesExistingGuard": false,
-    "restrictive": true
-  },
-  {
-    "policy": "ops_task_events_write",
-    "command": "INSERT",
-    "authenticatedOnly": true,
-    "writeCheckPresent": true,
-    "selectUsesExistingGuard": false,
-    "restrictive": false
-  }
-]'::jsonb,
-  'task history keeps the read guard, write check and restrictive teacher insert policy'
+  '[{"policy":"ops_task_events_select_v2","command":"SELECT","authenticatedOnly":true,"selectUsesExistingGuard":true,"writeCheckPresent":false},{"policy":"ops_task_events_write","command":"INSERT","authenticatedOnly":true,"selectUsesExistingGuard":false,"writeCheckPresent":true}]'::jsonb,
+  'computed filtering leaves the original task-event SELECT and INSERT RLS authorities intact'
 );
 
 select * from finish();
