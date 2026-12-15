@@ -102,7 +102,16 @@ async function setup(t, initial = {}) {
   } } });
   const Workspace = load('src/features/makeup-requests/makeup-request-workspace.tsx').MakeupRequestWorkspace;
   const render = async () => act(async () => root.render(initial.strict ? createElement(StrictMode,null,createElement(Workspace)) : createElement(Workspace)));
-  t.after(async () => { await act(async () => root.unmount()); dom.window.close(); });
+  const browserErrors = [];
+  dom.virtualConsole.on('jsdomError', error => browserErrors.push(error.message));
+  t.after(async () => {
+    await act(async () => root.unmount());
+    // Radix restores dialog focus on a timer after unmount. The document
+    // must stay alive through that callback, including on the last test.
+    await new Promise(resolve => setTimeout(resolve, 0));
+    dom.window.close();
+    assert.deepEqual(browserErrors, [], 'makeup UI and deferred cleanup must finish without browser errors');
+  });
   await render();
   const numberedRpc = initial.numberedVersion === 1 ? 'list_makeup_numbered_page_v1' : 'list_makeup_numbered_page_v2';
   return { ...io, load, render, get observed() { return observed; }, numbered: () => io.requests.filter((r) => r.name === numberedRpc), context: () => io.requests.filter((r) => r.name === 'get_makeup_reservation_context_v1'),

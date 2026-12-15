@@ -107,6 +107,43 @@ test('completed adopted request excludes only its current verified generic row',
   }
 });
 
+for (const role of ['staff', 'admin']) test(`opening the ${role} makeup page needs only the list until the inbox is opened`, async t => {
+  const p = await setup(t, { auth: { role }, numberedVersion: 2 });
+  await act(async () => p.finish(p.numbered()[0], 1));
+  assert.deepEqual(p.requests.map(r => r.name), ['list_makeup_numbered_page_v2']);
+  assert.equal(button('내 신청'), undefined);
+  const inbox = button('변경·취소 요청');
+  assert.ok(inbox);
+  assert.equal(inbox.disabled, false);
+  await act(async () => inbox.click());
+  assert.deepEqual(p.requests.map(r => r.name), ['list_makeup_numbered_page_v2', 'get_teacher_request_changes_v1']);
+  const read = p.requests.at(-1);
+  assert.deepEqual(read.args, { p_domain: 'makeup', p_page: 1, p_page_size: 10 });
+  await act(async () => read.resolve({ data: { page: 1, pageSize: 10, totalCount: 0, rows: [] }, error: null }));
+  assert.match(document.querySelector('[role="dialog"]').textContent, /휴보강 변경·취소 요청/);
+  assert.equal(p.requests.length, 2);
+});
+
+for (const role of ['teacher', 'viewer']) test(`a ${role} makeup inbox needs fresh scoped subjects after a manager visit`, async t => {
+  const p = await setup(t, { auth: { role }, numberedVersion: 2 });
+  const lookups = () => p.requests.filter(r => r.name === 'get_my_makeup_director_subjects_v1');
+  assert.equal(lookups().length, 1);
+  assert.deepEqual(lookups()[0].args, {});
+  assert.equal(button('변경·취소 요청'), undefined);
+  await act(async () => lookups()[0].resolve({ data: ['과학'], error: null }));
+  assert.ok(button('변경·취소 요청'));
+  await p.auth({ role: 'staff' });
+  assert.ok(button('변경·취소 요청'));
+  assert.equal(lookups().length, 1);
+  await p.auth({ role });
+  assert.equal(lookups().length, 2);
+  assert.equal(button('변경·취소 요청'), undefined);
+  await act(async () => lookups()[1].resolve({ data: [], error: null }));
+  assert.equal(button('변경·취소 요청'), undefined);
+  assert.equal(Boolean(button('내 신청')), role === 'teacher');
+  assert.ok(p.requests.every(r => ['get_my_makeup_director_subjects_v1', 'list_makeup_numbered_page_v2'].includes(r.name)));
+});
+
 test('closed legacy rows keep their details on desktop and mobile without starting conflict reads', async t => {
   const f = legacyPairFixture();
   const entry = { ...f.entry, status: 'completed' };
@@ -129,7 +166,7 @@ test('closed legacy rows keep their details on desktop and mobile without starti
   }
   assert.equal(button('승인'), undefined);
   assert.equal(p.numbered().length, pages, 'detail deep link does not repeat the list read');
-  assert.deepEqual(p.requests.map(r => r.name).sort(), ['get_makeup_detail_v1', 'get_my_makeup_director_subjects_v1', 'list_makeup_numbered_page_v2'].sort());
+  assert.deepEqual(p.requests.map(r => r.name).sort(), ['get_makeup_detail_v1', 'list_makeup_numbered_page_v2'].sort());
 });
 
 test('a director can confirm from the pending detail without loading any reservation catalogs or occupancy', async t => {

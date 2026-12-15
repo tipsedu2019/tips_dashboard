@@ -16,12 +16,33 @@ import { actionLabels, domainLabels, failureCode, isDefinitiveRequestFailure, or
 
 export function TeacherRequestActions({ domain, onChanged, includeCreate = true, Fields }: { Fields?: ComponentType<TeacherRequestFieldProps>; domain: RequestDomain; onChanged: () => void; includeCreate?: boolean }) {
   const { user, role } = useAuth()
-  const directorSubjects = useMakeupDirectorSubjects(domain === "makeup")
   if (!user?.id || !role) return null
   const scope = `${user.id}:${role}:${domain}`
-  if (role === "teacher") return <><TeacherOwnRequests key={scope} domain={domain} actorId={user.id} onChanged={onChanged} includeCreate={includeCreate} Fields={Fields} />{domain === "makeup" && directorSubjects.length > 0 && <TeacherRequestChangeInbox key={scope + ":director"} domain={domain} />}</>
-  if (role === "admin" || role === "staff" || domain === "makeup" && directorSubjects.length > 0) return <TeacherRequestChangeInbox key={scope} domain={domain} />
-  return null
+  if (role === "admin" || role === "staff") {
+    return <TeacherRequestChangeInbox key={scope} domain={domain} />
+  }
+  return (
+    <>
+      {role === "teacher" && (
+        <TeacherOwnRequests
+          key={scope}
+          domain={domain}
+          actorId={user.id}
+          onChanged={onChanged}
+          includeCreate={includeCreate}
+          Fields={Fields}
+        />
+      )}
+      {domain === "makeup" && <MakeupDirectorInbox key={scope + ":director"} />}
+    </>
+  )
+}
+
+// Only this inbox depends on the caller's subjects. Scope its read to the
+// current visit so a previous result cannot appear while a new one is pending.
+function MakeupDirectorInbox() {
+  const subjects = useMakeupDirectorSubjects(true)
+  return subjects.length > 0 ? <TeacherRequestChangeInbox domain="makeup" /> : null
 }
 
 export function TeacherRequestChangeInbox({ domain }: { domain: RequestDomain }) {
@@ -38,7 +59,7 @@ export function TeacherRequestChangeInbox({ domain }: { domain: RequestDomain })
   useEffect(() => {
     if (!open) return
     const frame = requestAnimationFrame(() => {
-      const row = !selected && lastRow.current ? focusArea.current?.querySelector<HTMLButtonElement>(`[data-change-id="${lastRow.current}"]`) : null
+      const row = !selected?.id && lastRow.current ? focusArea.current?.querySelector<HTMLButtonElement>(`[data-change-id="${lastRow.current}"]`) : null
       ;(row || focusArea.current)?.focus({ preventScroll: true })
     })
     return () => cancelAnimationFrame(frame)
