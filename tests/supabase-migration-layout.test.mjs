@@ -41,7 +41,7 @@ const APPROVED_INHERITANCE_PRODUCTION_WORKFLOW = "approved-inheritance-hotfix-pr
 const APPROVED_INHERITANCE_PRODUCTION_WORKFLOW_SHA256 =
   "7405183339ea4f8de97e7c7660ad0a9a5552820b32da2bae88217f20fe852f5f"
 const POSTDEPLOY_READONLY_SQL_SHA256 =
-  "630b39b6778da2c0b36261d0419057590091fb0f8bc73ff3e2964b8122bae1cb"
+  "66489723f569f844449080fca0271f8278ab32d320218d38496dc59e4d91a18c"
 const ADMISSION_ORDER_INDEPENDENCE_MIGRATION =
   "20260824182043_registration_admission_order_independence.sql"
 const ADMISSION_ORDER_INDEPENDENCE_MIGRATION_SHA256 =
@@ -175,6 +175,9 @@ const EXPECTED_PR_CI_SQL_TESTS = Object.freeze([
     }
     if (path === "supabase/tests/makeup_legacy_approval_occupancy_test.sql") {
       return [path, "supabase/tests/makeup_legacy_pair_adoption_test.sql"]
+    }
+    if (path === "supabase/tests/registration_visit_cancellation_explicit_test.sql") {
+      return [path, "supabase/tests/registration_visit_booking_required_test.sql"]
     }
     return [path]
   }),
@@ -1486,7 +1489,7 @@ test("approved manual production workflow requires its exact path and complete r
   for (const [name, expectedHash] of [
     ["free-tier-guardrails.yml", "4736769015902c7184ebe586ee6e5502213054f818cd8be704cb5ce198423a68"],
     ["supabase-db-push.yml", REQUIRED_DB_PUSH_WORKFLOW_SHA256],
-    ["supabase-sql-review.yml", "c0c6a40d887053477c555b303d5512a3970136471faebfde66950ad5d3a36d0d"],
+    ["supabase-sql-review.yml", "474a53684006bec3116dc1a871c825a96714997c3d406367c7a07cac9769d26e"],
     [APPROVED_MANUAL_PRODUCTION_WORKFLOW, APPROVED_MANUAL_PRODUCTION_WORKFLOW_SHA256],
     [APPROVED_INHERITANCE_PRODUCTION_WORKFLOW, APPROVED_INHERITANCE_PRODUCTION_WORKFLOW_SHA256],
   ]) {
@@ -2501,7 +2504,7 @@ async function assertPinnedPostdeployPredicates(source, requiredPredicates) {
   assert.deepEqual(await validateSupabaseMigrationLayout({ repoRoot: fixtureRoot }), [])
 }
 
-test("isolated main·PR는 기존 회귀와 데스크 SQL 2개를 정확히 포함한다 (main 116개·27 probe, PR 130개·29 probe)", async () => {
+test("isolated main·PR는 기존 회귀와 데스크 SQL 2개를 정확히 포함한다 (main 116개·27 probe, PR 131개·29 probe)", async () => {
   const main = await readFile(requiredWorkflowPath, "utf8")
   const pr = await readFile(join(repoRoot, ".github/workflows/supabase-sql-review.yml"), "utf8")
   for (const [workflow, kind] of [[main, "main"], [pr, "pr"]]) {
@@ -2665,3 +2668,22 @@ test('AI static step rejects a fake run field nested inside env text without wor
   }
  }
 });
+
+test("visit postdeploy gate recognizes only the complete reviewed visit generation", async () => {
+  const sql = await readFile(join(repoRoot, "supabase/tests/active_registration_workflow_postdeploy_readonly.sql"), "utf8")
+  const start = sql.indexOf("registration_visit_pins(")
+  const end = sql.indexOf("registration_bridge_pins(", start)
+  const visit = sql.slice(start, end)
+  assert.match(visit, /when f[.]absent and t[.]absent then 'before_visit'/u)
+  assert.match(visit, /when f[.]exact and t[.]exact then 'visit'/u)
+  assert.match(visit, /else 'incomplete'/u)
+  for (const exact of [
+    "274b02565b092e1063ed69ceaa693d3cab18befe7415046429a0f8f985577d32",
+    "c57650caec8690c522c6cfab0f7d5e810d6aae9faac388521fbf659e447683ea",
+    "fc2dedda6b0bd7a47cba0fa1250ced740c3ea3f31b2e2f7488caddd38b5cb6fb",
+    "not acl.is_grantable", "t.tgenabled='O'", "procedure.proconfig",
+    "not pg_catalog.has_function_privilege('service_role',procedure.oid,'EXECUTE')",
+  ]) assert.ok(visit.includes(exact), exact)
+  assert.match(sql, /and \(\(select phase from registration_visit_phase\) <> 'visit'\s+or \(select phase from registration_bridge_phase\) = 'integrated'\)/u)
+  assert.match(sql, /when 'visit' then pg_catalog[.]replace\(definition, 't[.]pipeline_status=''migration_review''', ''\) like '%pipeline_status%'/u)
+})
