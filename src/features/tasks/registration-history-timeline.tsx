@@ -69,8 +69,8 @@ const APPOINTMENT_CHANGE_LABELS: Record<string, string> = {
 function historyDetailValue(value: unknown, date = false) {
   if (typeof value !== "string" || !value) return ""
   if (!date) return value
-  const parsed = new Date(value)
-  return Number.isNaN(parsed.getTime()) ? value : HISTORY_DATE_FORMATTER.format(parsed)
+  const timestamp = parseHistoryTimestamp(value)
+  return timestamp === null ? "시각 확인 불가" : HISTORY_DATE_FORMATTER.format(timestamp)
 }
 
 // Only convert standalone timestamps with an explicit offset, not IDs or embedded URLs.
@@ -165,8 +165,7 @@ function historyDetailLines(
   }
   if (subjectTransitions.length > 1) lines.push(`과목별 단계 기록 ${subjectTransitions.length}건`)
   if (typeof metadata.scheduledAt === "string" && metadata.scheduledAt) {
-    const scheduledAt = new Date(metadata.scheduledAt)
-    lines.push(`예약 시각: ${Number.isNaN(scheduledAt.getTime()) ? metadata.scheduledAt : HISTORY_DATE_FORMATTER.format(scheduledAt)}`)
+    lines.push(`예약 시각: ${historyDetailValue(metadata.scheduledAt, true)}`)
   }
   if (typeof metadata.place === "string" && metadata.place) lines.push(`장소: ${metadata.place}`)
   if (typeof metadata.directorProfileId === "string" && metadata.directorProfileId) {

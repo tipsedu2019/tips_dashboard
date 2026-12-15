@@ -226,3 +226,24 @@ test("the timeline sorts by the actual instant, keeping invalid and unknown time
   assert.match(rows[1].textContent, /등록 문의 생성/u)
   assert.match(rows[2].textContent, /시간 확인 불가/u)
 })
+
+test("structured booking date changes do not assert a time without a valid date and offset", async (t) => {
+  const detail = detailFixture()
+  detail.events.push({
+    id: "structured-uncertain", eventType: "track_closed", legacyText: "예약 변경 확인",
+    metadata: {
+      scheduledAt: "2026-02-30T09:00:00Z",
+      appointmentChanges: [{eventType: "appointment_updated", metadata: {
+        oldScheduledAt: "2026-10-30T09:00:00", scheduledAt: "2026-10-29T16:00:00Z",
+      }}],
+    },
+  })
+  const view = await mount(t, detail)
+  await flush(() => view.trigger.click())
+  const row = [...view.timeline().querySelectorAll(":scope > ol > li")].find(item => item.textContent.includes("예약 변경 확인"))
+  assert.ok(row)
+  await flush(() => row.querySelector("button").click())
+  assert.match(row.textContent, /예약 시각: 시각 확인 불가 → 2026\. 10\. 30\./u)
+  assert.match(row.textContent, /예약 시각: 시각 확인 불가/u)
+  assert.doesNotMatch(row.textContent, /3\. 02\.|10\. 30\. 오전 09/u)
+})
