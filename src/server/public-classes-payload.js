@@ -141,7 +141,10 @@ export function createPublicClassesSupabaseClient(env = process.env, {
   ).trim();
 
   const diagnosticFetch = createPublicClassesDiagnosticFetch(fetchImpl, onFailure);
-  if (!url || !apiKey) {
+  // A browser key alone cannot read the catalog tables on Preview.
+  // Report the same configuration failure before any anonymous request.
+  const missingPreviewAccess = env.VERCEL_ENV === "preview" && !String(env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  if (!url || !apiKey || missingPreviewAccess) {
     diagnosticFetch.unconfigured();
     return null;
   }
@@ -312,13 +315,6 @@ export async function buildPublicClassesPayload({
   mode = "full",
 } = {}) {
   await loadPublicClassesEnv(env);
-
-  // Preview builds have a browser key even when they have no server
-  // access to the catalog tables. Keep the normal snapshot and 503 path.
-  if (!supabaseClient && env.VERCEL_ENV === "preview" && !String(env.SUPABASE_SERVICE_ROLE_KEY || "").trim()) {
-    createPublicClassesDiagnosticFetch(globalThis.fetch).unconfigured();
-    return buildFallbackPublicClassesPayload(normalizePublicClassesFailure());
-  }
 
   const supabase = supabaseClient || createPublicClassesSupabaseClient(env);
   if (!supabase) {
