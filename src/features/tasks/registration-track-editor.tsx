@@ -1320,9 +1320,19 @@ export function RegistrationApplication({
   )) || activeAppointmentActionPlans.find((plan) => plan.kind === "level_test") || null
   const currentConsultation = focusedContext?.latestConsultation ?? null
   const openConsultation = focusedContext?.activeConsultation ?? null
-  const activeVisitPlan = activeAppointmentActionPlans.find((plan) => (
-    plan.kind === "visit_consultation" && plan.appointmentId === openConsultation?.appointmentId
+  // A calendar visit link may only open that visit for a participating
+  // subject. A stale consultation must not open a different booking.
+  const initialVisitAppointment = detail.appointments.find((item) => (
+    item.id === initialAppointmentId && item.taskId === detail.task.id && item.kind === "visit_consultation"
   ))
+  const activeVisitPlan = initialVisitAppointment
+    ? activeAppointmentActionPlans.find((plan) => (
+      plan.kind === "visit_consultation" && plan.appointmentId === initialAppointmentId
+      && plan.appointmentId === openConsultation?.appointmentId
+    ))
+    : activeAppointmentActionPlans.find((plan) => (
+      plan.kind === "visit_consultation" && plan.appointmentId === openConsultation?.appointmentId
+    ))
   const activeLevelTestAppointment = activeLevelTestPlan
     ? detail.appointments.find((item) => item.id === activeLevelTestPlan.appointmentId) || null
     : null
