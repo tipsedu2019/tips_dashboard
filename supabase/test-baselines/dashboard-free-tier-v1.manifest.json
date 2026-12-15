@@ -1179,6 +1179,11 @@
       "fileName": "20261215110201_registration_start_lesson_key_validate.sql",
       "status": "final",
       "sha256": "7dd637991babd4f79b09d0cc1926e6664d59c9393e4c3beae1c1684b678016ef"
+    },
+    {
+      "fileName": "20261215120600_ops_task_events_task_cursor.sql",
+      "status": "final",
+      "sha256": "e124b623a252c62570c885a80c6fc3de2790987e09da49a60b6a5f04e29da0ec"
     }
   ]
 }

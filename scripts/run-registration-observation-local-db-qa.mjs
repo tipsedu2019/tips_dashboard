@@ -23,8 +23,9 @@ import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 
-export const PINNED_SUPABASE_GO =
-  "/Users/hyunjun/.npm/_npx/aa8e5c70f9d8d161/node_modules/@supabase/cli-darwin-arm64/bin/supabase-go";
+// Resolve the native binary from the local toolchain. Check its exact
+// version before allocating a database or staging any repository SQL.
+export const PINNED_SUPABASE_GO = "supabase-go";
 export const PINNED_SUPABASE_VERSION = "2.103.0";
 
 const LOOPBACK_HOST = "127.0.0.1";
