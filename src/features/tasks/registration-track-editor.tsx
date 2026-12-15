@@ -69,7 +69,8 @@ import {
   type RegistrationTrackDirectorSectionHandle,
 } from "./registration-application-track-actions"
 import { RegistrationObservationCompletion } from "./registration-observation-completion"
-import { RegistrationAppointmentEditor } from "./registration-appointment-editor"
+import { normalizeRegistrationVisitAppointment, readRegistrationVisitAppointment } from "./registration-visit-appointment"
+import { RegistrationAppointmentEditor, RegistrationAppointmentFields } from "./registration-appointment-editor"
 import { RegistrationSaveButton } from "./registration-save-button"
 import {
   expandRegistrationSaveFlow,
@@ -344,6 +345,9 @@ export function RegistrationApplication({
   const activeObservationManagerKeyRef = useRef("")
   const activeObservationViewerIdRef = useRef(viewerId || "")
   const activeObservationRuntimeVersionRef = useRef(observationRuntime.runtimeVersion)
+  const [visitDraft, setVisitDraft] = useState<{
+    scope: string; scheduledAt: string; place: string; partial: boolean
+  } | null>(null)
   const [consultationModeDrafts, setConsultationModeDrafts] = useState<Record<string, RegistrationConsultationMode>>({})
   const [consultationDirectorDirtyByTrackId, setConsultationDirectorDirtyByTrackId] = useState<Record<string, boolean>>({})
   const [consultationReadyByTrackId, setConsultationReadyByTrackId] = useState<Record<string, boolean>>({})
@@ -695,6 +699,7 @@ export function RegistrationApplication({
     setMigrationDirectorResetVersion(0)
     setMigrationReviewResetVersion(0)
     setConsultationModeDrafts({})
+    setVisitDraft(null)
     setConsultationDirectorDirtyByTrackId({})
     setConsultationReadyByTrackId({})
     setConsultationSharedSaving(false)
@@ -1112,8 +1117,11 @@ export function RegistrationApplication({
     const appointmentDirty = [...dirtyKeysRef.current].some((key) => (
       key.startsWith("level_test:") || key.startsWith("consultation:appointment-")
     ))
-    if (observationDirtyKeysRef.current.size > 0 || appointmentDirty) {
-      if (onRequestLocalNavigation) onRequestLocalNavigation(() => onFocusTrack(trackId))
+    if (observationDirtyKeysRef.current.size > 0 || appointmentDirty || visitDraftDirty) {
+      if (onRequestLocalNavigation) onRequestLocalNavigation(() => {
+        if (visitDraftDirty && activeTrackId) clearSavedMode(activeTrackId)
+        onFocusTrack(trackId)
+      })
       else onWarning("작성 중인 내용을 저장하거나 취소한 뒤 과목을 변경하세요.")
       return
     }
@@ -1245,6 +1253,7 @@ export function RegistrationApplication({
             subjectCapabilities={subjectCapabilities}
             onRetryDirectorCatalog={onRetryDirectorCatalog}
             onOpenVisit={handleSubjectTabChange}
+            onAppointmentSaved={onAppointmentSaved}
             onReload={onReload}
             onWarning={onWarning}
             onDirtyChange={(dirty) => setConsultationDirectorDirty(context.track.id, dirty)}
@@ -1309,24 +1318,24 @@ export function RegistrationApplication({
   const activeLevelTestPlan = activeAppointmentActionPlans.find((plan) => (
     plan.kind === "level_test" && plan.appointmentId === initialAppointmentId
   )) || activeAppointmentActionPlans.find((plan) => plan.kind === "level_test") || null
+  const currentConsultation = focusedContext?.latestConsultation ?? null
+  const openConsultation = focusedContext?.activeConsultation ?? null
   const activeVisitPlan = activeAppointmentActionPlans.find((plan) => (
-    plan.kind === "visit_consultation" && plan.appointmentId === initialAppointmentId
-  )) || activeAppointmentActionPlans.find((plan) => plan.kind === "visit_consultation") || null
+    plan.kind === "visit_consultation" && plan.appointmentId === openConsultation?.appointmentId
+  ))
   const activeLevelTestAppointment = activeLevelTestPlan
     ? detail.appointments.find((item) => item.id === activeLevelTestPlan.appointmentId) || null
     : null
   const activeVisitAppointment = activeVisitPlan
-    ? detail.appointments.find((item) => item.id === activeVisitPlan.appointmentId) || null
+    ? detail.appointments.find((item) => item.id === activeVisitPlan.appointmentId
+      && item.taskId === detail.task.id && item.kind === "visit_consultation" && item.status === "scheduled") || null
     : null
-  const currentConsultation = focusedContext?.latestConsultation ?? null
-  const openConsultation = focusedContext?.activeConsultation ?? null
   const unbookedConsultation = openConsultation && !openConsultation.appointmentId ? openConsultation : null
   const canApplyConsultation = (status: string) => [
     "inquiry", "level_test_requested", "level_test_completed", "consultation_requested",
   ].includes(status)
   const resultInProgress = Boolean(openConsultation && draftConsultationIds.has(openConsultation.id))
   const applicationEditable = canManageAppointments && !resultInProgress && Boolean(activeTrack && canApplyConsultation(activeTrack.workflowStatus))
-  const applicationReady = applicationEditable && Boolean(activeTrackId && consultationReadyByTrackId[activeTrackId])
   const consultationSwitchPending = Boolean(consultationSwitchTarget
     && consultationSwitchTarget.taskId === detail.task.id
     && consultationSwitchTarget.trackId === activeTrackId
@@ -1350,6 +1359,41 @@ export function RegistrationApplication({
     ? Boolean(consultationDirectorDirtyByTrackId[activeGenericTrack.id])
     : false
 
+  const visitScope = JSON.stringify([
+    detail.task.id, activeTrackId, activeTrack?.workflowRevision, openConsultation?.id, openConsultation?.updatedAt,
+  ])
+  const visitFields = visitDraft?.scope === visitScope
+    ? visitDraft
+    : { scope: visitScope, scheduledAt: "", place: "", partial: false }
+  const isVisit = activeConsultationMode?.mode === "visit"
+  const needsVisitBooking = isVisit && !openConsultation?.appointmentId && !activeVisitAppointment && applicationEditable
+  const visitDraftDirty = needsVisitBooking && Boolean(
+    activeConsultationMode?.dirty || visitFields.scheduledAt || visitFields.place || visitFields.partial,
+  )
+  useEffect(() => {
+    if (!activeTrackId || !visitDraftDirty) return
+    const key = `consultation:visit-${activeTrackId}` as const
+    setDirty(key, true)
+    return () => setDirty(key, false)
+  }, [activeTrackId, setDirty, visitDraftDirty])
+  function updateVisitFields(change: Partial<Pick<typeof visitFields, "scheduledAt" | "place" | "partial">>) {
+    setVisitDraft((current) => ({
+      ...(current?.scope === visitScope ? current : visitFields),
+      ...change,
+    }))
+  }
+  const savedVisit = readRegistrationVisitAppointment(
+    detail.task.id, activeTrackId || "", openConsultation, activeVisitAppointment,
+  )
+  const visit = needsVisitBooking && !visitFields.partial
+    ? normalizeRegistrationVisitAppointment({
+      scheduledAt: visitFields.scheduledAt, place: visitFields.place, appointmentId: null, notificationRevision: null,
+    })
+    : savedVisit
+  const applicationReady = applicationEditable && Boolean(activeTrackId && consultationReadyByTrackId[activeTrackId])
+    && (!isVisit || Boolean(visit))
+    && (!openConsultation?.appointmentId || openConsultation.appointmentId === activeVisitAppointment?.id)
+
   function selectConsultationMode(mode: RegistrationConsultationMode) {
     if (!applicationEditable || !activeGenericTrack || !activeConsultationMode || consultationSharedSaving) return
     if ([...dirtyKeysRef.current].some((key) => key.startsWith("consultation:appointment-"))) {
@@ -1358,6 +1402,7 @@ export function RegistrationApplication({
     }
     setConsultationSwitchTarget(null)
     setConsultationCancelTarget(null)
+    if (mode === "phone") setVisitDraft(null)
     const next = getRegistrationConsultationModeDraft({
       draftMode: mode,
       savedMode: activeConsultationMode.savedMode,
@@ -1366,11 +1411,12 @@ export function RegistrationApplication({
     setDirty(`consultation:mode-${activeGenericTrack.id}`, next.dirty)
   }
 
-  const applicationDirty = Boolean(activeConsultationDirectorDirty || activeConsultationMode?.dirty
+  const applicationDirty = Boolean(activeConsultationDirectorDirty || activeConsultationMode?.dirty || needsVisitBooking
     || !openConsultation?.directorProfileId || openConsultation.directorProfileId !== activeTrack?.directorProfileId
     || activeWorkflowStatus !== "consultation_requested")
 
   function clearSavedMode(trackId: string) {
+    setVisitDraft(null)
     setConsultationModeDrafts((current) => {
       const next = { ...current }
       delete next[trackId]
@@ -1387,7 +1433,7 @@ export function RegistrationApplication({
     }
     setConsultationSharedSaving(true)
     try {
-      const saved = await activeConsultationDirectorRef.current?.saveApplication(activeConsultationMode.mode, openConsultation)
+      const saved = await activeConsultationDirectorRef.current?.saveApplication(activeConsultationMode.mode, openConsultation, isVisit && visit ? visit : undefined)
       if (saved && outcomeNavigationOwner.current.taskId === detail.task.id) clearSavedMode(activeGenericTrack.id)
     } finally {
       if (outcomeNavigationOwner.current.taskId === detail.task.id) setConsultationSharedSaving(false)
@@ -1524,7 +1570,8 @@ export function RegistrationApplication({
         && activeLevelTestFact && !["absent", "canceled"].includes(activeLevelTestFact.status)),
       levelTestCompleted: activeLevelTestFact?.status === "completed" && Boolean(activeLevelTestFact.completedAt
         && getRegistrationResultLinkHref(activeLevelTestFact.materialLink || "")),
-      consultationRequested: Boolean(currentConsultation?.mode && currentConsultation.directorProfileId),
+      consultationRequested: Boolean(currentConsultation?.directorProfileId
+        && (currentConsultation.mode === "phone" || currentConsultation.status === "completed" || savedVisit)),
       consultationCompleted: currentConsultation?.status === "completed" && Boolean(currentConsultation.outcome && currentConsultation.note?.trim()),
       observationRequested: Boolean(observationFact && observationFact.appointmentStatus !== "canceled"
         && !["no_show", "canceled"].includes(observationFact.status) && observationFact.classId && observationFact.sessionKey),
@@ -1703,6 +1750,18 @@ export function RegistrationApplication({
               </fieldset>
                 {renderTrackFrames("consultation")}
               </div>
+              {needsVisitBooking ? (
+                <RegistrationAppointmentFields
+                  key={visitScope}
+                  label={`${activeGenericTrack.subject} 방문상담`}
+                  scheduledAt={visitFields.scheduledAt}
+                  selectedPlace={visitFields.place}
+                  disabled={consultationSharedSaving || consultationCancelPending}
+                  onPartialChange={(partial) => updateVisitFields({ partial })}
+                  onScheduledAtChange={(scheduledAt) => updateVisitFields({ scheduledAt })}
+                  onPlaceChange={(place) => updateVisitFields({ place })}
+                />
+              ) : null}
               <div className="flex flex-wrap justify-end gap-2">
                 {unbookedConsultation ? (
                   <Button
@@ -1764,10 +1823,10 @@ export function RegistrationApplication({
         </RegistrationApplicationConsultationSection>
       )}
       visitBooking={activeGenericTrack && activeConsultationMode?.mode === "visit"
-        && (activeVisitAppointment || (currentConsultation?.mode === "visit" && currentConsultation.status === "waiting"))
+        && activeVisitAppointment && openConsultation?.appointmentId === activeVisitAppointment.id
         ? (
                 <RegistrationAppointmentEditor
-                  key={`visit_consultation:${activeGenericTrack.id}:${activeVisitAppointment?.id || "new"}:${activeVisitAppointment?.notificationRevision ?? "new"}`}
+                  key={`visit_consultation:${activeGenericTrack.id}:${activeVisitAppointment.id}:${activeVisitAppointment.notificationRevision}`}
                   kind="visit_consultation"
                   taskId={detail.task.id}
                   studentName={detail.task.studentName}
@@ -1785,7 +1844,7 @@ export function RegistrationApplication({
                   onWarning={onWarning}
                   onReload={onReload}
                   notificationToken={notificationToken}
-                  onDirtyChange={(dirty) => setDirty(`consultation:appointment-${activeVisitAppointment?.id || activeGenericTrack.id}`, dirty)}
+                  onDirtyChange={(dirty) => setDirty(`consultation:appointment-${activeVisitAppointment.id}`, dirty)}
                   canOpenCustomerMessage={canManageAppointments}
                   onOpenCustomerMessage={openCustomerMessage}
                   canSendManagementNotification={canManageAppointments}

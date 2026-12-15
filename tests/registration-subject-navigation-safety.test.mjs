@@ -11,11 +11,18 @@ const state = loadNotificationComponent('src/features/tasks/registration-track-f
 const service = loadNotificationComponent('src/features/tasks/registration-track-service.ts');
 const writes = [];
 const visitCancellations = [];
+const consultationWrites = [];
+let saveConsultation;
 // Radix chooses browser layout effects at module initialization. Load it after installing the test window.
 const loadApplication = () => loadNotificationComponent(
   'src/features/tasks/registration-track-editor.tsx',
   new Map([['./registration-track-service', {
     ...service,
+    saveRegistrationConsultationApplication: async (input) => {
+      consultationWrites.push(input);
+      assert.ok(saveConsultation, 'unexpected consultation save');
+      return saveConsultation(input);
+    },
     cancelRegistrationConsultationApplication: async (input) => {
       writes.push(input);
       return { id: input.consultationId, trackId: input.trackId, status: 'canceled' };
@@ -339,7 +346,7 @@ test('replacement of the confirmed consultation invalidates the pending action',
   } finally { await ui.close(); }
 });
 
-test('visit booking stays closed until the active subject has its own saved visit application', async () => {
+test('visits without appointments use only the current subject application, including historical waiting visits', async () => {
   const detail = structuredClone(state.caseDetails['fixture-task-split-consultation']);
   const [english, math] = detail.tracks;
   assert.deepEqual([english.subject, math.subject], ['영어', '수학']);
@@ -369,9 +376,17 @@ test('visit booking stays closed until the active subject has its own saved visi
     assert.equal(visitSave(), null);
     ui.props.detail = { ...detail, consultations: [...detail.consultations, ownVisit] };
     await ui.flush(() => ui.props.onFocusTrack(english.id));
-    assert.ok(visitSection(), 'a persisted visit for English exposes its appointment editor');
-    assert.ok(visitSave());
-    assert.equal(visitSave().disabled, true, 'a persisted application does not bypass required appointment facts');
+    assert.equal(visitSection(), null, 'a historical waiting visit cannot bypass the joint save');
+    assert.equal(visitSave(), null);
+    const application = document.getElementById('registration-application-consultation');
+    assert.equal(application.querySelectorAll('[data-appointment-field=scheduled-at]').length, 1);
+    assert.ok(application.querySelector('[aria-label="영어 방문상담 예약 장소 본관"]'));
+    const choices = [...document.querySelectorAll('button[aria-label^="영어 상담 결과 "]')].filter(button => button.hasAttribute('aria-pressed'));
+    assert.equal(choices.length, 5);
+    assert.ok(choices.every(button => button.disabled), 'a missing appointment cannot be bypassed by completing the visit');
+    assert.match(document.getElementById('registration-application-consultation_result').textContent, /예약 일시와 장소/);
+    assert.equal(application.querySelector('[aria-label="영어 상담 정보 저장"]').disabled, true,
+      'a persisted application does not bypass required appointment facts');
     assert.equal(writes.length, 0);
     assert.equal(visitCancellations.length, 0);
     assert.equal(networkAttempts, networkBefore, 'showing the booking controls must not save or notify');
@@ -679,5 +694,128 @@ test('each inquiry and booking renders one complete date-time trigger with a non
       assert.equal(document.activeElement, trigger);
     }
     assert.equal(ui.dirty(), false);
+  } finally { await ui.close(); }
+});
+test('choosing visit requires a booking for this subject before its consultation application can be saved', async () => {
+  const before = networkAttempts;
+  const ui = await mount(structuredClone(state.caseDetails['fixture-task-dual-test']));
+  try {
+    const section = document.getElementById('registration-application-consultation');
+    const button = name => [...section.querySelectorAll('button')].find(item => item.textContent === name);
+    const save = section.querySelector('[aria-label="영어 상담 정보 저장"]');
+    assert.equal(save.disabled, false, 'phone needs only the linked director');
+    await ui.flush(() => button('방문상담').click());
+    assert.equal(save.disabled, true, 'no empty visit may advance the stage');
+    assert.ok(section.querySelector('[data-appointment-field=scheduled-at]'));
+    assert.deepEqual([...section.querySelectorAll('[data-appointment-field=place] button')].map(b => b.textContent), ['본관','별관']);
+    await ui.flush(() => button('본관').click());
+    assert.equal(save.disabled, true);
+    await ui.flush(() => button('전화상담').click());
+    assert.equal(section.querySelector('[data-appointment-field]'), null);
+    assert.equal(save.disabled, false);
+    assert.equal(networkAttempts, before);
+  } finally { await ui.close(); }
+});
+
+test('staff visit requires an available linked director, exact minute and branch, then saves once with calendar readback', async () => {
+  const before = networkAttempts;
+  const fixtures = loadNotificationComponent('src/features/tasks/registration-track-fixtures.ts');
+  let current = structuredClone(state);
+  const taskId = 'fixture-task-dual-test';
+  const ui = await mount(current.caseDetails[taskId]);
+  const appointments = [];
+  let reloads = 0;
+  consultationWrites.length = 0;
+  try {
+    const section = document.getElementById('registration-application-consultation');
+    const save = section.querySelector('[aria-label="영어 상담 정보 저장"]');
+    const firstTrack = current.caseDetails[taskId].tracks[0];
+    const otherTrack = structuredClone(current.caseDetails[taskId].tracks[1]);
+    ui.props.onAppointmentSaved = (result) => appointments.push(result);
+    ui.props.onReload = () => {
+      reloads += 1;
+      ui.props.detail = current.caseDetails[taskId];
+      ui.props.onFocusTrack(firstTrack.id);
+    };
+    saveConsultation = input => {
+      const outcome = fixtures.reduceRegistrationSubjectTrackFixture(current, {
+        type: 'saveRegistrationConsultationApplication', requestKey: input.requestKey, payload: input,
+      });
+      current = outcome.state;
+      return outcome.result;
+    };
+    ui.props.teacherOptions = [];
+    await ui.flush(() => ui.props.onFocusTrack(firstTrack.id));
+    await ui.flush(() => [...section.querySelectorAll('button')].find(item => item.textContent === '방문상담').click());
+    const trigger = section.querySelector('[data-appointment-field=scheduled-at] button[aria-haspopup=dialog]');
+    const minute = await openMinuteInput(ui, trigger, '영어 방문상담 예약 일시');
+    const day = minute.panel.querySelector('[role="grid"] button[data-day$="-18"]');
+    const date = day.getAttribute('data-day');
+    await ui.flush(() => day.click());
+    assert.equal(minute.apply.disabled, true);
+    assert.equal(save.disabled, true);
+    await minute.enter('00:47');
+    await ui.flush(() => minute.apply.click());
+    assert.equal(save.disabled, true);
+    await ui.flush(() => section.querySelector('[aria-label="영어 방문상담 예약 장소 별관"]').click());
+    assert.equal(save.disabled, true, 'unlinked owner blocks even a complete appointment');
+    ui.props.teacherOptions = state.optionData.teachers;
+    await ui.flush(() => ui.props.onFocusTrack(firstTrack.id));
+    assert.equal(save.disabled, false);
+    assert.equal(consultationWrites.length, 0);
+    assert.equal(reloads, 0);
+    assert.equal(ui.dirty(), true);
+    await ui.flush(() => save.click());
+    assert.equal(consultationWrites.length, 1);
+    const [request] = consultationWrites;
+    assert.equal(request.trackId, firstTrack.id);
+    assert.equal(request.directorProfileId, firstTrack.directorProfileId);
+    assert.equal(request.expectedWorkflowRevision, firstTrack.workflowRevision);
+    assert.deepEqual(request.visit, { scheduledAt: date + 'T00:47', place: '별관', appointmentId: null, notificationRevision: null });
+    assert.equal(reloads, 1);
+    assert.equal(appointments.length, 1);
+    const detail = current.caseDetails[taskId];
+    const parent = detail.appointments.find(row => row.id === appointments[0].appointmentId);
+    assert.equal(parent.scheduledAt, seoulDateTimeInputToIso(date + 'T00:47'));
+    assert.equal(parent.place, '별관');
+    assert.equal(detail.consultations[0].appointmentId, parent.id);
+    assert.equal(detail.consultations[0].status, 'scheduled');
+    assert.equal(detail.tracks[0].workflowStatus, 'consultation_requested');
+    assert.equal(detail.tracks[1].workflowRevision, otherTrack.workflowRevision);
+    assert.equal(detail.tracks[1].workflowStatus, otherTrack.workflowStatus);
+    assert.equal(current.externalCallLedger.length, 0);
+    assert.deepEqual(appointments[0].notificationJobs, []);
+    assert.deepEqual(current.notificationJobs, state.notificationJobs, 'pre-existing synthetic jobs remain unchanged');
+    assert.deepEqual(current.notificationTargetHistory, state.notificationTargetHistory);
+    assert.equal(ui.dirty(), false);
+    assert.equal(section.querySelectorAll('[data-appointment-field]').length, 0);
+    assert.ok(document.querySelector('[aria-label="영어 방문 예약 저장"]').disabled);
+    assert.equal(networkAttempts, before);
+  } finally { saveConsultation = undefined; await ui.close(); }
+});
+
+test('unsaved visit is scoped to the current subject and explicit discard clears its fields', async () => {
+  const ui = await mount(structuredClone(state.caseDetails['fixture-task-dual-test']));
+  const before = networkAttempts;
+  consultationWrites.length = 0;
+  const section = () => document.getElementById('registration-application-consultation');
+  const choose = name => [...section().querySelectorAll('button')].find(item => item.textContent === name);
+  try {
+    await ui.flush(() => choose('방문상담').click());
+    await ui.flush(() => choose('별관').click());
+    await ui.selectTrack(ui.ids[1]);
+    assert.equal(ui.guardCalls(), 1);
+    assert.equal(ui.props.focusTrackId, ui.ids[0]);
+    assert.equal(choose('별관').getAttribute('aria-pressed'), 'true');
+    await ui.confirmNavigation();
+    assert.equal(ui.props.focusTrackId, ui.ids[1]);
+    assert.equal(choose('전화상담').getAttribute('aria-pressed'), 'true');
+    assert.equal(ui.dirty(), false);
+    await ui.selectTrack(ui.ids[0]);
+    assert.equal(choose('전화상담').getAttribute('aria-pressed'), 'true');
+    await ui.flush(() => choose('방문상담').click());
+    assert.equal(choose('별관').getAttribute('aria-pressed'), 'false');
+    assert.equal(consultationWrites.length, 0);
+    assert.equal(networkAttempts, before);
   } finally { await ui.close(); }
 });

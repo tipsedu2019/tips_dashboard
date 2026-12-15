@@ -44,6 +44,7 @@ import type {
 } from "./ops-task-service"
 import type { RegistrationInitialWorkflowPayload } from "./registration-intake-workflow"
 import { getRegistrationLevelResultWriteRevision, getRegistrationResultLinkHref } from "./registration-appointment-draft"
+import { normalizeRegistrationVisitAppointment, type RegistrationVisitAppointment } from "./registration-visit-appointment.ts"
 import { normalizeRegistrationLevelTestPlace } from "./registration-level-test-place.ts"
 import {
   probeRegistrationIntakeWorkflowRuntime as probeRegistrationIntakeWorkflowRuntimeFromDatabase,
@@ -603,6 +604,10 @@ export type RegistrationAppointmentReminderPreview = {
   scheduledFor: string
   audienceKey: string
   channelKey: string
+}
+
+export type RegistrationConsultationApplicationResult = OpsRegistrationConsultation & {
+  booking?: RegistrationAppointmentMutationResponse
 }
 
 export type RegistrationAppointmentMutationResponse = {
@@ -4153,18 +4158,36 @@ export function createRegistrationTrackService(
     expectedWorkflowRevision: number
     expectedConsultationId: string | null
     expectedConsultationUpdatedAt: string | null
+    visit?: RegistrationVisitAppointment
     requestKey: string
-  }): Promise<OpsRegistrationConsultation> {
-    const result = await callRpc<Row>("save_registration_consultation_application_v1", {
+  }): Promise<RegistrationConsultationApplicationResult> {
+    const visit = normalizeRegistrationVisitAppointment(input.visit)
+    if (input.mode === "visit" && (!visit || !text(input.directorProfileId)
+      || (visit.appointmentId && !input.expectedConsultationId))) {
+      throw new Error("registration_visit_appointment_required")
+    }
+    if (input.mode !== "visit" && (input.mode !== "phone" || input.visit != null)) {
+      throw new Error("registration_consultation_application_invalid")
+    }
+    const common = {
       p_track_id: input.trackId,
-      p_mode: input.mode,
       p_director_profile_id: input.directorProfileId,
       p_expected_director_profile_id: input.expectedDirectorProfileId,
       p_expected_workflow_revision: input.expectedWorkflowRevision,
       p_expected_consultation_id: input.expectedConsultationId,
       p_expected_consultation_updated_at: input.expectedConsultationUpdatedAt,
       p_request_key: requireRequestKey(input.requestKey),
-    })
+    }
+    const result = visit
+      ? await callRpc<Row>("save_registration_visit_application_v1", {
+        ...common,
+        p_visit_date: visit.scheduledAt.slice(0, 10),
+        p_visit_time: visit.scheduledAt.slice(11),
+        p_visit_place: visit.place,
+        p_expected_appointment_id: visit.appointmentId,
+        p_expected_notification_revision: visit.notificationRevision,
+      })
+      : await callRpc<Row>("save_registration_consultation_application_v1", { ...common, p_mode: input.mode })
     const saved = mapConsultation(result)
     if (!saved.id || !saved.updatedAt || saved.trackId !== input.trackId
       || saved.directorProfileId !== input.directorProfileId || result.mode !== input.mode
@@ -4172,7 +4195,17 @@ export function createRegistrationTrackService(
       || value(result, "workflow_status", "workflowStatus") !== "consultation_requested") {
       throw new Error("registration_consultation_application_response_invalid")
     }
-    return saved
+    if (!visit) return saved
+    const booking = mapRegistrationAppointmentMutationResponse(result)
+    if (!saved.appointmentId || saved.status !== "scheduled"
+      || (input.expectedConsultationId && input.expectedConsultationId !== saved.id)
+      || (visit.appointmentId && visit.appointmentId !== saved.appointmentId)
+      || result.notification_revision !== (visit.notificationRevision ?? 1)
+      || result.place !== visit.place || !isExactOffsetTimestamp(result.scheduled_at)
+      || Date.parse(result.scheduled_at) !== Date.parse(seoulDateTimeInputToIso(visit.scheduledAt))) {
+      throw new Error("registration_consultation_application_response_invalid")
+    }
+    return { ...saved, booking }
   }
 
   async function cancelRegistrationConsultationApplication(input: {
@@ -5176,7 +5209,7 @@ export function cancelRegistrationConsultationApplication(
 export function saveRegistrationConsultationApplication(
   input: Parameters<typeof defaultRegistrationTrackService.saveRegistrationConsultationApplication>[0],
 ) {
-  const fixture = executeRegistrationSubjectTrackFixtureAction<OpsRegistrationConsultation>("saveRegistrationConsultationApplication", input)
+  const fixture = executeRegistrationSubjectTrackFixtureAction<RegistrationConsultationApplicationResult>("saveRegistrationConsultationApplication", input)
   if (fixture) return fixture
   return defaultRegistrationTrackService.saveRegistrationConsultationApplication(input)
 }
