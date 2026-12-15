@@ -1005,8 +1005,6 @@ const PRE_INTAKE_TRACK_SUMMARY_COLUMNS = [
 ].join(",")
 
 const PARENT_DETAIL_COLUMNS = "*,ops_registration_details(*),ops_task_comments(*),ops_task_attachments(*)"
-const EVENT_COLUMNS = "id,task_id,actor_id,event_type,field_name,before_value,after_value,created_at"
-const MESSAGE_COLUMNS = "id,status,claim_active,template_key,request_key,updated_at"
 const REGISTRATION_APPOINTMENT_CALENDAR_COLUMNS = [
   "appointment_id",
   "task_id",
@@ -2506,8 +2504,12 @@ export function createRegistrationTrackService(
         }
         throw error
       }
+      const result = rows(data)
+      if (kind === "events" && (!Array.isArray(data) || data.length !== result.length)) {
+        throw new Error("registration_history_invalid")
+      }
       ok = true
-      return rows(data)
+      return result
     } finally {
       if (kind) metrics.detailObservation?.end(kind, ok)
     }
@@ -2850,11 +2852,42 @@ export function createRegistrationTrackService(
     return loadTrackSummarySelection(null, viewerId, "generic", loadOptions)
   }
 
-  function caseHistoryQuery(taskId: string) {
-    return client.from("ops_task_events")
-      .select(EVENT_COLUMNS)
-      .eq("task_id", taskId)
-      .eq("registration_task_event_shared_visible", true)
+  async function readCaseEventRows(taskId: string, metrics: QueryMetrics, signal?: AbortSignal) {
+    const timeout = AbortSignal.timeout(requestTimeoutMs)
+    const deadline = signal ? AbortSignal.any([signal, timeout]) : timeout
+    const events: Row[] = []
+    const seen = new Set<string>()
+    let cursor = ""
+    for (;;) {
+      deadline.throwIfAborted()
+      const pageTimeout = AbortSignal.timeout(8_000)
+      metrics.detailObservation?.watchDeadline("events", pageTimeout)
+      const pageSignal = AbortSignal.any([deadline, pageTimeout])
+      const query = client.from("ops_task_events")
+        .select("id,task_id,actor_id,event_type,field_name,before_value,after_value,created_at")
+        .eq("task_id", taskId)
+        .eq("registration_task_event_shared_visible", true)
+        .order("id", { ascending: true })
+        .limit(30)
+        .abortSignal(pageSignal)
+        .retry(false)
+      const page = await queryRows(cursor ? query.gt("id", cursor) : query, metrics, undefined, "events")
+      pageSignal.throwIfAborted()
+      if (page.length > 30 || events.length + page.length > 10_000) throw new Error("registration_history_invalid")
+      for (const row of page) {
+        const id = text(row.id)
+        if (row.task_id !== taskId || !id || !text(row.event_type) || id <= cursor || seen.has(id)) {
+          throw new Error("registration_history_invalid")
+        }
+        seen.add(id)
+        events.push(row)
+      }
+      if (page.length < 30) return events
+      cursor = text(page[page.length - 1].id)
+      if (!UUID_PATTERN.test(cursor) || page.some((row, index) => index > 0 && text(row.id) <= text(page[index - 1].id))) {
+        throw new Error("registration_history_invalid")
+      }
+    }
   }
 
   async function loadCaseHistory({ taskId, viewerId, signal }: {
@@ -2867,16 +2900,7 @@ export function createRegistrationTrackService(
     requireViewerId(viewerId)
     signal.throwIfAborted()
     return measure("registration:case-history", false, async (metrics) => {
-      const deadline = AbortSignal.any([signal, AbortSignal.timeout(requestTimeoutMs)])
-      metrics.queryCount += 1
-      const { data, error } = await caseHistoryQuery(safeTaskId).abortSignal(deadline).retry(false)
-      deadline.throwIfAborted()
-      if (error) throw error
-      const events = rows(data)
-      if (!Array.isArray(data) || events.length !== data.length
-        || events.some((row) => row.task_id !== safeTaskId || !text(row.id) || !text(row.event_type))) {
-        throw new Error("registration_history_invalid")
-      }
+      const events = await readCaseEventRows(safeTaskId, metrics, signal)
       return events.filter((row) => !isBookingOnlyRegistrationEventRow(row)).map(mapTrackEvent)
     })
   }
@@ -3086,19 +3110,24 @@ export function createRegistrationTrackService(
         signal,
         "parent",
       )
+      const messageDeadline = AbortSignal.timeout(8_000)
+      observation?.watchDeadline("admission_message", messageDeadline)
       const otherRowsRequests = [
         loadScheduledAppointmentPage(),
         loadAppointmentHistoryRows(),
-        deferHistory ? Promise.resolve<Row[]>([]) : queryRows(caseHistoryQuery(safeTaskId), metrics, signal, "events"),
+        deferHistory ? Promise.resolve<Row[]>([]) : readCaseEventRows(safeTaskId, metrics, signal),
         queryRows(
           client.from("ops_registration_messages")
-            .select(MESSAGE_COLUMNS)
+            .select("id,status,claim_active,template_key,request_key,updated_at")
             .eq("task_id", safeTaskId)
             .eq("template_key", "admission_application")
             .eq("claim_active", true)
-            .limit(1),
+            .order("id", { ascending: true })
+            .limit(1)
+            .abortSignal(signal ? AbortSignal.any([signal, messageDeadline]) : messageDeadline)
+            .retry(false),
           metrics,
-          signal,
+          undefined,
           "admission_message",
         ),
         queryCustomerReminderSummaries(safeTaskId, metrics),
@@ -3338,7 +3367,7 @@ export function createRegistrationTrackService(
         const requiresSnapshot = tracks.some((track) => track.migrationReviewRequired)
         if (deferHistory && requiresSnapshot) {
           signal?.throwIfAborted()
-          sharedEventRows = (await queryRows(caseHistoryQuery(safeTaskId), metrics, signal, "events"))
+          sharedEventRows = (await readCaseEventRows(safeTaskId, metrics, signal))
             .filter((row) => !isBookingOnlyRegistrationEventRow(row))
         }
         const detail = buildDetail(tracks)

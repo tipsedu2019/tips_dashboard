@@ -6214,3 +6214,59 @@ test("deferred case history rejects wrong identity, malformed and denied reads a
   await assert.rejects(started, error => error.name === "AbortError");
   assert.equal(harness.queries.length, 4);
 });
+
+test("case history follows the scoped UUID cursor across exact-boundary and partial pages", async () => {
+  const { createRegistrationTrackService } = await loadFactory();
+  for (const size of [0, 1, 29, 30, 31, 60, 61]) {
+    const rows = Array.from({ length: size }, (_, index) => ({
+      ...detailRows("ops_task_events").data[0],
+      id: `12345678-1234-4234-9234-${String(index + 1).padStart(12, "0")}`,
+    }));
+    const harness = createClient({ queryHandler: query => {
+      const cursor = query.filters.find(([op]) => op === "gt")?.[2] ?? "";
+      return { data: rows.filter(item => item.id > cursor).slice(0, query.limit ?? 1000), error: null };
+    } });
+    const service = createRegistrationTrackService(harness.client, readyOptions());
+    const events = await service.loadCaseHistory({
+      taskId: "task-1", viewerId: "viewer-1", signal: new AbortController().signal,
+    });
+    assert.deepEqual(Array.from(events, item => item.id), rows.map(item => item.id));
+    assert.equal(harness.queries.length, Math.floor(size / 30) + 1);
+    for (const [page, query] of harness.queries.entries()) {
+      assert.equal(query.table, "ops_task_events");
+      assert.deepEqual(query.filters, [
+        ["eq", "task_id", "task-1"], ["eq", "registration_task_event_shared_visible", true],
+        ...(page ? [["gt", "id", rows[page * 30 - 1].id]] : []),
+      ]);
+      assert.equal(query.limit, 30);
+      assert.deepEqual(structuredClone(query.order), [["id", { ascending: true }]]);
+      assert.equal(query.retryEnabled, false);
+      assert.equal(query.signal.aborted, false);
+    }
+  }
+});
+
+test("history never publishes partial data on a late error, a stuck cursor, duplicate rows or cancellation", async () => {
+  const { createRegistrationTrackService } = await loadFactory();
+  const rows = Array.from({ length: 30 }, (_, index) => ({
+    ...detailRows("ops_task_events").data[0],
+    id: `12345678-1234-4234-9234-${String(index + 1).padStart(12, "0")}`,
+  }));
+  for (const mode of ["error", "stuck", "duplicated", "cancel"]) {
+    const controller = new AbortController();
+    let calls = 0;
+    const harness = createClient({ queryHandler: () => {
+      assert.ok(++calls <= 2, "a bad page must stop the scan immediately");
+      if (mode === "duplicated") return { data: [rows[0], rows[0]], error: null };
+      if (calls === 1) return { data: rows, error: null };
+      if (mode === "cancel") controller.abort();
+      if (mode === "error") return { data: null, error: new Error("denied later") };
+      return { data: rows, error: null };
+    } });
+    const service = createRegistrationTrackService(harness.client, readyOptions());
+    await assert.rejects(service.loadCaseHistory({
+      taskId: "task-1", viewerId: "viewer-1", signal: controller.signal,
+    }), mode === "error" ? /denied later/ : mode === "cancel" ? /AbortError/ : /registration_history_invalid/);
+    assert.equal(calls, mode === "duplicated" ? 1 : 2);
+  }
+});
