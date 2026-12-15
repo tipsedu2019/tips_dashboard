@@ -586,3 +586,25 @@ test("detail failures are retried on later calls and HTTP responses separate 404
   assert.equal(liveResponse.status, 200);
   assert.equal(liveResponse.headers["Cache-Control"], "public, max-age=0, s-maxage=600");
 });
+
+test("preview detail without a server credential returns unavailable without querying as anonymous", async t => {
+  const fs = (await import("node:fs/promises")).default;
+  const calls = [], events = [];
+  t.mock.method(fs, "readFile", async () => "");
+  t.mock.method(console, "error", (_, event) => events.push(event));
+  t.mock.method(globalThis, "fetch", async input => {
+    calls.push(new URL(input).pathname);
+    return Response.json({ code: "42501", message: PRIVATE_CANARY }, { status: 401 });
+  });
+  const env = {
+    VERCEL_ENV: "preview",
+    SUPABASE_URL: "https://preview-catalog.invalid",
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: "fixture-anon",
+  };
+  await assert.rejects(queryPublicClassDetail(CLASS_ID, { env }), PublicClassUnavailableError);
+  assert.deepEqual(calls, []);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].phase, "config");
+  assert.equal(events[0].kind, "unconfigured");
+  assert.equal(events[0].table, null);
+});
