@@ -1164,6 +1164,11 @@
       "fileName": "20261215020759_registration_list_owner_scope.sql",
       "status": "final",
       "sha256": "cf79555c00cdcf0a9d4c123b85d53ac7f09360fec691c43f2d3cb1c1f1a04aed"
+    },
+    {
+      "fileName": "20261215024900_registration_visit_booking_required.sql",
+      "status": "final",
+      "sha256": "1002349e6d1be733e02d2b6b8293ae82aff013c0d7f6807313a32c801b74830c"
     }
   ]
 }

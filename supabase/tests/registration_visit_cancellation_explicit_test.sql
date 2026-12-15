@@ -48,9 +48,20 @@ select pg_temp.cancel_actor('authenticated', '9ac10000-0000-4000-8000-0000000001
 insert into cancel_fixture values ('case', public.create_registration_case(
   '취소 검증 학생', '중1', '검증중', 'fixture-contact-ah-01070340001', null,
   '본관', now(), array['영어'], '취소 검증', 'normal', 'visit-cancel-case'));
+-- Seed a linked director for this cancellation fixture, not the separate repair path.
+set local role postgres;
+insert into public.teacher_catalogs(name,subjects,is_visible,profile_id)
+select '합성 취소 담당',array['영어팀'],true,'9ac10000-0000-4000-8000-000000000100'::uuid
+where not exists (select 1 from public.teacher_catalogs where profile_id='9ac10000-0000-4000-8000-000000000100');
+update public.teacher_catalogs set is_visible=true where profile_id='9ac10000-0000-4000-8000-000000000100';
+update public.ops_registration_subject_tracks set
+  director_profile_id='9ac10000-0000-4000-8000-000000000100',
+  director_assignment_source='manual',director_assigned_at=now()
+where id=(select (data#>>'{tracks,0,id}')::uuid from cancel_fixture where key='case');
+set local role authenticated;
 insert into cancel_fixture
 select 'booking', public.save_registration_appointment_details_v1(null, (data ->> 'taskId')::uuid,
-  'visit_consultation', now() + interval '10 days', '최초 전달 장소',
+  'visit_consultation', date_trunc('minute', now()) + interval '10 days', '본관 최초 전달 장소',
   array[(data #>> '{tracks,0,id}')::uuid], null, 'visit-cancel-booking')
 from cancel_fixture where key = 'case';
 

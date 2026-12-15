@@ -1,3 +1,7 @@
+import * as fixtureFlag from "../src/features/tasks/registration-track-fixture-flag.ts"
+import * as appointmentDraft from "../src/features/tasks/registration-appointment-draft.ts"
+import * as visitAppointment from "../src/features/tasks/registration-visit-appointment.ts"
+import * as seoulDateTime from "../src/lib/seoul-datetime-input.ts"
 import { REGISTRATION_SYNTHETIC_PHONES } from "../src/features/tasks/registration-track-fixtures.ts"
 import { isValidRegistrationMobilePhone, normalizeRegistrationPhone } from "../src/features/tasks/registration-workflow.js"
 import assert from "node:assert/strict"
@@ -68,6 +72,9 @@ async function loadTsModule(url) {
     setTimeout,
     clearTimeout,
     require(specifier) {
+      if (specifier === "./registration-track-fixture-flag.ts") return fixtureFlag
+      if (specifier === "./registration-visit-appointment.ts") return visitAppointment
+      if (specifier === "../../lib/seoul-datetime-input.ts") return seoulDateTime
       if (specifier === "./registration-level-test-place.ts") {
         return {
           normalizeRegistrationLevelTestPlace(value) {
@@ -107,6 +114,10 @@ async function loadTsModuleWithContext(url) {
     structuredClone,
     setTimeout,
     clearTimeout,
+    require(specifier) {
+      if (specifier === "./registration-track-fixture-flag.ts") return fixtureFlag
+      throw new Error(`unexpected require: ${specifier}`)
+    },
   }
   vm.runInNewContext(compiled, context)
   return { exports: sandboxModule.exports, context }
@@ -173,6 +184,7 @@ async function loadServiceBoundary({
     setTimeout,
     clearTimeout,
     require(specifier) {
+      if (specifier === "./registration-appointment-draft") return appointmentDraft
       if (specifier === "@/lib/supabase") return { supabase }
       if (specifier === "./registration-detail-observation.ts") return { createRegistrationDetailObservation }
       if (specifier === "@/lib/public-classes-cache-invalidation.js") {
@@ -229,6 +241,8 @@ async function loadServiceBoundary({
       if (specifier === "./registration-notification-processing-readiness") {
         return { createRegistrationNotificationProcessingReadinessLoader }
       }
+      if (specifier === "./registration-visit-appointment.ts") return visitAppointment
+      if (specifier === "../../lib/seoul-datetime-input.ts") return seoulDateTime
       if (specifier === "./registration-level-test-place.ts") {
         return {
           normalizeRegistrationLevelTestPlace(value) {
@@ -3456,6 +3470,10 @@ test("every fixture UI mutation is declared and produces an idempotency receipt"
     "completeRegistrationLevelTestAttempt",
     "saveRegistrationLevelTestResult",
     "closeRegistrationLevelTestTrack",
+    "saveRegistrationConsultationApplication",
+    "cancelRegistrationConsultationApplication",
+    "saveRegistrationConsultationResult",
+    "saveRegistrationWaitingDetails",
     "saveRegistrationConsultationDetails",
     "completeRegistrationConsultation",
     "saveRegistrationPhoneConsultation",

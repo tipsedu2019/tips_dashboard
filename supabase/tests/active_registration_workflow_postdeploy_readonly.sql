@@ -483,6 +483,61 @@ functions as (
   left join pg_catalog.pg_proc procedure
     on procedure.oid = pg_catalog.to_regprocedure(expected_functions.function_name)
 ),
+-- Classify the exact visit extension independently of the counter bridge.
+-- Existing approved installs may have no visit artifacts; partial installs
+-- or drift in the new function/trigger cannot masquerade as that phase.
+registration_visit_pins(signature, expected_sha, definer, auth_exec, added) as (
+  values
+    ('dashboard_private.save_registration_consultation_application_v2_impl(uuid,text,uuid,integer,text,uuid,timestamp with time zone,uuid,boolean,text,text,text,uuid,integer)', '2bee1ea1f6f1c66d3d737a86d42560795126e85dfb87ed4052229191f6dc77af', true, true, true),
+    ('public.save_registration_visit_application_v1(uuid,uuid,integer,text,uuid,timestamp with time zone,uuid,text,text,text,uuid,integer)', 'f10c65f1e7b149e777c1a0c3b05377df7701f839eee38b722a69927ae1a30f20', false, true, true),
+    ('dashboard_private.require_booking_on_visit_completion_v1()', '274b02565b092e1063ed69ceaa693d3cab18befe7415046429a0f8f985577d32', false, false, true),
+    ('dashboard_private.save_registration_consultation_application_v1_impl(uuid,text,uuid,integer,text,uuid,timestamp with time zone,uuid,boolean)', '5af086364cfebe9b8f20523a5309ae5805aab8cedc9d096e7c6b70dce1a01b88', true, true, false),
+    ('dashboard_private.save_registration_appointment_details_impl(uuid,uuid,text,timestamp with time zone,text,uuid[],integer,text)', 'c57650caec8690c522c6cfab0f7d5e810d6aae9faac388521fbf659e447683ea', true, true, false)
+),
+registration_visit_functions as (
+  select count(procedure.oid) filter (where pin.added) = 0 as absent,
+    pg_catalog.bool_and((
+      procedure.oid is not null and procedure.prokind='f'
+      and pg_catalog.pg_get_userbyid(procedure.proowner)='postgres'
+      and procedure.prosecdef=pin.definer
+      and procedure.provolatile='v'
+      and procedure.proconfig=array['search_path=""']
+      and pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.pg_get_functiondef(procedure.oid),'UTF8')),'hex')=pin.expected_sha
+      and not pg_catalog.has_function_privilege('anon',procedure.oid,'EXECUTE')
+      and not pg_catalog.has_function_privilege('service_role',procedure.oid,'EXECUTE')
+      and pg_catalog.has_function_privilege('authenticated',procedure.oid,'EXECUTE')=pin.auth_exec
+      and (
+        select count(*)=1+pin.auth_exec::integer
+          and count(*) filter (
+            where pg_catalog.pg_get_userbyid(acl.grantor)='postgres'
+              and acl.privilege_type='EXECUTE' and not acl.is_grantable
+              and (acl.grantee=procedure.proowner or
+                (pin.auth_exec and pg_catalog.pg_get_userbyid(acl.grantee)='authenticated'))
+          )=1+pin.auth_exec::integer
+        from pg_catalog.aclexplode(coalesce(procedure.proacl,pg_catalog.acldefault('f',procedure.proowner))) acl
+      )
+    ) is true) as exact
+  from registration_visit_pins pin
+  left join pg_catalog.pg_proc procedure on procedure.oid=pg_catalog.to_regprocedure(pin.signature)
+),
+registration_visit_trigger as (
+  select count(*)=0 as absent,
+    count(*)=1 and coalesce(pg_catalog.bool_and(t.tgenabled='O' and not t.tgisinternal
+      and t.tgfoid=pg_catalog.to_regprocedure('dashboard_private.require_booking_on_visit_completion_v1()')
+      and pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.pg_get_triggerdef(t.oid),'UTF8')),'hex')
+        ='fc2dedda6b0bd7a47cba0fa1250ced740c3ea3f31b2e2f7488caddd38b5cb6fb'),false) as exact
+  from pg_catalog.pg_trigger t
+  where t.tgrelid='public.ops_registration_consultations'::pg_catalog.regclass
+    and t.tgname='require_booking_on_visit_completion_v1'
+),
+registration_visit_phase as (
+  select case
+    when f.absent and t.absent then 'before_visit'
+    when f.exact and t.exact then 'visit'
+    else 'incomplete'
+  end as phase
+  from registration_visit_functions f cross join registration_visit_trigger t
+),
 -- Classify the installation once for both V1 compatibility writers. The old
 -- signatures alone do not identify it: Phase A changes both in place. Neither
 -- an incomplete bridge nor its unvalidated Phase A catalog is a release state.
@@ -501,7 +556,7 @@ registration_bridge_pins(signature, expected_sha, definer, volatility, timezone_
     ('dashboard_private.ops_registration_task_stats_v2(jsonb)', '558364944aac60a08a7be352b3d7ac70138243019ec05a9cb800b9409247bc65', false, 's', 'TimeZone=Asia/Seoul', true, false, true),
     ('public.get_ops_task_list_stats_v2(text,jsonb)', '88ba0f4f2b8a0054a7ebc02744834124510340dd8b191e864088e8d863e88f3d', false, 's', null, true, false, true),
     ('public.list_makeup_numbered_page_v2(jsonb,integer,integer)', '49f8a72a39d7d38acc35e91a94308157237b4a510bf354a2387228951db57ef0', false, 's', 'TimeZone=UTC', true, false, true),
-    ('dashboard_private.save_registration_consultation_application_v1_impl(uuid,text,uuid,integer,text,uuid,timestamp with time zone,uuid,boolean)', 'add1be62d384c29b81c4fde4e1a8f0b24414440b0e45884a2799f0c84eeb3ccf', true, 'v', null, true, false, true),
+    ('dashboard_private.save_registration_consultation_application_v1_impl(uuid,text,uuid,integer,text,uuid,timestamp with time zone,uuid,boolean)', case (select phase from registration_visit_phase) when 'visit' then '5af086364cfebe9b8f20523a5309ae5805aab8cedc9d096e7c6b70dce1a01b88' else 'add1be62d384c29b81c4fde4e1a8f0b24414440b0e45884a2799f0c84eeb3ccf' end, true, 'v', null, true, false, true),
     ('public.save_registration_consultation_application_v1(uuid,text,uuid,integer,text,uuid,timestamp with time zone,uuid)', '34cd5e18410fb3318e0bfd5b73689a7816e83efb378440d6e53193756d889323', false, 'v', null, true, false, true),
     ('public.cancel_registration_consultation_application_v1(uuid,uuid,integer,timestamp with time zone,text)', '43c5cf648ae438eae819a6ab51dca91306b7a8a78195e81d08a3a642aba64279', false, 'v', null, true, false, true),
     ('dashboard_private.complete_registration_observation_v1_impl(uuid,uuid,text,text,uuid,boolean,bigint,bigint,integer,integer,text)', '680307bca14f8ac2a4215c2b10f299f225f196c709af3a3239229561631952bc', true, 'v', null, true, false, true),
@@ -605,6 +660,9 @@ registration_bridge_phase as (
 )
 select (
   (select count(*) from functions where oid is not null) = 77
+  and (select phase from registration_visit_phase) in ('before_visit','visit')
+  and ((select phase from registration_visit_phase) <> 'visit'
+    or (select phase from registration_bridge_phase) = 'integrated')
   and not exists (
     select 1
     from functions
@@ -1043,7 +1101,10 @@ select (
         or definition like '%recompute_registration_parent%'
         or definition like '%write_registration_track_event%'
         or definition like '%workflow_status%'
-        or definition like '%pipeline_status%'
+        or case (select phase from registration_visit_phase)
+          when 'visit' then pg_catalog.replace(definition, 't.pipeline_status=''migration_review''', '') like '%pipeline_status%'
+          else definition like '%pipeline_status%'
+        end
         or definition like '%notificationTargets%'
         or definition like '%notificationJobs%'
       ))
