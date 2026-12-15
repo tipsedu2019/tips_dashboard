@@ -10,6 +10,7 @@ import { useDataTableColumns } from "@/components/data-table/data-table-columns"
 import { cn } from "@/lib/utils"
 import { DataTableFilterPanel } from "@/components/data-table/data-table-filter-panel"
 import { useIsMobile } from "@/hooks/use-mobile"
+import { useCommittedSearch } from "@/hooks/use-committed-search"
 import { DataTableSelectionActions, DataTableSelectionCheckbox } from "@/components/data-table/data-table-selection"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { memo, useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref, type TouchEvent, type WheelEvent } from "react"
@@ -8037,7 +8038,8 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   const [assigneeFilter, setAssigneeFilter] = useState<TodoSelectFilterKey>("all")
   const [assigneeTeamFilter, setAssigneeTeamFilter] = useState<TodoSelectFilterKey>("all")
   const [taskFocus, setTaskFocus] = useState<TaskFocus>("none")
-  const [query, setQuery] = useState("")
+  const searchInput = useCommittedSearch("")
+  const { value: query, reset: setQuery } = searchInput
   const [quickAddText, setQuickAddText] = useState("")
   const [showClosed, setShowClosed] = useState(false)
   const [wordRetestMode, setWordRetestMode] = useState<WordRetestMode>("assistant")
@@ -8169,7 +8171,9 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   const quickAddInputRef = useRef<HTMLInputElement | null>(null)
   const autoAbsentWordRetestIdsRef = useRef<Set<string>>(new Set())
   const wordRetestTeacherFilterTouchedRef = useRef(false)
-  const deferredQuery = useDeferredValue(query)
+  const deferredOpsQuery = useDeferredValue(isRegistrationWorkspace ? "" : query)
+  const deferredQuery = isRegistrationWorkspace ? searchInput.committed : deferredOpsQuery
+  const registrationSearchPending = isRegistrationWorkspace && query !== searchInput.committed
 
   const currentUserLabel = useMemo(
     () => [user?.name, user?.email, user?.loginId].map((value) => String(value || "").trim()).find(Boolean) || "",
@@ -8393,7 +8397,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     restoreScrollRef.current = saved?.scrollY ?? null
     pendingNavigationRestoreRef.current = false
     setNavigationRestore((current) => ({ key: current.key + 1, page, filtersKey: filters ? JSON.stringify(filters) : "", ready: true }))
-  }, [isAssistant, navigationActorScope, operationalReadOnly, pathname, scopedTaskType, wordRetestViewerRole])
+  }, [isAssistant, navigationActorScope, operationalReadOnly, pathname, scopedTaskType, setQuery, wordRetestViewerRole])
   useEffect(() => { restoreListNavigation() }, [restoreListNavigation])
   const filtersReady = !navigationRestore.filtersKey || navigationRestore.filtersKey === JSON.stringify(taskPageFilters)
   useEffect(() => {
@@ -8421,8 +8425,8 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   // The read controller retains its last accepted page for same-scope refresh.
   // New committed filter scopes must never expose that page's row actions.
   const registrationScopeUnaccepted = isRegistrationWorkspace && numberedServerPage
-    && (!numberedScopeReady || numberedPage.scope !== numberedPage.requestedScope)
-  const registrationListReadError = numberedScopeReady ? numberedPage.currentScopeError : null
+    && (registrationSearchPending || !numberedScopeReady || numberedPage.scope !== numberedPage.requestedScope)
+  const registrationListReadError = numberedScopeReady && !registrationSearchPending ? numberedPage.currentScopeError : null
   const commonReadDenied = operationalReadOnly && isNumberedPagePermissionError(numberedPage.error)
   useEffect(() => {
     if (!commonReadDenied) return
@@ -8903,6 +8907,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   }
 
   const syncRegistrationView = (nextView: RegistrationWorkspaceViewKey) => {
+    searchInput.onSubmit()
     const preserveOwner = registrationNamedOwner(registrationConsultationOwnerScope)
       || isRegistrationConsultationViewKey(nextView) === isRegistrationConsultationViewKey(registrationView)
     const nextOwnerScope = preserveOwner
@@ -8973,6 +8978,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   ])
 
   const syncRegistrationConsultationOwnerScope = (value: RegistrationConsultationOwnerScope, subject = registrationSubjectScope) => {
+    searchInput.onSubmit()
     const ownerScope = registrationOwnerForSubject(value, subject)
     setRegistrationConsultationOwnerScope(ownerScope)
     setRegistrationSubjectScope(subject)
@@ -12833,8 +12839,18 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     && (registrationScopeUnaccepted ? !registrationListReadError : listReadPending)
   const showRegistrationListSkeleton = registrationListReadPending && displayedRegistrationCaseItems.length === 0
   const workspaceSearchControl = isWordRetestWorkspace || isRegistrationList ? (
-    <DataTableSearchField ref={taskSearchInputRef} value={query} onValueChange={setQuery}
-      label={`${workspaceLabel} 검색`} clearLabel="검색 지우기" placeholder={WORKSPACE_SEARCH_PLACEHOLDERS[workspace]} />
+    <DataTableSearchField ref={taskSearchInputRef} value={query}
+      onValueChange={isRegistrationList ? (value, detail) => {
+        if (!value && !detail?.isComposing) setQuery("")
+        else searchInput.onChange(value, { syncUrl: !detail?.isComposing })
+      } : setQuery}
+      onCompositionStart={isRegistrationList ? searchInput.onCompositionStart : undefined}
+      onCompositionEnd={isRegistrationList ? searchInput.onCompositionEnd : undefined}
+      onSubmit={isRegistrationList ? searchInput.onSubmit : undefined}
+      label={`${workspaceLabel} 검색`}
+      clearLabel="검색 지우기"
+      placeholder={WORKSPACE_SEARCH_PLACEHOLDERS[workspace]}
+    />
   ) : showSearch ? (
     <div className="relative min-w-0 flex-1">
       <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -13061,7 +13077,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
 	                    )
 	                  })
 	                  : registrationViewTabs.map((tab) => {
-	                    const registrationCount = isTerminalRegistrationView(tab.key) ? 0 : registrationCounts[tab.key]
+	                    const registrationCount = registrationSearchPending || isTerminalRegistrationView(tab.key) ? 0 : registrationCounts[tab.key]
 
 	                    return (
 	                      <WorkspaceTabsTrigger
@@ -13171,7 +13187,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
               label: isRegistrationConsultationViewKey(registrationView) ? "상담 목록 범위" : "등록 담당자",
               value: registrationConsultationOwnerScope,
               subject: registrationSubjectScope,
-              counts: registrationConsultationScopeCounts,
+              counts: registrationSearchPending ? null : registrationConsultationScopeCounts,
               onChange: (scope) => syncRegistrationConsultationOwnerScope(scope),
               onSubjectChange: (subject) => syncRegistrationConsultationOwnerScope(registrationConsultationOwnerScope, subject),
             }}
