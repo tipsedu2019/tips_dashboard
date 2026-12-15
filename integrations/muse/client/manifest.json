@@ -9,7 +9,7 @@
     "tests/test_v2_mock.py": "008057caa6883244a56190516d48421fcc34ccce6dca17365b5591fe7a562094"
   },
   "reviewedFiles": {
-    "bin/tips-admin": "7c9e9c9dee0c74fb7a07916e045bed308f19f8041fa01f189c0eb40cced0a571",
+    "bin/tips-admin": "dbbcc0ba24491b4e0e22031e375f384090730866f6c8a54813f98e5ad40e6017",
     "bin/dynamic_credentials.py": "d26f92f1a9709f9c875b6e034e89433e3675a2a7593f75a94cde297f80802741",
     "tests/test_v1_mock.py": "0bda68d209d1641d9181249cebbc6e254727f5ad413b60d636a67ad532c9ac3a",
     "tests/test_v2_mock.py": "008057caa6883244a56190516d48421fcc34ccce6dca17365b5591fe7a562094"
@@ -17,6 +17,7 @@
   "localCorrections": [
     "Validate nested data/error envelopes on successful and failed HTTP responses.",
     "Validate canonical origin before every command authenticates.",
-    "Reject invalid ports and retain full SHA256 for canonical-origin partition."
+    "Reject invalid ports and retain full SHA256 for canonical-origin partition.",
+    "Add exact student-name lookup through stdin and validate the minimal read-only result."
   ]
 }

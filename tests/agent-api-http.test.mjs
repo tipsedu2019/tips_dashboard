@@ -17,7 +17,7 @@ test('known failed commit returns durable receipt, and GET status remains readab
 test('unknown operation is never manufactured into failure or success',async()=>{const h=harness({data:{data:{operationId:key,state:'unknown',retryWithNewKey:false}},error:null});const res=await h.run(req('operations/'+key),['operations',key]);assert.equal((await res.json()).data.state,'unknown')});
 test('sanitizes raw SQL errors and supplies typed rate/auth errors',async()=>{const h=harness({data:null,error:{message:'password=do-not-print secret',code:'XX000'}});const res=await h.run(req('health'),['health']);assert.equal(res.status,503);assert.ok(!(await res.text()).includes('do-not-print'));const rate=harness({data:{error:{code:'agent_rate_limited'}},error:null});const rr=await rate.run(req('health'),['health']);assert.equal(rr.status,429);assert.equal(rr.headers.get('retry-after'),'60')});
 test('bounds streaming bodies and requires JSON',async()=>{for(const [body,headers,status] of [['x'.repeat(9000),{},413],['{',{},400],['{}',{'content-type':'text/plain'},415]]){const h=harness();const res=await h.run(req('operations',{method:'POST',body,headers:{'Idempotency-Key':key,...headers}}),['operations']);assert.equal(res.status,status);assert.equal(h.calls.length,0)}});
-test('public schema has stable operations without revealing credentials',async()=>{const h=harness(undefined,false);const r=await h.run(req('openapi',{auth:false}),['openapi']);assert.equal(r.status,200);const spec=await r.json();assert.equal(spec.openapi,'3.1.0');assert.equal(Object.keys(spec.paths).length,8);assert.ok(spec.paths["/classes/{classId}/students"].get);assert.equal(h.calls.length,0)});
+test('public schema has stable operations without revealing credentials',async()=>{const h=harness(undefined,false);const r=await h.run(req('openapi',{auth:false}),['openapi']);assert.equal(r.status,200);const spec=await r.json();assert.equal(spec.openapi,'3.1.0');assert.equal(Object.keys(spec.paths).length, 9);assert.equal(spec.paths["/students/lookup"].post.operationId,"lookupStudentClassesByExactName");assert.equal(spec.paths["/students/lookup"].get,undefined);assert.ok(spec.paths["/classes/{classId}/students"].get);assert.equal(h.calls.length,0)});
 
 test('applied commit and receipt lookup refresh public cache only after an authorized receipt',async()=>{
  const receipt={operationId:key,state:'applied',class:{id}};let refreshes=0;
@@ -36,4 +36,18 @@ test('cache failure preserves applied result and recovery does not repeat busine
  const run=createAgentApiHandler({enabled:()=>true,rpc:async(_name,input)=>{actions.push(input.p_action);return {data:{data:receipt},error:null}},refreshPublicCache:()=>{throw new Error('cache unavailable')}});
  const res=await run(req('operations/'+key),['operations',key]);assert.equal(res.status,200);
  const body=await res.json();assert.equal(body.data.state,'applied');assert.equal(body.data.publicCache.state,'pending');assert.equal(body.error,null);assert.deepEqual(actions,['operation']);
+});
+
+// Register the student lookup HTTP contract in the existing pinned CI entry point.
+import "./helpers/agent-student-name-lookup-contract.mjs";
+
+test('OpenAPI advertises name lookup only for newly opted-in V3 and documents existing roster modes', async () => {
+  const h = harness();
+  const res = await h.run(req('openapi', {auth:false}), ['openapi']);
+  const {paths} = await res.json();
+  assert.match(paths['/students/lookup'].post.description, /newly opted-in V3 all-class roster grant/);
+  assert.match(paths['/students/lookup'].post.description, /selected-class roster keys, cannot call name lookup/);
+  assert.match(paths['/classes/{classId}/students'].get.description, /explicit class grant.*V3 all-class roster grant.*textbook_active/);
+  assert.match(paths['/classes/{classId}/students'].get.description, /V3 all-class grants require 수강; textbook_active also supports 개강 준비/);
+  assert.equal(h.calls.length, 0);
 });

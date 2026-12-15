@@ -39,3 +39,76 @@ test('only business credential expiry is nullable; preview tokens keep an ISO ex
   assert.equal(Preview.properties.expiresAt.type, 'string');
   assert.equal(Preview.properties.expiresAt.format, 'date-time');
 });
+
+test('full administrator issuance requires deliberate all-roster confirmation, and leaves older issuance alone', async t => {
+  const ui = await mountApiSettings(t);
+  await ui.tab('연결 키');
+  await ui.flush(() => ui.button('연결 키 발급').click());
+  const roster = document.querySelector('#agent-student-roster');
+  assert.ok(roster, 'student roster selection must be visible with all classes');
+  assert.equal(roster.getAttribute('aria-checked'), 'false');
+  await ui.flush(() => roster.click());
+  const confirm=document.querySelector('#agent-student-roster-confirm-all');
+  assert.ok(confirm);
+  assert.equal(ui.button('키 발급').disabled,true);
+  const field=(id,value)=>ui.flush(()=>{const e=document.getElementById(id);e.value=value;e.dispatchEvent(new Event('change',{bubbles:true}));});
+  await field('agent-mode','write');
+  for(const scope of ['class-info:write','weekly-plan:write','lesson-plan:write']) await ui.flush(()=>document.getElementById('agent-'+scope).click());
+  await field('agent-calendar','write');
+  await field('agent-days','never');
+  assert.equal(ui.button('키 발급').disabled,true);
+  await ui.flush(()=>confirm.click());
+  await ui.flush(()=>ui.button('키 발급').click());
+  const result=ui.rpcCalls.filter(call=>call.name.startsWith('create_agent_credential_'));
+  assert.equal(result.length,1);
+  assert.equal(result[0].name,'create_agent_credential_v3');
+  assert.equal(result[0].args.p_confirm_all_student_roster,true);
+  assert.equal(result[0].args.p_all_classes,true);
+  assert.equal(result[0].args.p_expires_at,'infinity');
+  assert.deepEqual(result[0].args.p_class_ids,[]);
+  assert.deepEqual([...result[0].args.p_scopes].sort(),['calendar:read','calendar:write','class-details:read','class-info:write','classes:read','lesson-plan:write','schedule:preview','schedule:write','students:read','weekly-plan:write']);
+  assert.equal(ui.fetchCalls.length,0);
+});
+
+test('changing class access clears both roster consents before returning to all classes', async t => {
+  const ui = await mountApiSettings(t);
+  await ui.tab('연결 키');
+  await ui.flush(() => ui.button('연결 키 발급').click());
+  const byId = id => document.getElementById(id);
+  await ui.flush(() => byId('agent-student-roster').click());
+  await ui.flush(() => byId('agent-student-roster-confirm-all').click());
+  const changeClassAccess = value => ui.flush(() => {
+    const field = byId('agent-class-access');
+    field.value = value;
+    field.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await changeClassAccess('selected');
+  assert.equal(byId('agent-student-roster').getAttribute('aria-checked'), 'false');
+  assert.equal(byId('agent-student-roster-confirm-all'), null);
+  await changeClassAccess('all');
+  await ui.flush(() => byId('agent-student-roster').click());
+  assert.equal(byId('agent-student-roster-confirm-all').getAttribute('aria-checked'), 'false');
+  assert.equal(ui.button('키 발급').disabled, true);
+  assert.equal(ui.rpcCalls.filter(call => call.name.startsWith('create_agent_credential_')).length, 0);
+});
+
+test('protected preview opens the real settings form but cannot issue or search when API is disabled', async t => {
+  const ui = await mountApiSettings(t, {apiEnabled:false, previewSettings:true});
+  await ui.tab('연결 키');
+  await ui.flush(() => ui.button('발급 설정 미리보기').click());
+  const byId = id => document.getElementById(id);
+  const changeField = (id,value) => ui.flush(() => {
+    const field = byId(id);
+    field.value = value;
+    field.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await changeField('agent-class-access','selected');
+  assert.equal(byId('agent-classes'), null);
+  await changeField('agent-class-access','all');
+  await ui.flush(() => byId('agent-student-roster').click());
+  await ui.flush(() => byId('agent-student-roster-confirm-all').click());
+  assert.equal(ui.button('키 발급').disabled, true);
+  await ui.flush(() => document.querySelector('[role=dialog] form').dispatchEvent(new Event('submit', { bubbles:true,cancelable:true })));
+  assert.deepEqual(ui.rpcCalls.map(call => call.name), ['list_agent_credentials_v1']);
+  assert.equal(ui.fetchCalls.length, 0);
+});
