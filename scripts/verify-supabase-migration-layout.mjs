@@ -164,6 +164,7 @@ const PR_ISOLATED_SQL_TESTS = Object.freeze([
   "supabase/tests/independent_app_session_bridge_test.sql",
   "supabase/tests/registration_list_owner_scope_test.sql",
   "supabase/tests/registration_visit_booking_required_test.sql",
+  "supabase/tests/registration_enrollment_guarded_save_test.sql",
 ])
 const ISOLATED_PROBES = Object.freeze([
   "tests/probe-agent-class-edit-dto.mjs",
@@ -232,7 +233,7 @@ const AI_STATIC_TESTS = Object.freeze([
 // step reordering cannot expand the isolated CI execution boundary.
 const REQUIRED_DB_PUSH_WORKFLOW_SHA256 = "7dee68ff75ad51e6052cc5b23cada9e719bf463dadbefd55ae05a6cb19e177c8"
 const REQUIRED_SQL_REVIEW_WORKFLOW_SHA256 =
-  "832319d0832d5d2e2e7c373634b754dd63144204beed2542fff3b0333d85f0f6"
+  "bee0cd37adc1074af6c7f44acb5b3836acf3bfed0709250a819172a669f1253b"
 const REQUIRED_SQUAWK_CONFIG_SHA256 =
   "faca6a64c8daa98c8ffed72e0cf41c723756cc518e09ff753d754dcc846c4803"
 // This separately reviewed, owner-approved manual release is not isolated CI.
