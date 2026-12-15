@@ -276,6 +276,7 @@ import {
   createRegistrationCase,
   createRegistrationMutationRequestKey,
   loadRegistrationCompletedClassOptions,
+  loadRegistrationLinkedClassLabels,
   loadRegistrationLinkedTextbooks,
   probeRegistrationObservationRuntime,
   toObservationAwareCaseDetail,
@@ -8739,7 +8740,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       !isRegistrationWorkspace
       || registrationMode !== "list"
       || !REGISTRATION_VIEWS_REQUIRING_LINKED_LABELS.has(getRegistrationListLayoutView(registrationView))
-      || (getRegistrationListLayoutView(registrationView) === "completed" && !registrationFixtureRequested)
+      || !registrationFixtureRequested
     ) return
     void ensureRegistrationOptions()
   }, [ensureRegistrationOptions, isRegistrationWorkspace, registrationFixtureRequested, registrationMode, registrationView])
@@ -9609,8 +9610,10 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   const completeFixtureRegistrationPage = useMemo(() => numberedServerPage ? null : getCompleteOpsTaskFixturePage(visibleRegistrationCaseItems, fixturePage, fixturePageSize.pageSize), [fixturePage, fixturePageSize.pageSize, numberedServerPage, visibleRegistrationCaseItems])
   const visibleTasks = staleOperationQueue ? [] : completeFixtureTaskPage?.rows || filteredTasks
   const displayedRegistrationCaseItems = completeFixtureRegistrationPage?.rows || visibleRegistrationCaseItems
-  const loadRegistrationBooks = isRegistrationWorkspace && canManageRegistrationWorkflow
-    && !operationalReadOnly && !registrationFixtureRequested ? loadRegistrationLinkedTextbooks : undefined
+  const canReadRegistrationOptions = isRegistrationWorkspace && canManageRegistrationWorkflow
+    && !operationalReadOnly && !registrationFixtureRequested
+  const canReadLinkedLabels = canReadRegistrationOptions && registrationMode === "list"
+  const loadRegistrationBooks = canReadRegistrationOptions ? loadRegistrationLinkedTextbooks : undefined
   // Counts and rows are separate reads. Only compare accepted matching scopes;
   // a legitimate empty owner/search scope must not inherit another tab's count.
   const registrationListCountMismatch = isRegistrationWorkspace && numberedServerPage && !registrationScopeUnaccepted
@@ -13359,7 +13362,9 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
 	              viewerRole={registrationViewerRole}
 	              classes={displayCompletedClassLabels ? registrationCompletedClasses : classes}
 	              textbooks={textbooks}
-                loadTextbooks={registrationMode === "list" ? loadRegistrationBooks : undefined}
+                loadClassLabels={canReadLinkedLabels ? loadRegistrationLinkedClassLabels : undefined}
+                loadTextbooks={canReadLinkedLabels ? loadRegistrationLinkedTextbooks : undefined}
+                labelRevision={supplementRevision}
 	              loading={loading && displayedRegistrationCaseItems.length === 0}
 	              disabled={saving}
 	              onOpen={(taskId, trackId) => void openRegistrationTrack(taskId, trackId)}

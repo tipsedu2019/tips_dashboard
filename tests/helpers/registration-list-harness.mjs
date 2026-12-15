@@ -34,7 +34,7 @@ const capabilities = ['영어', '수학', '과학'].map((subject, index) => ({
 }));
 
 function transport(catalogs) {
-  const requests = [], tables = [], bookReads = [];
+  const requests = [], tables = [], bookReads = [], classReads = [];
   const supabase = {
     rpc(name, args) {
       const pending = Promise.withResolvers();
@@ -52,12 +52,19 @@ function transport(catalogs) {
     from(name) {
       tables.push(name);
       if (catalogs && Object.hasOwn(catalogs, name)) return {
-        select() { return this; },
+        select(columns) { this.columns = columns; return this; },
         in(column, ids) {
-          assert.equal(name, "textbooks");
           assert.equal(column, "id");
-          bookReads.push(ids);
-          this.books = catalogs[name].filter(book => ids.includes(book.id));
+          assert.ok(ids.length > 0 && ids.length <= 30);
+          if (name === "classes") {
+            assert.equal(this.columns, "id,name,status");
+            classReads.push(ids);
+          } else {
+            assert.equal(name, "textbooks");
+            assert.equal(this.columns, "id,title,name,publisher,subject,status");
+            bookReads.push(ids);
+          }
+          this.linked = catalogs[name].filter(row => ids.includes(row.id));
           return this;
         },
         filter() { return this; },
@@ -65,12 +72,12 @@ function transport(catalogs) {
         limit() { return this; },
         order() { return this; },
         abortSignal() { return this; },
-        retry(enabled) { assert.equal(enabled, false); return Promise.resolve({ data: this.books ?? catalogs[name], error: null }); },
+        retry(enabled) { assert.equal(enabled, false); return Promise.resolve({ data: this.linked ?? catalogs[name], error: null }); },
       };
       throw new Error("Unexpected raw table read in registration owner scope");
     },
   };
-  return { requests, tables, bookReads, supabase };
+  return { requests, tables, bookReads, classReads, supabase };
 }
 
 async function setup(t, initial) {
