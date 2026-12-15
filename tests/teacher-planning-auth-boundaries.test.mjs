@@ -72,6 +72,11 @@ async function setup(t, domain, initial = {}) {
   for (const key of ['HTMLElement', 'Element', 'DocumentFragment', 'MutationObserver', 'CustomEvent', 'Event', 'Node', 'NodeFilter', 'HTMLInputElement']) globalThis[key] = dom.window[key];
   globalThis.getComputedStyle = dom.window.getComputedStyle;
   globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+  window.matchMedia = media => ({
+    media, matches: media === '(max-width: 767px)' && window.innerWidth < 768,
+    addEventListener: (_, listener) => window.addEventListener('resize', listener),
+    removeEventListener: (_, listener) => window.removeEventListener('resize', listener),
+  });
   window.requestAnimationFrame = (callback) => window.setTimeout(callback, 0);
   window.cancelAnimationFrame = window.clearTimeout; window.scrollTo = () => {};
   window.HTMLElement.prototype.scrollIntoView = () => {};
@@ -81,7 +86,12 @@ async function setup(t, domain, initial = {}) {
   window.HTMLElement.prototype.detachEvent = () => {};
   window.localStorage.setItem('tips.data-table-page-size.v1', JSON.stringify({ 'academic:curriculum': { mode: 'manual', pageSize: initial.pageSize || 10 }, 'operations:class-schedule': { mode: 'manual', pageSize: initial.pageSize || 10 } }));
   const root = createRoot(document.getElementById('root'));
-  t.after(async () => { await act(async () => root.unmount()); dom.window.close(); });
+  t.after(async () => {
+    await act(async () => root.unmount());
+    // Keep the document mounted for the dialog's deferred focus restoration.
+    await new Promise(resolve => setTimeout(resolve, 0));
+    dom.window.close();
+  });
   let auth = { user: { id: id(800), app_metadata: { role: 'teacher' } }, role: 'admin', loading: false, session: null, ...initial.auth };
   const requests = [], supabase = { from(table) { return { update(payload) { const pending = Promise.withResolvers(), request = { name: 'update:' + table, args: payload, ...pending }; requests.push(request); const chain = { select() { return chain; }, eq() { return chain; }, order() { return chain; }, limit() { return chain; }, abortSignal() { return chain; }, retry() { return pending.promise; } }; return chain; } }; }, rpc(name, args) {
     const pending = Promise.withResolvers(), request = { name, args, ...pending }; requests.push(request);
@@ -157,6 +167,11 @@ test('teacher planning bounded permission denial revokes the accepted normalized
  await page.normalized({status:'ready',value:{source:'normalized',data:{scheduleRevision:1,contentHash:'synthetic-read',sessions:[
  {id:id(600),session_key:'session-one',session_date:'2026-08-03',session_number:1,revision:1,schedule_state:'active',memo:'BOUNDED_NORMALIZED_PERMISSION_CANARY'}]}}});
  assert.equal(page.observed.lessonDesignSnapshot.sessions.some(s=>s.memo==='BOUNDED_NORMALIZED_PERMISSION_CANARY'),true,'accepted normalized supplement is consumed by the real React workspace');
+ const calendarCell = document.querySelector('button[data-lesson-calendar-date="2026-08-03"]');
+ assert.ok(calendarCell, 'teacher can inspect a returned session');
+ await act(async () => calendarCell.click());
+ assert.ok(document.querySelector('[data-lesson-selected-editor="true"]'));
+ assert.equal(document.querySelector('[data-lesson-selected-editor="true"] :is(input, button[aria-haspopup="dialog"])'), null);
  await page.normalized({status:'ready',value:{source:'error',error:{code:'42501',message:'SYNTHETIC_PERMISSION_DENIED'}}});
  const stale=page.observed.lessonDesignSnapshot?.sessions.some(s=>s.memo==='BOUNDED_NORMALIZED_PERMISSION_CANARY')||false;
  console.log('PLANNING_BOUNDARY_AFTER_DENIAL',JSON.stringify({staleNormalizedSnapshot:stale,domCanary:document.body.textContent.includes('BOUNDED_NORMALIZED_PERMISSION_CANARY')}));
