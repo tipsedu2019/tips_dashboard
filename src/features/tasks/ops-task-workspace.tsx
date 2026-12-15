@@ -10039,8 +10039,12 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       if (!detail) return Promise.reject(new Error("registration_subject_track_fixture_case_not_found"))
       return Promise.resolve(toObservationAwareCaseDetail(detail))
     }
-    return loadOpsRegistrationCaseDetail(taskId, registrationViewerId, { force, levelTestRead })
-  }, [operationalReadOnly, registrationFixtureEnabled, registrationFixtureModule, registrationViewerId])
+    return loadOpsRegistrationCaseDetail(taskId, registrationViewerId, {
+      force,
+      levelTestRead,
+      deferHistory: canManageRegistrationWorkflow && !levelTestRead,
+    })
+  }, [canManageRegistrationWorkflow, operationalReadOnly, registrationFixtureEnabled, registrationFixtureModule, registrationViewerId])
 
   const rehydrateCommittedRegistrationCase = useCallback(async (committed: RegistrationCommittedReceipt) => {
     const selectionKey = `committed:${committed.taskId}`

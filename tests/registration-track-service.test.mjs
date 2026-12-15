@@ -6129,3 +6129,88 @@ test("first lesson reuses the active manager decision without a second manager R
   assert.equal(await read(observationId), null);
   assert.equal(feedback.length, 3);
 });
+
+test("ordinary registration detail defers only the clock history and cannot poison full-detail reads", async () => {
+  const { createRegistrationTrackService } = await loadFactory();
+  const harness = createClient({ queryHandler: detailRowsWithObservationSecrets });
+  const service = createRegistrationTrackService(harness.client, readyOptions());
+  const deferredOptions = { observationAware: true, deferHistory: true };
+  const first = service.loadCaseDetail("task-1", "viewer-1", deferredOptions);
+  const same = service.loadCaseDetail("task-1", "viewer-1", deferredOptions);
+  assert.strictEqual(first, same);
+  const preview = await first;
+  const events = () => harness.queries.filter(q => q.table === "ops_task_events");
+  assert.equal(events().length, 0, "the clock is closed and no legacy snapshot is needed");
+  assert.equal(preview.historyDeferred, true);
+  assert.equal(preview.events.length, 0);
+  const count = harness.queries.length;
+  const full = await service.loadCaseDetail("task-1", "viewer-1", { observationAware: true });
+  assert.equal(events().length, 1);
+  assert.equal(full.historyDeferred, undefined);
+  assert.ok(full.events.length > 0);
+  assert.deepEqual({ ...preview, historyDeferred: undefined, events: full.events }, { ...full, historyDeferred: undefined });
+  const beforeOpen = harness.queries.length;
+  assert.equal(beforeOpen, count * 2 + 1);
+  const history = await service.loadCaseHistory({ taskId: "task-1", viewerId: "viewer-1", signal: new AbortController().signal });
+  assert.deepEqual(history, full.events);
+  assert.equal(harness.queries.length, beforeOpen + 1);
+  assert.deepEqual(events()[1].filters, [["eq","task_id","task-1"], ["eq","registration_task_event_shared_visible",true]]);
+  assert.equal(events()[1].retryEnabled, false);
+  assert.equal(events()[1].columns, events()[0].columns);
+  assert.equal(history.some(event => event.eventType.startsWith("registration_observation_")), false);
+  assert.equal(preview.events.length, 0, "loading the clock never mutates the cached case");
+  await service.loadCaseDetail("task-1", "viewer-1", { ...deferredOptions, force: true });
+  await service.loadCaseDetail("task-1", "viewer-1", { observationAware: true });
+  assert.equal(events().length, 3, "forced reload must displace the matching full-detail snapshot too");
+});
+
+test("automatic history remains required for migration review and protected level-test projection", async () => {
+  const { createRegistrationTrackService } = await loadFactory();
+  for (const migration of [true, false]) {
+    const harness = createClient({ queryHandler: (q) => {
+      const result = detailRowsWithObservationSecrets(q);
+      if (migration && q.table === "ops_registration_subject_tracks") {
+        result.data = result.data.map(item => ({ ...item, migration_review_required: true }));
+      }
+      return result;
+    } });
+    const service = createRegistrationTrackService(harness.client, readyOptions());
+    const detail = await service.loadCaseDetail("task-1", "viewer-1", {
+      observationAware: true, deferHistory: true,
+      levelTestRead: migration ? undefined : { taskId: "task-1", trackId: "track-1", viewerId: "viewer-1", viewerRole: "staff",
+        subject: "영어", workflowRevision: 4, onMessageDenied() { assert.fail(); } },
+    });
+    assert.equal(detail.historyDeferred, undefined);
+    assert.ok(detail.events.length > 0);
+    assert.equal(harness.queries.filter(q => q.table === "ops_task_events").length, 1);
+    if (migration) assert.ok(detail.migrationLegacy);
+  }
+});
+
+test("deferred case history rejects wrong identity, malformed and denied reads and cancels abandoned requests", async () => {
+  const { createRegistrationTrackService } = await loadFactory();
+  const denied = { code: "42501", message: "forbidden" };
+  const gate = deferred();
+  let response = { data: null, error: denied };
+  const harness = createClient({ queryHandler: () => response });
+  const service = createRegistrationTrackService(harness.client, readyOptions());
+  const controller = new AbortController();
+  const read = (overrides = {}) => service.loadCaseHistory({ taskId:"task-1", viewerId:"viewer-1", signal:controller.signal, ...overrides });
+  await assert.rejects(read({ viewerId: "" }));
+  await assert.rejects(read({ taskId: " " }));
+  await assert.rejects(read({ signal: AbortSignal.abort() }));
+  assert.equal(harness.queries.length, 0);
+  await assert.rejects(read(), value => value === denied);
+  response = { data: {}, error: null };
+  await assert.rejects(read(), /registration_history_invalid/);
+  response = { data: [{ ...detailRows("ops_task_events").data[0], task_id: "task-2" }], error: null };
+  await assert.rejects(read(), /registration_history_invalid/);
+  response = gate.promise;
+  const started = read();
+  await new Promise(resolve => setImmediate(resolve));
+  controller.abort();
+  assert.equal(harness.queries.at(-1).signal.aborted, true);
+  gate.resolve(detailRows("ops_task_events"));
+  await assert.rejects(started, error => error.name === "AbortError");
+  assert.equal(harness.queries.length, 4);
+});
