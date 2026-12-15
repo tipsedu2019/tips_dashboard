@@ -288,3 +288,24 @@ test("class names follow visible enrollment and waiting rows only, cancel obsole
     dom.window.close()
   }
 })
+
+test("mobile labels and values share a line without duplicating the student or disturbing the desktop subject grid", () => {
+  const dom = new JSDOM(renderToStaticMarkup(createElement(RegistrationCaseList, { ...props, items: fixture() })))
+  try {
+    const doc = dom.window.document
+    const [student, ...fields] = doc.querySelectorAll('[data-registration-case-row] > [role="cell"]')
+    assert.equal(doc.querySelectorAll('[data-registration-case-row]').length, 1)
+    assert.equal(fields.length, 4)
+    assert.match(student.textContent, /긴이름학생.*중2.*긴학교이름중학교/)
+    assert.equal(student.querySelectorAll(".lg\\:hidden").length, 0)
+    for (const field of fields) {
+      assert.ok(field.classList.contains("max-lg:grid"))
+      assert.match(field.className, /max-lg:grid-cols-\[[^\]]+_minmax\(0,1fr\)\]/)
+      assert.ok(field.classList.contains("lg:grid-rows-subgrid"))
+      assert.equal(field.children.length, 2)
+      assert.ok(field.firstElementChild.classList.contains("lg:hidden"))
+      assert.ok(field.lastElementChild.classList.contains("min-w-0"))
+      assert.equal(field.lastElementChild.querySelectorAll("[data-registration-track-line]").length, 3)
+    }
+  } finally { dom.window.close() }
+})

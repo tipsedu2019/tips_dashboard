@@ -192,6 +192,7 @@ const EXPECTED_PR_CI_SQL_TESTS = Object.freeze([
   "supabase/tests/independent_app_session_bridge_test.sql",
   "supabase/tests/registration_list_owner_scope_test.sql",
   "supabase/tests/registration_visit_booking_required_test.sql",
+  "supabase/tests/registration_enrollment_guarded_save_test.sql",
   "supabase/tests/registration_observation_shared_event_filter_test.sql",
 ])
 const EXPECTED_CI_PROBES = Object.freeze([
@@ -1489,7 +1490,7 @@ test("approved manual production workflow requires its exact path and complete r
   for (const [name, expectedHash] of [
     ["free-tier-guardrails.yml", "7f0c4484b515a2d3fee39b5d1481e10b46b0c6a078d4b6f997055a2d02d733ad"],
     ["supabase-db-push.yml", REQUIRED_DB_PUSH_WORKFLOW_SHA256],
-    ["supabase-sql-review.yml", "6acee5b50f429cd805e9ef87327ad6d0fb11839bc7e3b8e73da258a22151067d"],
+    ["supabase-sql-review.yml", "1fba034db49a3d503d9c70ed07cbd33e34472b949ec1c25911f1922e7cbef2f5"],
     [APPROVED_MANUAL_PRODUCTION_WORKFLOW, APPROVED_MANUAL_PRODUCTION_WORKFLOW_SHA256],
     [APPROVED_INHERITANCE_PRODUCTION_WORKFLOW, APPROVED_INHERITANCE_PRODUCTION_WORKFLOW_SHA256],
   ]) {
@@ -2504,7 +2505,7 @@ async function assertPinnedPostdeployPredicates(source, requiredPredicates) {
   assert.deepEqual(await validateSupabaseMigrationLayout({ repoRoot: fixtureRoot }), [])
 }
 
-test("isolated main·PR는 기존 회귀와 데스크 SQL 2개를 정확히 포함한다 (main 116개·27 probe, PR 133개·29 probe)", async () => {
+test("isolated main·PR는 기존 회귀와 데스크 SQL 2개를 정확히 포함한다 (main 116개·27 probe, PR 134개·29 probe)", async () => {
   const main = await readFile(requiredWorkflowPath, "utf8")
   const pr = await readFile(join(repoRoot, ".github/workflows/supabase-sql-review.yml"), "utf8")
   for (const [workflow, kind] of [[main, "main"], [pr, "pr"]]) {

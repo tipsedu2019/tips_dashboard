@@ -105,8 +105,8 @@ test("the real list keeps one page per owner and stage, reuses existing labels a
     assert.doesNotMatch(document.body.textContent, /목록을 불러오지 못했습니다/)
     if (history(view)) assert.doesNotMatch(document.body.textContent, /1건 ·/)
   }
-  // No active page references a class or book. Only the independent completed tab reads classes.
-  const expectedReads = ["classes"]
+  // No active or history row references a class or a book.
+  const expectedReads = []
   assert.deepEqual(page.classReads, [])
   assert.deepEqual(page.bookReads, [])
   assert.deepEqual(page.tables, expectedReads)
@@ -516,4 +516,30 @@ test("typing hides old badges, failures and student actions without replaying th
   } finally {
     t.mock.timers.reset()
   }
+})
+
+test("the list guide shares the view controls, stays usable through filter changes and frees the work area", async t => {
+  const page = await mountRegistrationList(t)
+  const mode = document.querySelector('[role="group"][aria-label="등록 화면 보기"]')
+  assert.ok(mode)
+  const guide = mode.parentElement.querySelector(":scope > details")
+  assert.ok(guide, "the agent guide belongs beside the view selector")
+  assert.equal(guide.open, false)
+  assert.equal(document.querySelectorAll("details").length, 1)
+  const trigger = guide.querySelector("summary")
+  const input = document.querySelector('input[aria-label="등록 검색"]')
+  assert.ok(input)
+  assert.ok(!guide.contains(input))
+  assert.equal(trigger.textContent.trim(), "에이전트와 등록 업무하기")
+  assert.equal(guide.querySelectorAll("button,input,form").length, 0)
+  const before = page.requests.length
+  await act(async () => trigger.click())
+  assert.equal(guide.open, true)
+  assert.equal(page.requests.length, before)
+  await act(async () => button("내 담당").click())
+  assert.equal(mode.parentElement.querySelector(":scope > details"), guide)
+  assert.equal(guide.open, true)
+  await act(async () => trigger.click())
+  assert.equal(guide.open, false)
+  assert.equal(document.querySelector('input[aria-label="등록 검색"]'), input)
 })

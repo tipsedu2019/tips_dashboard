@@ -44,6 +44,7 @@ export type RegistrationCaseListProps = {
   classes?: OpsClassOption[]
   textbooks?: OpsTextbookOption[]
   loadClassLabels?: RegistrationClassLabelLoader
+  completedClassesPending?: boolean
   labelRevision?: number
   loadTextbooks?: RegistrationTextbookLoader
   onOpen: (taskId: string, preferredTrackId: string) => void
@@ -134,11 +135,11 @@ function RegistrationCaseStudentIdentity({
   schoolName?: string | null
 }) {
   return (
-    <div className="grid min-w-0 content-start gap-1">
+    <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 lg:grid lg:content-start lg:items-stretch">
       <span className="min-w-0 font-semibold [overflow-wrap:anywhere]">{studentName}</span>
       <div className="flex flex-wrap gap-x-1.5 gap-y-0.5">
-      {schoolGrade ? <span className="text-xs text-muted-foreground">{schoolGrade}</span> : null}
-      {schoolName ? <span className="text-xs text-muted-foreground">{schoolName}</span> : null}
+        {schoolGrade ? <span className="text-xs text-muted-foreground">{schoolGrade}</span> : null}
+        {schoolName ? <span className="text-xs text-muted-foreground">{schoolName}</span> : null}
       </div>
     </div>
   )
@@ -155,7 +156,7 @@ function RegistrationCaseTrackValue({
 }) {
   const { count, aligned } = useContext(RegistrationCaseTrackLayout)
   return (
-    <div data-registration-track-value={track.trackId} className="flex min-h-8 min-w-0 flex-wrap items-center gap-1.5">
+    <div data-registration-track-value={track.trackId} className="flex min-h-6 min-w-0 flex-wrap items-center gap-1.5 lg:min-h-8">
       {anchor || count > 1 ? <span data-registration-subject-anchor={anchor || undefined} className={`shrink-0 rounded-md bg-primary/10 px-1.5 py-0.5 text-[11px] font-semibold text-primary ${!anchor && aligned ? "lg:sr-only" : ""}`}>{track.subject}</span> : null}
       <div className="min-w-0">{children}</div>
     </div>
@@ -208,10 +209,12 @@ function getRegistrationCaseTrackTimeLabel(track: RegistrationCaseListViewItem["
 function RegistrationCaseCell({ label, children, cellRole }: { label: string; children: ReactNode; cellRole?: "cell" }) {
   const { count, aligned } = useContext(RegistrationCaseTrackLayout)
   const trackRows = aligned && cellRole === "cell"
+  const hasLabel = label !== "학생"
+  const mobileFields = hasLabel ? "max-lg:grid max-lg:grid-cols-[5rem_minmax(0,1fr)] max-lg:items-start max-lg:gap-x-2" : ""
   return (
-    <div role={cellRole} className={`min-w-0 break-words [overflow-wrap:anywhere] ${trackRows ? "lg:grid lg:grid-rows-subgrid lg:row-span-[var(--registration-track-count)]" : ""}`} style={trackRows ? { "--registration-track-count": count } as CSSProperties : undefined}>
-      {label !== "학생" ? <div className="mb-1 text-[11px] text-muted-foreground lg:hidden">{label}</div> : null}
-      <div className={trackRows ? "lg:grid lg:grid-rows-subgrid lg:row-span-[var(--registration-track-count)]" : undefined} style={trackRows ? { "--registration-track-count": count } as CSSProperties : undefined}>{children || <span className="text-xs text-muted-foreground">미정</span>}</div>
+    <div role={cellRole} className={`min-w-0 break-words [overflow-wrap:anywhere] ${mobileFields} ${trackRows ? "lg:grid lg:grid-rows-subgrid lg:row-span-[var(--registration-track-count)]" : ""}`} style={trackRows ? { "--registration-track-count": count } as CSSProperties : undefined}>
+      {hasLabel ? <div className="text-xs leading-6 text-muted-foreground lg:hidden">{label}</div> : null}
+      <div className={trackRows ? "min-w-0 lg:grid lg:grid-rows-subgrid lg:row-span-[var(--registration-track-count)]" : "min-w-0"} style={trackRows ? { "--registration-track-count": count } as CSSProperties : undefined}>{children || <span className="text-xs text-muted-foreground">미정</span>}</div>
     </div>
   )
 }
@@ -241,7 +244,7 @@ const RegistrationCaseProcessCells = memo(function RegistrationCaseProcessCells(
   const textbookLabelById = providedTextbookLabelById ?? new Map(textbooks.map((textbook) => [textbook.id, textbook.label]))
   const aligned = cellRole === "cell" && TRACK_ALIGNED_VIEWS.has(getRegistrationListLayoutView(item.viewKey))
   const trackLines = (render: (track: RegistrationCaseListViewItem["matchingTracks"][number]) => ReactNode) => (
-    <div className={aligned ? "grid gap-1 lg:contents" : "grid gap-1"}>{item.matchingTracks.map((track) => <div key={track.trackId} data-registration-track-line={track.trackId} className="flex min-h-8 min-w-0 items-center">{render(track)}</div>)}</div>
+    <div className={aligned ? "grid gap-1 lg:contents" : "grid gap-1"}>{item.matchingTracks.map((track) => <div key={track.trackId} data-registration-track-line={track.trackId} className="flex min-h-6 min-w-0 items-center lg:min-h-8">{render(track)}</div>)}</div>
   )
   const enrollmentRows = (track: RegistrationCaseListViewItem["matchingTracks"][number]) => track.enrollmentDetailRows || []
   const enrollmentClassLabel = (track: RegistrationCaseListViewItem["matchingTracks"][number]) => {
@@ -275,7 +278,7 @@ const RegistrationCaseProcessCells = memo(function RegistrationCaseProcessCells(
       <div className={aligned ? "grid gap-1 lg:contents" : "grid gap-1"}>
         {item.parentOnlyInquiry ? <span className="text-muted-foreground">과목 미지정</span> : null}
         {item.matchingTracks.map((track) => (
-          <div key={track.trackId} data-registration-track-line={track.trackId} className="flex min-h-8 min-w-0 items-center gap-1.5">
+          <div key={track.trackId} data-registration-track-line={track.trackId} className="flex min-h-6 min-w-0 items-center gap-1.5 lg:min-h-8">
             <span data-registration-subject-anchor className="shrink-0 rounded-md bg-primary/10 px-1.5 py-0.5 text-[11px] font-semibold text-primary">{track.subject}</span>
             <RegistrationTrackStatusBadge status={track.workflowStatus} />
           </div>
@@ -509,6 +512,7 @@ export function RegistrationCaseList({
   classes = [],
   textbooks: catalogTextbooks = [],
   loadClassLabels,
+  completedClassesPending = false,
   labelRevision,
   loadTextbooks,
   onOpen,
@@ -533,6 +537,7 @@ export function RegistrationCaseList({
       return (track.enrollmentDetailRows || []).flatMap(row => row.classId ? [row.classId] : [])
     })) : [], [canReadLabels, items, listLayout, scopedClasses])
   const listClasses = useRegistrationLinkedOptions(viewerId || "", classIds, loadClassLabels, labelRevision)
+  const classesPending = listClasses.loading || completedClassesPending
   const classOptions = scopedClasses ? listClasses.items : classes
   const classLabelById = useMemo(
     () => new Map(classOptions.map((classItem) => [classItem.id, classItem.label])),
@@ -586,7 +591,7 @@ export function RegistrationCaseList({
 
   return (
     <section ref={listRef} tabIndex={-1} className={embedded ? "min-w-0" : DATA_TABLE_LAYOUT_CLASS_NAME} aria-label="등록 신청 목록">
-      {listClasses.loading ? <span role="status" className="sr-only">수업명 확인 중…</span> : null}
+      {classesPending ? <span role="status" className="sr-only">수업명 확인 중…</span> : null}
       {listBooks.loading ? <span role="status" className="sr-only">교재명 확인 중…</span> : null}
       {listClasses.failed || listBooks.failed ? (
         <Alert variant="destructive">
@@ -640,7 +645,7 @@ export function RegistrationCaseList({
                   key={item.taskId}
                   data-registration-case-row=""
                   tabIndex={entryAvailable ? 0 : undefined}
-                  className={`grid min-w-0 grid-cols-1 gap-2.5 rounded-[var(--radius-surface)] border border-border/80 bg-background p-3.5 text-sm outline-none transition-colors lg:min-h-[var(--table-row-height)] lg:grid-cols-[var(--registration-columns)] lg:grid-rows-[var(--registration-rows)] lg:items-stretch lg:gap-x-3 lg:gap-y-1 lg:rounded-none lg:border-x-0 lg:border-t-0 lg:border-b-border/65 lg:px-[var(--table-cell-padding-inline)] lg:py-2.5 lg:last:border-b-0 ${entryAvailable ? "cursor-pointer hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50" : ""}`}
+                  className={`grid min-w-0 grid-cols-1 gap-2 rounded-[var(--radius-surface)] border border-border/80 bg-background p-3 text-sm outline-none transition-colors lg:min-h-[var(--table-row-height)] lg:grid-cols-[var(--registration-columns)] lg:grid-rows-[var(--registration-rows)] lg:items-stretch lg:gap-x-3 lg:gap-y-1 lg:rounded-none lg:border-x-0 lg:border-t-0 lg:border-b-border/65 lg:px-[var(--table-cell-padding-inline)] lg:py-2.5 lg:last:border-b-0 ${entryAvailable ? "cursor-pointer hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50" : ""}`}
                   style={layout}
                   role="row"
                   aria-label={`${item.studentName} 등록 신청${entryAvailable ? " 열기" : ""}`}
@@ -649,7 +654,7 @@ export function RegistrationCaseList({
                   onPointerEnter={entryAvailable && onPreload ? onPreload : undefined}
                   onFocus={entryAvailable && onPreload ? onPreload : undefined}
                 >
-                  <RegistrationCaseListRow item={item} viewerId={viewerId} viewerRole={viewerRole} disabled={disabled} classes={classes} textbooks={textbooks} classLabelById={classLabelById} textbookLabelById={textbookLabelById} classesPending={listClasses.loading} textbooksPending={listBooks.loading} onOpen={onOpen} onEdit={onEdit} canDelete={canDelete} onDelete={onDelete} cellRole="cell" showActionColumn={showActionColumn} />
+                  <RegistrationCaseListRow item={item} viewerId={viewerId} viewerRole={viewerRole} disabled={disabled} classes={classes} textbooks={textbooks} classLabelById={classLabelById} textbookLabelById={textbookLabelById} classesPending={classesPending} textbooksPending={listBooks.loading} onOpen={onOpen} onEdit={onEdit} canDelete={canDelete} onDelete={onDelete} cellRole="cell" showActionColumn={showActionColumn} />
                 </div>
               )
             })}
