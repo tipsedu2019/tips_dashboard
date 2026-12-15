@@ -103,7 +103,7 @@ export function PrivateDeskLookup() {
         <p role="status" className={message ? "px-4 py-3 text-sm text-muted-foreground" : "sr-only"}>
           {message || (result?.outcome === "matched" ? "조회 결과를 표시했어요." : "")}
         </p>
-        {result?.outcome === "matched" && <div className="space-y-3 px-4 py-3">
+        {result?.outcome === "matched" && <div className="space-y-3 px-4 py-3 [overflow-wrap:anywhere]">
           <h2 tabIndex={-1} className="font-medium">{result.student.name} {[result.student.school, result.student.grade].filter(Boolean).join(" · ")}</h2>
           {result.student.gradeMismatch && <p className="text-sm text-muted-foreground">입력한 학년과 기록의 학년이 달라요.</p>}
           <ul className="divide-y border-t">
