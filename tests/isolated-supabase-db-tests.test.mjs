@@ -1622,6 +1622,36 @@ test("close proof phase probe stages its exact SQL fixture and runtime closure",
   assert.equal(launched, 1);
 });
 
+test("close proof prepares the disposable database once and never launches a measurement on failed preparation", async () => {
+  const { verifyCloseProofPhases } = await import("./probe-timetable-close-proof-phases.mjs");
+  for (const failure of ["maintenance", "worker"]) {
+    const commands = [];
+    const runtime = {
+      async query(sql) {
+        commands.push(sql);
+        if (sql.includes("'paused'")) return JSON.stringify({ paused: 1, allInactive: true });
+        if (sql.startsWith("vacuum (")) {
+          if (failure === "maintenance") throw new Error("maintenance failed");
+          return "";
+        }
+        if (sql.includes("autovacuum worker")) throw new Error("worker still active");
+        if (sql.startsWith("select not exists(") || sql.startsWith("select to_regnamespace(")) return "t";
+        return "";
+      },
+      session() { assert.fail("no gateway transaction before the idle boundary"); },
+    };
+    await assert.rejects(verifyCloseProofPhases(runtime),
+      failure === "maintenance" ? /maintenance failed/u : /worker still active/u);
+    const maintenance = commands.filter(sql => sql.startsWith("vacuum ("));
+    assert.deepEqual(maintenance, ["vacuum (analyze, truncate false, parallel 0);"]);
+    assert.ok(commands.findIndex(sql => sql.includes("'paused'")) < commands.indexOf(maintenance[0]));
+    assert.equal(commands.filter(sql => sql.includes("autovacuum worker")).length, failure === "worker" ? 1 : 0);
+    assert.ok(commands.some(sql => sql.includes("active:=j.active")), "restore every job after failed setup");
+    assert.ok(commands.some(sql => sql.startsWith("drop schema ")), "drop the fixture after failed setup");
+    assert.ok(commands.every(sql => !/alter\s+system|pg_terminate_backend|pg_cancel_backend|autovacuum\s*=/iu.test(sql)));
+  }
+});
+
 test("close proof phase guard fails on snapshot drift or an uncontrolled backend without skipping", async () => {
   const { verifyCloseProofPhases } = await import("./probe-timetable-close-proof-phases.mjs");
   const before = { readCommitted: true, otherClientOrWriterAbsent: true, status: "종강", receiptStatus: "종강",
@@ -1629,7 +1659,7 @@ test("close proof phase guard fails on snapshot drift or an uncontrolled backend
     proofExists: true, baselineExists: true, baselineHashMatches: true, storedProofUnchanged: true,
     snapshotStable: true, snapshotMatchesProof: true, reads: 2, validations: 2, assertions: 2 };
   for (const [field, message] of [["snapshotMatchesProof", /gateway token snapshot already drifted/u],
-    ["otherClientOrWriterAbsent", /uncontrolled backend observed/u]]) {
+    ["otherClientOrWriterAbsent", /uncontrolled backend observed.*autovacuum worker/u]]) {
     const commands = [], writes = [];
     let sessions = 0, closed = 0;
     const runtime = {
@@ -1642,13 +1672,19 @@ test("close proof phase guard fails on snapshot drift or an uncontrolled backend
       session() {
         sessions++;
         return { write(sql) { writes.push(sql); }, end(sql) { writes.push(sql); },
-          async line(pattern) { return pattern.exec("BEFORE:" + JSON.stringify({ ...before, [field]: false })); },
+          async line(pattern) { return pattern.exec("BEFORE:" + JSON.stringify({ ...before, [field]: false,
+            otherBackendCounts: [{ backend_type: "autovacuum worker", client_kind: "other", count: 1 }] })); },
           complete: Promise.resolve({ code: 0, signal: null }) };
       },
       async closeSessions() { closed++; },
       requireComplete() { assert.fail("failed guard must not reach successful completion"); },
     };
     await assert.rejects(verifyCloseProofPhases(runtime), message);
+    assert.equal(commands.filter(sql => sql.startsWith("vacuum (")).length, 1);
+    const [idle] = commands.filter(sql => sql.includes("autovacuum worker"));
+    assert.match(idle, /pg_stat_clear_snapshot\(\)/u);
+    assert.match(idle, /clock_timestamp\(\) >=/u);
+    assert.match(idle, /raise exception/u);
     assert.equal(sessions, 1); assert.equal(closed, 1);
     assert.ok(writes.includes("rollback;\n"));
     assert.ok(!writes.some(sql => sql.includes("set constraints all immediate")));
