@@ -918,6 +918,70 @@ test("retired period URL cleanup issues only one numbered page request", async (
   await act(async () => root.unmount());
 });
 
+for (const [kind, initial, next, label] of [
+  ["students", { ...filters, status: "재원" }, "대기", "전체 학생"],
+  ["classes", { kind: "classes", search: "", periodId: null, status: "수강", subject: null, grade: null, teacher: null, classroom: null }, "폐강", "전체 수업"],
+  ["textbooks", { kind: "textbooks", search: "", status: "사용", subject: null, publisher: null }, "종료", "전체 교재"],
+]) {
+  test(`single-status count comes from the accepted ${kind} page, including refresh, errors and actor changes`, async t => {
+    const dom = new JSDOM("<div id='root'></div>", { url: "https://test.invalid" });
+    globalThis.window = dom.window; globalThis.document = dom.window.document;
+    const io = transport(), rpc = io.supabase.rpc, calls = [];
+    io.supabase.rpc = (name, args) => { calls.push(name); return rpc(name, args); };
+    const { useManagementRecords } = loadHook(io.supabase);
+    let state;
+    function Probe({ status = initial.status, page = 1, actor = "A" }) {
+      const result = useManagementRecords(kind, { ...initial, status }, { page, pageSize: 10, enabled: true, authorizationScope: actor });
+      useEffect(() => { state = result; });
+      return null;
+    }
+    const root = createRoot(document.getElementById("root"));
+    t.after(async () => { await act(async () => root.unmount()); dom.window.close(); });
+    const render = (props = {}) => act(async () => root.render(createElement(Probe, props)));
+    const values = () => state.stats.map(stat => [stat.label, stat.value]);
+    const finish = (index, count, status) => act(async () => io.finish(index, count, Array.from({ length: 10 }, () => ({
+      status, ...(status === "대기" ? { registeredCount: 0, waitlistCount: 1 } : {}),
+    }))));
+    await render();
+    assert.deepEqual(calls.slice().sort(), ["list_management_filter_options_v1", "list_management_numbered_page_v1"]);
+    assert.deepEqual(values(), [], "no caption totals before a page is accepted");
+    await finish(0, 1234, initial.status);
+    const first = [[label, "1,234"], [initial.status, "1,234"]];
+    assert.deepEqual(values(), first);
+    assert.equal(state.rows.length, 10);
+    await render({ page: 2 });
+    assert.equal(calls.length, 3, "a page change only reads a new page");
+    await finish(1, 1235, initial.status);
+    const second = [[label, "1,235"], [initial.status, "1,235"]];
+    assert.deepEqual(values(), second, "counts track page values while filter options are cached");
+    await render({ status: next });
+    assert.deepEqual(values(), second);
+    await act(async () => io.requests[2].reject(new Error("offline")));
+    assert.equal(state.errorSource, "list");
+    assert.deepEqual(values(), second, "do not relabel retained rows");
+    await act(async () => { void state.refresh(); });
+    await finish(3, 3, next);
+    assert.deepEqual(values(), [[label, "3"], [next, "3"]]);
+    await act(async () => { void state.refresh(); });
+    await finish(4, 0, next);
+    assert.deepEqual(values(), [[label, "0"]], "an empty group has no status subtotal");
+    await render({ actor: "B" });
+    assert.deepEqual(values(), []);
+    await finish(5, 1, initial.status);
+    assert.deepEqual(values(), [[label, "1"], [initial.status, "1"]]);
+    await act(async () => { void state.refresh(); });
+    await act(async () => io.requests[6].reject({ code: "42501" }));
+    assert.deepEqual(values(), []);
+    assert.equal(state.rows.length, 0);
+    assert.equal(calls.includes("get_management_stats_v1"), false);
+    await render({ actor: "B", status: null });
+    assert.deepEqual(values(), []);
+    await finish(7, 260, initial.status);
+    assert.equal(calls.filter(name => name === "get_management_stats_v1").length, 1);
+    assert.deepEqual(values(), [[label, "260"]], "multi-status scopes retain the server aggregate");
+  });
+}
+
 test("metadata failure stays visible without discarding a successful numbered page", async (t) => {
   const dom = new JSDOM("<div id='root'></div>", { url: "https://test.invalid" });
   globalThis.window = dom.window; globalThis.document = dom.window.document;
@@ -960,7 +1024,7 @@ test("form catalogs load independently and ignore closed, old-role and late deta
     }) },
   });
   let state;
-  const classFilters = { kind: "classes", search: "", periodId: null, status: "수강", subject: null, grade: null, teacher: null, classroom: null };
+  const classFilters = { kind: "classes", search: "", periodId: null, status: null, subject: null, grade: null, teacher: null, classroom: null };
   function Probe({ actor = "A", role = "admin", open = true, page = 1 }) {
     const result = useManagementRecords("classes", classFilters, { pageSize: 10, enabled: Boolean(actor), classFormOpen: open, page, authorizationScope: JSON.stringify([actor, role]) });
     useEffect(() => { state = result; }, [result]);
@@ -1283,8 +1347,8 @@ async function mountManagementReadFeedback(t, { kind = "students", initialQuery 
   window.HTMLElement.prototype.attachEvent = () => {};
   window.HTMLElement.prototype.detachEvent = () => {};
   const io = transport(), rpc = io.supabase.rpc;
-  io.supabase.rpc = (name, args) => name === "get_management_stats_v1" ? {
-    abortSignal() { return this; }, retry() { return Promise.resolve({ data: metadataError ? null : { total: 2 }, error: metadataError }); },
+  io.supabase.rpc = (name, args) => name === "list_management_filter_options_v1" ? {
+    abortSignal() { return this; }, retry() { return Promise.resolve({ data: metadataError ? null : { school: ["합성 학교"] }, error: metadataError }); },
   } : rpc(name, args);
   const { useManagementRecords } = loadHook(io.supabase);
   const navigation = createContext("");
