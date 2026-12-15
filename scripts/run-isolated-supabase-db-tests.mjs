@@ -144,8 +144,16 @@ export function buildIsolatedPostdeployDiagnostics(source) {
   const invalidPrefix = "not exists (\n    select 1\n    from functions\n    where ";
   const invalidSuffix = "\n  )";
   const functionKeys = [...prefix.matchAll(/\(\s*'([a-z0-9_]+)',\s*'[^']+'::text,/gu)].map((match) => match[1]);
-  if (predicates.length !== 50 || functionKeys.length !== 77 || new Set(functionKeys).size !== 77
-    || !predicates[1].startsWith(invalidPrefix) || !predicates[1].endsWith(invalidSuffix)) {
+  // The visit-generation fences precede the per-function check. The next
+  // ACL check also uses "from functions", so never infer the slot from that alone.
+  const functionSlot = 3;
+  const isFunctionCheck = (predicate) => predicate.startsWith(invalidPrefix + "oid is null\n");
+  if (predicates.length !== 52 || functionKeys.length !== 77 || new Set(functionKeys).size !== 77
+    || predicates[0] !== "  (select count(*) from functions where oid is not null) = 77"
+    || predicates[1] !== "(select phase from registration_visit_phase) in ('before_visit','visit')"
+    || predicates[2] !== "((select phase from registration_visit_phase) <> 'visit'\n    or (select phase from registration_bridge_phase) = 'integrated')"
+    || predicates.filter(isFunctionCheck).length !== 1 || !isFunctionCheck(predicates[functionSlot])
+    || !predicates[functionSlot].endsWith(invalidSuffix)) {
     fail("isolated_supabase_db_postdeploy_diagnostic_layout_invalid");
   }
   let offset = prefix.length + marker.length;
@@ -155,8 +163,8 @@ export function buildIsolatedPostdeployDiagnostics(source) {
     offset = start + predicate.length;
     return `condition_${String(index + 1).padStart(2, "0")}_line_${line}`;
   });
-  const invalidFunction = predicates[1].slice(invalidPrefix.length, -invalidSuffix.length);
-  predicates[1] = "not exists (select 1 from function_diagnostics where not passed)";
+  const invalidFunction = predicates[functionSlot].slice(invalidPrefix.length, -invalidSuffix.length);
+  predicates[functionSlot] = "not exists (select 1 from function_diagnostics where not passed)";
   const sql = `${prefix},
 function_diagnostics as (
   select function_key, (${invalidFunction}) is not true as passed from functions

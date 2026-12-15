@@ -503,18 +503,29 @@ test("postdeploy diagnostics retain every predicate and accept only source-keyed
   const { buildIsolatedPostdeployDiagnostics, validateIsolatedPostdeployDiagnosticsOutput } = await import(runnerUrl.href);
   const source = await readFile(new URL("../supabase/tests/active_registration_workflow_postdeploy_readonly.sql", import.meta.url), "utf8");
   const diagnostic = buildIsolatedPostdeployDiagnostics(source);
-  assert.equal(diagnostic.checkKeys.length, 50);
+  assert.equal(diagnostic.checkKeys.length, 52);
   assert.equal(diagnostic.functionKeys.length, 77);
   assert.ok(Buffer.byteLength(diagnostic.sql) < 128 * 1024, "Docker exec must fit the Linux single-argument limit");
   assert.ok(diagnostic.sql.startsWith("begin transaction read only;\nset local statement_timeout = '5s';\nset local lock_timeout = '1s';"));
   assert.ok(diagnostic.sql.endsWith("rollback;\n"));
   const predicates = source.split("\nselect (\n")[1].split("\n) as contract_ok;")[0].split("\n  and ");
   for (const [index, predicate] of predicates.entries()) {
-    assert.ok(diagnostic.sql.includes(index === 1
+    assert.ok(diagnostic.sql.includes(index === 3
       ? predicate.slice("not exists (\n    select 1\n    from functions\n    where ".length, -"\n  )".length)
       : predicate), `predicate ${index + 1} must remain byte-identical`);
   }
-  for (const changed of [source.replace("\nselect (\n", "\nselect(\n"), source.replace("\n  and ", "\n and "), source.replace("begin transaction read only;", "begin;")]) {
+  assert.equal(predicates.length, diagnostic.checkKeys.length);
+  assert.equal(new Set(diagnostic.checkKeys).size, 52);
+  assert.ok(predicates[3].includes("where oid is null"));
+  for (const changed of [
+    source.replace("\nselect (\n", "\nselect(\n"),
+    source.replace("\n  and ", "\n and "),
+    source.replace("begin transaction read only;", "begin;"),
+    source.replace(predicates[1], "true"),
+    source.replace(predicates[2], "true"),
+    source.replace(predicates[3], predicates[4]),
+    source.replace(predicates[4], predicates[3]),
+  ]) {
     assert.throws(() => buildIsolatedPostdeployDiagnostics(changed), /diagnostic_layout_invalid/);
   }
   const expected = {
