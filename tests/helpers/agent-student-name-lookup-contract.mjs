@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
-import { createAgentApiHandler } from '../src/features/agent-api/server/http.ts'
+import { createAgentApiHandler } from '../../src/features/agent-api/server/http.ts'
 
 const token = 'tips_agent_' + '1'.repeat(64)
 const example = { outcome:'match', classes:[{className:'합성 반',teacher:'합성 교사',room:'합성 강의실',status:'confirmed'}] }

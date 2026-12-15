@@ -37,3 +37,6 @@ test('cache failure preserves applied result and recovery does not repeat busine
  const res=await run(req('operations/'+key),['operations',key]);assert.equal(res.status,200);
  const body=await res.json();assert.equal(body.data.state,'applied');assert.equal(body.data.publicCache.state,'pending');assert.equal(body.error,null);assert.deepEqual(actions,['operation']);
 });
+
+// Register the student lookup HTTP contract in the existing pinned CI entry point.
+import "./helpers/agent-student-name-lookup-contract.mjs";
