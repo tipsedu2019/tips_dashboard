@@ -95,6 +95,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import unicodedata
 import fcntl
 import hashlib
 import http.client
@@ -146,6 +147,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     sub = p.add_subparsers(dest="command", required=True)
 
     sub.add_parser("health", help="GET /health (auth + scope probe)")
+
+    students = sub.add_parser("students", help="bounded read-only student lookup")
+    students_sub = students.add_subparsers(dest="students_cmd", required=True)
+    lookup = students_sub.add_parser("lookup", help="Read one exact student name from stdin, never from argv")
+    lookup.add_argument("--date", help="YYYY-MM-DD (defaults to current Seoul date)")
 
     c = sub.add_parser("classes", help="class reads")
     csub = c.add_subparsers(dest="classes_cmd", required=True)
@@ -1242,6 +1248,46 @@ def main(argv: list[str]) -> None:
                   f"credentialId={data.get('credentialId')}, "
                   f"scopes={','.join(data.get('scopes') or [])}",
                   file=sys.stderr)
+
+    elif args.command == "students" and args.students_cmd == "lookup":
+        require_api_version(api_version, "1", "students lookup")
+        raw_name = sys.stdin.read(101)
+        name = raw_name.rstrip("\r\n").strip(" ")
+        if len(raw_name) >= 101 or not 2 <= len(name) <= 40 or any(
+            unicodedata.category(char)[0] not in ("L", "M") and char not in " .·'’-"
+            for char in name
+        ) or any(unicodedata.category(char)[0] not in ("L", "M") for char in (name[0], name[-1])):
+            fail("Provide a single exact student name on stdin.")
+        body = {"name": name}
+        if args.date:
+            try:
+                if datetime.date.fromisoformat(args.date).isoformat() != args.date:
+                    raise ValueError
+            except ValueError:
+                fail("--date must be a valid YYYY-MM-DD value.")
+            body["date"] = args.date
+        out = api_request(base_url, allowed_hosts, args.credential, "POST", "/students/lookup", body=body)
+        data = out.get("data")
+        outcome = data.get("outcome") if isinstance(data, dict) else None
+        if out.get("error"):
+            fail("Student lookup unavailable or outside this connection's approved scope.", code=4)
+        if outcome == "match":
+            classes = data.get("classes")
+            if set(data) != {"outcome","classes"} or not isinstance(classes,list) or not 1 <= len(classes) <= 20:
+                fail("Invalid student lookup response.", code=4)
+            for row in classes:
+                if not isinstance(row,dict) or set(row) != {"className","teacher","room","status"}:
+                    fail("Invalid student lookup response.", code=4)
+                if not isinstance(row["className"],str) or not 1 <= len(row["className"]) <= 100 or row["status"] not in ("confirmed","cancelled","check"):
+                    fail("Invalid student lookup response.", code=4)
+                if row["status"] == "confirmed":
+                    if any(not isinstance(row[field],str) or not 1 <= len(row[field]) <= 100 for field in ("teacher","room")):
+                        fail("Invalid student lookup response.", code=4)
+                elif row["teacher"] is not None or row["room"] is not None:
+                    fail("Invalid student lookup response.", code=4)
+        elif outcome not in ("no_match","ambiguous","check") or set(data) != {"outcome"}:
+            fail("Invalid student lookup response.", code=4)
+        out = {"data": data, "error": None}
 
     elif args.command == "classes" and args.classes_cmd == "search":
         require_api_version(api_version, "1", "classes search")

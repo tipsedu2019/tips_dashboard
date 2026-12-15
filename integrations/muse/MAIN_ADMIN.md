@@ -1,0 +1,11 @@
+# Main Muse administrator connection
+
+For the owner's personal Muse only. Do not use on the public desk or share the key. This guide applies after the V3 release is verified; existing keys do not gain roster or name lookup rights.
+
+1. In **환경 설정 → AI 연결 → 키 발급**, select **조회 + 수정**, **기본 정보 (이름·정원·수강료 등)**, **주간 요일·시간·선생님·강의실**, **날짜별 일정·휴강·보강**, **학사일정: 조회 + 추가·수정**, **전체 수업 (앞으로 생길 수업 포함)**, **학생 명단 조회**, its **전체 수업 학생 명단 조회를 승인합니다** confirmation, and **유효 기간: 무제한** for no expiry. The screen must disclose that this includes newly opened classes. This is not unlimited request throughput; the existing 60/min/key limit and existing preview/receipt controls still apply.
+2. For the owner-only production connector, use the exact approved production host, HTTPS bearer header placement, and the separate hosted credential entry flow. The owner copies the one-time value straight to that secure entry. Never paste the value into chat, a shell, logs, source, or this document. Do not export sessions or use a service-role key.
+3. Update the connector skill with the pinned [client](client/README.md) and its reviewed checksum. Keep the official connector-generated surrogate helper, exact-host allowlist, and active receipt journal. Before retiring an old key, check unresolved operations with that credential and separately confirm the new connection.
+4. After secure registration, run the surrogate-backed `tips-admin health` and confirm `classAccess.mode=all`, `expiresAt=null`, and scopes: `classes:read`, `class-details:read`, `students:read`, `calendar:read`, `calendar:write`, `class-info:write`, `weekly-plan:write`, `lesson-plan:write`, `schedule:preview`, `schedule:write`. No student writes, payments, or external sends are added.
+5. Use `tips-admin students lookup [--date YYYY-MM-DD]` with the exact name on stdin supplied by the connector, not as a command-line argument. The calendar day defaults to Seoul today (valid range today through thirteen days ahead). Do not echo the name. Report `ambiguous`, `check` and `no_match` without guessing. The answer is limited to class, teacher, room and evidence status. Do not test by writing real data.
+
+Safe retirement: revoke only the intended key in the existing admin list. Stop the connector's use first and resolve outstanding receipts; never rotate merely because a reply timed out.

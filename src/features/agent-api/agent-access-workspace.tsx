@@ -59,9 +59,11 @@ function AgentConnectionWorkspace({ apiEnabled }: { apiEnabled: boolean }) {
   const [mode, setMode] = useState("read");
   const [edits, setEdits] = useState<string[]>([]);
   const [includeRoster, setIncludeRoster] = useState(false);
+  const [confirmAllRoster, setConfirmAllRoster] = useState(false);
   const [days, setDays] = useState("1");
   const [calendar, setCalendar] = useState("none");
   const [classAccess, setClassAccess] = useState("all");
+  const needsAllRosterConfirmation = includeRoster && classAccess === "all";
   const [selected, setSelected] = useState<ClassOption[]>([]);
   const [query, setQuery] = useState("");
   const [options, setOptions] = useState<ClassOption[]>([]);
@@ -122,18 +124,21 @@ function AgentConnectionWorkspace({ apiEnabled }: { apiEnabled: boolean }) {
 
   const closeCreate = useCallback(() => { if (!busyRef.current) { setCreateOpen(false); setError(""); } }, []);
   const beginCreate = () => {
-    setLabel("뮤즈AI"); setMode("read"); setEdits([]); setIncludeRoster(false); setDays("1"); setCalendar("none"); setClassAccess("all"); setSelected([]); setQuery(""); setOptions([]); setError(""); setMutationError(""); setCreateOpen(true);
+    setLabel("뮤즈AI"); setMode("read"); setEdits([]); setIncludeRoster(false); setConfirmAllRoster(false); setDays("1"); setCalendar("none"); setClassAccess("all"); setSelected([]); setQuery(""); setOptions([]); setError(""); setMutationError(""); setCreateOpen(true);
   };
   const create = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (busyRef.current || actorIdentity !== currentActor.current || !allowed || !supabase || (classAccess === "selected" && !selected.length) || !label.trim() || (mode === "write" && !edits.length && calendar !== "write")) return;
+    if (busyRef.current || actorIdentity !== currentActor.current || !allowed || !supabase || (classAccess === "selected" && !selected.length) || (needsAllRosterConfirmation && !confirmAllRoster) || !label.trim() || (mode === "write" && !edits.length && calendar !== "write")) return;
     busyRef.current = true; setBusy(true); setError("");
     const current = generation.current;
     try {
-      const scopes = ["classes:read", "class-details:read", ...(includeRoster && classAccess === "selected" ? ["students:read"] : []), ...(calendar !== "none" ? ["calendar:read"] : []), ...(calendar === "write" ? ["calendar:write"] : []), ...(mode === "write" ? edits : []), ...(mode === "write" && edits.includes("weekly-plan:write") ? ["schedule:preview", "schedule:write"] : [])];
+      const scopes = ["classes:read", "class-details:read", ...(includeRoster ? ["students:read"] : []), ...(calendar !== "none" ? ["calendar:read"] : []), ...(calendar === "write" ? ["calendar:write"] : []), ...(mode === "write" ? edits : []), ...(mode === "write" && edits.includes("weekly-plan:write") ? ["schedule:preview", "schedule:write"] : [])];
       // Only the explicit unlimited option is non-expiring. Finite dates retain the server's 30-day limit.
       const expiresAt = days === "never" ? "infinity" : new Date(Date.now() + Number(days) * 86400000 - 60_000).toISOString();
-      const { data, error: failure } = await supabase.rpc("create_agent_credential_v2", { p_label: label.trim(), p_scopes: scopes, p_class_ids: classAccess === "all" ? [] : selected.map((item) => item.id), p_expires_at: expiresAt, p_all_classes: classAccess === "all" }).abortSignal(AbortSignal.timeout(15_000)).retry(false);
+      const issueArgs = { p_label: label.trim(), p_scopes: scopes, p_class_ids: classAccess === "all" ? [] : selected.map((item) => item.id), p_expires_at: expiresAt, p_all_classes: classAccess === "all" };
+      const { data, error: failure } = await (needsAllRosterConfirmation
+        ? supabase.rpc("create_agent_credential_v3", { ...issueArgs, p_confirm_all_student_roster: confirmAllRoster })
+        : supabase.rpc("create_agent_credential_v2", issueArgs)).abortSignal(AbortSignal.timeout(15_000)).retry(false);
       if (current !== generation.current) return;
       if (failure || typeof data?.token !== "string") throw new Error("create");
       setCreateOpen(false); setSecret(data.token); setPage(1); setRevision((value) => value + 1);
@@ -182,7 +187,7 @@ function AgentConnectionWorkspace({ apiEnabled }: { apiEnabled: boolean }) {
     </div>
     </SettingsTableFrame>
     {message || mutationError ? <ActionFeedback message={mutationError || message} error={Boolean(mutationError)} onDismiss={() => { setMessage(""); setMutationError(""); }} /> : null}
-    <Dialog open={createOpen} onOpenChange={(open) => { if (!open) closeCreate(); }}><FormDialogContent title="연결 키 발급" description="수업 범위와 허용 작업을 지정해 연결 키를 발급합니다." onSubmit={create} onCancel={closeCreate} cancelLabel="키 발급 취소" submitLabel="키 발급" busy={busy} submitDisabled={(classAccess === "selected" && (!selected.length || selected.length > 50)) || !label.trim() || (mode === "write" && !edits.length && calendar !== "write")} error={error} returnFocusRef={createRef}>
+    <Dialog open={createOpen} onOpenChange={(open) => { if (!open) closeCreate(); }}><FormDialogContent title="연결 키 발급" description="수업 범위와 허용 작업을 지정해 연결 키를 발급합니다." onSubmit={create} onCancel={closeCreate} cancelLabel="키 발급 취소" submitLabel="키 발급" busy={busy} submitDisabled={(classAccess === "selected" && (!selected.length || selected.length > 50)) || (needsAllRosterConfirmation && !confirmAllRoster) || !label.trim() || (mode === "write" && !edits.length && calendar !== "write")} error={error} returnFocusRef={createRef}>
       <div className="grid gap-2"><Label htmlFor="agent-label">연결 이름</Label><Input id="agent-label" value={label} onChange={(event) => setLabel(event.target.value)} maxLength={80} required disabled={busy} /></div>
       <div className="grid grid-cols-2 gap-3"><div className="grid gap-2"><Label htmlFor="agent-mode">허용 작업</Label><NativeSelect id="agent-mode" value={mode} onChange={(event) => { setMode(event.target.value); if (event.target.value === "read" && calendar === "write") setCalendar("read"); }} disabled={busy}><option value="read">조회만</option><option value="write">조회 + 수정</option></NativeSelect></div><div className="grid gap-2"><Label htmlFor="agent-days">유효 기간</Label><NativeSelect id="agent-days" value={days} onChange={(event) => setDays(event.target.value)} disabled={busy}>{[1,7,30].map((day) => <option key={day} value={day}>{day}일</option>)}<option value="never">무제한</option></NativeSelect></div></div>
       {mode === "write" ? <fieldset className="grid gap-2"><legend className="mb-2 text-sm font-medium">수정 허용 범위</legend>{[
@@ -191,11 +196,17 @@ function AgentConnectionWorkspace({ apiEnabled }: { apiEnabled: boolean }) {
         ["lesson-plan:write", "날짜별 일정·휴강·보강"],
       ].map(([scope, title]) => <div className="flex items-center gap-2" key={scope}><Checkbox id={`agent-${scope}`} checked={edits.includes(scope)} onCheckedChange={(checked) => setEdits((values) => checked ? [...values.filter(value => value !== scope), scope] : values.filter(value => value !== scope))} disabled={busy} /><Label htmlFor={`agent-${scope}`}>{title}</Label></div>)}</fieldset> : null}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="grid gap-2"><Label htmlFor="agent-class-access">수업 범위</Label><NativeSelect id="agent-class-access" value={classAccess} onChange={(event) => { setClassAccess(event.target.value); if (event.target.value !== "selected") setIncludeRoster(false); }} disabled={busy}><option value="all">전체 수업 (앞으로 생길 수업 포함)</option><option value="selected">선택한 수업</option></NativeSelect></div>
+        <div className="grid gap-2"><Label htmlFor="agent-class-access">수업 범위</Label><NativeSelect id="agent-class-access" value={classAccess} onChange={(event) => { setClassAccess(event.target.value); setIncludeRoster(false); setConfirmAllRoster(false); }} disabled={busy}><option value="all">전체 수업 (앞으로 생길 수업 포함)</option><option value="selected">선택한 수업</option></NativeSelect></div>
         <div className="grid gap-2"><Label htmlFor="agent-calendar">학사일정</Label><NativeSelect id="agent-calendar" value={calendar} onChange={(event) => setCalendar(event.target.value)} disabled={busy}><option value="none">허용 안 함</option><option value="read">조회</option>{mode === "write" ? <option value="write">조회 + 추가·수정</option> : null}</NativeSelect></div>
       </div>
+      <div className="flex items-center gap-2"><Checkbox id="agent-student-roster" checked={includeRoster} onCheckedChange={(checked) => { setIncludeRoster(checked === true); setConfirmAllRoster(false); }} disabled={busy} /><Label htmlFor="agent-student-roster">학생 명단 조회</Label></div>
+      {needsAllRosterConfirmation ? (
+        <div className="grid gap-2 rounded-md border p-3">
+          <p className="text-sm text-muted-foreground">이 키는 전체 수업과 앞으로 생길 수업의 학생 명단을 조회할 수 있습니다. 키를 받는 에이전트가 발급 화면에서 선택한 모든 수정 권한도 사용할 수 있습니다. 보안 연결 페이지에만 보관하세요.</p>
+          <div className="flex items-center gap-2"><Checkbox id="agent-student-roster-confirm-all" checked={confirmAllRoster} onCheckedChange={(checked) => setConfirmAllRoster(checked === true)} disabled={busy} /><Label htmlFor="agent-student-roster-confirm-all">전체 수업 학생 명단 조회를 승인합니다</Label></div>
+        </div>
+      ) : null}
       {classAccess === "selected" ? <>
-      <div className="flex items-center gap-2"><Checkbox id="agent-student-roster" checked={includeRoster} onCheckedChange={(checked) => setIncludeRoster(checked === true)} disabled={busy} /><Label htmlFor="agent-student-roster">학생 명단 조회 (선택한 수업만)</Label></div>
       <div className="grid gap-2"><Label htmlFor="agent-classes">대상 수업 ({selected.length}/50)</Label><Input id="agent-classes" placeholder="수업 이름 검색" value={query} onChange={(event) => setQuery(event.target.value)} disabled={busy} maxLength={100} />
         <ul className="flex flex-wrap gap-2" aria-label="선택한 수업">{selected.map((item) => <li key={item.id}><Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => setSelected((items) => items.filter((entry) => entry.id !== item.id))} aria-label={`${item.name} 선택 해제`}>{item.name}<X /></Button></li>)}</ul>
         <p className="text-xs text-muted-foreground">수강 중인 수업 최대 20개 표시 · 찾는 수업이 없으면 이름을 입력하세요.</p>
