@@ -222,6 +222,12 @@ test("mobile filters share the search row without remounting search, commands or
   const summary = slot("mobile-summary");
   assert.equal(summary?.textContent, "재원 · 고1");
   assert.ok(lane.contains(summary));
+  // A more specific min-width on the icon would cap the coarse-pointer
+  // target at 44px. Use width for the normal size and let the 48px floor win.
+  const toolbar = slot("toolbar");
+  assert.ok(toolbar.classList.contains("[@media(any-pointer:coarse)]:[&_button]:min-w-12"));
+  assert.ok(toolbar.classList.contains("[@media(any-pointer:coarse)]:[&_button]:min-h-12"));
+  assert.ok(!toolbar.classList.contains("max-md:[&_button[data-size=icon]]:min-w-11"));
   const expectOrder = (...nodes) => {
     const controls = [...container.querySelectorAll("input, button")];
     assert.equal(controls.length, nodes.length);

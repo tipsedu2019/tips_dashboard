@@ -121,7 +121,7 @@ export function DataTableWorkspaceToolbar({ search, actions, feedback, filters, 
       className={cn(paired && [
         "max-md:[&_[data-slot=data-table-actions]]:col-span-full max-md:[&_[data-slot=data-table-actions]]:row-start-2",
         "max-md:[&_[data-slot=data-table-mobile-filters]>button]:min-w-[6.5rem] max-md:[&_[data-slot=data-table-selection-actions]]:min-w-max",
-        "max-md:[&_[data-slot=data-table-filter-summary]]:hidden max-md:[&_button[data-size=icon]]:min-w-11",
+        "max-md:[&_[data-slot=data-table-filter-summary]]:hidden max-md:[&_button[data-size=icon]]:w-11",
         "max-md:[&_button]:min-h-11 max-md:[&_input[type=search]]:min-h-11 max-md:[&_[data-slot=data-table-actions]]:min-h-11",
         "[@media(any-pointer:coarse)]:[&_[data-slot=data-table-actions]]:min-h-12 [@media(any-pointer:coarse)]:[&_input[type=search]]:min-h-12 [@media(any-pointer:coarse)]:[&_button]:min-h-12 [@media(any-pointer:coarse)]:[&_button]:min-w-12",
       ], className)}>
