@@ -200,7 +200,13 @@ test("lesson design exposes an explicit year-month for new legacy periods", asyn
   const source = await readSource("src/features/operations/class-schedule-workspace.tsx");
   // The former sequence-only rule made a missing October inherit January
   // after December. Actual input/save behavior is covered by the DOM suite.
-  assert.match(source, /<Input type="month" aria-label="추가할 연월"/);
+  assert.match(source, /<LessonMonthPicker ariaLabel="추가할 연월"[^>]*value=\{lessonMonthToAddValue\}/);
+  assert.match(source, /<LessonMonthPicker ariaLabel="일정 조회·생성 월" value=\{normalizedReadMonthKey\}/);
+  const dates = await readSource("src/features/operations/lesson-date-fields.tsx");
+  const times = await readSource("src/features/operations/lesson-time-fields.tsx");
+  assert.match(dates, /<DatePickerControl\s/);
+  assert.match(times, /<TimePickerControl\s/);
+  assert.doesNotMatch([source, dates, times].join("\n"), /\btype=["'](?:date|time|datetime-local|month)["']/);
   assert.match(source, /id="lesson-month-add-error" role="status"/);
   assert.match(source, /prepareLegacyLessonMonth\(lessonPlanDraftRef\.current \|\| \{\}, lessonMonthToAddValue/);
   assert.doesNotMatch(source, /getNextBillingPeriodMonth/);
