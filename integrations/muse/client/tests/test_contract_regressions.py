@@ -76,6 +76,39 @@ class ContractTests(unittest.TestCase):
         args = ['classes', 'weekly-time', 'preview', '--id', CID, '--slot-id', 'slot-1', '--start-minute', '540', '--end-minute', '600', '--expected-version', HASH, '--reason', 'synthetic'] if v == '1' else ['changes', 'preview', '--class-id', CID, '--from', '2035-01-01', '--to', '2035-01-31', '--expected-version', HASH, '--reason', 'synthetic', '--basic-json', '{"name":"Synthetic"}']
         self.assertEqual(self.call(v, args, origin)[0], 0)
 
+    def test_student_name_is_read_from_stdin_and_never_appears_in_url(self):
+        from unittest.mock import patch
+        received = []
+        result = {"data":{"outcome":"match","classes":[
+            {"className":"합성반","teacher":"합성 담당","room":"별관 2강","status":"confirmed"}]},
+            "error":None}
+        def fake_request(base, hosts, credential, method, path, **kwargs):
+            received.append((method, path, kwargs))
+            return result
+        with patch.object(sys, "stdin", io.StringIO("합성학생\n")), patch.object(self.cli, "api_request", fake_request):
+            code, out, err = self.call("1", ["students","lookup","--date","2026-12-15"])
+        self.assertEqual(code,0,err)
+        self.assertEqual(received,[("POST","/students/lookup",{"body":{"name":"합성학생","date":"2026-12-15"}})])
+        self.assertNotIn("합성학생",out+err)
+
+    def test_student_lookup_rejects_bad_input_and_private_response_fields(self):
+        from unittest.mock import patch
+        calls = []
+        def fake_request(*args,**kwargs):
+            calls.append((args,kwargs))
+            return {"data":{"outcome":"ambiguous","candidates":["PRIVATE_NAME"]},"error":None}
+        with patch.object(self.cli,"api_request",fake_request):
+            with patch.object(sys,"stdin",io.StringIO("합성학생")):
+                code, out, err = self.call("1", ["students","lookup","--date","2026-02-30"])
+            self.assertNotEqual(code,0)
+            self.assertEqual(calls,[])
+            with patch.object(sys,"stdin",io.StringIO("합성학생")):
+                code, out, err = self.call("1", ["students","lookup"])
+            self.assertNotEqual(code,0)
+            self.assertEqual(len(calls),1)
+            self.assertNotIn("PRIVATE_NAME",out+err)
+            self.assertNotIn("합성학생",out+err)
+
     def test_real_failed_receipt_post_and_get(self):
         for v in ('1', '2'):
             with self.subTest(version=v):

@@ -7,6 +7,25 @@ type Result = { data: unknown; error: unknown };
 export type AgentRpc = (name: string, input: Record<string, unknown>) => PromiseLike<Result>;
 const uuid = z.string().uuid();
 const date = z.iso.date();
+const studentLookupInput = z.object({
+  name: z.string().trim().min(2).max(40).regex(/^[\p{L}\p{M}][\p{L}\p{M} .·'’-]*[\p{L}\p{M}]$/u),
+  date: date.optional(),
+}).strict();
+const studentLookupLabel = z.string().trim().min(1).max(100).regex(/^[^\p{Cc}\p{Cf}]+$/u);
+const studentLookupClass = z.object({
+  className: studentLookupLabel,
+  teacher: studentLookupLabel.nullable(),
+  room: studentLookupLabel.nullable(),
+  status: z.enum(["confirmed", "cancelled", "check"]),
+}).strict().refine(row => row.status === "confirmed"
+  ? row.teacher !== null && row.room !== null
+  : row.teacher === null && row.room === null);
+const studentLookupResponse = z.discriminatedUnion("outcome", [
+  z.object({ outcome: z.literal("match"), classes: z.array(studentLookupClass).min(1).max(20) }).strict(),
+  z.object({ outcome: z.literal("no_match") }).strict(),
+  z.object({ outcome: z.literal("ambiguous") }).strict(),
+  z.object({ outcome: z.literal("check") }).strict(),
+]);
 const studentPageQuery = z.object({
   page: z.string().regex(/^(?:[1-9][0-9]?|100)$/).default("1").transform(Number),
   after: uuid.optional(),
@@ -90,6 +109,10 @@ export function createAgentApiHandler(dependencies: { enabled: () => boolean; rp
       let action: string; let input: Record<string, unknown>;
       if (request.method === "GET" && path.length === 1 && path[0] === "health") { z.object({}).strict().parse(rawQuery); action = "health"; input = {}; }
       else if (request.method === "GET" && path.length === 1 && path[0] === "classes") { action = "classes"; input = rawQuery.view === "compact" ? compactClassQuery.parse(rawQuery) : query.parse(rawQuery); }
+      else if (request.method === "POST" && path.join("/") === "students/lookup") {
+        z.object({}).strict().parse(rawQuery);
+        action = "student_name_lookup"; input = studentLookupInput.parse(await jsonBody(request, 1024));
+      }
       else if (request.method === "GET" && path.length === 3 && path[0] === "classes" && path[2] === "students") {
         action = "students"; input = { classId: uuid.parse(path[1]).toLowerCase(), ...studentPageQuery.parse(rawQuery) };
       }
@@ -122,6 +145,11 @@ export function createAgentApiHandler(dependencies: { enabled: () => boolean; rp
         const parser = input.include === "classification" ? classifiedCompactClassPageResponse : compactClassPageResponse;
         const parsed = parser.safeParse(data);
         if (!parsed.success || parsed.data.page !== input.page) throw new HttpError(503, "agent_api_unavailable");
+        outgoing = parsed.data;
+      }
+      if (action === "student_name_lookup") {
+        const parsed = studentLookupResponse.safeParse(data);
+        if (!parsed.success) throw new HttpError(503, "agent_api_unavailable");
         outgoing = parsed.data;
       }
       if (action === "students") {

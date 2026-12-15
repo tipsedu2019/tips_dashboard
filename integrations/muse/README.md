@@ -103,3 +103,5 @@ node scripts/run-isolated-supabase-db-tests.mjs --review-head --execute --author
 ```
 
 For UI only, `scripts/qa/agent-access-fixture-server.mjs` binds loopback ports 3260/3262. Run Next with `--webpack` on 3261 with the synthetic public URL/key and enabled flag stated in that file, then open `http://127.0.0.1:3260/__fixture`. It returns a fake key with no authority, blocks unmocked API calls, and never forwards to production. This verifies presentation and RPC payloads, not live authentication.
+
+The owner-only V3 roster connection is documented in [MAIN_ADMIN.md](MAIN_ADMIN.md).
