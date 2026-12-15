@@ -2200,7 +2200,7 @@ export async function loadOpsTaskById(taskId: string): Promise<OpsTask | null> {
 export function loadOpsRegistrationCaseDetail(
   taskId: string,
   viewerId: string,
-  options: { force?: boolean; levelTestRead?: RegistrationLevelTestRead } = {},
+  options: { force?: boolean; levelTestRead?: RegistrationLevelTestRead; deferHistory?: boolean } = {},
 ): Promise<OpsRegistrationObservationCaseDetail> {
   const safeTaskId = text(taskId)
   const safeViewerId = text(viewerId)
@@ -2209,6 +2209,7 @@ export function loadOpsRegistrationCaseDetail(
   return loadRegistrationCaseDetail(safeTaskId, safeViewerId, {
     force: options.force,
     levelTestRead: options.levelTestRead,
+    deferHistory: options.deferHistory,
     observationAware: true,
   })
 }

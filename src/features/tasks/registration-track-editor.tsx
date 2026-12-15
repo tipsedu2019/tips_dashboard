@@ -122,6 +122,7 @@ import {
 import {
   cancelRegistrationAppointment,
   cancelRegistrationConsultationApplication,
+  loadRegistrationCaseHistory,
   syncRegistrationCaseSubjects,
   updateRegistrationCaseCommon,
   isOpsRegistrationWorkflowStatus,
@@ -334,11 +335,15 @@ export function RegistrationApplication({
   const [migrationConflictRetrying, setMigrationConflictRetrying] = useState(false)
   const [migrationDirectorResetVersion, setMigrationDirectorResetVersion] = useState(0)
   const [migrationReviewResetVersion, setMigrationReviewResetVersion] = useState(0)
-  const [observationDetail, setObservationDetail] = useState<RegistrationObservationManagerDetail | null>(null)
+  const [managerSnapshot, setManagerSnapshot] = useState<{
+    visit: { viewerId: string | null }
+    detail: RegistrationObservationManagerDetail
+  } | null>(null)
   const [observationSaving, setObservationSaving] = useState(false)
   const [observationBookingSavingTrackId, setObservationBookingSavingTrackId] = useState<string | null>(null)
   const [observationDetailLoading, setObservationDetailLoading] = useState(false)
   const [observationDetailError, setObservationDetailError] = useState("")
+  const [observationRetry, setObservationRetry] = useState(0)
   const [observationFeedbackDetail, setObservationFeedbackDetail] = useState<RegistrationObservationFeedbackDetail | null>(null)
   const [observationFeedbackLoading, setObservationFeedbackLoading] = useState(false)
   const [observationFeedbackError, setObservationFeedbackError] = useState("")
@@ -445,11 +450,6 @@ export function RegistrationApplication({
     outcomeNavigationOwner.current = navigationVisit
   }, [navigationVisit])
   const activeObservationTaskIdRef = useRef<string | null>(detail.task.id)
-  const activeObservationDetail = canUseRegistrationObservationDetail({
-    activeTrackId: activeTrack?.id || null,
-    detailTrackId: observationDetail?.track.trackId || null,
-  }) && observationDetail?.track.taskId === detail.task.id
-    ? withRegistrationObservationAttendance(observationDetail) : null
   const observationWorkflowActionable = Boolean(
     activeTrack && canManageActiveObservation,
   )
@@ -467,11 +467,32 @@ export function RegistrationApplication({
     : ""
   // A visit has its own identity, even when a later visit has identical
   // task, subject, revision and viewer values (A → B → A).
+  const observationFeedbackRevision = activeTrack?.observationFeedbackRevision ?? null
   const observationManagerVisit = useMemo(() => ({
+    observationFeedbackRevision, observationRetry,
     activeObservationManagerKey, activeObservationTrackId, taskId: detail.task.id, viewerId, runtimeVersion: observationRuntime.runtimeVersion,
   }), [
-    activeObservationManagerKey, activeObservationTrackId, detail.task.id, viewerId, observationRuntime.runtimeVersion,
+    activeObservationManagerKey, activeObservationTrackId, detail.task.id, viewerId, observationRuntime.runtimeVersion, observationFeedbackRevision, observationRetry,
   ])
+  const observationDetail = managerSnapshot?.visit.viewerId === viewerId ? managerSnapshot.detail : null
+  const setObservationDetail = useCallback((next: RegistrationObservationManagerDetail | null) => {
+    if (next && (next.track.taskId !== observationManagerVisit.taskId || next.track.trackId !== observationManagerVisit.activeObservationTrackId)) {
+      throw new Error("registration_observation_manager_detail_invalid")
+    }
+    setManagerSnapshot(next ? { visit: observationManagerVisit, detail: next } : null)
+  }, [observationManagerVisit])
+  const activeObservationDetail = canUseRegistrationObservationDetail({
+    activeTrackId: activeTrack?.id || null,
+    detailTrackId: observationDetail?.track.trackId || null,
+  }) && observationDetail?.track.taskId === detail.task.id
+    ? withRegistrationObservationAttendance(observationDetail) : null
+  // An enrollment form consumes only its own committed decision. Other
+  // mounted subjects neither receive this scalar nor start a second RPC.
+  const observationDecision = !activeObservationManagerKey || !viewerId || observationRuntime.runtimeVersion !== 1
+    ? undefined
+    : managerSnapshot?.visit === observationManagerVisit && activeObservationDetail
+      ? { status: "ready" as const, observationId: activeObservationDetail.latestEnrollmentDecisionObservationId ?? null }
+      : { status: "pending" as const }
   const currentObservationManagerVisit = useRef<object | null>(null)
   useLayoutEffect(() => {
     // Publish the committed snapshot only. A suspended render must not
@@ -562,6 +583,7 @@ export function RegistrationApplication({
     observationRuntime.runtimeVersion,
     observationWorkspaceAvailable,
     observationManagerVisit,
+    setObservationDetail,
     viewerId,
   ])
 
@@ -654,6 +676,7 @@ export function RegistrationApplication({
     observationRuntime.runtimeVersion,
     observationWorkspaceAvailable,
     observationManagerVisit,
+    setObservationDetail,
     onReload,
     onWarning,
     viewerId,
@@ -1164,6 +1187,7 @@ export function RegistrationApplication({
           track={track}
           viewerId={viewerId || ""}
           active={activeTrackId === track.id}
+          observationDecision={activeTrackId === track.id ? observationDecision : undefined}
           permissions={currentEnrollmentWindowComplete
             ? permissions
             : { ...permissions, canManage: false, canCompleteConsultation: false, readOnly: true }}
@@ -1632,7 +1656,13 @@ export function RegistrationApplication({
         {canManageCase && customerMessageClient ? <RegistrationCustomerMessageCaseHistory
           taskId={detail.task.id} client={customerMessageClient} viewerKey={`${viewerId || ""}:${viewerRole}`}
           refreshKey={`${detail.commonRevision}:${detail.task.updatedAt}`} /> : null}
-        <RegistrationApplicationHistoryAction detail={genericDetail} profiles={profiles} />
+        <RegistrationApplicationHistoryAction
+          key={`history:${viewerId}:${detail.task.id}`}
+          detail={genericDetail}
+          profiles={profiles}
+          viewerId={viewerId}
+          loadHistory={canManageCase ? loadRegistrationCaseHistory : undefined}
+        />
       </>}
       subjectNavigation={(
         <div className="grid gap-2.5">
@@ -1919,7 +1949,21 @@ export function RegistrationApplication({
             />
           )
         ) : observationDetailError ? (
-          <p role="alert" className="text-sm text-destructive">{observationDetailError}</p>
+          <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+            {observationDetailError}
+            <Button
+              type="button"
+              variant="outline"
+              size="form"
+              aria-label={`${activeTrack?.subject} 청강 정보 다시 불러오기`}
+              onClick={(event) => {
+                event.currentTarget.closest("section")?.querySelector<HTMLElement>("[data-registration-section-heading]")?.focus({ preventScroll: true })
+                setObservationRetry((current) => current + 1)
+              }}
+            >
+              다시 불러오기
+            </Button>
+          </div>
         ) : observationDetailLoading ? (
           <p className="text-sm text-muted-foreground">청강 정보를 불러오는 중입니다.</p>
         ) : null

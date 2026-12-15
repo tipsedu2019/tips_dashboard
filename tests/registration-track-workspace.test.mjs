@@ -954,7 +954,7 @@ test("saved detail exposes automatic history from a header clock popover only", 
   assert.doesNotMatch(shell, /history: ReactNode|history: "history"|history: "자동 이력"/)
   assert.match(action, /Clock3/)
   assert.match(action, /aria-label="자동 이력 보기"/)
-  assert.match(action, /<Popover>/)
+  assert.match(action, /<Popover open=\{open\} onOpenChange=\{setOpen\}>/)
   assert.match(action, /<PopoverTrigger asChild>/)
   assert.match(action, /<PopoverContent/)
   assert.match(action, /useRef<HTMLButtonElement>\(null\)/)
@@ -6000,4 +6000,114 @@ test("registration required labels start with one visible star and do not repeat
   assert.match(consultation, /<legend[^>]*>\{canChooseOutcome\(""\) \? <><span[^>]*>\*<\/span>\{" "\}<\/> : null\}상담 결과\{canChooseOutcome\(""\)/)
   assert.match(caseList, /viewKey === "inquiry" \|\| item\.viewKey === "inquiry_only"[\s\S]*?<dl[^>]*>[\s\S]*?<dt[^>]*>학부모<\/dt>[\s\S]*?<dd[^>]*overflow-wrap:anywhere[\s\S]*?<dt[^>]*>학생<\/dt>[\s\S]*?<dd[^>]*overflow-wrap:anywhere/)
   assert.match(stepper, /<ol[^>]*overflow-x-auto[\s\S]*?min-w-max shrink-0[\s\S]*?block whitespace-nowrap/)
+})
+
+test("mounted enrollment waits for its committed manager decision and retires a changed decision even at the same revision", async () => {
+  const hookHarness = createRegistrationEditorHookHarness()
+  const calls = []
+  const Editor = await loadMountedRegistrationEnrollmentEditor({
+    hookHarness,
+    loadObservation: async input => { calls.push(input); return null },
+    loadClassDetails: async () => mountedRegistrationClassDetails(),
+  })
+  const props = mountedRegistrationEditorProps({ active: true })
+  const render = async (observationDecision, overrides = {}) => {
+    hookHarness.render(Editor, { ...props, observationDecision, ...overrides })
+    hookHarness.flushEffects()
+    await flushMountedRegistrationWork()
+  }
+  try {
+    await render({ status: "pending" })
+    assert.equal(calls.length, 0, "enrollment must not race the manager with a second read")
+    await render({ status: "ready", observationId: null })
+    assert.deepEqual(calls, [{ trackId: props.track.id, decisionObservationId: null }])
+    await render({ status: "ready", observationId: null })
+    assert.equal(calls.length, 1)
+    await render({ status: "ready", observationId: "observed" })
+    assert.deepEqual(calls[1], { trackId: props.track.id, decisionObservationId: "observed" })
+    await render({ status: "ready", observationId: "other" }, { active: false })
+    await render({ status: "ready", observationId: "other" }, { permissions: { ...props.permissions, canManage: false } })
+    assert.equal(calls.length, 2)
+  } finally { hookHarness.cleanup() }
+})
+
+test("registration application publishes only the current subject's confirmed enrollment decision", async () => {
+  const hookHarness = createRegistrationEditorHookHarness()
+  const calls = []
+  const mounted = await loadMountedRegistrationApplication({
+    hookHarness,
+    loadManagerDetail: (_client, { trackId }) => new Promise((resolve, reject) => calls.push({ trackId, resolve, reject })),
+    loadFeedback: async () => null,
+  })
+  const task = { id: "fixture-active-task", title: "합성 등록", studentName: "합성 학생", type: "registration", registration: null }
+  const tracks = ["영어", "수학"].map((subject, index) => ({
+    id: "fixture-active-track-" + index, taskId: task.id, subject, observationFeedbackRevision: 1,
+    status: "enrollment_decided", workflowStatus: "enrollment_decided", workflowRevision: 1,
+    directorProfileId: null, observationAttemptCount: 0, observationSummaryVisible: false, migrationReviewRequired: false, legacy: false, waitingKind: null,
+  }))
+  const originalWindow = globalThis.window
+  const originalDocument = globalThis.document
+  globalThis.window = { matchMedia: () => ({ matches: true }), requestAnimationFrame: () => 1, cancelAnimationFrame() {} }
+  globalThis.document = { activeElement: null, getElementById: () => null }
+  let observationPanel
+  const render = (index, revision=1) => {
+    const subjectTracks = tracks.map((track, i) => i === index ? { ...track, observationFeedbackRevision: revision } : track)
+    const view = hookHarness.render(mounted.RegistrationApplication, {
+      task, detail: { task, commonRevision: 1, tracks: subjectTracks, appointments: [], levelTests: [], consultations: [], enrollments: [], admissionBatches: [] },
+      focusTrackId: tracks[index].id, viewerId: "fixture-viewer", viewerRole: "staff", subjectCapabilities: [],
+      onFocusTrack: () => {}, onReload: async () => {}, onWarning: () => {}, customerMessageClient: {},
+      observationRuntime: { available: true, runtimeVersion: 1 }, closeAction: null,
+    })
+    hookHarness.flushEffects()
+    const shell = findMountedRegistrationElement(view, node => node.type === mounted.RegistrationApplicationShell, "application shell")
+    observationPanel = shell.props.observation
+    const forms = findMountedRegistrationElements(shell.props.registration.props.fields, node => node.props.detail && node.props.track && "textbookOptions" in node.props)
+    assert.equal(forms.length, 2)
+    assert.equal(forms[1 - index].props.observationDecision, undefined)
+    return forms[index].props.observationDecision
+  }
+  const resolve = async (i, id, taskId=task.id) => {
+    calls[i].resolve({ track: { trackId: calls[i].trackId, taskId }, attempts: [], latestEnrollmentDecisionObservationId: id })
+    await flushMountedRegistrationWork()
+  }
+  try {
+    assert.deepEqual(render(0), { status: "pending" })
+    assert.deepEqual(render(1), { status: "pending" })
+    assert.deepEqual(render(0), { status: "pending" })
+    assert.equal(calls.length, 3)
+    await resolve(0, "old")
+    await resolve(1, "different")
+    assert.deepEqual(render(0), { status: "pending" })
+    await resolve(2, "latest")
+    assert.deepEqual(render(0), { status: "ready", observationId: "latest" })
+    assert.deepEqual(render(0, 2), { status: "pending" })
+    assert.equal(calls.length, 4)
+    await resolve(3, "wrong", "other-task")
+    assert.notEqual(render(0, 2)?.observationId, "wrong")
+    assert.equal(observationPanel?.props?.role, "alert", "a response for a different task must offer recovery")
+    assert.deepEqual(render(1), { status: "pending" })
+    await resolve(4, null)
+    assert.deepEqual(render(1), { status: "ready", observationId: null })
+    assert.equal(calls.length, 5)
+    render(1, 3)
+    calls[5].reject(new Error("read failed"))
+    await flushMountedRegistrationWork()
+    assert.deepEqual(render(1, 3), { status: "pending" })
+    assert.equal(calls.length, 6, "a failed read is never automatically retried")
+    const retry = findMountedRegistrationElement(observationPanel,
+      node => node.props["aria-label"] === "수학 청강 정보 다시 불러오기", "manager read retry")
+    let focused = 0
+    retry.props.onClick({ currentTarget: { closest: () => ({ querySelector: () => ({ focus() { focused++ } }) }) } })
+    assert.equal(focused, 1)
+    assert.deepEqual(render(1, 3), { status: "pending" })
+    assert.equal(calls.length, 7, "one manual retry opens one new visit")
+    await resolve(6, "recovered")
+    assert.deepEqual(render(1, 3), { status: "ready", observationId: "recovered" })
+    const source = await readFile(new URL("../src/features/tasks/registration-application-track-actions.tsx", import.meta.url), "utf8")
+    assert.match(source, /<RegistrationEnrollmentEditor[\s\S]*?observationDecision=\{observationDecision\}/)
+  } finally {
+    hookHarness.cleanup()
+    globalThis.window = originalWindow
+    globalThis.document = originalDocument
+  }
 })
