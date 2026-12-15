@@ -40,3 +40,13 @@ test('cache failure preserves applied result and recovery does not repeat busine
 
 // Register the student lookup HTTP contract in the existing pinned CI entry point.
 import "./helpers/agent-student-name-lookup-contract.mjs";
+
+test('OpenAPI advertises name lookup only for newly opted-in V3 and documents existing roster modes', async () => {
+  const h = harness();
+  const res = await h.run(req('openapi', {auth:false}), ['openapi']);
+  const {paths} = await res.json();
+  assert.match(paths['/students/lookup'].post.description, /newly opted-in V3 all-class roster grant/);
+  assert.match(paths['/students/lookup'].post.description, /selected-class roster keys, cannot call name lookup/);
+  assert.match(paths['/classes/{classId}/students'].get.description, /explicit class grant.*V3 all-class roster grant.*textbook_active/);
+  assert.equal(h.calls.length, 0);
+});
