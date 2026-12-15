@@ -53,6 +53,7 @@ type ClassFilterPanelProps = {
   createDisabled?: boolean;
   toolbarAction?: ReactNode;
   selectionActions?: ReactNode;
+  pairMobileFilters?: boolean;
 };
 
 function normalizeOptions(options: ClassFilterPanelOption[] = []) {
@@ -76,6 +77,7 @@ export function ClassFilterPanel({
   createDisabled = false,
   toolbarAction,
   selectionActions,
+  pairMobileFilters = false,
 }: ClassFilterPanelProps) {
   const hasCreate = Boolean(createLabel);
 
@@ -124,8 +126,10 @@ export function ClassFilterPanel({
     return [{ label: select.label, value: select.options.find((option) => option.value === value)?.label || value }];
   });
 
+  const activeFilters = summarizeSelects(selects);
   return (
     <DataTableWorkspaceToolbar
+      mobileFilterSummary={!pairMobileFilters ? undefined : readFeedback || selectionActions ? null : activeFilters.map(filter => filter.value).join(" · ") || "전체"}
       aria-label={`${searchPlaceholder} 도구`}
       reserveActions={hasCreate || Boolean(toolbarAction) || Boolean(selectionActions) || Boolean(readFeedback)}
       search={<DataTableSearchField ref={searchInputRef}
@@ -153,7 +157,7 @@ export function ClassFilterPanel({
         {toolbarAction}
       </>}</>}
       filters={<DataTableFilterPanel stableHeight touchTarget mobileColumns={2} label={`${searchPlaceholder} 조건`} onReset={onReset} canReset={showReset}
-        activeFilters={summarizeSelects(selects)}
+        activeFilters={activeFilters}
         secondary={groupSecondary ? {
           activeFilters: summarizeSelects(secondarySelects),
           controls: <DataTableFilters aria-label="추가 검색 조건">{secondarySelects.map(renderSelectField)}</DataTableFilters>,

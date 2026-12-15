@@ -109,6 +109,8 @@ Use `DataTableWorkspaceToolbar.feedback` with `DataTableReadFeedback` to show re
 
 ## Stable selection commands
 
+On student and class management lists, `DataTableWorkspaceToolbar` pairs the search and filter trigger below 768px when `mobileFilterSummary` is supplied. Pass the applied values for the left edge of the action lane. Pass `null` during feedback or selection to keep both rows in place. The filter trigger retains the full accessible summary. Omitting the property preserves the standard stacked layout.
+
 `DataTableCommandRow` reserves one actions lane (36px desktop, 44px mobile). Keep the same search node mounted and the same lane width whether it contains ordinary actions, a selection, or read feedback. `reserveActions={false}` is for lists that never expose commands; it removes unused space. Do not base this flag on the current selected count.
 
 `DataTableSelectionActions` presents a selected count, authorized feature actions and a named clear button inside that lane. Never insert a bulk editor, a selected-count badge row, or a condition row between the existing toolbar and data on checkbox selection. Real filters keep their own state, position and labels. Restore focus to the stable search input when clearing removes the focused selection action.
