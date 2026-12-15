@@ -112,3 +112,62 @@ test("the original transport exception is rethrown unchanged",async()=>{
   await assert.rejects(diagnostic.fetch("https://fixture.invalid/rest/v1/classes",{method:"GET"}),error=>error===original);
   assert.equal(events[0].kind,"network");
 });
+
+test("preview class reads without server access keep 503/no-store and make no anonymous database requests", async t => {
+  const events = [], requests = [];
+  const fs = (await import("node:fs/promises")).default;
+  t.mock.method(fs, "readFile", async () => "");
+  t.mock.method(console, "error", (_, event) => events.push(event));
+  t.mock.method(globalThis, "fetch", async input => {
+    requests.push(new URL(input).pathname);
+    return Response.json({ code: "42501", message: privateText }, { status: 401 });
+  });
+  const { createPublicClassesApiResponder } = await import("../src/server/public-classes-api.js");
+  const { createPublicClassesSummaryApiResponder } = await import("../src/server/public-classes-summary-api.js");
+  for (const anonKey of ["NEXT_PUBLIC_SUPABASE_ANON_KEY", "VITE_SUPABASE_ANON_KEY"]) {
+    const preview = { VERCEL_ENV: "preview", SUPABASE_URL: env.SUPABASE_URL, [anonKey]: "fixture-anon" };
+    const full = createPublicClassesApiResponder(() => buildPublicClassesPayload({ env: preview }));
+    const summary = createPublicClassesSummaryApiResponder({
+      loadLive: () => loadSuccessfulPublicClassSummary({ env: preview }),
+      readSnapshot: async () => null,
+    });
+    for (const response of await Promise.all([full(), summary()])) {
+      assert.equal(response.status, 503);
+      assert.equal(response.headers["Cache-Control"], "no-store");
+      assert.doesNotMatch(response.body, /fixture-|PRIVATE_STUDENT|https?:|SECRET|42501/);
+    }
+    assert.deepEqual(requests, []);
+  }
+  assert.equal(events.length, 4);
+  for (const event of events) {
+    assert.deepEqual({ ...event, durationMs: 0 }, {
+      event: "public_classes_read_failed", phase: "config", table: null, status: null, code: null, kind: "unconfigured", durationMs: 0,
+    });
+  }
+});
+
+test("preview class readers still use supplied clients and configured environments without changing other stages", async t => {
+  const fs = (await import("node:fs/promises")).default;
+  const requests = [];
+  t.mock.method(fs, "readFile", async () => "");
+  const fetchFixture = async input => {
+    requests.push(new URL(input).pathname);
+    return Response.json([]);
+  };
+  t.mock.method(globalThis, "fetch", fetchFixture);
+  const anonymous = { SUPABASE_URL: env.SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY: "fixture-anon" };
+  for (const options of [
+    { env: { ...anonymous, VERCEL_ENV: "production" } },
+    { env: { ...anonymous } },
+    { env: { ...anonymous, ...env, VERCEL_ENV: "preview" } },
+    { env: { ...anonymous, VERCEL_ENV: "preview" }, supabaseClient: client(fetchFixture, []) },
+  ]) {
+    requests.length = 0;
+    for (const mode of ["full", "summary"]) {
+      const payload = await buildPublicClassesPayload({ ...options, mode });
+      assert.equal(payload.source, "supabase");
+      assert.deepEqual(payload.classes, []);
+    }
+    assert.deepEqual(requests.sort(), ["/rest/v1/classes", "/rest/v1/classes", "/rest/v1/progress_logs", "/rest/v1/textbooks"]);
+  }
+});
