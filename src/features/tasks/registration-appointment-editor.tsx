@@ -890,6 +890,7 @@ export function RegistrationAppointmentEditor({
           <Label data-appointment-field="scheduled-at" className="grid min-w-0 gap-1.5">
             <span className="text-xs font-medium text-muted-foreground"><span aria-hidden="true" className="text-destructive">*</span> 예약 일시</span>
             <DateTimePickerControl
+              openAtSelectedDate
               value={scheduledAt}
               onChange={(value) => {
                 if (readOnly) return

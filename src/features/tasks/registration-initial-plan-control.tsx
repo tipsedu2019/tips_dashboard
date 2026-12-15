@@ -84,6 +84,7 @@ export function RegistrationInitialLevelTestFields({
       <Label className="grid gap-1.5" aria-label="레벨테스트 예약일시" data-registration-focus="levelTestAt">
         <span>레벨테스트 예약일시</span>
         <DateTimePickerControl
+          openAtSelectedDate
           value={draft.levelTestScheduledAt}
           onChange={(value) => onChange({ ...draft, levelTestScheduledAt: value })}
           dateAriaLabel="레벨테스트 예약일 날짜"
@@ -215,6 +216,7 @@ export function RegistrationInitialConsultationFields({
           <Label className="grid gap-1.5" data-registration-focus="visitConsultationAt">
             <span>방문상담 예약일시</span>
             <DateTimePickerControl
+              openAtSelectedDate
               value={draft.visitScheduledAt}
               onChange={(value) => onChange({ ...draft, visitScheduledAt: value })}
               dateAriaLabel="방문상담일 날짜"
