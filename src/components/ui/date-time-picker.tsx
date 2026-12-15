@@ -64,7 +64,11 @@ function getTimePickerOptions(options: string[], value: string, preserveSelected
   return normalizedOptions.sort()
 }
 
-function splitLocalDateTime(value: string) {
+function splitLocalDateTime(value: string, allowPartialValue = false) {
+  if (allowPartialValue) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return { date: value, time: "" }
+    if (/^\d{2}:\d{2}$/.test(value)) return { date: "", time: normalizeTimeInput(value) }
+  }
   const match = value.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})$/)
   if (!match) return { date: "", time: "" }
   const time = normalizeTimeInput(match[2])
@@ -144,6 +148,7 @@ function getNextTimeOptionIndex(key: string, currentIndex: number, optionCount: 
 }
 
 type DatePickerControlProps = {
+  defaultMonth?: Date
   month?: Date
   onMonthChange?: (month: Date) => void
   strictLinkedDates?: boolean
@@ -163,7 +168,7 @@ type DatePickerControlProps = {
   triggerRef?: React.Ref<HTMLButtonElement>
 }
 
-export function DatePickerControl({ month, onMonthChange, strictLinkedDates = false,
+export function DatePickerControl({ defaultMonth, month, onMonthChange, strictLinkedDates = false,
   id,
   value,
   onChange,
@@ -220,6 +225,7 @@ export function DatePickerControl({ month, onMonthChange, strictLinkedDates = fa
       </PopoverTrigger>
       <PopoverContent align="start" sideOffset={6} disablePortal={disablePortal} className="w-auto p-0">
         <Calendar
+          defaultMonth={defaultMonth}
           month={month}
           onMonthChange={onMonthChange}
           mode="single"
@@ -266,6 +272,7 @@ type TimePickerControlProps = {
   className?: string
   disabled?: boolean
   options?: string[]
+  minuteInput?: React.ComponentType<{ value: string; onChange: (value: string) => void }>
   preserveSelectedTimeOption?: boolean
   disablePortal?: boolean
   showIcon?: boolean
@@ -303,6 +310,7 @@ export function TimePickerControl({
   className,
   disabled = false,
   options = TIME_OPTIONS,
+  minuteInput: MinuteInput,
   preserveSelectedTimeOption = true,
   disablePortal = false,
   showIcon = true,
@@ -321,6 +329,11 @@ export function TimePickerControl({
     const resolvedOpen = disabled ? false : nextOpen
     if (resolvedOpen) setActiveTime(resolvedActiveTime)
     setOpen(resolvedOpen)
+  }
+
+  function selectTime(time: string) {
+    onChange(time)
+    setOpen(false)
   }
 
   function handleTimeOptionKeyDown(event: React.KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -363,7 +376,12 @@ export function TimePickerControl({
           {showIcon ? <Clock aria-hidden="true" /> : null}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" sideOffset={6} disablePortal={disablePortal} className="w-[var(--radix-popover-trigger-width)] max-w-[calc(100vw-2rem)] min-w-44 p-0">
+      <PopoverContent
+        align="start"
+        sideOffset={6}
+        disablePortal={disablePortal}
+        className={cn("w-[var(--radix-popover-trigger-width)] max-w-[calc(100vw-2rem)] p-0", MinuteInput ? "min-w-64" : "min-w-44")}
+      >
         <div
           ref={timeListRef}
           role="listbox"
@@ -389,10 +407,7 @@ export function TimePickerControl({
                   "flex w-full items-center rounded-md px-2 py-1.5 text-left text-sm outline-none transition hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/40",
                   selected && "bg-primary text-primary-foreground hover:bg-primary",
                 )}
-                onClick={() => {
-                  onChange(time)
-                  setOpen(false)
-                }}
+                onClick={() => selectTime(time)}
                 onFocus={() => setActiveTime(time)}
                 onKeyDown={(event) => handleTimeOptionKeyDown(event, index)}
               >
@@ -401,12 +416,18 @@ export function TimePickerControl({
             )
           })}
         </div>
+        {MinuteInput && open && !disabled ? (
+          <MinuteInput key={normalizedValue} value={normalizedValue} onChange={selectTime} />
+        ) : null}
       </PopoverContent>
     </Popover>
   )
 }
 
 type DateTimePickerControlProps = {
+  openAtSelectedDate?: boolean
+  minuteInput?: TimePickerControlProps["minuteInput"]
+  allowPartialValue?: boolean
   value: string
   onChange: (value: string) => void
   dateAriaLabel?: string
@@ -425,6 +446,9 @@ type DateTimePickerControlProps = {
 }
 
 export function DateTimePickerControl({
+  openAtSelectedDate = false,
+  minuteInput,
+  allowPartialValue = false,
   value,
   onChange,
   dateAriaLabel = "날짜 선택",
@@ -442,8 +466,8 @@ export function DateTimePickerControl({
   onDraftStateChange,
 }: DateTimePickerControlProps) {
   const requiredDescriptionId = React.useId()
-  const [dateDraft, setDateDraft] = React.useState(() => splitLocalDateTime(value).date)
-  const [timeDraft, setTimeDraft] = React.useState(() => splitLocalDateTime(value).time)
+  const [dateDraft, setDateDraft] = React.useState(() => splitLocalDateTime(value, allowPartialValue).date)
+  const [timeDraft, setTimeDraft] = React.useState(() => splitLocalDateTime(value, allowPartialValue).time)
   const onDraftStateChangeRef = React.useRef(onDraftStateChange)
   const lastEmittedDraftRef = React.useRef("")
 
@@ -452,10 +476,10 @@ export function DateTimePickerControl({
   }, [onDraftStateChange])
 
   React.useEffect(() => {
-    const nextDraft = splitLocalDateTime(value)
+    const nextDraft = splitLocalDateTime(value, allowPartialValue)
     setDateDraft(nextDraft.date)
     setTimeDraft(nextDraft.time)
-  }, [value])
+  }, [value, allowPartialValue])
 
   React.useEffect(() => {
     const nextDraft = getDateTimePickerDraftState(dateDraft, timeDraft)
@@ -492,6 +516,7 @@ export function DateTimePickerControl({
     <div className={cn("grid min-w-0 gap-2 sm:grid-cols-2", className)}>
       {required ? <span id={requiredDescriptionId} className="sr-only">필수 입력</span> : null}
       <DatePickerControl
+        defaultMonth={openAtSelectedDate ? parseDateKey(dateDraft) : undefined}
         triggerRef={dateTriggerRef}
         value={dateDraft}
         onChange={handleDateChange}
@@ -510,6 +535,7 @@ export function DateTimePickerControl({
           placeholder={timePlaceholder}
           disabled={disabled}
           options={timeOptions}
+          minuteInput={minuteInput}
           preserveSelectedTimeOption={preserveSelectedTimeOption}
           disablePortal={disablePortal}
           showIcon={!hasDraft}

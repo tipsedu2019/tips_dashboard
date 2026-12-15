@@ -52,6 +52,13 @@ test("date-time drafts preserve the complete counterpart and never synthesize a 
   assert.equal(mergeLocalDateTime(initial.date, "23:59"), "2026-07-11T23:59");
   assert.equal(mergeLocalDateTime("2026-07-12", ""), "");
   assert.equal(mergeLocalDateTime("", "01:27"), "");
+  for (const [value, draft] of [
+    ["2026-07-11", { date: "2026-07-11", time: "" }],
+    ["00:47", { date: "", time: "00:47" }],
+  ]) {
+    assert.deepEqual({ ...splitLocalDateTime(value) }, { date: "", time: "" }, "existing consumers accept complete values only");
+    assert.deepEqual({ ...splitLocalDateTime(value, true) }, draft);
+  }
 });
 
 test("time validity spans the full day while restricted candidates can omit legacy values", async () => {
@@ -96,8 +103,11 @@ test("combined picker keeps partial drafts internal, syncs external resets, and 
   assert.match(componentSource, /const \[timeDraft, setTimeDraft\] = React\.useState/);
   assert.match(
     componentSource,
-    /React\.useEffect\(\(\) => \{[\s\S]*splitLocalDateTime\(value\)[\s\S]*setDateDraft[\s\S]*setTimeDraft[\s\S]*\}, \[value\]\)/,
+    /React\.useEffect\(\(\) => \{[\s\S]*splitLocalDateTime\(value, allowPartialValue\)[\s\S]*setDateDraft[\s\S]*setTimeDraft[\s\S]*\}, \[value, allowPartialValue\]\)/,
   );
+  assert.match(componentSource, /allowPartialValue = false/);
+  assert.match(componentSource, /minuteInput=\{minuteInput\}/);
+  assert.match(source, /MinuteInput && open && !disabled \? \(\s*<MinuteInput [^>]*onChange=\{selectTime\}/);
   assert.match(
     componentSource,
     /function commitIfComplete[\s\S]*mergeLocalDateTime\(nextDate, nextTime\)[\s\S]*if \(nextValue\) onChange\(nextValue\)/,

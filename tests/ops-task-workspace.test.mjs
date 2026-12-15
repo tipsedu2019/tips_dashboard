@@ -1867,9 +1867,14 @@ test("registration create persists one flat fact row without runtime, workflow, 
     );
   }
   assertIncludesAll(inquirySource, ["문의 과목", "학생명", "문의일시", "학년", "학교", "학부모 전화", "학생 전화"]);
-  assert.match(inquiryFieldsSource, /data-common-field="inquiry-at"[\s\S]*?type="datetime-local"/);
+  assert.match(inquiryFieldsSource, /data-common-field="inquiry-at"[\s\S]*?<RegistrationInquiryDateTimePicker\s+value=\{values\.inquiryAt\}/);
+  assert.match(inquiryFieldsSource, /function RegistrationInquiryDateTimePicker[\s\S]*?<DateTimePickerControl\s+openAtSelectedDate\s+minuteInput=\{InquiryMinuteInput\}\s+allowPartialValue\s+dateAriaLabel="문의일시 날짜"/);
+  assert.match(registrationFormSource, /<RegistrationInquiryDateTimePicker\s+value=\{registration\.inquiryAt\}\s+disabled=\{registrationDisabled\}\s+onChange=\{\(value\) => updateRegistration\("inquiryAt", seoulDateTimeInputToIso\(value\)\)\}/,
+    "the legacy writer interprets unzoned input in the browser timezone, so the fallback form must supply the Seoul instant");
+  assert.equal(source.match(/seoulDateTimeInputToIso\(/g)?.length, 1, "only the legacy inquiry field converts its input in this workspace");
+  assert.doesNotMatch(source, /dateTimeInputValue\(registration\.inquiryAt/);
   assert.match(inquiryFieldsSource, /data-common-field="school-name"/);
-  assert.doesNotMatch(inquirySource, /focusKey="inquiryAt"|DateTimePickerControl|required/);
+  assert.doesNotMatch(inquirySource, /focusKey="inquiryAt"|type="datetime-local"|required/);
   assert.doesNotMatch(createSource, /label="캠퍼스"|updateForm\("campus"/);
   assert.doesNotMatch(inquirySource, /autoFocus=/);
   assert.match(createSource, /options=\{ACADEMIC_SUBJECT_VALUES\}/);
@@ -4124,10 +4129,10 @@ test("word retest expected schedule keeps reference-only editing, approved form 
   assert.match(expectedInputHelperSource, /\/\^\\d\{4\}-\\d\{2\}-\\d\{2\}T\\d\{2\}:\\d\{2\}\$\/\.test\(normalized\)[\s\S]*return normalized/);
   assert.match(expectedInputHelperSource, /return isoToSeoulDateTimeInput\(normalized\)/);
 
-  const normalizeSource = workspaceSource.slice(
-    workspaceSource.indexOf("function normalizeFormForSubmit"),
-    workspaceSource.indexOf("function sanitizeRegistrationInquiryOnlyInput"),
-  );
+  const normalizeStart = workspaceSource.indexOf("function normalizeFormForSubmit");
+  const normalizeEnd = workspaceSource.indexOf("function getWordRetestStudentPayload", normalizeStart);
+  assert.ok(normalizeStart >= 0 && normalizeEnd > normalizeStart, "inspect the submit normalizer independently of the registration form");
+  const normalizeSource = workspaceSource.slice(normalizeStart, normalizeEnd);
   assert.match(normalizeSource, /expectedRetestAt: getWordRetestExpectedAtInputValue\(input\.wordRetest\?\.expectedRetestAt\)/);
   assert.doesNotMatch(normalizeSource, /seoulDateTimeInputToIso/);
 

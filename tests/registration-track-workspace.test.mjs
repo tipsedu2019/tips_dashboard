@@ -266,14 +266,26 @@ function collectMountedRegistrationText(node, output = []) {
   return output
 }
 
+const { RegistrationApplicationSubjectTabs } = loadNotificationComponent("src/features/tasks/registration-application-subject-tabs.tsx")
 function mountedRegistrationWorkflowReadout(subjectNavigation) {
-  const panel = findMountedRegistrationElement(subjectNavigation,
+  const tabs = findMountedRegistrationElement(subjectNavigation,
+    node => Array.isArray(node.props.tracks) && typeof node.props.onValueChange === "function", "subject tabs")
+  const rendered = RegistrationApplicationSubjectTabs(tabs.props)
+  const selected = findMountedRegistrationElement(rendered,
+    node => node.props.role === "tab" && node.props["aria-selected"], "active subject")
+  assert.equal(findMountedRegistrationElements(rendered,
+    node => Object.hasOwn(node.props, "data-registration-workflow-status")).length, 1)
+  const panel = findMountedRegistrationElement(selected,
     (node) => Object.hasOwn(node.props, "data-registration-workflow-status"), "read-only workflow summary")
   assert.equal(findMountedRegistrationElements(subjectNavigation, (node) =>
     node.type === RegistrationSelect || ["select", "combobox"].includes(node.type)
       || node.props.role === "combobox").length, 0, "stage cannot be edited from subject navigation")
-  const status = findMountedRegistrationElement(panel, (node) =>
+  assert.equal(findMountedRegistrationElements(rendered, node => node.props.role === "status").length, 1)
+  const status = findMountedRegistrationElement(rendered, (node) =>
     node.props.role === "status" && node.props["aria-live"] === "polite", "live workflow label")
+  assert.equal(findMountedRegistrationElements(selected, node => node === status).length, 0)
+  assert.equal(status.props.className, "sr-only")
+  assert.equal(collectMountedRegistrationText(status).join(""), collectMountedRegistrationText(panel).join(""))
   return collectMountedRegistrationText(status).join("")
 }
 
@@ -833,16 +845,21 @@ test("waiting and registration summaries omit unexplained duplicate fields", asy
 test("saved registration announces fact-backed status and progress only navigates its sections", async () => {
   const detail = await readFile(new URL("../src/features/tasks/registration-track-editor.tsx", import.meta.url), "utf8")
   const stepper = await readFile(new URL("../src/features/tasks/registration-application-progress-stepper.tsx", import.meta.url), "utf8")
-  const status = sourceBetween(detail, 'data-registration-workflow-status=""', "sectionStates={openSectionStates}")
-  assert.equal((detail.match(/data-registration-workflow-status=/g) || []).length, 1)
-  assert.match(status, /role="status" aria-live="polite"[^>]*>\{statusLabel\}/)
+  const tabs = await readFile(new URL("../src/features/tasks/registration-application-subject-tabs.tsx", import.meta.url), "utf8")
+  const status = sourceBetween(tabs, 'data-registration-workflow-status=""', "</span>")
+  assert.equal((tabs.match(/data-registration-workflow-status=/g) || []).length, 1)
+  assert.doesNotMatch(detail, /data-registration-workflow-status/)
+  assert.match(detail, /statusLabel: track\.id === activeTrackId \? statusLabel : getRegistrationWorkflowTabLabel/)
+  assert.match(status, />\{track\.statusLabel\}/)
+  assert.doesNotMatch(status, /role="status"|aria-live/)
+  assert.match(tabs, /\{tabList\}\s*<span role="status" aria-live="polite"[^>]*className="sr-only">\{selectedTrack\?\.statusLabel\}/)
   assert.doesNotMatch(status, /<RegistrationSelect|<select\b|onValueChange/)
   assert.doesNotMatch(detail, /changeObservationWorkflowStatus|setRegistrationWorkflowStatus|registrationObservationActions\.(?:withdraw|enter)RegistrationObservation/)
   assert.match(detail, /expandRegistrationSaveFlow\(getRegistrationApplicationProgress\([\s\S]*?activeWorkflowStatus/)
   for (const fact of ["savedLevelBooking", "currentConsultation", "savedEnrollment", "decidedObservation"]) {
     assert.match(sourceBetween(detail, "const progressSteps =", "const currentStep ="), new RegExp(fact))
   }
-  assert.match(status, /<RegistrationApplicationProgressStepper[\s\S]*?subjectLabel=\{activeTrack\?\.subject\}[\s\S]*?steps=\{progressSteps\}/)
+  assert.match(detail, /<RegistrationApplicationProgressStepper[\s\S]*?subjectLabel=\{activeTrack\?\.subject\}[\s\S]*?steps=\{progressSteps\}/)
   assert.match(stepper, /aria-controls=\{enabled \? `registration-application-\$\{step\.key\}`/)
   assert.match(stepper, /onClick=\{enabled \? \(\) => moveToSection\(step\.key\)/)
   assert.match(stepper, /target\?\.scrollIntoView/)
@@ -991,7 +1008,9 @@ test("create and detail share the approved subject-first inquiry controls", asyn
   assert.doesNotMatch(create, /getRegistrationSubjectPickerAvailability|reconcileRegistrationSubjectsForGrade/)
   assert.doesNotMatch(inquiry, /getRegistrationSubjectPickerAvailability|disabledSubjects=/)
   assert.match(fields, /data-common-field="school-name"/)
-  assert.match(fields, /type="datetime-local"/)
+  assert.match(fields, /<RegistrationInquiryDateTimePicker[\s\S]*?onChange=\{\(value\) => onChange\("inquiryAt", value\)\}/)
+  assert.match(fields, /<DateTimePickerControl[\s\S]*?timeAriaLabel="문의일시 시각"[\s\S]*?onChange=\{onChange\}/)
+  assert.doesNotMatch(fields, /type="datetime-local"/)
   assert.doesNotMatch(fields, /getRegistrationSchoolLevelFromGrade|schoolCatalogStatus|schoolChoices/)
   assert.match(inquiry, /sortAcademicSubjects/)
 })
@@ -1010,7 +1029,8 @@ test("inquiry fact inputs stay editable without catalog, grade, identity, or com
   const submit = sourceBetween(inquiry, "async function submit()", "async function retryConflictRefresh")
 
   assert.match(fields, /data-common-field="school-name"[\s\S]*?value=\{values\.schoolName\}/)
-  assert.match(fields, /data-common-field="inquiry-at"[\s\S]*?type="datetime-local"[\s\S]*?value=\{toRegistrationInquiryDateTimeLocal\(values\.inquiryAt\)\}/)
+  assert.match(fields, /data-common-field="inquiry-at"[\s\S]*?<RegistrationInquiryDateTimePicker\s+value=\{values\.inquiryAt\}[\s\S]*?disabled=\{disabled \|\| disabledFields\.inquiryAt\}/)
+  assert.match(fields, /<DateTimePickerControl[\s\S]*?dateAriaLabel="문의일시 날짜"[\s\S]*?value=\{toRegistrationInquiryDateTimeLocal\(value\)\}/)
   assert.doesNotMatch(fields, /\brequired\b|aria-invalid|isValidRegistrationMobilePhone/)
   assert.doesNotMatch(fields, /schoolCatalog|getRegistrationSchool|RegistrationSchoolChoice/)
   assert.match(createGradeChange, /onRegistrationFieldChange\("schoolGrade", value\)/)
@@ -1030,8 +1050,9 @@ test("saved subject tabs and workflow status stay in a single inner scroll lane 
   assert.doesNotMatch(tabs, /overflow-x-auto/)
   assert.match(tabs, /inline-flex shrink-0 flex-nowrap/)
   assert.match(application, /data-registration-subject-toolbar="" className="[^"]*flex-nowrap[^"]*overflow-x-auto[^"]*overscroll-x-contain/)
-  assert.match(application, /data-registration-workflow-status="" className="[^"]*shrink-0[^"]*whitespace-nowrap/)
-  assert.match(tabs, /hidden sm:inline/)
+  assert.doesNotMatch(application, /data-registration-workflow-status/)
+  assert.match(tabs, /selected \? \([\s\S]*?data-registration-workflow-status=""[^>]*whitespace-nowrap/)
+  assert.match(tabs, /hidden [^"]*sm:inline/)
   assert.match(tabs, /aria-label=\{`\$\{track\.subject\} \$\{track\.statusLabel\}`\}/)
   assert.match(tabs, /border-primary/)
   assert.match(initialPlan, /sortAcademicSubjects/)
@@ -1178,7 +1199,8 @@ test("registration detail uses a wide document surface with a compact subject an
   assert.match(subjectTabs, /border-b/)
   assert.match(subjectTabs, /border-primary/)
   assert.doesNotMatch(subjectTabs, /sm:grid-cols-3/)
-  assert.match(editor, /data-registration-workflow-status=""/)
+  assert.match(subjectTabs, /data-registration-workflow-status=""/)
+  assert.doesNotMatch(editor, /data-registration-workflow-status=/)
   assert.match(inquiryFields, /xl:grid-cols-3/)
 })
 
@@ -3417,7 +3439,8 @@ test("bounded execution windows leave inquiry facts editable and lock only incom
   assert.match(application, /permissions=\{\{ canManage: admissionEditable, readOnly: !admissionEditable \}\}/)
   assert.match(application, /visitBooking=\{[\s\S]*?readOnly=\{resultInProgress \|\| !canManageAppointments \|\| activeConsultationDirectorDirty \|\| consultationSharedSaving\}/)
   assert.match(application, /const applicationEditable = canManageAppointments && !resultInProgress/)
-  assert.match(subjectNavigation, /role="status" aria-live="polite"[^>]*>\{statusLabel\}/)
+  assert.match(subjectNavigation, /<RegistrationApplicationSubjectTabs[\s\S]*?statusLabel: track\.id === activeTrackId \? statusLabel/)
+  assert.doesNotMatch(subjectNavigation, /data-registration-workflow-status/)
   assert.doesNotMatch(subjectNavigation, /<RegistrationSelect|setRegistrationWorkflowStatus/)
   assert.match(application, /<RegistrationInquiryEditor[\s\S]*?canEdit=\{canManageCase\}/)
 })
