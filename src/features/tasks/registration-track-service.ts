@@ -2353,7 +2353,7 @@ function mapRegistrationTextbookOptions(catalog: Row[]): OpsTextbookOption[] {
 
 // All five catalogs use UUID primary keys. The first page includes the nil
 // UUID, while continuation uses a strict greater-than bound.
-const REGISTRATION_OPTION_FIRST_ID = "00000000-0000-0000-0000-000000000000"
+const REGISTRATION_FIRST_ID = "00000000-0000-0000-0000-000000000000"
 const REGISTRATION_OPTION_PAGE_SIZE = 30
 const REGISTRATION_OPTION_MAX_ROWS = 10_000
 const REGISTRATION_OPTION_TOTAL_TIMEOUT_MS = 30_000
@@ -2863,15 +2863,20 @@ export function createRegistrationTrackService(
       const pageTimeout = AbortSignal.timeout(8_000)
       metrics.detailObservation?.watchDeadline("events", pageTimeout)
       const pageSignal = AbortSignal.any([deadline, pageTimeout])
-      const query = client.from("ops_task_events")
-        .select("id,task_id,actor_id,event_type,field_name,before_value,after_value,created_at")
-        .eq("task_id", taskId)
-        .eq("registration_task_event_shared_visible", true)
-        .order("id", { ascending: true })
-        .limit(30)
-        .abortSignal(pageSignal)
-        .retry(false)
-      const page = await queryRows(cursor ? query.gt("id", cursor) : query, metrics, undefined, "events")
+      const page = await queryRows(
+        client.from("ops_task_events")
+          .select("id,task_id,actor_id,event_type,field_name,before_value,after_value,created_at")
+          .eq("task_id", taskId)
+          .eq("registration_task_event_shared_visible", true)
+          .filter("id", cursor ? "gt" : "gte", cursor || REGISTRATION_FIRST_ID)
+          .order("id", { ascending: true })
+          .limit(30)
+          .abortSignal(pageSignal)
+          .retry(false),
+        metrics,
+        undefined,
+        "events",
+      )
       pageSignal.throwIfAborted()
       if (page.length > 30 || events.length + page.length > 10_000) throw new Error("registration_history_invalid")
       for (const row of page) {
@@ -3433,7 +3438,7 @@ export function createRegistrationTrackService(
         while (true) {
           signal.throwIfAborted()
           const page = await queryRows(candidates[index](
-            after || REGISTRATION_OPTION_FIRST_ID, after ? "gt" : "gte", signal,
+            after || REGISTRATION_FIRST_ID, after ? "gt" : "gte", signal,
           ), metrics)
           if (page.length > REGISTRATION_OPTION_PAGE_SIZE || catalogRows.length + page.length > REGISTRATION_OPTION_MAX_ROWS) {
             throw new Error("선택 정보가 조회 한도를 넘었습니다. 관리자에게 문의해 주세요.")
