@@ -6272,3 +6272,61 @@ test("history never publishes partial data on a late error, a stuck cursor, dupl
     assert.equal(calls, mode === "duplicated" ? 1 : 2);
   }
 });
+
+test("list class labels request only linked identity and status, deduplicate and preserve missing/inactive classes", async () => {
+  const { createRegistrationTrackService } = await loadFactory();
+  const ids = linkedBookIds.slice(0, 61);
+  const rows = ids.map((id, i) => ({ id, name: i === 4 ? "" : "수업 " + i, status: i === 8 ? "미사용" : "사용" }));
+  const h = createClient({ queryHandler: q => ({
+    data: rows.filter(row => row.id !== ids[0] && q.filters[0][2].includes(row.id)), error: null,
+  }) });
+  const service = createRegistrationTrackService(h.client, readyOptions());
+  const signal = new AbortController().signal;
+  assert.equal((await service.loadLinkedClassLabels([], signal)).length, 0);
+  await assert.rejects(service.loadLinkedClassLabels(["not-a-class-id"], signal));
+  assert.equal(h.queries.length, 0);
+  const labels = await service.loadLinkedClassLabels([...ids].reverse().concat(ids), signal);
+  assert.equal(h.queries.length, 3);
+  assert.equal(h.getMaxActiveQueries(), 1);
+  for (const [i, q] of h.queries.entries()) {
+    assert.equal(q.table, "classes");
+    assert.equal(q.columns, "id,name,status");
+    assert.deepEqual(q.filters, [["in", "id", ids.slice(30 * i, 30 * (i + 1))]]);
+    assert.deepEqual(structuredClone(q.order), [["id", { ascending: true }]]);
+    assert.equal(q.retryEnabled, false);
+    assert.equal(q.limit, 30);
+    assert.equal(q.signal.aborted, false);
+  }
+  assert.deepEqual(structuredClone(labels), rows.filter((_, i) => ![0, 4, 8].includes(i)).map(row => ({ id: row.id, label: row.name })));
+  assert.equal(h.rpcCalls.length, 0);
+});
+
+test("class label reads retry only an absent status column and reject a failed or foreign second page", async () => {
+  const { createRegistrationTrackService } = await loadFactory();
+  for (const scenario of ["legacy", "abort", "denied", "other", "duplicate", "invalid", "late-column"]) {
+    const controller = new AbortController();
+    const h = createClient({ queryHandler: q => {
+      const ids = q.filters[0][2];
+      if ((scenario === "legacy" || (scenario === "late-column" && ids.includes(linkedBookIds[30]))) && q.columns.includes("status")) {
+        return { data: null, error: { code: "42703", message: "column classes.status does not exist" } };
+      }
+      if (ids.includes(linkedBookIds[30])) {
+        if (scenario === "abort") controller.abort();
+        if (scenario === "denied") return { data: null, error: { code: "42501", message: "denied" } };
+        if (scenario === "other") return { data: [{ id: linkedBookIds[0], name: "other" }], error: null };
+        if (scenario === "duplicate") return { data: [{ id: ids[0] }, { id: ids[0] }], error: null };
+        if (scenario === "invalid") return { data: {}, error: null };
+      }
+      return { data: ids.map(id => ({ id, name: "합성 수업" })), error: null };
+    } });
+    const service = createRegistrationTrackService(h.client, readyOptions());
+    const reading = service.loadLinkedClassLabels(linkedBookIds, controller.signal);
+    if (scenario === "legacy") {
+      assert.equal((await reading).length, 64);
+      assert.deepEqual(h.queries.map(q => q.columns), ["id,name,status", "id,name", "id,name", "id,name"]);
+    } else {
+      await assert.rejects(reading, undefined, scenario);
+      assert.equal(h.queries.length, 2, scenario);
+    }
+  }
+});

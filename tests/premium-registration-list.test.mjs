@@ -209,3 +209,82 @@ test("inquiry list matches the Seoul minute in the editor across a UTC day bound
     }
   }
 })
+
+test("class names follow visible enrollment and waiting rows only, cancel obsolete reads, and retry without loading a catalog", async () => {
+  const { act } = await import("react")
+  const { createRoot } = await import("react-dom/client")
+  const dom = new JSDOM('<div id="root"></div>', { url: "https://test.invalid/admin/registration" })
+  const previous = { window: globalThis.window, document: globalThis.document, HTMLElement: globalThis.HTMLElement, IS_REACT_ACT_ENVIRONMENT: globalThis.IS_REACT_ACT_ENVIRONMENT }
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true })
+  const root = createRoot(document.querySelector("#root"))
+  try {
+    const reads = []
+    const loadClassLabels = (ids, signal) => new Promise((resolve, reject) => {
+      reads.push({ ids, signal, resolve, reject })
+    })
+    const base = fixture(["영어"])[0]
+    const enrollmentTrack = { ...base.matchingTracks[0], enrollmentDetailRows: [
+      { classId: "class-b", textbookIds: ["missing-a", "missing-b", "known"] },
+      { classId: "class-b", textbookIds: [] },
+      { classId: "class-a", textbookIds: [] },
+    ] }
+    const enrollment = { ...base, viewKey: "enrollment", matchingTracks: [enrollmentTrack] }
+    const waitingTrack = { ...enrollmentTrack, workflowStatus: "waiting_current_class", waitingDetailKind: "current_class", waitingDetailClassId: "class-c" }
+    const waiting = { ...base, viewKey: "waiting_current_class", matchingTracks: [waitingTrack] }
+    const opening = { ...base, viewKey: "waiting_opening", matchingTracks: [{ ...waitingTrack, workflowStatus: "waiting_opening" }] }
+    const show = async (item, overrides = {}) => {
+      await act(async () => root.render(createElement(RegistrationCaseList, {
+        ...props, items: [item], viewerId: "staff-a", viewerRole: "staff", loadClassLabels,
+        classes: [{ id: "class-a", label: "이전 수업" }], textbooks: [{ id: "known", label: "알려진 책" }],
+        ...overrides,
+      })))
+    }
+    const title = () => document.querySelector("[data-registration-case-row]").textContent
+    for (const overrides of [{ viewerRole: "teacher" }, { viewerRole: "assistant" }, { viewerId: "" }, { loading: true }]) {
+      await show(enrollment, overrides)
+    }
+    for (const item of [base, opening, { ...enrollment, viewKey: "registered" },
+      { ...waiting, matchingTracks: [{ ...waitingTrack, waitingDetailKind: "opening" }] }]) await show(item)
+    assert.equal(reads.length, 0)
+    await show(enrollment)
+    await show(enrollment)
+    assert.equal(reads.length, 1)
+    assert.deepEqual(reads[0].ids, ["class-a", "class-b"])
+    assert.match(title(), /수업 확인 중/)
+    assert.doesNotMatch(title(), /이전 수업|수업 정보 확인 필요|class-a/)
+    assert.match(title(), /알려진 책/)
+    assert.equal((title().match(/교재 정보 확인 필요/g) ?? []).length, 1)
+    assert.match(title(), /교재 정보 확인 필요 2권/)
+    await show(waiting)
+    assert.equal(reads[0].signal.aborted, true)
+    assert.deepEqual(reads[1].ids, ["class-c"])
+    await act(async () => reads[0].resolve([{ id: "class-c", label: "잘못된 응답" }]))
+    assert.doesNotMatch(title(), /잘못된 응답/)
+    await act(async () => reads[1].reject(new Error("denied")))
+    const retry = document.querySelector('[role="alert"] button')
+    assert.equal(retry.textContent, "수업명 다시 불러오기")
+    await act(async () => { retry.focus(); retry.click() })
+    assert.equal(document.activeElement.getAttribute("aria-label"), "등록 신청 목록")
+    assert.equal(reads.length, 3)
+    await act(async () => reads[2].resolve([{ id: "class-c", label: "새 대기 수업" }]))
+    assert.match(title(), /새 대기 수업/)
+    assert.equal(document.querySelector('[role="alert"]'), null)
+    await show(waiting, { labelRevision: 1 })
+    assert.equal(reads.length, 4)
+    await show(waiting, { viewerId: "admin-a", viewerRole: "admin", labelRevision: 1 })
+    assert.equal(reads[3].signal.aborted, true)
+    assert.equal(reads.length, 5)
+    await show(waiting, { viewerRole: "teacher" })
+    assert.equal(reads[4].signal.aborted, true)
+    assert.doesNotMatch(title(), /새 대기 수업/)
+    await show(enrollment)
+    await act(async () => reads[5].resolve([{ id: "class-a", label: "한 반" }]))
+    assert.match(title(), /한 반/)
+    assert.match(title(), /수업 정보 확인 필요/)
+    assert.doesNotMatch(title(), /class-b|이전 수업/)
+  } finally {
+    await act(async () => root.unmount())
+    Object.assign(globalThis, previous)
+    dom.window.close()
+  }
+})

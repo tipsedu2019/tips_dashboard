@@ -5109,3 +5109,16 @@ test("editing a verified legacy inquiry opens only its edit form without racing 
   await open(canonical.id);
   assert.deepEqual(calls.splice(0), [["detail", "old", canonical.id]]);
 });
+
+test("live waiting and enrollment lists request scoped labels only while editing still force-refreshes the full options", async () => {
+  const source = await readSource("src/features/tasks/ops-task-workspace.tsx");
+  const listLoad = source.slice(source.indexOf("|| !REGISTRATION_VIEWS_REQUIRING_LINKED_LABELS.has"), source.indexOf("const useCompletedClassLabels ="));
+  assert.match(listLoad, /\|\| !registrationFixtureRequested\s*\) return\s*void ensureRegistrationOptions\(\)/);
+  assert.equal((source.match(/void ensureRegistrationOptions\(\)/g) || []).length, 2, "fixture setup and explicit recovery only");
+  assert.match(source, /const canReadRegistrationOptions = isRegistrationWorkspace && canManageRegistrationWorkflow\s*&& !operationalReadOnly && !registrationFixtureRequested/);
+  assert.match(source, /const canReadLinkedLabels = canReadRegistrationOptions && registrationMode === "list"/);
+  assert.match(source, /loadClassLabels=\{canReadLinkedLabels \? loadRegistrationLinkedClassLabels : undefined\}/);
+  assert.match(source, /loadTextbooks=\{canReadLinkedLabels \? loadRegistrationLinkedTextbooks : undefined\}/);
+  assert.match(source, /labelRevision=\{supplementRevision\}/);
+  assert.equal((source.match(/if \(canManageRegistrationWorkflow\) void ensureRegistrationOptions\(true\)/g) || []).length, 4);
+});

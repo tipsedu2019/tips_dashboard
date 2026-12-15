@@ -3535,12 +3535,17 @@ export function createRegistrationTrackService(
     return request
   }
 
-  // Bound both the URL and the response. Only the IDs on the displayed
-  // page or selected classes are needed, never the entire textbook table.
-  async function loadLinkedTextbooks(ids: readonly string[], signal: AbortSignal): Promise<OpsTextbookOption[]> {
+  // Bound both the URL and the response. A failed page cannot publish partial
+  // labels or mark the editor's full class catalog as ready.
+  async function readLinkedRows(
+    ids: readonly string[],
+    signal: AbortSignal,
+    kind: "class" | "book",
+    read: (batch: string[], signal: AbortSignal, legacy: boolean) => QueryBuilder,
+  ): Promise<Row[]> {
     const unique = [...new Set(ids.map(id => id.toLowerCase()))].sort()
     if (unique.length > REGISTRATION_OPTION_MAX_ROWS || unique.some(id => !UUID_PATTERN.test(id))) {
-      throw new Error("registration_book_ids_invalid")
+      throw new Error(`registration_${kind}_ids_invalid`)
     }
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(requestTimeoutMs)])
     const result: Row[] = []
@@ -3548,26 +3553,44 @@ export function createRegistrationTrackService(
     for (let i = 0; i < unique.length; i += REGISTRATION_OPTION_PAGE_SIZE) {
       deadline.throwIfAborted()
       const batch = unique.slice(i, i + REGISTRATION_OPTION_PAGE_SIZE)
-      const readLegacy = () => client.from("textbooks").select("id,title,name,publisher,subject")
-        .in("id", batch).order("id", { ascending: true }).limit(30)
-        .abortSignal(AbortSignal.any([deadline, AbortSignal.timeout(8_000)])).retry(false)
-      let page = await (legacy ? readLegacy() : client.from("textbooks").select("id,title,name,publisher,subject,status")
-        .in("id", batch).order("id", { ascending: true }).limit(30)
-        .abortSignal(AbortSignal.any([deadline, AbortSignal.timeout(8_000)])).retry(false))
+      let page = await read(batch, deadline, legacy)
       deadline.throwIfAborted()
       if (i === 0 && page.error && missingColumnError(page.error)) {
         legacy = true
-        page = await readLegacy()
+        page = await read(batch, deadline, true)
         deadline.throwIfAborted()
       }
       if (page.error) throw page.error
       const remaining = new Set(batch)
       if (!Array.isArray(page.data) || page.data.some(row => !remaining.delete(row?.id))) {
-        throw new Error("registration_book_page_invalid")
+        throw new Error(`registration_${kind}_page_invalid`)
       }
       result.push(...page.data)
     }
+    return result
+  }
+
+  async function loadLinkedTextbooks(ids: readonly string[], signal: AbortSignal): Promise<OpsTextbookOption[]> {
+    const result = await readLinkedRows(ids, signal, "book", (batch, deadline, legacy) => legacy
+      ? client.from("textbooks").select("id,title,name,publisher,subject")
+        .in("id", batch).order("id", { ascending: true }).limit(30)
+        .abortSignal(AbortSignal.any([deadline, AbortSignal.timeout(8_000)])).retry(false)
+      : client.from("textbooks").select("id,title,name,publisher,subject,status")
+        .in("id", batch).order("id", { ascending: true }).limit(30)
+        .abortSignal(AbortSignal.any([deadline, AbortSignal.timeout(8_000)])).retry(false))
     return mapRegistrationTextbookOptions(result)
+  }
+
+  async function loadLinkedClassLabels(ids: readonly string[], signal: AbortSignal) {
+    const result = await readLinkedRows(ids, signal, "class", (batch, deadline, legacy) => legacy
+      ? client.from("classes").select("id,name")
+        .in("id", batch).order("id", { ascending: true }).limit(30)
+        .abortSignal(AbortSignal.any([deadline, AbortSignal.timeout(8_000)])).retry(false)
+      : client.from("classes").select("id,name,status")
+        .in("id", batch).order("id", { ascending: true }).limit(30)
+        .abortSignal(AbortSignal.any([deadline, AbortSignal.timeout(8_000)])).retry(false))
+    return result.filter(row => !isClearlyInactiveStatus(row.status) && text(row.name))
+      .map(row => ({ id: text(row.id), label: text(row.name) }))
   }
 
   function loadWorkspaceOptionData(
@@ -4909,6 +4932,7 @@ export function createRegistrationTrackService(
     loadCaseDetail,
     loadCaseHistory,
     loadWorkspaceOptionData,
+    loadLinkedClassLabels,
     loadLinkedTextbooks,
     loadCompletedClassOptions,
     loadAssignedScienceConsultationClassOptions,
@@ -5166,6 +5190,7 @@ export function loadRegistrationCompletedClassOptions(
   return defaultRegistrationTrackService.loadCompletedClassOptions(options)
 }
 
+export const loadRegistrationLinkedClassLabels = defaultRegistrationTrackService.loadLinkedClassLabels
 export const loadRegistrationLinkedTextbooks = defaultRegistrationTrackService.loadLinkedTextbooks
 
 export function loadOpsRegistrationWorkspaceOptionData(
