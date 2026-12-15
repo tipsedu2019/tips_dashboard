@@ -63,7 +63,8 @@ export function RegistrationApplicationSubjectTabs({
     document.getElementById(`registration-subject-tab-${nextTrackId}`)?.focus()
   }
 
-  return (
+  const selectedTrack = tracks.find((track) => track.id === value)
+  const tabList = (
     <div
       role="tablist"
       aria-label="과목별 등록 진행"
@@ -94,7 +95,7 @@ export function RegistrationApplicationSubjectTabs({
           >
             <span className="text-sm font-semibold">{track.subject}</span>
             {selected ? (
-              <span data-registration-workflow-status="" role="status" aria-live="polite" className="whitespace-nowrap text-xs font-medium text-primary">{track.statusLabel}</span>
+              <span data-registration-workflow-status="" className="whitespace-nowrap text-xs font-medium text-primary">{track.statusLabel}</span>
             ) : (
               <span className="hidden whitespace-nowrap text-xs text-muted-foreground sm:inline">{track.statusLabel}</span>
             )}
@@ -102,5 +103,12 @@ export function RegistrationApplicationSubjectTabs({
         )
       })}
     </div>
+  )
+
+  return (
+    <>
+      {tabList}
+      <span role="status" aria-live="polite" aria-atomic="true" className="sr-only">{selectedTrack?.statusLabel}</span>
+    </>
   )
 }

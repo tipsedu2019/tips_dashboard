@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createRequire } from 'node:module';
 import { loadNotificationComponent } from './helpers/notification-component-loader.mjs';
+import { seoulDateTimeInputToIso } from '../src/lib/seoul-datetime-input.ts';
 
 const require = createRequire(import.meta.url);
 const { JSDOM } = require('jsdom');
@@ -28,8 +29,7 @@ const loadApplication = () => loadNotificationComponent(
 let networkAttempts = 0;
 globalThis.fetch = async () => { networkAttempts += 1; throw new Error('Network prohibited by audit reproducer'); };
 
-let applicationModule;
-async function mount(detail) {
+function createTestRoot() {
   const dom = new JSDOM('<div id="root"></div>', { url: 'https://test.invalid/admin/registration' });
   globalThis.window = dom.window;
   globalThis.document = dom.window.document;
@@ -50,9 +50,21 @@ async function mount(detail) {
   globalThis.cancelAnimationFrame = window.cancelAnimationFrame = window.clearTimeout;
   window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
   window.HTMLElement.prototype.scrollIntoView = () => {};
-  const { RegistrationApplication } = applicationModule ??= loadApplication();
   const { createRoot } = require('react-dom/client');
   const root = createRoot(document.getElementById('root'));
+  const flush = async (fn) => {
+    // Radix schedules focus restoration after React commits the popover close.
+    // Finish that commit before waiting for effects and opening the next control.
+    await act(async () => { fn?.(); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+  };
+  return { root, flush, observers, close: async () => { await flush(() => root.unmount()); dom.window.close(); } };
+}
+
+let applicationModule;
+async function mount(detail) {
+  const { root, flush, observers, close } = createTestRoot();
+  const { RegistrationApplication } = applicationModule ??= loadApplication();
   const ids = detail.tracks.map((track) => track.id);
   let dirty = false;
   let guardCalls = 0;
@@ -77,10 +89,6 @@ async function mount(detail) {
     textbookOptions: state.optionData.textbooks,
     closeAction: null,
   };
-  const flush = async (fn) => act(async () => {
-    fn?.();
-    await new Promise((resolve) => setTimeout(resolve, 30));
-  });
   await flush(() => root.render(createElement(RegistrationApplication, props)));
   return {
     ids, props, flush, observers,
@@ -88,7 +96,7 @@ async function mount(detail) {
     dirty: () => dirty,
     guardCalls: () => guardCalls,
     selectTrack: (id) => flush(() => document.getElementById(`registration-subject-tab-${id}`).click()),
-    close: async () => { await flush(() => root.unmount()); dom.window.close(); },
+    close,
   };
 }
 
@@ -171,12 +179,29 @@ test('overflow reveals the selected subject and its sole status without another 
     assert.equal(statuses[0].closest('[role="tab"]'), tabs[1]);
     assert.equal(statuses[0].tabIndex, -1);
     assert.equal(statuses[0].textContent, '레벨테스트 신청');
+    assert.equal(tabs[1].getAttribute('aria-label'), '수학 레벨테스트 신청');
+    assert.equal(strip.querySelectorAll('[role="tablist"] [role="status"], [role="tab"] [aria-live]').length, 0,
+      'a live region inside a tab is presentational');
+    const announcements = strip.querySelectorAll('[role="status"]');
+    assert.equal(announcements.length, 1);
+    assert.equal(announcements[0].classList.contains('sr-only'), true);
+    assert.equal(announcements[0].textContent, statuses[0].textContent);
+    assert.equal(announcements[0].getAttribute('aria-live'), 'polite');
     assert.equal(ui.props.focusTrackId, ui.ids[1]);
     resize(207);
     assert.equal(strip.scrollLeft, 61);
     assert.equal(document.activeElement, tabs[1]);
     await ui.flush(() => tabs[1].dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Home', bubbles: true })));
     assert.equal(document.activeElement, tabs[0]);
+    assert.equal(tabs[0].getAttribute('aria-label'), '영어 레벨테스트 신청');
+    assert.equal(strip.querySelector('[role="status"]'), announcements[0], 'the live region stays mounted across subject changes');
+    const updated = structuredClone(ui.props.detail);
+    updated.tracks[0].workflowStatus = 'registered';
+    ui.props.detail = updated;
+    await ui.flush(() => ui.props.onFocusTrack(ui.ids[0]));
+    assert.equal(tabs[0].getAttribute('aria-label'), '영어 등록 완료');
+    assert.equal(announcements[0].textContent, '등록 완료');
+    assert.equal(strip.querySelectorAll('[data-registration-workflow-status]').length, 1);
     assert.equal(strip.scrollLeft, 0);
     assert.equal(ui.dirty(), false);
     assert.equal(networkAttempts, before);
@@ -374,6 +399,200 @@ test('inquiry date is a Korean TIPS date and time picker in an appointment case'
     assert.ok(inquiry.querySelector('button[aria-label^="문의일시 날짜"]'));
     assert.ok(inquiry.querySelector('button[aria-label^="문의일시 시각"]'));
     assert.equal(document.querySelectorAll('[data-registration-application-mode] input[type=date], [data-registration-application-mode] input[type=datetime-local]').length, 0);
+  } finally { await ui.close(); }
+});
+
+async function mountCreate(inquiryAt = '') {
+  const { root, flush, close } = createTestRoot();
+  const { RegistrationApplicationCreate } = loadNotificationComponent('src/features/tasks/registration-application-create.tsx');
+  const changes = [];
+  const props = {
+    form: { type: 'registration', subject: '영어', registration: { inquiryAt } },
+    draft: { subjectPlans: { 영어: 'inquiry' } },
+    persistence: { mode: 'canonical_inquiry' },
+    disabled: false,
+    onRegistrationFieldChange(field, value) {
+      changes.push([field, value]);
+      render(value);
+    },
+  };
+  function render(value) {
+    props.form.registration.inquiryAt = value;
+    root.render(createElement('form', { onSubmit: (event) => { event.preventDefault(); assert.fail('unexpected submit'); } },
+      createElement(RegistrationApplicationCreate, props)));
+  }
+  await flush(() => render(inquiryAt));
+  return { flush, close, changes, render, props };
+}
+
+function inquiryPicker() {
+  const group = document.querySelector('[data-common-field="inquiry-at"]');
+  return {
+    group,
+    date: group.querySelector('button[aria-label^="문의일시 날짜"]'),
+    time: group.querySelector('button[aria-label^="문의일시 시각"]'),
+    clear: () => group.querySelector('button[aria-label="문의일시 지우기"]'),
+  };
+}
+
+async function openMinuteInput(ui) {
+  const { group, time } = inquiryPicker();
+  await ui.flush(() => { time.focus(); time.click(); });
+  const input = group.querySelector('input[type="time"][aria-label="문의일시 시각 직접 입력"]');
+  assert.ok(input, 'inquiry must accept a new minute outside the ten-minute list');
+  assert.equal(input.step, '60');
+  assert.equal(input.closest('[role="listbox"]'), null);
+  const apply = group.querySelector('button[aria-label="문의일시 시각 적용"]');
+  assert.equal(apply.type, 'button');
+  const enter = (value) => ui.flush(() => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, value);
+    input.dispatchEvent(new window.Event('input', { bubbles: true }));
+  });
+  return { input, apply, enter };
+}
+
+test('inquiry keeps local wall times, converts explicit offsets to Seoul and round-trips every minute', () => {
+  const { toRegistrationInquiryDateTimeLocal: local } = loadNotificationComponent('src/features/tasks/registration-application-inquiry-fields.tsx');
+  for (let minute = 0; minute < 1440; minute++) {
+    const time = [Math.floor(minute / 60), minute % 60].map(value => String(value).padStart(2, '0')).join(':');
+    const wall = '2026-01-01T' + time;
+    assert.equal(local(wall), wall);
+    assert.equal(local(seoulDateTimeInputToIso(wall)), wall);
+  }
+  assert.equal(local('2025-12-31T15:47:59.789Z'), '2026-01-01T00:47');
+  assert.equal(local('2026-01-01 00:47:11+09'), '2026-01-01T00:47');
+  assert.equal(local('2025-12-31T11:47:00-0400'), '2026-01-01T00:47');
+  assert.equal(local('2026-01-01T00:47:00+09:00'), '2026-01-01T00:47');
+  assert.equal(local('2026-01-01 00:47:11'), '2026-01-01T00:47');
+  assert.equal(local('2026-01-01T09:00'), '2026-01-01T09:00');
+  for (const value of [null, undefined, '', '0000-01-01', '2026-02-30T09:00Z', '2026-11-03T10:10:60']) {
+    assert.equal(local(value), '', String(value));
+  }
+});
+
+test('new inquiry accepts exact minutes in either order, keeps incomplete drafts local and clears both halves', async () => {
+  const before = networkAttempts;
+  const ui = await mountCreate();
+  try {
+    const { group, date, time, clear } = inquiryPicker();
+    const minute = await openMinuteInput(ui);
+    assert.equal(minute.apply.disabled, true);
+    await minute.enter('00:47');
+    assert.equal(minute.apply.disabled, false);
+    await ui.flush(() => minute.apply.click());
+    assert.equal(document.activeElement, time);
+    assert.equal(time.getAttribute('aria-label'), '문의일시 시각: 오전 12:47');
+    assert.equal(date.getAttribute('aria-label'), '문의일시 날짜');
+    assert.deepEqual(ui.changes, [], 'no date is inferred for a time-only draft');
+    await ui.flush(() => date.click());
+    const day = group.querySelector('[role="grid"] button[data-day$="-15"]');
+    assert.ok(day);
+    const key = day.dataset.day;
+    await ui.flush(() => day.click());
+    assert.deepEqual(ui.changes, [['inquiryAt', key + 'T00:47']]);
+    await ui.flush(() => clear().click());
+    assert.equal(clear(), null);
+    assert.equal(time.getAttribute('aria-label'), '문의일시 시각');
+    assert.equal(date.getAttribute('aria-label'), '문의일시 날짜');
+    assert.deepEqual(ui.changes.at(-1), ['inquiryAt', '']);
+
+    await ui.flush(() => date.click());
+    await ui.flush(() => group.querySelector('[role="grid"] button[data-day$="-15"]').click());
+    assert.equal(ui.changes.length, 2, 'no time is inferred for a date-only draft');
+    const second = await openMinuteInput(ui);
+    await second.enter('23:59:01');
+    assert.equal(second.apply.disabled, true);
+    await second.enter('23:59');
+    const enter = new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    await ui.flush(() => second.input.dispatchEvent(enter));
+    assert.equal(enter.defaultPrevented, true, 'applying a minute cannot submit the surrounding registration form');
+    assert.deepEqual(ui.changes.slice(2), [['inquiryAt', key + 'T23:59']]);
+    assert.equal(networkAttempts, before);
+  } finally { await ui.close(); }
+});
+
+test('inquiry editing remains limited to staff and admins, including the clear and minute controls', async () => {
+  const before = networkAttempts;
+  const ui = await mount(structuredClone(state.caseDetails['fixture-task-dual-test']));
+  try {
+    for (const [viewer, editable] of [['staff', true], ['assistant', false], ['science_teacher', false], ['english_admin', true]]) {
+      const { viewerId, viewerRole } = state.viewers[viewer];
+      Object.assign(ui.props, { viewerId, viewerRole });
+      await ui.flush(() => ui.props.onFocusTrack(ui.ids[0]));
+      const { date, time, clear, group } = inquiryPicker();
+      for (const button of [date, time, clear()]) assert.equal(button.disabled, !editable, viewer);
+      await ui.flush(() => time.click());
+      assert.equal(Boolean(group.querySelector('input[type="time"]')), editable, viewer);
+      if (editable) await ui.flush(() => document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    }
+    assert.equal(ui.dirty(), false);
+    assert.equal(networkAttempts, before);
+  } finally { await ui.close(); }
+});
+
+test('date-only and time-only imports stay incomplete, and invalid inquiry values never become a timestamp', async () => {
+  const ui = await mountCreate('2024-02-29');
+  try {
+    const { date, time, clear } = inquiryPicker();
+    assert.equal(date.getAttribute('aria-label'), '문의일시 날짜: 2024. 02. 29.');
+    assert.equal(time.getAttribute('aria-label'), '문의일시 시각');
+    assert.deepEqual(ui.changes, []);
+    const minute = await openMinuteInput(ui);
+    await minute.enter('00:47');
+    await ui.flush(() => minute.apply.click());
+    assert.deepEqual(ui.changes, [['inquiryAt', '2024-02-29T00:47']]);
+    await ui.flush(() => ui.render('07:13'));
+    assert.equal(date.getAttribute('aria-label'), '문의일시 날짜');
+    assert.equal(time.getAttribute('aria-label'), '문의일시 시각: 오전 07:13');
+    await ui.flush(() => clear().click());
+    assert.deepEqual(ui.changes.at(-1), ['inquiryAt', '']);
+    assert.equal(clear(), null);
+    for (const value of ['2025-02-29', '2026-13-01T00:47', '2026-12-03T24:00', '2026-12-01T00:47garbage', '2026-12-01T00:47+26:00', '12:60', 'bad']) {
+      await ui.flush(() => ui.render(value));
+      assert.equal(date.getAttribute('aria-label'), '문의일시 날짜', value);
+      assert.equal(time.getAttribute('aria-label'), '문의일시 시각', value);
+    }
+    assert.equal(ui.changes.length, 2);
+  } finally { await ui.close(); }
+});
+
+test('editing an existing exact Seoul minute can be dismissed or applied without changing appointment options', async () => {
+  const detail = structuredClone(state.caseDetails['fixture-task-dual-test']);
+  detail.task.registration.inquiryAt = '2025-12-31T15:49:00Z';
+  const before = networkAttempts;
+  const ui = await mount(detail);
+  try {
+    const { time, date, group } = inquiryPicker();
+    const first = await openMinuteInput(ui);
+    assert.equal(first.input.value, '00:49');
+    assert.equal(group.querySelector('[role="option"][aria-selected="true"]').textContent, '오전 12:49');
+    await first.enter('00:47');
+    await ui.flush(() => first.input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    assert.equal(document.activeElement, time);
+    assert.equal(time.getAttribute('aria-label'), '문의일시 시각: 오전 12:49');
+    assert.equal(ui.dirty(), false);
+    const second = await openMinuteInput(ui);
+    assert.equal(second.input.value, '00:49');
+    await second.enter('00:47');
+    await ui.flush(() => second.apply.click());
+    assert.equal(time.getAttribute('aria-label'), '문의일시 시각: 오전 12:47');
+    assert.equal(date.getAttribute('aria-label'), '문의일시 날짜: 2026. 01. 01.');
+    assert.equal(ui.dirty(), true);
+    const booking = document.querySelector('[data-appointment-field="scheduled-at"]');
+    await ui.flush(() => booking.querySelector('button[aria-label*="예약 시각"]').click());
+    assert.ok(booking.querySelector('[role="listbox"]'));
+    assert.equal(booking.querySelector('input[type="time"]'), null);
+    // Bookings retain their existing local-time display and one saved out-of-window value.
+    const saved = new Date(detail.appointments[0].scheduledAt);
+    const minutes = new Set(Array.from({ length: 73 }, (_, index) => 9 * 60 + index * 10));
+    minutes.add(saved.getHours() * 60 + saved.getMinutes());
+    const expected = [...minutes].sort((a, b) => a - b).map(value => {
+      const hour = Math.floor(value / 60);
+      return `${hour < 12 ? '오전' : '오후'} ${String(hour % 12 || 12).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`;
+    });
+    assert.deepEqual([...booking.querySelectorAll('[role="option"]')].map(node => node.textContent), expected);
+    assert.equal(detail.task.registration.inquiryAt, '2025-12-31T15:49:00Z');
+    assert.equal(networkAttempts, before);
   } finally { await ui.close(); }
 });
 

@@ -194,7 +194,10 @@ test("split tabs map historical facts without requiring a generic status editor"
   const list = source("registration-case-list.tsx")
   assert.match(detail, /statusLabel: track\.id === activeTrackId \? statusLabel/u)
   assert.doesNotMatch(detail, /data-registration-workflow-status/u)
-  assert.match(source("registration-application-subject-tabs.tsx"), /data-registration-workflow-status[\s\S]{0,450}role="status"[\s\S]{0,120}\{track\.statusLabel\}/u)
+  const tabs = source("registration-application-subject-tabs.tsx")
+  assert.match(tabs, /data-registration-workflow-status[^>]*>\{track\.statusLabel\}/u)
+  assert.match(tabs, /const selectedTrack = tracks\.find\(\(track\) => track\.id === value\)/u)
+  assert.match(tabs, /\{tabList\}\s*<span role="status"[^>]*className="sr-only">\{selectedTrack\?\.statusLabel\}/u)
   assert.match(list, /<RegistrationTrackStatusBadge status=\{track\.workflowStatus\}/u)
   // Retained compatibility functions are not shortcuts in the live row, detail, or workspace.
   for (const section of [detail, list, source("ops-task-workspace.tsx")]) {

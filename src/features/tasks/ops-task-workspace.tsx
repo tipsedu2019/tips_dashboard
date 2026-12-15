@@ -89,6 +89,9 @@ const DatePickerControl = dynamic(() => import("@/components/ui/date-time-picker
 const DateTimePickerControl = dynamic(() => import("@/components/ui/date-time-picker").then((module) => module.DateTimePickerControl), {
   loading: DateTimeControlLoading,
 })
+const RegistrationInquiryDateTimePicker = dynamic(() => import("./registration-application-inquiry-fields").then((module) => module.RegistrationInquiryDateTimePicker), {
+  loading: DateTimeControlLoading,
+})
 
 import {
   OPS_TASK_STATUSES,
@@ -143,6 +146,7 @@ import {
   reportWordRetestResult,
   retryWordRetest,
   isoToSeoulDateTimeInput,
+  seoulDateTimeInputToIso,
   summarizeOpsTasks,
   updateOpsTask,
   updateOpsTaskStatus,
@@ -15637,16 +15641,10 @@ function TypeSpecificFields({
             />
             <div className="grid min-w-0 gap-1.5" role="group" aria-label="문의일시">
               <RegistrationFieldLabel label="문의일시" requirement="optional" />
-              <DateTimePickerControl
-                openAtSelectedDate
-                dateAriaLabel="문의일시 날짜"
-                timeAriaLabel="문의일시 시각"
-                clearAriaLabel="문의일시 지우기"
-                disablePortal
-                value={registration.inquiryAt && /(Z|[+-]\d{2}:?\d{2})$/i.test(registration.inquiryAt)
-                  ? isoToSeoulDateTimeInput(registration.inquiryAt)
-                  : dateTimeInputValue(registration.inquiryAt || "")}
-                onChange={(value) => updateRegistration("inquiryAt", value)}
+              <RegistrationInquiryDateTimePicker
+                value={registration.inquiryAt}
+                disabled={registrationDisabled}
+                onChange={(value) => updateRegistration("inquiryAt", seoulDateTimeInputToIso(value))}
               />
             </div>
           </div>

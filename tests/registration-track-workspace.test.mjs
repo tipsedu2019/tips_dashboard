@@ -280,8 +280,12 @@ function mountedRegistrationWorkflowReadout(subjectNavigation) {
   assert.equal(findMountedRegistrationElements(subjectNavigation, (node) =>
     node.type === RegistrationSelect || ["select", "combobox"].includes(node.type)
       || node.props.role === "combobox").length, 0, "stage cannot be edited from subject navigation")
-  const status = findMountedRegistrationElement(panel, (node) =>
+  assert.equal(findMountedRegistrationElements(rendered, node => node.props.role === "status").length, 1)
+  const status = findMountedRegistrationElement(rendered, (node) =>
     node.props.role === "status" && node.props["aria-live"] === "polite", "live workflow label")
+  assert.equal(findMountedRegistrationElements(selected, node => node === status).length, 0)
+  assert.equal(status.props.className, "sr-only")
+  assert.equal(collectMountedRegistrationText(status).join(""), collectMountedRegistrationText(panel).join(""))
   return collectMountedRegistrationText(status).join("")
 }
 
@@ -846,7 +850,9 @@ test("saved registration announces fact-backed status and progress only navigate
   assert.equal((tabs.match(/data-registration-workflow-status=/g) || []).length, 1)
   assert.doesNotMatch(detail, /data-registration-workflow-status/)
   assert.match(detail, /statusLabel: track\.id === activeTrackId \? statusLabel : getRegistrationWorkflowTabLabel/)
-  assert.match(status, /role="status" aria-live="polite"[^>]*>\{track\.statusLabel\}/)
+  assert.match(status, />\{track\.statusLabel\}/)
+  assert.doesNotMatch(status, /role="status"|aria-live/)
+  assert.match(tabs, /\{tabList\}\s*<span role="status" aria-live="polite"[^>]*className="sr-only">\{selectedTrack\?\.statusLabel\}/)
   assert.doesNotMatch(status, /<RegistrationSelect|<select\b|onValueChange/)
   assert.doesNotMatch(detail, /changeObservationWorkflowStatus|setRegistrationWorkflowStatus|registrationObservationActions\.(?:withdraw|enter)RegistrationObservation/)
   assert.match(detail, /expandRegistrationSaveFlow\(getRegistrationApplicationProgress\([\s\S]*?activeWorkflowStatus/)
@@ -1002,7 +1008,8 @@ test("create and detail share the approved subject-first inquiry controls", asyn
   assert.doesNotMatch(create, /getRegistrationSubjectPickerAvailability|reconcileRegistrationSubjectsForGrade/)
   assert.doesNotMatch(inquiry, /getRegistrationSubjectPickerAvailability|disabledSubjects=/)
   assert.match(fields, /data-common-field="school-name"/)
-  assert.match(fields, /<DateTimePickerControl[\s\S]*?timeAriaLabel="문의일시 시각"[\s\S]*?onChange=\{\(value\) => onChange\("inquiryAt", value\)\}/)
+  assert.match(fields, /<RegistrationInquiryDateTimePicker[\s\S]*?onChange=\{\(value\) => onChange\("inquiryAt", value\)\}/)
+  assert.match(fields, /<DateTimePickerControl[\s\S]*?timeAriaLabel="문의일시 시각"[\s\S]*?onChange=\{onChange\}/)
   assert.doesNotMatch(fields, /type="datetime-local"/)
   assert.doesNotMatch(fields, /getRegistrationSchoolLevelFromGrade|schoolCatalogStatus|schoolChoices/)
   assert.match(inquiry, /sortAcademicSubjects/)
@@ -1022,7 +1029,8 @@ test("inquiry fact inputs stay editable without catalog, grade, identity, or com
   const submit = sourceBetween(inquiry, "async function submit()", "async function retryConflictRefresh")
 
   assert.match(fields, /data-common-field="school-name"[\s\S]*?value=\{values\.schoolName\}/)
-  assert.match(fields, /data-common-field="inquiry-at"[\s\S]*?<DateTimePickerControl[\s\S]*?dateAriaLabel="문의일시 날짜"[\s\S]*?value=\{toRegistrationInquiryDateTimeLocal\(values\.inquiryAt\)\}/)
+  assert.match(fields, /data-common-field="inquiry-at"[\s\S]*?<RegistrationInquiryDateTimePicker\s+value=\{values\.inquiryAt\}[\s\S]*?disabled=\{disabled \|\| disabledFields\.inquiryAt\}/)
+  assert.match(fields, /<DateTimePickerControl[\s\S]*?dateAriaLabel="문의일시 날짜"[\s\S]*?value=\{toRegistrationInquiryDateTimeLocal\(value\)\}/)
   assert.doesNotMatch(fields, /\brequired\b|aria-invalid|isValidRegistrationMobilePhone/)
   assert.doesNotMatch(fields, /schoolCatalog|getRegistrationSchool|RegistrationSchoolChoice/)
   assert.match(createGradeChange, /onRegistrationFieldChange\("schoolGrade", value\)/)
