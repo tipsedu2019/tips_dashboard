@@ -105,8 +105,9 @@ test("the real list keeps one page per owner and stage, reuses existing labels a
     assert.doesNotMatch(document.body.textContent, /목록을 불러오지 못했습니다/)
     if (history(view)) assert.doesNotMatch(document.body.textContent, /1건 ·/)
   }
-  // No displayed row references any textbook. History needs only one more classes read.
-  const expectedReads = ["profiles", "classes", "teacher_catalogs", "academic_schools", "classes"]
+  // No active page references a class or book. Only the independent completed tab reads classes.
+  const expectedReads = ["classes"]
+  assert.deepEqual(page.classReads, [])
   assert.deepEqual(page.bookReads, [])
   assert.deepEqual(page.tables, expectedReads)
   const beforeChange = scopedPageReads(page).length
@@ -344,7 +345,11 @@ for (const code of ["PGRST202", "42883", "42501", "22023"]) {
 
 test("the real registration route resolves only displayed books and preserves the saved order", async t => {
   const catalogs = {
-    profiles: [], classes: [], teacher_catalogs: [], academic_schools: [],
+    profiles: [], teacher_catalogs: [], academic_schools: [],
+    classes: [
+      { id: id(920), name: "첫 수업" }, { id: id(925), name: "둘째 수업" },
+      { id: id(926), name: "표시하지 않을 반" },
+    ],
     textbooks: [
       { id: id(921), title: "첫 교재" }, { id: id(922), title: "둘째 교재" },
       { id: id(923), title: "다른 과목" },
@@ -354,7 +359,7 @@ test("the real registration route resolves only displayed books and preserves th
   await act(async () => clickTab(document.querySelector('[data-registration-view-tab="enrollment"]')))
   const read = scopedPageReads(page).at(-1)
   assert.equal(read.args.p_filters.view, "enrollment")
-  assert.ok(!page.tables.includes("textbooks"))
+  assert.deepEqual(page.tables, [])
   const row = scopedRegistrationRow(1, "enrollment_requested", true)
   row.registrationTracks = [{
     ...row.registrationTracks[0], status: "enrollment_decided",
@@ -364,9 +369,36 @@ test("the real registration route resolves only displayed books and preserves th
     ],
   }]
   await finish(read, [row])
+  assert.deepEqual(page.classReads, [[id(920), id(925)]])
+  assert.deepEqual(page.tables.slice().sort(), ["classes", "textbooks"])
   assert.deepEqual(page.bookReads, [[id(921), id(922)]])
   assert.deepEqual(page.tables.filter(name => name === "textbooks"), ["textbooks"])
   const text = document.querySelector("[data-registration-case-row]").textContent
+  assert.match(text, /첫 수업, 둘째 수업/)
+  assert.doesNotMatch(text, /표시하지 않을 반|수업 확인 중|수업 정보 확인 필요/)
   assert.match(text, /둘째 교재, 첫 교재, 첫 교재/)
   assert.doesNotMatch(text, /다른 과목|교재 확인 중|교재 정보 확인 필요/)
+})
+
+test("waiting list fetches just the matched current class and never requests editor options", async t => {
+  const catalogs = { classes: [{ id: id(912), name: "대기 영어반" }, { id: id(913), name: "다른 반" }] }
+  const page = await mountRegistrationList(t, { catalogs })
+  await act(async () => button("영어").click())
+  await act(async () => clickTab(document.querySelector('[data-registration-view-tab="waiting_current_class"]')))
+  const read = scopedPageReads(page).at(-1)
+  assert.equal(read.args.p_filters.view, "waiting_current_class")
+  assert.deepEqual(page.tables, [])
+  const row = scopedRegistrationRow(1, "waiting_current_class", true)
+  row.registrationTracks.forEach((track, i) => Object.assign(track, {
+    status: "waiting", waitingKind: "current_class", waitingDetailKind: "current_class", waitingDetailClassId: id(912 + i),
+  }))
+  await finish(read, [row])
+  assert.deepEqual(page.classReads, [[id(912)]])
+  assert.deepEqual(page.tables, ["classes"])
+  assert.deepEqual(page.bookReads, [])
+  for (const mirror of ["desktop", "mobile"]) {
+    const list = document.querySelector('[data-testid="registration-case-' + mirror + '-list"]')
+    assert.match(list.textContent, /대기 영어반/)
+    assert.doesNotMatch(list.textContent, /다른 반|수업 정보 확인 필요/)
+  }
 })

@@ -18,7 +18,12 @@ import {
   type RegistrationCaseListViewItem,
 } from "./registration-case-list-model"
 import { getRegistrationEnrollmentTextbookIds, getRegistrationSummaryActionPermissions } from "./registration-track-model.js"
-import { useRegistrationTextbooks, type RegistrationTextbookLoader } from "./use-registration-textbooks"
+import {
+  useRegistrationLinkedOptions,
+  useRegistrationTextbooks,
+  type RegistrationClassLabelLoader,
+  type RegistrationTextbookLoader,
+} from "./use-registration-textbooks"
 import type { OpsClassOption, OpsTextbookOption } from "./ops-task-service"
 import type { RegistrationObservationTrackWorkflowStatus } from "./registration-observation-model"
 import {
@@ -38,6 +43,8 @@ export type RegistrationCaseListProps = {
   disabled?: boolean
   classes?: OpsClassOption[]
   textbooks?: OpsTextbookOption[]
+  loadClassLabels?: RegistrationClassLabelLoader
+  labelRevision?: number
   loadTextbooks?: RegistrationTextbookLoader
   onOpen: (taskId: string, preferredTrackId: string) => void
   onRememberRow?: (taskId: string, row: HTMLElement) => void
@@ -209,15 +216,21 @@ function RegistrationCaseCell({ label, children, cellRole }: { label: string; ch
   )
 }
 
+function waitingClassId(track: RegistrationCaseListViewItem["matchingTracks"][number]) {
+  return track.workflowStatus === "waiting_current_class" && track.waitingDetailKind === "current_class"
+    ? track.waitingDetailClassId : null
+}
+
 const RegistrationCaseProcessCells = memo(function RegistrationCaseProcessCells({
   item,
   classes = [],
   textbooks = [],
   classLabelById: providedClassLabelById,
   textbookLabelById: providedTextbookLabelById,
+  classesPending,
   textbooksPending,
   cellRole,
-}: Pick<RegistrationCaseRowProps, "item" | "classes" | "textbooks" | "classLabelById" | "textbookLabelById" | "textbooksPending" | "cellRole">) {
+}: Pick<RegistrationCaseRowProps, "item" | "classes" | "textbooks" | "classLabelById" | "textbookLabelById" | "classesPending" | "textbooksPending" | "cellRole">) {
   const registration = item.task.registration
   const student = <RegistrationCaseStudentIdentity
     studentName={item.studentName}
@@ -232,20 +245,30 @@ const RegistrationCaseProcessCells = memo(function RegistrationCaseProcessCells(
   )
   const enrollmentRows = (track: RegistrationCaseListViewItem["matchingTracks"][number]) => track.enrollmentDetailRows || []
   const enrollmentClassLabel = (track: RegistrationCaseListViewItem["matchingTracks"][number]) => {
+    if (classesPending && enrollmentRows(track).some(row => row.classId)) return "수업 확인 중…"
     const labels = enrollmentRows(track).map((row) => classLabelById.get(row.classId) || "수업 정보 확인 필요").filter(Boolean)
     return labels.length > 0 ? labels.join(", ") : item.task.className || "미정"
   }
   const enrollmentTextbookLabel = (track: RegistrationCaseListViewItem["matchingTracks"][number]) => {
-    const labels = enrollmentRows(track).map((row) => {
-      const ids = getRegistrationEnrollmentTextbookIds(row)
-      if (ids.length && textbooksPending) return "교재 확인 중…"
-      return ids.length ? ids.map((id) => textbookLabelById.get(id) || "교재 정보 확인 필요").join(", ") : "보유"
-    }).filter(Boolean)
+    const selections = enrollmentRows(track).map(row => getRegistrationEnrollmentTextbookIds(row))
+    if (textbooksPending && selections.some(ids => ids.length)) return "교재 확인 중…"
+    const labels = selections.map(ids => {
+      if (!ids.length) return "보유"
+      const missing = ids.filter(id => !textbookLabelById.get(id)).length
+      if (missing < 2) return ids.map((id) => textbookLabelById.get(id) || "교재 정보 확인 필요").join(", ")
+      const names = ids.map(id => textbookLabelById.get(id)).filter(Boolean)
+      return [...names, `교재 정보 확인 필요 ${missing}권`].join(", ")
+    })
     return labels.length > 0 ? labels.join(", ") : registration?.textbookPreparation || "미정"
   }
   const enrollmentStartLabel = (track: RegistrationCaseListViewItem["matchingTracks"][number]) => {
     const labels = enrollmentRows(track).map((row) => [row.classStartDate, row.classStartSession].filter(Boolean).join(" · ")).filter(Boolean)
     return labels.length > 0 ? labels.join(", ") : [registration?.classStartDate, registration?.classStartSession].filter(Boolean).join(" · ") || "미정"
+  }
+  const waitingClassLabel = (track: RegistrationCaseListViewItem["matchingTracks"][number]) => {
+    const id = waitingClassId(track)
+    if (!id) return "수업 미지정"
+    return classesPending ? "수업 확인 중…" : classLabelById.get(id) || "수업 정보 확인 필요"
   }
   const status = (
     <RegistrationCaseCell label="과목 · 진행상태" cellRole={cellRole}>
@@ -358,7 +381,7 @@ const RegistrationCaseProcessCells = memo(function RegistrationCaseProcessCells(
     <RegistrationCaseCell label="책임자" cellRole={cellRole}>{trackLines((track) => <RegistrationCaseTrackValue track={track}>{track.directorName || "미지정"}</RegistrationCaseTrackValue>)}</RegistrationCaseCell>
     <RegistrationCaseCell label="대기 유형 · 수업" cellRole={cellRole}>{trackLines((track) => <RegistrationCaseTrackValue track={track}><RegistrationCasePill tone="warning">{(track.workflowStatus === "waiting_current_class" ? REGISTRATION_WAITING_LABELS.current_class
       : track.workflowStatus === "waiting_new_class" || track.workflowStatus === "waiting_next_opening" ? REGISTRATION_WAITING_LABELS.current_term_opening
-      : WAITING_KIND_LABELS[track.waitingDetailKind || track.waitingKind])}</RegistrationCasePill> <RegistrationCasePill>{track.workflowStatus === "waiting_current_class" && track.waitingDetailKind === "current_class" && track.waitingDetailClassId ? classLabelById.get(track.waitingDetailClassId) || "수업 정보 확인 필요" : "수업 미지정"}</RegistrationCasePill>{track.track.waitingDetailRetakeDecision ? <p className="mt-0.5 text-xs text-muted-foreground">레벨테스트 재응시 {track.track.waitingDetailRetakeDecision === "required" ? "필요" : "불필요"}</p> : null}</RegistrationCaseTrackValue>)}</RegistrationCaseCell>
+      : WAITING_KIND_LABELS[track.waitingDetailKind || track.waitingKind])}</RegistrationCasePill> <RegistrationCasePill>{waitingClassLabel(track)}</RegistrationCasePill>{track.track.waitingDetailRetakeDecision ? <p className="mt-0.5 text-xs text-muted-foreground">레벨테스트 재응시 {track.track.waitingDetailRetakeDecision === "required" ? "필요" : "불필요"}</p> : null}</RegistrationCaseTrackValue>)}</RegistrationCaseCell>
     <RegistrationCaseCell label="진입 일시" cellRole={cellRole}>{trackLines((track) => <RegistrationCaseTrackValue track={track}>{formatRegistrationCaseTime(track.workflowStatusEnteredAt)}</RegistrationCaseTrackValue>)}</RegistrationCaseCell>
   </>
 
@@ -410,6 +433,7 @@ type RegistrationCaseRowProps = Omit<RegistrationCaseListProps, "items" | "loadi
   showActionColumn?: boolean
   classLabelById?: ReadonlyMap<string, string>
   textbookLabelById?: ReadonlyMap<string, string>
+  classesPending?: boolean
   textbooksPending?: boolean
 }
 
@@ -442,6 +466,7 @@ export function RegistrationCaseListRow({
   textbooks,
   classLabelById,
   textbookLabelById,
+  classesPending,
   textbooksPending,
   canDelete,
   onDelete,
@@ -462,6 +487,7 @@ export function RegistrationCaseListRow({
         textbooks={textbooks}
         classLabelById={classLabelById}
         textbookLabelById={textbookLabelById}
+        classesPending={classesPending}
         textbooksPending={textbooksPending}
         cellRole={cellRole}
       />
@@ -482,6 +508,8 @@ export function RegistrationCaseList({
   disabled = false,
   classes = [],
   textbooks: catalogTextbooks = [],
+  loadClassLabels,
+  labelRevision,
   loadTextbooks,
   onOpen,
   onOpenCase,
@@ -491,25 +519,36 @@ export function RegistrationCaseList({
   onDelete,
   onPreload,
 }: RegistrationCaseListProps) {
-  const classLabelById = useMemo(
-    () => new Map(classes.map((classItem) => [classItem.id, classItem.label])),
-    [classes],
-  )
   const listRef = useRef<HTMLElement>(null)
   const viewKey = activeView ?? items[0]?.viewKey ?? "inquiry"
-  const canReadBooks = !loading && (viewerRole === "admin" || viewerRole === "staff")
-  const linkedIds = useMemo(() => loadTextbooks && canReadBooks && viewKey === "enrollment"
+  const listLayout = viewKey === "inquiry_only" ? viewKey : getRegistrationListLayoutView(viewKey)
+  const canReadLabels = !loading && (viewerRole === "admin" || viewerRole === "staff")
+  const scopedClasses = loadClassLabels && (listLayout === "waiting" || listLayout === "enrollment")
+  const classIds = useMemo(() => scopedClasses && canReadLabels
+    ? items.flatMap(item => item.matchingTracks.flatMap(track => {
+      if (listLayout === "waiting") {
+        const id = waitingClassId(track)
+        return id ? [id] : []
+      }
+      return (track.enrollmentDetailRows || []).flatMap(row => row.classId ? [row.classId] : [])
+    })) : [], [canReadLabels, items, listLayout, scopedClasses])
+  const listClasses = useRegistrationLinkedOptions(viewerId || "", classIds, loadClassLabels, labelRevision)
+  const classOptions = scopedClasses ? listClasses.items : classes
+  const classLabelById = useMemo(
+    () => new Map(classOptions.map((classItem) => [classItem.id, classItem.label])),
+    [classOptions],
+  )
+  const linkedIds = useMemo(() => loadTextbooks && canReadLabels && viewKey === "enrollment"
     ? items.flatMap(item => item.matchingTracks.flatMap(track =>
       (track.enrollmentDetailRows || []).flatMap(row => getRegistrationEnrollmentTextbookIds(row))))
-    : [], [canReadBooks, items, loadTextbooks, viewKey])
-  const listBooks = useRegistrationTextbooks(viewerId || "", linkedIds, loadTextbooks)
+    : [], [canReadLabels, items, loadTextbooks, viewKey])
+  const listBooks = useRegistrationTextbooks(viewerId || "", linkedIds, loadTextbooks, labelRevision)
   const textbooks = loadTextbooks ? listBooks.books : catalogTextbooks
   const textbookLabelById = useMemo(
     () => new Map(textbooks.map((textbook) => [textbook.id, textbook.label])),
     [textbooks],
   )
   const isEmpty = !loading && items.length === 0
-  const listLayout = viewKey === "inquiry_only" ? viewKey : getRegistrationListLayoutView(viewKey)
   const columns = REGISTRATION_CASE_VIEW_COLUMNS[listLayout]
   const canDelete = (item: RegistrationCaseListViewItem) => item.matchingTracks.length > 0 && canDeleteTrackedCase(item)
   const showActionColumn = items.some(canDelete)
@@ -547,15 +586,21 @@ export function RegistrationCaseList({
 
   return (
     <section ref={listRef} tabIndex={-1} className={embedded ? "min-w-0" : DATA_TABLE_LAYOUT_CLASS_NAME} aria-label="등록 신청 목록">
+      {listClasses.loading ? <span role="status" className="sr-only">수업명 확인 중…</span> : null}
       {listBooks.loading ? <span role="status" className="sr-only">교재명 확인 중…</span> : null}
-      {listBooks.failed ? (
+      {listClasses.failed || listBooks.failed ? (
         <Alert variant="destructive">
           <AlertDescription className="flex flex-wrap items-center gap-2">
-            교재명을 불러오지 못했습니다.
+            {listClasses.failed && listBooks.failed ? "수업명과 교재명을 불러오지 못했습니다."
+              : listClasses.failed ? "수업명을 불러오지 못했습니다." : "교재명을 불러오지 못했습니다."}
             <Button type="button" variant="outline" size="form" onClick={() => {
               listRef.current?.focus({ preventScroll: true })
-              listBooks.retry()
-            }}>교재명 다시 불러오기</Button>
+              if (listClasses.failed) listClasses.retry()
+              if (listBooks.failed) listBooks.retry()
+            }}>
+              {listClasses.failed && listBooks.failed ? "수업명·교재명 다시 불러오기"
+                : listClasses.failed ? "수업명 다시 불러오기" : "교재명 다시 불러오기"}
+            </Button>
           </AlertDescription>
         </Alert>
       ) : null}
@@ -604,7 +649,7 @@ export function RegistrationCaseList({
                   onPointerEnter={entryAvailable && onPreload ? onPreload : undefined}
                   onFocus={entryAvailable && onPreload ? onPreload : undefined}
                 >
-                  <RegistrationCaseListRow item={item} viewerId={viewerId} viewerRole={viewerRole} disabled={disabled} classes={classes} textbooks={textbooks} classLabelById={classLabelById} textbookLabelById={textbookLabelById} textbooksPending={listBooks.loading} onOpen={onOpen} onEdit={onEdit} canDelete={canDelete} onDelete={onDelete} cellRole="cell" showActionColumn={showActionColumn} />
+                  <RegistrationCaseListRow item={item} viewerId={viewerId} viewerRole={viewerRole} disabled={disabled} classes={classes} textbooks={textbooks} classLabelById={classLabelById} textbookLabelById={textbookLabelById} classesPending={listClasses.loading} textbooksPending={listBooks.loading} onOpen={onOpen} onEdit={onEdit} canDelete={canDelete} onDelete={onDelete} cellRole="cell" showActionColumn={showActionColumn} />
                 </div>
               )
             })}
