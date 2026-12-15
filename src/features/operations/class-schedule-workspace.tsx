@@ -14,7 +14,8 @@ import { resolveLegacyPastStateCorrectionTarget, resolveLegacyPastStateCorrectio
 import { LegacyPastStateCorrectionDialog } from "./legacy-past-state-correction-dialog";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { ConfirmationDialogContent } from "@/components/ui/form-dialog";
-import { lessonDurationMinutes, LessonTimeFields } from "./lesson-time-fields";
+import { LessonDatePicker, LessonMonthPicker, todayInSeoul } from "./lesson-date-fields";
+import { getLessonTimeRange, LessonTimeFields } from "./lesson-time-fields";
 import { LegacyLessonScheduleFields } from "./legacy-lesson-schedule-fields";
 import { legacyLessonMonthRange, newLegacyLessonMonthError, prepareLegacyLessonMonth, suggestedLegacyLessonMonth } from "./legacy-lesson-month";
 import { resolveLegacyLessonDetails, snapshotNewLegacyLessonDetails } from "./legacy-lesson-defaults";
@@ -2166,7 +2167,7 @@ export function ClassScheduleWorkspace() {
     label: string;
     range: string;
   } | null>(null);
-  const lessonMonthInputRef = useRef<HTMLInputElement>(null);
+  const lessonMonthInputRef = useRef<HTMLButtonElement>(null);
   const periodRemovalFocusRef = useRef<HTMLElement | null>(null);
   const [lessonMonthDetailsOpen, setLessonMonthDetailsOpen] = useState(false);
   const pendingInlineEditorRef = useRef("");
@@ -2700,7 +2701,7 @@ export function ClassScheduleWorkspace() {
       },
     });
   }, [loadClassScheduleDetail]);
-  const normalizedReadMonthKey = focusedLessonMonthKey || new Date().toISOString().slice(0, 7);
+  const normalizedReadMonthKey = focusedLessonMonthKey || todayInSeoul().slice(0, 7);
   const activeLessonMonthRange = useMemo(() => getLessonMonthRange(normalizedReadMonthKey), [normalizedReadMonthKey]);
   const normalizedScheduleRead = useContinuousClassSchedule(
     normalizedScheduleReader,
@@ -3416,10 +3417,9 @@ export function ClassScheduleWorkspace() {
     const input = buildNormalizedLessonSessionSaveInput({ ...normalizedLessonSessionDraft, id: normalizedLessonSessionDraft.sessionId }) as SaveClassLessonSessionInput;
     if (!input.sessionId) return;
     // Only normalized session writes require both times or neither. Legacy rows can inherit them.
-    const duration = lessonDurationMinutes(input.startTime || "", input.endTime || "");
     const validationError = !input.sessionDate ? "수업일을 입력한 뒤 다시 저장해 주세요."
       : Boolean(input.startTime) !== Boolean(input.endTime) ? "시작과 종료 시간을 모두 입력하거나 모두 비워 주세요."
-      : duration !== null && duration <= 0 ? "종료 시간을 시작 시간 이후로 입력해 주세요." : "";
+      : getLessonTimeRange(input.startTime || "", input.endTime || "").error;
     if (validationError) {
       setNormalizedLessonSessionDetailsOpenSessionId(input.sessionId);
       setLessonDesignSaveError(validationError);
@@ -3636,7 +3636,7 @@ export function ClassScheduleWorkspace() {
     [buildEditedLessonDraft, canEditLessonPlan, isNormalizedLessonSchedule, lessonScheduleReadReady, setLessonDesignSaveError],
   );
   const lessonMonthToAddValue = lessonMonthToAdd && lessonMonthToAdd.owner === selectedRow?.id ? lessonMonthToAdd.value
-    : suggestedLegacyLessonMonth(normalizedLessonPlan || {}, new Date().toISOString().slice(0, 10));
+    : suggestedLegacyLessonMonth(normalizedLessonPlan || {}, todayInSeoul());
   const lessonMonthAddition = prepareLegacyLessonMonth(normalizedLessonPlan || {}, lessonMonthToAddValue);
   const handleAddLessonPeriod = useCallback(() => {
       if (!canEditLessonPlan) return;
@@ -4487,7 +4487,7 @@ export function ClassScheduleWorkspace() {
     if (!legacyLessonValidationDate || !lessonMonthDetailsOpen) return;
     const frame = window.requestAnimationFrame(() => {
       const editor = document.getElementById(LESSON_DESIGN_SELECTED_SESSION_EDITOR_ID);
-      const input = editor?.querySelector<HTMLInputElement>('input[type="time"]');
+      const input = editor?.querySelector<HTMLInputElement>('[data-lesson-time="startTime"]');
       if (input?.getAttribute("aria-label") !== `${legacyLessonValidationDate} 시작`) return;
       input.scrollIntoView({ block: "center" }); input.focus({ preventScroll: true });
     });
@@ -4645,12 +4645,12 @@ export function ClassScheduleWorkspace() {
                           {isNormalizedSessionDetailsOpen ? (
                             <div data-testid="normalized-lesson-session-details" className="grid gap-3 rounded-lg border bg-muted/20 p-3">
                               <div className="grid min-w-0 grid-cols-2 gap-2">
-                                <label className="col-span-full grid min-w-0 gap-1 text-xs font-medium text-muted-foreground">
-                                  <span>수업일</span>
-                                  <Input type="date" value={text(normalizedLessonSessionDraft.sessionDate)}
-                                    aria-invalid={!normalizedLessonSessionDraft.sessionDate || undefined}
-                                    onChange={(event) => updateNormalizedLessonSessionDraft({ sessionDate: event.target.value })} />
-                                </label>
+                                <div className="col-span-full grid min-w-0 gap-1">
+                                  <span className="text-xs font-medium text-muted-foreground">수업일</span>
+                                  <LessonDatePicker required ariaLabel="수업일" value={text(normalizedLessonSessionDraft.sessionDate)}
+                                    fallbackDate={selectedLessonSession.dateValue}
+                                    onChange={(sessionDate) => updateNormalizedLessonSessionDraft({ sessionDate })} />
+                                </div>
                                 <LessonTimeFields date={normalizedLessonSessionDraft.sessionDate}
                                   startTime={text(normalizedLessonSessionDraft.startTime)} endTime={text(normalizedLessonSessionDraft.endTime)}
                                   onChange={(field, value) => updateNormalizedLessonSessionDraft({ [field]: value })} />
@@ -4746,17 +4746,16 @@ export function ClassScheduleWorkspace() {
                             className="max-h-40 min-h-9 resize-y overflow-y-auto py-2"
                           />
                           <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-                            <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
-                              <span>보강일</span>
-                              <Input
-                                type="date"
+                            <div className="grid min-w-0 gap-1.5">
+                              <span className="text-xs font-medium text-muted-foreground">보강일</span>
+                              <LessonDatePicker
                                 value={selectedLessonSessionEditableMakeupDate}
-                                aria-label={`${selectedLessonSession.label} 보강일`}
-                                onChange={(event) =>
-                                  handleLessonSessionMakeupDateDirectChange(selectedLessonSession, event.target.value)
-                                }
+                                ariaLabel={`${selectedLessonSession.label} 보강일`}
+                                fallbackDate={selectedLessonSession.dateValue}
+                                clearable={false}
+                                onChange={(date) => handleLessonSessionMakeupDateDirectChange(selectedLessonSession, date)}
                               />
-                            </label>
+                            </div>
                             <div className="flex flex-wrap gap-2">
                               <Button
                                 type="button"
@@ -4928,20 +4927,19 @@ export function ClassScheduleWorkspace() {
               <p className="text-lg font-semibold text-foreground">월별 회차</p>
               <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 max-sm:w-full">
                 {isNormalizedLessonSchedule ? (
-                  <label className="flex min-w-0 items-center gap-2 text-sm max-sm:w-full">
+                  <div className="flex min-w-0 items-center gap-2 text-sm max-sm:w-full">
                     <span className="shrink-0">조회·생성 월</span>
-                    <Input type="month" aria-label="일정 조회·생성 월" value={normalizedReadMonthKey} className="sm:w-40" onChange={(event) => {
-                      if (!/^\d{4}-\d{2}$/.test(event.target.value)) return;
-                      setFocusedLessonMonthKey(event.target.value); setGenerationPreview(null);
+                    <LessonMonthPicker ariaLabel="일정 조회·생성 월" value={normalizedReadMonthKey} onChange={(month) => {
+                      setFocusedLessonMonthKey(month); setGenerationPreview(null);
                     }} />
-                  </label>
+                  </div>
                 ) : <>
-                  <label className="flex min-w-0 flex-1 items-center gap-2 text-sm">
+                  <div className="flex min-w-0 flex-1 items-center gap-2 text-sm">
                     <span className="shrink-0 max-[379px]:sr-only">추가할 연월</span>
-                    <Input type="month" aria-label="추가할 연월" ref={lessonMonthInputRef} className="px-1.5 sm:w-40" value={lessonMonthToAddValue}
-                      disabled={!canEditLessonPlan || !lessonScheduleReadReady} aria-describedby={lessonMonthAddition.error ? "lesson-month-add-error" : undefined}
-                      onChange={event => setLessonMonthToAdd({ owner: text(selectedRow?.id), value: event.target.value })} />
-                  </label>
+                    <LessonMonthPicker ariaLabel="추가할 연월" triggerRef={lessonMonthInputRef} value={lessonMonthToAddValue}
+                      disabled={!canEditLessonPlan || !lessonScheduleReadReady} describedBy={lessonMonthAddition.error ? "lesson-month-add-error" : undefined}
+                      onChange={value => setLessonMonthToAdd({ owner: text(selectedRow?.id), value })} />
+                  </div>
                   <Button type="button" size="form" variant="outline" disabled={!canEditLessonPlan || !lessonScheduleReadReady || Boolean(lessonMonthAddition.error)} onClick={handleAddLessonPeriod}>
                     월 추가
                   </Button>
@@ -5099,7 +5097,7 @@ export function ClassScheduleWorkspace() {
                       <div
                         key={locked ? `locked-${index}-${period.id}` : period.id}
                         id={hasMonthAnchor ? getLessonDesignPeriodDetailId(periodMonthKey || period.id) : undefined}
-                        className="scroll-mt-[var(--lesson-sticky-top,7rem)] border-t py-3 first:border-t-0"
+                        className="@container scroll-mt-[var(--lesson-sticky-top,7rem)] border-t py-3 first:border-t-0"
                       >
                         {periodSessionMonthKeys.map((monthKey) =>
                           monthKey === periodMonthKey ? null : (
@@ -5144,33 +5142,20 @@ export function ClassScheduleWorkspace() {
                             ) : null}
                           </div>
                         </div>
-                        <div className="mt-2 grid min-w-0 grid-cols-2 gap-2">
-                          <div className="min-w-0 space-y-1">
-                            <p className="text-xs font-medium text-muted-foreground">시작일</p>
-                            <Input
-                              type="date"
-                              className="px-1.5 sm:px-3"
-                              disabled={locked || !canEditLessonPlan || !lessonScheduleReadReady || isLessonDesignSaving}
-                              aria-label={`${period.label} 시작일`}
-                              min={addedMonthRange?.startDate}
-                              max={addedMonthRange?.endDate}
-                              value={period.startDate}
-                              onChange={(event) => handleLessonPeriodChange(period.id, "startDate", event.target.value)}
-                            />
-                          </div>
-                          <div className="min-w-0 space-y-1">
-                            <p className="text-xs font-medium text-muted-foreground">종료일</p>
-                            <Input
-                              type="date"
-                              className="px-1.5 sm:px-3"
-                              disabled={locked || !canEditLessonPlan || !lessonScheduleReadReady || isLessonDesignSaving}
-                              aria-label={`${period.label} 종료일`}
-                              min={addedMonthRange?.startDate}
-                              max={addedMonthRange?.endDate}
-                              value={period.endDate}
-                              onChange={(event) => handleLessonPeriodChange(period.id, "endDate", event.target.value)}
-                            />
-                          </div>
+                        <div className="mt-2 grid min-w-0 gap-2 @[24rem]:grid-cols-2">
+                          {([["startDate", "시작일"], ["endDate", "종료일"]] as const).map(([field, label]) => (
+                            <div key={field} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-2 @[24rem]:block @[24rem]:space-y-1">
+                              <p className="text-xs font-medium text-muted-foreground">{label}</p>
+                              <LessonDatePicker
+                                disabled={locked || !canEditLessonPlan || !lessonScheduleReadReady || isLessonDesignSaving}
+                                ariaLabel={`${period.label} ${label}`}
+                                addedMonthRange={addedMonthRange}
+                                value={period[field]}
+                                fallbackDate={period.startDate || period.endDate}
+                                onChange={(value) => handleLessonPeriodChange(period.id, field, value)}
+                              />
+                            </div>
+                          ))}
                         </div>
                         {isPeriodDetailsOpen && periodReadState === "ready" ? renderLessonMonthSessionDetails(periodSessions) : null}
                       </div>
