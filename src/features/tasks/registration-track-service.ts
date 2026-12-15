@@ -2554,7 +2554,9 @@ export function createRegistrationTrackService(
       const request = signal && typeof builder.abortSignal === "function"
         ? builder.abortSignal(signal)
         : builder
-      const { data, error } = await request
+      // A failed parent invalidates the entire detail. Let the user retry
+      // after recovery instead of multiplying requests during an outage.
+      const { data, error } = await request.retry(false)
       if (error) throw error
       const row = firstRow(data)
       if (!row) throw new Error("등록 업무를 찾을 수 없습니다.")
