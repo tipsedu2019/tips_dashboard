@@ -418,6 +418,8 @@ export function normalizeRegistrationCampus(value) {
 
 export function getRegistrationPersistenceErrorMessage(error, fallback = "저장하지 못했습니다.") {
   const message = String(error?.message ?? error ?? "");
+  if (message.includes("registration_visit_appointment_required")) return "방문 예약 날짜와 시각, 장소를 모두 선택해 주세요.";
+  if (message.includes("save_registration_visit_application_v1")) return "방문상담 저장 기능을 사용할 수 없습니다. 등록 정보를 다시 불러와 주세요.";
   if (message.includes("registration_campus_invalid")) return "캠퍼스 정보를 확인해 주세요.";
   if (message.includes("registration_initial_subject_plan_invalid")) return "과목별 다음 업무를 확인해 주세요.";
   if (message.includes("registration_initial_appointment_membership_invalid")) return "예약에 포함된 과목을 다시 확인해 주세요.";

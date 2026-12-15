@@ -352,6 +352,12 @@ select is(
 reset role;
 -- Shared visit contains two scheduled subjects and one previously canceled
 -- subject. Staff can finish each active consultation, in either save sequence.
+-- These booked subjects exercise the shared parent lifecycle, not the separate
+-- historical repair path. Give only the two scheduled subjects a linked owner.
+insert into public.teacher_catalogs(name,subjects,is_visible,profile_id)
+select '합성 방문 담당',array['영어팀','수학팀'],true,'99420000-0000-4000-8000-000000000001'::uuid
+where not exists (select 1 from public.teacher_catalogs where profile_id='99420000-0000-4000-8000-000000000001');
+update public.teacher_catalogs set is_visible=true where profile_id='99420000-0000-4000-8000-000000000001';
 set constraints all deferred;
 insert into public.ops_tasks(id, title, type, status, priority, requested_by, student_name)
 values ('99420000-0000-4000-8000-000000000011', '합성 두 과목 방문', 'registration',
@@ -359,10 +365,14 @@ values ('99420000-0000-4000-8000-000000000011', '합성 두 과목 방문', 'reg
 insert into public.ops_registration_details(task_id)
 values ('99420000-0000-4000-8000-000000000011');
 insert into public.ops_registration_subject_tracks(
-  id, task_id, subject, pipeline_status, workflow_status, workflow_revision, workflow_status_entered_at
+  id, task_id, subject, pipeline_status, workflow_status, workflow_revision, workflow_status_entered_at,
+  director_profile_id, director_assignment_source, director_assigned_at
 )
 select id, '99420000-0000-4000-8000-000000000011', subject,
-  'consultation_waiting', 'consultation_requested', 1, now()
+  'consultation_waiting', 'consultation_requested', 1, now(),
+  case when subject in ('영어','수학') then '99420000-0000-4000-8000-000000000001'::uuid end,
+  case when subject in ('영어','수학') then 'manual' end,
+  case when subject in ('영어','수학') then now() end
 from (values
   ('99420000-0000-4000-8000-000000000021'::uuid,'영어'),
   ('99420000-0000-4000-8000-000000000022'::uuid,'수학'),
@@ -370,10 +380,11 @@ from (values
 ) fixture(id, subject);
 insert into public.ops_registration_appointments(id, task_id, kind, status, scheduled_at, place)
 values ('99420000-0000-4000-8000-000000000050', '99420000-0000-4000-8000-000000000011',
-  'visit_consultation','scheduled',now() + interval '1 day','본관');
-insert into public.ops_registration_consultations(id, track_id, appointment_id, mode, status, created_at, updated_at)
+  'visit_consultation','scheduled',date_trunc('minute', now()) + interval '1 day','본관');
+insert into public.ops_registration_consultations(id, track_id, appointment_id, mode, status, created_at, updated_at, director_profile_id)
 select id, track_id, '99420000-0000-4000-8000-000000000050', 'visit', status,
-  now() - interval '1 day', now() - interval '1 day'
+  now() - interval '1 day', now() - interval '1 day',
+  case when status='scheduled' then '99420000-0000-4000-8000-000000000001'::uuid end
 from (values
  ('99420000-0000-4000-8000-000000000031'::uuid,'99420000-0000-4000-8000-000000000021'::uuid,'scheduled'),
  ('99420000-0000-4000-8000-000000000032'::uuid,'99420000-0000-4000-8000-000000000022'::uuid,'scheduled'),
@@ -409,9 +420,9 @@ reset role;
 
 -- Appointment facts and workflow revisions can change independently. A newly
 -- created call invalidates the older outcome even if the workflow did not move.
-insert into public.ops_registration_consultations(id, track_id, mode, status, ready_at, ready_source)
+insert into public.ops_registration_consultations(id, track_id, mode, status, ready_at, ready_source, director_profile_id)
 values ('99420000-0000-4000-8000-000000000034', '99420000-0000-4000-8000-000000000022',
-  'phone','waiting',now(),'inquiry');
+  'phone','waiting',now(),'inquiry','99420000-0000-4000-8000-000000000001');
 set local role authenticated;
 select throws_ok($$select pg_temp.consultation_progress_save('enrollment','old visit',null,2,'progress-superseded-visit',true,
   '99420000-0000-4000-8000-000000000032')$$,

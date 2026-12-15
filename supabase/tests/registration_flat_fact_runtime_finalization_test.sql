@@ -229,8 +229,8 @@ select public.save_registration_appointment_details_v1(
   null,
   (fixture.response ->> 'taskId')::uuid,
   'visit_consultation',
-  pg_catalog.now() + interval '10 days',
-  '상담실',
+  pg_catalog.date_trunc('minute', pg_catalog.now()) + interval '10 days',
+  '본관 상담실',
   array[(fixture.response -> 'tracks' -> 0 ->> 'id')::uuid],
   null,
   'flat-fact-finalization-booking'
@@ -257,6 +257,19 @@ select ok(
   ),
   'a visit fact saves without a director while the track remains in migration review'
 );
+
+select throws_ok($q$
+  update public.ops_registration_consultations set status='completed'
+  where appointment_id=(select (response->>'appointmentId')::uuid from flat_fact_booking)
+$q$, '23514', 'registration_director_not_allowed',
+  'an ownerless repair can reserve facts but cannot complete the visit');
+select ok(exists (
+  select 1 from flat_fact_booking b
+  join public.ops_registration_consultations c on c.appointment_id=(b.response->>'appointmentId')::uuid
+  join public.ops_registration_subject_tracks t on t.id=c.track_id
+  where c.status='scheduled' and t.pipeline_status='migration_review' and t.migration_review_required
+), 'an attempted ownerless completion retains the repair and its review state');
+
 
 select is(
   pg_catalog.jsonb_build_object(

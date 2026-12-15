@@ -1,3 +1,5 @@
+import { normalizeRegistrationVisitAppointment } from "../src/features/tasks/registration-visit-appointment.ts";
+import { isExactOffsetTimestamp } from "../src/features/tasks/registration-appointment-calendar-model.ts";
 import { REGISTRATION_SYNTHETIC_PHONES } from "../src/features/tasks/registration-track-fixtures.ts";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -90,6 +92,8 @@ async function loadFactory(extraGlobals = {}) {
     clearTimeout,
     crypto: { randomUUID: () => "uuid-from-crypto" },
     normalizeRegistrationLevelTestPlace,
+    normalizeRegistrationVisitAppointment,
+    isExactOffsetTimestamp,
     toSeoulDateTimeDraft,
     seoulDateTimeInputToIso,
     getRegistrationLevelResultWriteRevision,
@@ -5937,4 +5941,62 @@ test("a partial or impossible inquiry minute never reaches create or update", as
     await assert.rejects(service.updateRegistrationCaseCommon({ ...common, taskId: "case", expectedCommonRevision: 1 }), /registration_inquiry_at_invalid/);
   }
   assert.deepEqual(harness.rpcCalls, []);
+});
+
+test("consultation admission uses one exact Seoul visit RPC, never retries through the old writer, and retains phone shape", async () => {
+  const { createRegistrationTrackService } = await loadFactory();
+  const base = {
+    trackId: "track-english", directorProfileId: "owner", expectedDirectorProfileId: "owner",
+    expectedConsultationId: null, expectedConsultationUpdatedAt: null,
+    expectedWorkflowRevision: 4, requestKey: "application-1",
+  };
+  const visit = { scheduledAt: "2026-12-18T00:47", place: "별관", appointmentId: null, notificationRevision: null };
+  const reply = {
+    id: "c", track_id: base.trackId, mode: "visit", status: "scheduled", director_profile_id: "owner",
+    workflow_status: "consultation_requested", workflow_revision: 5, updated_at: "2026-12-10T09:00:00Z",
+    appointment_id: "appointment", notification_revision: 1, scheduled_at: "2026-12-17T15:47:00Z", place: "별관",
+  };
+  let result = { data: reply, error: null };
+  const harness = createClient({ rpcHandler: () => result });
+  const service = createRegistrationTrackService(harness.client, readyOptions());
+  const save = (appointment) => service.saveRegistrationConsultationApplication({ ...base, mode: "visit", visit: appointment });
+  for (const invalid of [
+    undefined, null, {}, { ...visit, scheduledAt: "2026-12-18" }, { ...visit, scheduledAt: "00:47" },
+    { ...visit, scheduledAt: "2026-02-29T00:47" }, { ...visit, scheduledAt: "2026-12-18T24:00" },
+    { ...visit, scheduledAt: "2026-12-18T00:4" }, { ...visit, place: "" }, { ...visit, place: "elsewhere" },
+    { ...visit, appointmentId: "stale" }, { ...visit, notificationRevision: 1 },
+  ]) await assert.rejects(save(invalid), /registration_visit_appointment_required/);
+  assert.equal(harness.rpcCalls.length, 0, "partial inputs never write");
+  const saved = await save(visit);
+  assert.equal(saved.booking.appointmentId, reply.appointment_id);
+  assert.equal(saved.booking.notificationRevision, 1);
+  const shared = {
+    p_track_id: base.trackId, p_director_profile_id: base.directorProfileId,
+    p_expected_director_profile_id: base.expectedDirectorProfileId,
+    p_expected_workflow_revision: 4, p_expected_consultation_id: null,
+    p_expected_consultation_updated_at: null, p_request_key: base.requestKey,
+  };
+  assert.equal(harness.rpcCalls.length, 1);
+  assert.equal(harness.rpcCalls[0][0], "save_registration_visit_application_v1");
+  assert.deepEqual({ ...harness.rpcCalls[0][1] }, {
+    ...shared, p_visit_date: "2026-12-18", p_visit_time: "00:47", p_visit_place: "별관",
+    p_expected_appointment_id: null, p_expected_notification_revision: null,
+  });
+  for (const mismatch of [
+    { appointment_id: null }, { status: "waiting" }, { place: "본관" }, { scheduled_at: "2026-12-17T15:48:00Z" },
+    { scheduled_at: "2026-12-18T00:47" }, { notification_revision: 0 }, { director_profile_id: "other" },
+    { track_id: "track-math" }, { workflow_status: "inquiry" },
+  ]) {
+    result = { data: { ...reply, ...mismatch }, error: null };
+    await assert.rejects(save(visit), /registration_consultation_application_response_invalid/);
+  }
+  result = { data: null, error: { code: "PGRST202", message: "missing visit RPC" } };
+  await assert.rejects(save(visit), { code: "PGRST202" });
+  assert.ok(harness.rpcCalls.every(([name]) => name === "save_registration_visit_application_v1"));
+  result = { data: { ...reply, mode: "phone", status: "waiting", appointment_id: null }, error: null };
+  const phone = await service.saveRegistrationConsultationApplication({ ...base, mode: "phone" });
+  assert.equal(phone.appointmentId, null);
+  assert.equal(phone.booking, undefined);
+  assert.equal(harness.rpcCalls.at(-1)[0], "save_registration_consultation_application_v1");
+  assert.deepEqual({ ...harness.rpcCalls.at(-1)[1] }, { ...shared, p_mode: "phone" });
 });
