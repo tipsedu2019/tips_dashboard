@@ -8,7 +8,7 @@ function noRawOrWrites(p){
  assert.equal(p.requests.some(r=>r.table),false);
  // New policy reads only this authenticated caller's director subjects; no
  // account ID, raw table, inbox write, or approval is permitted by this check.
- assert.equal(p.requests.some(r=>!/^(list_makeup_numbered_page_v1|get_makeup_detail_v1|get_my_makeup_director_subjects_v1)$/.test(r.name)),false);
+ assert.equal(p.requests.some(r=>!/^(list_makeup_numbered_page_v2|get_makeup_detail_v1|get_my_makeup_director_subjects_v1)$/.test(r.name)),false);
  const subjects=p.requests.filter(r=>r.name==='get_my_makeup_director_subjects_v1');
  assert.equal(subjects.length,1);assert.deepEqual(subjects[0].args,{});
 }
