@@ -453,6 +453,8 @@ type OpsRegistrationCaseDetailFields<
     currentEnrollments: OpsRegistrationCollectionWindow
   }
   events: OpsRegistrationTrackEvent[]
+  /** Empty events are not an empty history until the clock has loaded. */
+  historyDeferred?: true
   migrationLegacy: OpsRegistrationMigrationLegacySnapshot | null
 }
 
@@ -1003,8 +1005,6 @@ const PRE_INTAKE_TRACK_SUMMARY_COLUMNS = [
 ].join(",")
 
 const PARENT_DETAIL_COLUMNS = "*,ops_registration_details(*),ops_task_comments(*),ops_task_attachments(*)"
-const EVENT_COLUMNS = "id,task_id,actor_id,event_type,field_name,before_value,after_value,created_at"
-const MESSAGE_COLUMNS = "id,status,claim_active,template_key,request_key,updated_at"
 const REGISTRATION_APPOINTMENT_CALENDAR_COLUMNS = [
   "appointment_id",
   "task_id",
@@ -2353,7 +2353,7 @@ function mapRegistrationTextbookOptions(catalog: Row[]): OpsTextbookOption[] {
 
 // All five catalogs use UUID primary keys. The first page includes the nil
 // UUID, while continuation uses a strict greater-than bound.
-const REGISTRATION_OPTION_FIRST_ID = "00000000-0000-0000-0000-000000000000"
+const REGISTRATION_FIRST_ID = "00000000-0000-0000-0000-000000000000"
 const REGISTRATION_OPTION_PAGE_SIZE = 30
 const REGISTRATION_OPTION_MAX_ROWS = 10_000
 const REGISTRATION_OPTION_TOTAL_TIMEOUT_MS = 30_000
@@ -2504,8 +2504,12 @@ export function createRegistrationTrackService(
         }
         throw error
       }
+      const result = rows(data)
+      if (kind === "events" && (!Array.isArray(data) || data.length !== result.length)) {
+        throw new Error("registration_history_invalid")
+      }
       ok = true
-      return rows(data)
+      return result
     } finally {
       if (kind) metrics.detailObservation?.end(kind, ok)
     }
@@ -2848,10 +2852,68 @@ export function createRegistrationTrackService(
     return loadTrackSummarySelection(null, viewerId, "generic", loadOptions)
   }
 
+  async function readCaseEventRows(taskId: string, metrics: QueryMetrics, signal?: AbortSignal) {
+    const timeout = AbortSignal.timeout(requestTimeoutMs)
+    const deadline = signal ? AbortSignal.any([signal, timeout]) : timeout
+    const events: Row[] = []
+    const seen = new Set<string>()
+    let cursor = ""
+    for (;;) {
+      deadline.throwIfAborted()
+      const pageTimeout = AbortSignal.timeout(8_000)
+      metrics.detailObservation?.watchDeadline("events", pageTimeout)
+      const pageSignal = AbortSignal.any([deadline, pageTimeout])
+      const page = await queryRows(
+        client.from("ops_task_events")
+          .select("id,task_id,actor_id,event_type,field_name,before_value,after_value,created_at")
+          .eq("task_id", taskId)
+          .eq("registration_task_event_shared_visible", true)
+          .filter("id", cursor ? "gt" : "gte", cursor || REGISTRATION_FIRST_ID)
+          .order("id", { ascending: true })
+          .limit(30)
+          .abortSignal(pageSignal)
+          .retry(false),
+        metrics,
+        undefined,
+        "events",
+      )
+      pageSignal.throwIfAborted()
+      if (page.length > 30 || events.length + page.length > 10_000) throw new Error("registration_history_invalid")
+      for (const row of page) {
+        const id = text(row.id)
+        if (row.task_id !== taskId || !id || !text(row.event_type) || id <= cursor || seen.has(id)) {
+          throw new Error("registration_history_invalid")
+        }
+        seen.add(id)
+        events.push(row)
+      }
+      if (page.length < 30) return events
+      cursor = text(page[page.length - 1].id)
+      if (!UUID_PATTERN.test(cursor) || page.some((row, index) => index > 0 && text(row.id) <= text(page[index - 1].id))) {
+        throw new Error("registration_history_invalid")
+      }
+    }
+  }
+
+  async function loadCaseHistory({ taskId, viewerId, signal }: {
+    taskId: string
+    viewerId: string
+    signal: AbortSignal
+  }): Promise<OpsRegistrationTrackEvent[]> {
+    const safeTaskId = text(taskId)
+    if (!safeTaskId) throw new Error("registration_task_id_invalid")
+    requireViewerId(viewerId)
+    signal.throwIfAborted()
+    return measure("registration:case-history", false, async (metrics) => {
+      const events = await readCaseEventRows(safeTaskId, metrics, signal)
+      return events.filter((row) => !isBookingOnlyRegistrationEventRow(row)).map(mapTrackEvent)
+    })
+  }
+
   function loadCaseDetail(
     taskId: string,
     viewerId: string,
-    loadOptions: { force?: boolean; observationAware: true; levelTestRead?: RegistrationLevelTestRead },
+    loadOptions: { force?: boolean; observationAware: true; levelTestRead?: RegistrationLevelTestRead; deferHistory?: boolean },
   ): Promise<OpsRegistrationObservationCaseDetail>
   function loadCaseDetail(
     taskId: string,
@@ -2861,16 +2923,21 @@ export function createRegistrationTrackService(
   function loadCaseDetail(
     taskId: string,
     viewerId: string,
-    loadOptions: { force?: boolean; observationAware?: boolean; levelTestRead?: RegistrationLevelTestRead } = {},
+    loadOptions: { force?: boolean; observationAware?: boolean; levelTestRead?: RegistrationLevelTestRead; deferHistory?: boolean } = {},
   ): Promise<OpsRegistrationCaseDetail | OpsRegistrationObservationCaseDetail> {
     const safeTaskId = text(taskId)
     const safeViewerId = requireViewerId(viewerId)
     const observationAware = loadOptions.observationAware === true
-    const cacheKey = `${observationAware ? "observation" : "generic"}:${safeViewerId}:${safeTaskId}`
+    // Keep all prerequisite reads on the permission-denied projection path.
+    const deferHistory = observationAware && loadOptions.deferHistory === true && !loadOptions.levelTestRead
+    const fullKey = `${observationAware ? "observation" : "generic"}:${safeViewerId}:${safeTaskId}`
+    const cacheKey = deferHistory ? `clock:${fullKey}` : fullKey
     if (loadOptions.force) {
-      advanceEpoch(detailEpochs, cacheKey)
-      detailCache.delete(cacheKey)
-      detailInFlight.delete(cacheKey)
+      for (const key of observationAware ? [fullKey, `clock:${fullKey}`] : [fullKey]) {
+        advanceEpoch(detailEpochs, key)
+        detailCache.delete(key)
+        detailInFlight.delete(key)
+      }
     }
     const cached = detailCache.get(cacheKey)
     if (cached) return measure("registration:case-detail", true, async () => cached)
@@ -3048,27 +3115,24 @@ export function createRegistrationTrackService(
         signal,
         "parent",
       )
+      const messageDeadline = AbortSignal.timeout(8_000)
+      observation?.watchDeadline("admission_message", messageDeadline)
       const otherRowsRequests = [
         loadScheduledAppointmentPage(),
         loadAppointmentHistoryRows(),
-        queryRows(
-          client.from("ops_task_events")
-            .select(EVENT_COLUMNS)
-            .eq("task_id", safeTaskId)
-            .eq("registration_task_event_shared_visible", true),
-          metrics,
-          signal,
-          "events",
-        ),
+        deferHistory ? Promise.resolve<Row[]>([]) : readCaseEventRows(safeTaskId, metrics, signal),
         queryRows(
           client.from("ops_registration_messages")
-            .select(MESSAGE_COLUMNS)
+            .select("id,status,claim_active,template_key,request_key,updated_at")
             .eq("task_id", safeTaskId)
             .eq("template_key", "admission_application")
             .eq("claim_active", true)
-            .limit(1),
+            .order("id", { ascending: true })
+            .limit(1)
+            .abortSignal(signal ? AbortSignal.any([signal, messageDeadline]) : messageDeadline)
+            .retry(false),
           metrics,
-          signal,
+          undefined,
           "admission_message",
         ),
         queryCustomerReminderSummaries(safeTaskId, metrics),
@@ -3170,7 +3234,7 @@ export function createRegistrationTrackService(
         const sharedAppointmentRows = appointmentRows.filter(
           (row) => !isBookingOnlyRegistrationAppointmentRow(row),
         )
-        const sharedEventRows = eventRows.filter(
+        let sharedEventRows = eventRows.filter(
           (row) => !isBookingOnlyRegistrationEventRow(row),
         )
         const splitChildRows = (
@@ -3303,7 +3367,16 @@ export function createRegistrationTrackService(
           }
           return mapRegistrationObservationTrackSummary(row, true)
         })
+        // The import snapshot is an input to migration review, including
+        // when only the authoritative summary reveals the review flag.
+        const requiresSnapshot = tracks.some((track) => track.migrationReviewRequired)
+        if (deferHistory && requiresSnapshot) {
+          signal?.throwIfAborted()
+          sharedEventRows = (await readCaseEventRows(safeTaskId, metrics, signal))
+            .filter((row) => !isBookingOnlyRegistrationEventRow(row))
+        }
         const detail = buildDetail(tracks)
+        if (deferHistory && !requiresSnapshot) detail.historyDeferred = true
         decodeOk = true
         return detail
       } catch (error) {
@@ -3365,7 +3438,7 @@ export function createRegistrationTrackService(
         while (true) {
           signal.throwIfAborted()
           const page = await queryRows(candidates[index](
-            after || REGISTRATION_OPTION_FIRST_ID, after ? "gt" : "gte", signal,
+            after || REGISTRATION_FIRST_ID, after ? "gt" : "gte", signal,
           ), metrics)
           if (page.length > REGISTRATION_OPTION_PAGE_SIZE || catalogRows.length + page.length > REGISTRATION_OPTION_MAX_ROWS) {
             throw new Error("선택 정보가 조회 한도를 넘었습니다. 관리자에게 문의해 주세요.")
@@ -4834,6 +4907,7 @@ export function createRegistrationTrackService(
     loadWorkspaceTrackSummaries,
     loadLegacyCompatibleWorkspaceTrackSummaries,
     loadCaseDetail,
+    loadCaseHistory,
     loadWorkspaceOptionData,
     loadLinkedTextbooks,
     loadCompletedClassOptions,
@@ -5032,10 +5106,16 @@ export function toObservationAwareCaseDetail(
   }
 }
 
+export function loadRegistrationCaseHistory(
+  input: Parameters<typeof defaultRegistrationTrackService.loadCaseHistory>[0],
+) {
+  return defaultRegistrationTrackService.loadCaseHistory(input)
+}
+
 export function loadRegistrationCaseDetail(
   taskId: string,
   viewerId: string,
-  options: { force?: boolean; observationAware: true; levelTestRead?: RegistrationLevelTestRead },
+  options: { force?: boolean; observationAware: true; levelTestRead?: RegistrationLevelTestRead; deferHistory?: boolean },
 ): Promise<OpsRegistrationObservationCaseDetail>
 export function loadRegistrationCaseDetail(
   taskId: string,
@@ -5045,7 +5125,7 @@ export function loadRegistrationCaseDetail(
 export function loadRegistrationCaseDetail(
   taskId: string,
   viewerId: string,
-  options: { force?: boolean; observationAware?: boolean; levelTestRead?: RegistrationLevelTestRead } = {},
+  options: { force?: boolean; observationAware?: boolean; levelTestRead?: RegistrationLevelTestRead; deferHistory?: boolean } = {},
 ): Promise<OpsRegistrationCaseDetail | OpsRegistrationObservationCaseDetail> {
   const fixture = loadRegistrationSubjectTrackFixtureCase(taskId)
   if (fixture) {
@@ -5061,6 +5141,7 @@ export function loadRegistrationCaseDetail(
         ...loadOptions,
         observationAware: true,
         levelTestRead: options.levelTestRead,
+        deferHistory: options.deferHistory,
       })
     : defaultRegistrationTrackService.loadCaseDetail(taskId, viewerId, loadOptions)
 }

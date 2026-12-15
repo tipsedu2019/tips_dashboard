@@ -65,7 +65,7 @@ async function flush(action) {
   })
 }
 
-async function mount(t, detail = detailFixture()) {
+async function mount(t, detail = detailFixture(), extra = {}) {
   const host = dom.window.document.createElement("div")
   dom.window.document.body.append(host)
   const root = createRoot(host)
@@ -75,7 +75,7 @@ async function mount(t, detail = detailFixture()) {
   await flush(() => root.render(createElement("form", {
     onSubmit(event) { event.preventDefault(); submissions++ },
   },
-  createElement(RegistrationApplicationHistoryAction, { detail, profiles: [{ id: "known-actor", label: "담당 직원" }] }),
+  createElement(RegistrationApplicationHistoryAction, { detail, ...extra, profiles: [{ id: "known-actor", label: "담당 직원" }] }),
   createElement("button", { type: "button", "data-outside": "" }, "다른 업무"))))
   t.after(async () => {
     await flush(() => root.unmount())
@@ -246,4 +246,41 @@ test("structured booking date changes do not assert a time without a valid date 
   assert.match(row.textContent, /예약 시각: 시각 확인 불가 → 2026\. 10\. 30\./u)
   assert.match(row.textContent, /예약 시각: 시각 확인 불가/u)
   assert.doesNotMatch(row.textContent, /3\. 02\.|10\. 30\. 오전 09/u)
+})
+
+test("the clock alone loads automatic history, recovers from failure and ignores closed visits", async (t) => {
+  const requests = []
+  const view = await mount(t, { ...detailFixture(), task: {id: "case-a"}, historyDeferred: true, events: [] }, {
+    viewerId: "viewer-a",
+    loadHistory: input => new Promise((resolve, reject) => requests.push({ ...input, resolve, reject })),
+  })
+  assert.equal(requests.length, 0)
+  const close = () => flush(() => view.document.activeElement.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })))
+  await flush(() => view.trigger.click())
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0].taskId, "case-a")
+  assert.equal(requests[0].viewerId, "viewer-a")
+  assert.equal(view.timeline(), null)
+  assert.match(view.document.querySelector('[role="status"]').textContent, /이력.*불러오는 중/u)
+  await close()
+  assert.ok(requests[0].signal.aborted)
+  assert.equal(view.document.activeElement, view.trigger)
+  await flush(() => view.trigger.click())
+  await flush(() => requests[1].reject(new Error("PRIVATE_PROVIDER_RECEIPT")))
+  const warning = view.document.querySelector('[role="alert"]')
+  assert.ok(warning)
+  assert.doesNotMatch(warning.textContent, /PRIVATE_PROVIDER_RECEIPT|아직 자동 이력이 없습니다/u)
+  assert.equal(requests.length, 2)
+  await flush(() => warning.querySelector("button").click())
+  assert.equal(requests.length, 3)
+  await flush(() => requests[2].resolve(detailFixture().events))
+  await flush(() => requests[0].resolve([]))
+  assert.equal(view.timeline().querySelectorAll(":scope > ol > li").length, 4)
+  assert.doesNotMatch(view.timeline().textContent, /PRIVATE_PROVIDER_RECEIPT/u)
+  await close()
+  assert.equal(view.document.activeElement, view.trigger)
+  await flush(() => view.trigger.click())
+  assert.equal(requests.length, 4)
+  await flush(() => requests[3].resolve([]))
+  assert.match(view.timeline().textContent, /아직 자동 이력이 없습니다/u)
 })

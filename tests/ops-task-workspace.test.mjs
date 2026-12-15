@@ -1956,7 +1956,10 @@ test("canonical registration application opens one honest read-only timeline fro
   assert.ok(siblingEditors.some((editor) => editor.includes('kind="visit_consultation"')));
   assert.doesNotMatch(editorSource, /history=\{<RegistrationHistoryTimeline/);
   assert.match(actionSource, /aria-label="자동 이력 보기"/);
-  assert.match(actionSource, /<Popover>/);
+  assert.match(workspaceSource, /loadOpsRegistrationCaseDetail\(taskId, registrationViewerId, \{\s*force,\s*levelTestRead,\s*deferHistory: canManageRegistrationWorkflow && !levelTestRead,/);
+  assert.match(editorSource, /<RegistrationApplicationHistoryAction[\s\S]*?viewerId=\{viewerId\}[\s\S]*?loadHistory=\{canManageCase \? loadRegistrationCaseHistory : undefined\}/);
+  assert.match(actionSource, /detail\.historyDeferred \? [\s\S]*?open \? <DeferredHistory/);
+  assert.match(actionSource, /<Popover open=\{open\} onOpenChange=\{setOpen\}>/);
   assert.match(actionSource, /<RegistrationHistoryTimeline[\s\S]*?embedded/);
   assert.doesNotMatch(actionSource, /<Sheet|<Dialog/);
   assert.doesNotMatch(editorSource, /현재 업무/);

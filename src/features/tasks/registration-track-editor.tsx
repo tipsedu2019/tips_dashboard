@@ -122,6 +122,7 @@ import {
 import {
   cancelRegistrationAppointment,
   cancelRegistrationConsultationApplication,
+  loadRegistrationCaseHistory,
   syncRegistrationCaseSubjects,
   updateRegistrationCaseCommon,
   isOpsRegistrationWorkflowStatus,
@@ -1655,7 +1656,13 @@ export function RegistrationApplication({
         {canManageCase && customerMessageClient ? <RegistrationCustomerMessageCaseHistory
           taskId={detail.task.id} client={customerMessageClient} viewerKey={`${viewerId || ""}:${viewerRole}`}
           refreshKey={`${detail.commonRevision}:${detail.task.updatedAt}`} /> : null}
-        <RegistrationApplicationHistoryAction detail={genericDetail} profiles={profiles} />
+        <RegistrationApplicationHistoryAction
+          key={`history:${viewerId}:${detail.task.id}`}
+          detail={genericDetail}
+          profiles={profiles}
+          viewerId={viewerId}
+          loadHistory={canManageCase ? loadRegistrationCaseHistory : undefined}
+        />
       </>}
       subjectNavigation={(
         <div className="grid gap-2.5">

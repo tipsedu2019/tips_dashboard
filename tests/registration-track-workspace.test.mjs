@@ -954,7 +954,7 @@ test("saved detail exposes automatic history from a header clock popover only", 
   assert.doesNotMatch(shell, /history: ReactNode|history: "history"|history: "자동 이력"/)
   assert.match(action, /Clock3/)
   assert.match(action, /aria-label="자동 이력 보기"/)
-  assert.match(action, /<Popover>/)
+  assert.match(action, /<Popover open=\{open\} onOpenChange=\{setOpen\}>/)
   assert.match(action, /<PopoverTrigger asChild>/)
   assert.match(action, /<PopoverContent/)
   assert.match(action, /useRef<HTMLButtonElement>\(null\)/)
