@@ -6,13 +6,13 @@ import { DataTableCommandRow, DataTableToolbar } from "@/components/data-table/d
 import { Button } from "@/components/ui/button"
 import { REGISTRATION_LIST_OWNERS, type RegistrationOwnerScope, type RegistrationSubjectScope } from "./registration-list-owners"
 
-function RegistrationAgentGuide() {
+export function RegistrationAgentGuide() {
   return (
-    <details className="min-w-0 text-sm text-muted-foreground">
-      <summary className="min-h-11 w-fit cursor-pointer rounded-md py-1 pr-2 font-medium leading-9 text-primary underline-offset-4 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 md:min-h-0 md:py-0 md:leading-7">
+    <details className="ml-auto min-w-0 text-sm text-muted-foreground open:basis-full">
+      <summary className="ml-auto min-h-11 w-fit cursor-pointer rounded-md py-1 pr-2 font-medium leading-9 text-primary underline-offset-4 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 md:min-h-0 md:py-0 md:leading-7">
         에이전트와 등록 업무하기
       </summary>
-      <div className="mt-1 max-w-3xl space-y-2 border-t border-border/60 pt-3 leading-6">
+      <div className="mt-1 ml-auto max-w-3xl space-y-2 border-t border-border/60 pt-3 leading-6">
         <p>등록은 업무 API로 처리할 수 없어요. 에이전트는 로그인된 대시보드에서 내 계정으로 할 수 있는 일만 맡을 수 있어요. 학생 개인정보나 로그인 정보는 채팅에 붙여 넣지 마세요.</p>
         <ol className="list-decimal space-y-1.5 break-keep pl-5">
           <li>진행상태 탭을 열고 ‘내 담당’ 필터가 있으면 선택하세요. 없으면 기록에 표시된 책임자를 직접 확인하세요. 학생과 과목이 정확히 일치하는 한 건을 찾지 못하면 중단하세요.</li>
@@ -79,7 +79,6 @@ export function RegistrationListToolbar({ search, actions, feedback, consultatio
           </div>
         </div>
       ) : null}
-      <RegistrationAgentGuide />
     </DataTableToolbar>
   )
 }

@@ -5,7 +5,7 @@ import { JSDOM } from "jsdom"
 import { renderToStaticMarkup } from "react-dom/server"
 import { loadNotificationComponent } from "./helpers/notification-component-loader.mjs"
 
-const { RegistrationListToolbar } = loadNotificationComponent("src/features/tasks/registration-list-toolbar.tsx")
+const { RegistrationAgentGuide, RegistrationListToolbar } = loadNotificationComponent("src/features/tasks/registration-list-toolbar.tsx")
 
 test("zero-count owner scope stays usable without remounting the active search field", async () => {
   const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost" })
@@ -60,9 +60,7 @@ test("zero-count owner scope stays usable without remounting the active search f
 })
 
 test("registration handoff guide is available without owner filters and cannot mutate a record", () => {
-  const html = renderToStaticMarkup(createElement(RegistrationListToolbar, {
-    search: createElement("input", { type: "search", "aria-label": "등록 검색" }),
-  }))
+  const html = renderToStaticMarkup(createElement(RegistrationAgentGuide))
   const dom = new JSDOM(html)
   try {
     const guide = dom.window.document.querySelector('details')

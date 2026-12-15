@@ -231,6 +231,9 @@ const RegistrationCaseList = dynamic(
   () => import("./registration-case-list").then((module) => module.RegistrationCaseList),
   { loading: RegistrationListLoading },
 )
+const RegistrationAgentGuide = dynamic(
+  () => import("./registration-list-toolbar").then((module) => module.RegistrationAgentGuide),
+)
 const RegistrationListToolbar = dynamic(
   () => import("./registration-list-toolbar").then((module) => module.RegistrationListToolbar),
   { loading: () => <Skeleton className="h-10 w-full" /> },
@@ -13011,31 +13014,34 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       <div className={workspaceSurfaceClassName}>
         <div className={isTodoWorkspace ? "flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start" : isWordRetestWorkspace ? "flex min-w-0 items-center justify-between gap-2" : isRegistrationWorkspace ? `flex min-w-0 flex-col gap-2${isRegistrationList ? "" : " xl:flex-row xl:items-center xl:gap-2.5"}` : "flex flex-col gap-2 lg:flex-row lg:items-start lg:justify-between"}>
         {isRegistrationWorkspace ? (
-          <div role="group" aria-label="등록 화면 보기" className="inline-flex w-fit shrink-0 rounded-[10px] bg-secondary/85 p-1 ring-1 ring-inset ring-border/50 dark:bg-muted/85 dark:ring-white/[0.06]">
-            <button
-              type="button"
-              aria-pressed={registrationMode === "list"}
-              onClick={() => syncRegistrationMode("list")}
-              className={[
-                "inline-flex h-11 items-center gap-1.5 rounded-md px-3 text-sm font-medium outline-none transition-[background-color,color,box-shadow] duration-[var(--motion-duration-control)] motion-reduce:transition-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-9 [@media(any-pointer:coarse)]:min-h-12 [@media(any-pointer:coarse)]:min-w-12",
-                registrationMode === "list" ? "bg-background text-foreground shadow-[0_1px_2px_oklch(0.2_0.015_260/0.08),0_0_0_1px_oklch(0.2_0.015_260/0.05)] dark:bg-card dark:ring-1 dark:ring-white/[0.09]" : "text-muted-foreground hover:bg-background/60 hover:text-foreground",
-              ].join(" ")}
-            >
-              <List className="size-4" />
-              목록
-            </button>
-            <button
-              type="button"
-              aria-pressed={registrationMode === "calendar"}
-              onClick={() => syncRegistrationMode("calendar")}
-              className={[
-                "inline-flex h-11 items-center gap-1.5 rounded-md px-3 text-sm font-medium outline-none transition-[background-color,color,box-shadow] duration-[var(--motion-duration-control)] motion-reduce:transition-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-9 [@media(any-pointer:coarse)]:min-h-12 [@media(any-pointer:coarse)]:min-w-12",
-                registrationMode === "calendar" ? "bg-background text-foreground shadow-[0_1px_2px_oklch(0.2_0.015_260/0.08),0_0_0_1px_oklch(0.2_0.015_260/0.05)] dark:bg-card dark:ring-1 dark:ring-white/[0.09]" : "text-muted-foreground hover:bg-background/60 hover:text-foreground",
-              ].join(" ")}
-            >
-              <CalendarDays className="size-4" />
-              달력
-            </button>
+          <div className={isRegistrationList ? "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1" : "contents"}>
+            <div role="group" aria-label="등록 화면 보기" className="inline-flex w-fit shrink-0 rounded-[10px] bg-secondary/85 p-1 ring-1 ring-inset ring-border/50 dark:bg-muted/85 dark:ring-white/[0.06]">
+              <button
+                type="button"
+                aria-pressed={registrationMode === "list"}
+                onClick={() => syncRegistrationMode("list")}
+                className={[
+                  "inline-flex h-11 items-center gap-1.5 rounded-md px-3 text-sm font-medium outline-none transition-[background-color,color,box-shadow] duration-[var(--motion-duration-control)] motion-reduce:transition-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-9 [@media(any-pointer:coarse)]:min-h-12 [@media(any-pointer:coarse)]:min-w-12",
+                  registrationMode === "list" ? "bg-background text-foreground shadow-[0_1px_2px_oklch(0.2_0.015_260/0.08),0_0_0_1px_oklch(0.2_0.015_260/0.05)] dark:bg-card dark:ring-1 dark:ring-white/[0.09]" : "text-muted-foreground hover:bg-background/60 hover:text-foreground",
+                ].join(" ")}
+              >
+                <List className="size-4" />
+                목록
+              </button>
+              <button
+                type="button"
+                aria-pressed={registrationMode === "calendar"}
+                onClick={() => syncRegistrationMode("calendar")}
+                className={[
+                  "inline-flex h-11 items-center gap-1.5 rounded-md px-3 text-sm font-medium outline-none transition-[background-color,color,box-shadow] duration-[var(--motion-duration-control)] motion-reduce:transition-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-9 [@media(any-pointer:coarse)]:min-h-12 [@media(any-pointer:coarse)]:min-w-12",
+                  registrationMode === "calendar" ? "bg-background text-foreground shadow-[0_1px_2px_oklch(0.2_0.015_260/0.08),0_0_0_1px_oklch(0.2_0.015_260/0.05)] dark:bg-card dark:ring-1 dark:ring-white/[0.09]" : "text-muted-foreground hover:bg-background/60 hover:text-foreground",
+                ].join(" ")}
+              >
+                <CalendarDays className="size-4" />
+                달력
+              </button>
+            </div>
+            {isRegistrationList ? <RegistrationAgentGuide /> : null}
           </div>
         ) : null}
           <WorkspaceTabsList className="w-fit max-w-full" wrapOnDesktop={isRegistrationList} aria-label={isTodoWorkspace ? "할 일 목록" : isWordRetestWorkspace ? "단어 재시험 역할" : isRegistrationWorkspace ? registrationMode === "calendar" ? "등록 예약 종류" : "등록 흐름" : isWithdrawalWorkspace ? "퇴원 흐름" : isTransferWorkspace ? "전반 흐름" : `${workspaceLabel} 보기`}>
