@@ -790,6 +790,29 @@ test('staff visit requires an available linked director, exact minute and branch
     assert.equal(ui.dirty(), false);
     assert.equal(section.querySelectorAll('[data-appointment-field]').length, 0);
     assert.ok(document.querySelector('[aria-label="영어 방문 예약 저장"]').disabled);
+
+    // A calendar URL remains bound to the selected appointment and participant
+    // even when another subject has a different live visit in the same case.
+    const savedVisit = detail.consultations.find(row => row.appointmentId === parent.id);
+    const otherVisitId = 'fixture-other-subject-visit';
+    const linked = structuredClone(detail);
+    linked.appointments.push({ ...parent, id: otherVisitId, place: '본관' });
+    linked.consultations.push({
+      ...savedVisit, id: 'fixture-other-subject-consultation', appointmentId: otherVisitId,
+      trackId: otherTrack.id, directorProfileId: otherTrack.directorProfileId,
+    });
+    ui.props.detail = linked;
+    ui.props.initialAppointmentId = parent.id;
+    await ui.flush(() => ui.props.onFocusTrack(firstTrack.id));
+    assert.ok(document.querySelector('[aria-label="영어 방문 예약 저장"]'));
+    ui.props.initialAppointmentId = otherVisitId;
+    await ui.flush(() => ui.props.onFocusTrack(firstTrack.id));
+    assert.equal(document.querySelector('[aria-label="영어 방문 예약 저장"]'), null,
+      'a cross-subject link cannot fall back to a different booking for the active subject');
+    await ui.flush(() => ui.props.onFocusTrack(otherTrack.id));
+    assert.ok(document.querySelector('[aria-label="수학 방문 예약 저장"]'));
+    assert.equal(document.querySelector('[aria-label="영어 방문 예약 저장"]'), null);
+    assert.equal(consultationWrites.length, 1, 'reading calendar links does not write');
     assert.equal(networkAttempts, before);
   } finally { saveConsultation = undefined; await ui.close(); }
 });

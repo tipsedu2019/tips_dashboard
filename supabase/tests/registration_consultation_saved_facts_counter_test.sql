@@ -420,9 +420,9 @@ reset role;
 
 -- Appointment facts and workflow revisions can change independently. A newly
 -- created call invalidates the older outcome even if the workflow did not move.
-insert into public.ops_registration_consultations(id, track_id, mode, status, ready_at, ready_source)
+insert into public.ops_registration_consultations(id, track_id, mode, status, ready_at, ready_source, director_profile_id)
 values ('99420000-0000-4000-8000-000000000034', '99420000-0000-4000-8000-000000000022',
-  'phone','waiting',now(),'inquiry');
+  'phone','waiting',now(),'inquiry','99420000-0000-4000-8000-000000000001');
 set local role authenticated;
 select throws_ok($$select pg_temp.consultation_progress_save('enrollment','old visit',null,2,'progress-superseded-visit',true,
   '99420000-0000-4000-8000-000000000032')$$,
