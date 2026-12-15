@@ -139,7 +139,7 @@ test("observation list groups all three states and derives four labels from scal
   const cases = [
     ["observation_requested", null, "예약 필요"],
     ["observation_requested", "scheduled", "청강 예약"],
-    ["observation_feedback_pending", "attended_feedback_pending", "원장 확인 대기"],
+    ["observation_feedback_pending", "attended_feedback_pending", "청강 결과 입력 필요"],
     ["observation_completed", "completed", "청강 완료"],
   ]
   for (const [workflowStatus, observationCurrentStatus, label] of cases) {
@@ -156,7 +156,9 @@ test("observation list groups all three states and derives four labels from scal
       }),
     ])
     const [item] = filterRegistrationCaseListItems(items, "observation")
-    assert.equal(item.matchingTracks[0].viewKey, "observation")
+    const exact = workflowStatus === "observation_completed" ? "observation_completed" : "observation_requested"
+    assert.equal(item.matchingTracks[0].viewKey, exact)
+    assert.equal(getRegistrationCaseTabCounts(items)[exact], 1)
     assert.deepEqual(getRegistrationObservationListSummary(item.matchingTracks[0]), {
       label,
       scheduledAt: "2026-08-20T09:00:00Z",
@@ -253,11 +255,11 @@ test("same-view subject tracks remain in one case row and counts increment once"
   assert.equal(filterRegistrationCaseListItems(items, "consulting").length, 2)
   assert.deepEqual(getRegistrationCaseTabCounts(items), {
     inquiry: 0,
-    level_test: 0,
+    level_test: 0, level_test_requested: 0, level_test_completed: 0,
     consultation_requested: 2,
     consultation_completed: 0,
     waiting: 0,
-    observation: 0,
+    observation: 0, observation_requested: 0, observation_completed: 0,
     enrollment: 0,
     payment: 0,
     completed: 0,

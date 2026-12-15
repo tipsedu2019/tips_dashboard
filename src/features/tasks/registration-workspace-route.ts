@@ -8,7 +8,15 @@ import type {
 } from "./registration-observation-model"
 import type { LoadRegistrationObservationManagerAttemptInput } from "./registration-observation-service"
 
-export type RegistrationConsultationOwnerScope = "mine" | "all"
+import {
+  registrationListSubject,
+  registrationNamedOwner,
+  registrationOwnerForSubject,
+  type RegistrationOwnerScope,
+  type RegistrationSubjectScope,
+} from "./registration-list-owners.ts"
+
+export type RegistrationConsultationOwnerScope = RegistrationOwnerScope
 export type RegistrationWorkspaceCalendarKind = "all" | RegistrationAppointmentCalendarKind
 
 export type RegistrationWorkspaceRouteTarget =
@@ -16,6 +24,7 @@ export type RegistrationWorkspaceRouteTarget =
       mode: "list"
       view: RegistrationWorkflowViewKey
       ownerScope: RegistrationConsultationOwnerScope
+      subject?: RegistrationSubjectScope
     }
   | {
       mode: "calendar"
@@ -145,8 +154,18 @@ export function isRegistrationConsultationViewKey(
 
 export function normalizeRegistrationConsultationOwnerScope(
   value: string | null,
+  view = "consultation_requested",
+  subject: RegistrationSubjectScope = "all",
 ): RegistrationConsultationOwnerScope {
-  return value === "all" ? "all" : "mine"
+  if (value === "mine" || value === "all") return value
+  const named = registrationNamedOwner(value)
+  if (named) return registrationOwnerForSubject(named.key, subject)
+  return isRegistrationConsultationViewKey(view) ? "mine" : "all"
+}
+
+export function registrationListRoute(params: URLSearchParams, view: string) {
+  const subject = registrationListSubject(params.get("subject"))
+  return { subject, ownerScope: normalizeRegistrationConsultationOwnerScope(params.get("owner"), view, subject) }
 }
 
 export function normalizeRegistrationWorkspaceCalendarKind(
@@ -387,6 +406,7 @@ export function buildRegistrationWorkspaceSearchParams(
     next.set("view", "calendar")
     next.delete("flow")
     next.delete("owner")
+    next.delete("subject")
     if (target.calendarKind === "all") next.delete("kind")
     else next.set("kind", target.calendarKind)
     return next
@@ -395,10 +415,11 @@ export function buildRegistrationWorkspaceSearchParams(
   next.set("flow", target.view)
   next.delete("view")
   next.delete("kind")
-  if (isRegistrationConsultationViewKey(target.view) && target.ownerScope === "all") {
-    next.set("owner", "all")
-  } else {
-    next.delete("owner")
-  }
+  const subject = target.subject || "all"
+  if (subject === "all") next.delete("subject")
+  else next.set("subject", subject)
+  const owner = registrationOwnerForSubject(target.ownerScope, subject)
+  if (owner === normalizeRegistrationConsultationOwnerScope(null, target.view)) next.delete("owner")
+  else next.set("owner", owner)
   return next
 }

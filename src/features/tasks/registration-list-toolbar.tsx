@@ -4,6 +4,7 @@ import type { ReactNode } from "react"
 
 import { DataTableCommandRow, DataTableToolbar } from "@/components/data-table/data-table-surface"
 import { Button } from "@/components/ui/button"
+import { REGISTRATION_LIST_OWNERS, type RegistrationOwnerScope, type RegistrationSubjectScope } from "./registration-list-owners"
 
 function RegistrationAgentGuide() {
   return (
@@ -31,30 +32,51 @@ export function RegistrationListToolbar({ search, actions, feedback, consultatio
   actions?: ReactNode
   feedback?: ReactNode
   consultationScope?: {
-    value: "mine" | "all"
+    label: string
+    subject: RegistrationSubjectScope
+    value: RegistrationOwnerScope
     counts: { mine: number; all: number } | null
-    onChange: (scope: "mine" | "all") => void
+    onChange: (scope: RegistrationOwnerScope) => void
+    onSubjectChange: (subject: RegistrationSubjectScope) => void
   }
 }) {
   return (
     <DataTableToolbar>
       <DataTableCommandRow search={search} actions={<>{feedback}{actions}</>} />
       {consultationScope ? (
-        <div role="group" aria-label="상담 목록 범위" className="flex flex-wrap items-center gap-1">
-          {(["mine", "all"] as const).map((scope) => (
-            <Button
-              key={scope}
-              type="button"
-              variant={consultationScope.value === scope ? "secondary" : "ghost"}
-              size="sm"
-              aria-pressed={consultationScope.value === scope}
-              aria-label={`${scope === "mine" ? "내 담당" : "전체 담당"}${consultationScope.counts ? ` ${consultationScope.counts[scope]}건` : ""}`}
-              onClick={() => consultationScope.onChange(scope)}
-            >
-              {scope === "mine" ? "내 담당" : "전체 담당"}
-              {consultationScope.counts ? <span aria-hidden="true" className="text-xs tabular-nums text-muted-foreground">{consultationScope.counts[scope]}</span> : null}
-            </Button>
-          ))}
+        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+          <div role="group" aria-label="등록 과목" className="flex flex-wrap items-center gap-1">
+            {(["all", "영어", "수학", "과학"] as const).map(subject => (
+              <Button key={subject} type="button" size="sm" className="max-sm:min-h-[var(--touch-target-height)]"
+                variant={consultationScope.subject === subject ? "secondary" : "ghost"}
+                aria-pressed={consultationScope.subject === subject}
+                onClick={() => consultationScope.onSubjectChange(subject)}
+              >
+                {subject === "all" ? "전체 과목" : subject}
+              </Button>
+            ))}
+          </div>
+          <div role="group" aria-label={consultationScope.label} className="flex flex-wrap items-center gap-x-0.5 gap-y-1 sm:gap-x-1">
+            {[
+              { key: "mine" as const, label: "내 담당" },
+              { key: "all" as const, label: "전체 담당" },
+              ...REGISTRATION_LIST_OWNERS.filter(owner =>
+                consultationScope.subject === "all" || owner.subject === consultationScope.subject),
+            ].map(({ key, label }) => {
+              const count = key === "mine" || key === "all" ? consultationScope.counts?.[key] : undefined
+              return (
+                <Button key={key} type="button" size="sm" className="max-sm:min-h-[var(--touch-target-height)]"
+                  variant={consultationScope.value === key ? "secondary" : "ghost"}
+                  aria-pressed={consultationScope.value === key}
+                  aria-label={count === undefined ? label : `${label} ${count}건`}
+                  onClick={() => consultationScope.onChange(key)}
+                >
+                  {label}
+                  {count !== undefined ? <span aria-hidden="true" className="text-xs tabular-nums text-muted-foreground">{count}</span> : null}
+                </Button>
+              )
+            })}
+          </div>
         </div>
       ) : null}
       <RegistrationAgentGuide />
