@@ -4488,16 +4488,23 @@ export function createRegistrationTrackService(
 
   async function loadRegistrationEnrollmentStartObservation(input: {
     trackId: string
+    // Only the active manager response supplies this scalar. Explicit null
+    // means there is no enrollment decision, even outside the attempts window.
+    decisionObservationId?: string | null
   }): Promise<RegistrationObservationFeedbackDetail | null> {
     const trackId = text(input.trackId)
     if (!trackId) throw new Error("registration_track_id_invalid")
     const observationClient = client as unknown as RegistrationObservationClient
-    const managerDetail = await loadRegistrationObservationManagerDetail(observationClient, {
-      trackId,
-      attemptLimit: 1,
-    })
-    if (managerDetail.track.trackId !== trackId) return null
-    const observationId = nullableText(managerDetail.latestEnrollmentDecisionObservationId)
+    let decisionId = input.decisionObservationId
+    if (decisionId === undefined) {
+      const managerDetail = await loadRegistrationObservationManagerDetail(observationClient, {
+        trackId,
+        attemptLimit: 1,
+      })
+      if (managerDetail.track.trackId !== trackId) return null
+      decisionId = managerDetail.latestEnrollmentDecisionObservationId
+    }
+    const observationId = nullableText(decisionId)
     if (!observationId) return null
     const detail = await loadRegistrationObservationFeedback(
       observationClient,

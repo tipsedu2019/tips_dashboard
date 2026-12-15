@@ -39,7 +39,7 @@ import {
 import {
   type RegistrationDirectorCatalogStatus,
 } from "./registration-director-default.js"
-import { RegistrationEnrollmentEditor, type RegistrationEnrollmentDirtyScope } from "./registration-enrollment-editor"
+import { RegistrationEnrollmentEditor, type RegistrationEnrollmentEditorProps, type RegistrationEnrollmentDirtyScope } from "./registration-enrollment-editor"
 import {
   assignRegistrationTrackDirector,
   createRegistrationMutationRequestKey,
@@ -1041,6 +1041,7 @@ export function RegistrationEnrollmentTrackEditor({
   track,
   viewerId,
   active,
+  observationDecision,
   permissions,
   classOptions,
   textbookOptions,
@@ -1053,6 +1054,7 @@ export function RegistrationEnrollmentTrackEditor({
   track: OpsRegistrationTrackSummary
   viewerId: string
   active: boolean
+  observationDecision?: RegistrationEnrollmentEditorProps["observationDecision"]
   permissions: RegistrationTrackActionPermissions
   classOptions: OpsClassOption[]
   textbookOptions: OpsTextbookOption[]
@@ -1067,6 +1069,7 @@ export function RegistrationEnrollmentTrackEditor({
       taskId={detail.task.id}
       viewerId={viewerId}
       active={active}
+      observationDecision={observationDecision}
       track={track}
       enrollments={detail.enrollments}
       admissionBatches={detail.admissionBatches}
