@@ -272,6 +272,7 @@ jobs:
             --test supabase/tests/registration_customer_delivery_lookup_test.sql \
             --test supabase/tests/registration_notification_settings_atomic_policy_test.sql \
             --test supabase/tests/registration_visit_cancellation_explicit_test.sql \
+            --test supabase/tests/registration_visit_booking_required_test.sql \
             --test supabase/tests/registration_case_customer_message_history_test.sql \
             --test supabase/tests/registration_observation_explicit_chat_test.sql \
             --test supabase/tests/registration_management_notification_preview_test.sql \

@@ -149,7 +149,9 @@ const PR_ISOLATED_SQL_TESTS = Object.freeze([
   ...ISOLATED_SQL_TESTS.flatMap(path => path === "supabase/tests/makeup_legacy_approval_occupancy_test.sql"
     ? [path, "supabase/tests/makeup_legacy_pair_adoption_test.sql"]
     : path === "supabase/tests/class_public_memo_test.sql"
-      ? [path, "supabase/tests/public_classes_summary_scalar_test.sql"] : [path]),
+      ? [path, "supabase/tests/public_classes_summary_scalar_test.sql"]
+      : path === "supabase/tests/registration_visit_cancellation_explicit_test.sql"
+        ? [path, "supabase/tests/registration_visit_booking_required_test.sql"] : [path]),
   "supabase/tests/dashboard_audit_predecessor_lookup_test.sql",
   "supabase/tests/timetable_date_override_native_reader_test.sql",
   "supabase/tests/legacy_context_adoption_reuse_test.sql",
@@ -230,7 +232,7 @@ const AI_STATIC_TESTS = Object.freeze([
 // step reordering cannot expand the isolated CI execution boundary.
 const REQUIRED_DB_PUSH_WORKFLOW_SHA256 = "7dee68ff75ad51e6052cc5b23cada9e719bf463dadbefd55ae05a6cb19e177c8"
 const REQUIRED_SQL_REVIEW_WORKFLOW_SHA256 =
-  "c0c6a40d887053477c555b303d5512a3970136471faebfde66950ad5d3a36d0d"
+  "474a53684006bec3116dc1a871c825a96714997c3d406367c7a07cac9769d26e"
 const REQUIRED_SQUAWK_CONFIG_SHA256 =
   "faca6a64c8daa98c8ffed72e0cf41c723756cc518e09ff753d754dcc846c4803"
 // This separately reviewed, owner-approved manual release is not isolated CI.
