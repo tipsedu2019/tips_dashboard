@@ -10,6 +10,7 @@ import { useDataTableColumns } from "@/components/data-table/data-table-columns"
 import { cn } from "@/lib/utils"
 import { DataTableFilterPanel } from "@/components/data-table/data-table-filter-panel"
 import { useIsMobile } from "@/hooks/use-mobile"
+import { useCommittedSearch } from "@/hooks/use-committed-search"
 import { DataTableSelectionActions, DataTableSelectionCheckbox } from "@/components/data-table/data-table-selection"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { memo, useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref, type TouchEvent, type WheelEvent } from "react"
@@ -229,6 +230,9 @@ import { createRegistrationRowFocus } from "./registration-row-focus"
 const RegistrationCaseList = dynamic(
   () => import("./registration-case-list").then((module) => module.RegistrationCaseList),
   { loading: RegistrationListLoading },
+)
+const RegistrationAgentGuide = dynamic(
+  () => import("./registration-list-toolbar").then((module) => module.RegistrationAgentGuide),
 )
 const RegistrationListToolbar = dynamic(
   () => import("./registration-list-toolbar").then((module) => module.RegistrationListToolbar),
@@ -8037,7 +8041,8 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   const [assigneeFilter, setAssigneeFilter] = useState<TodoSelectFilterKey>("all")
   const [assigneeTeamFilter, setAssigneeTeamFilter] = useState<TodoSelectFilterKey>("all")
   const [taskFocus, setTaskFocus] = useState<TaskFocus>("none")
-  const [query, setQuery] = useState("")
+  const searchInput = useCommittedSearch("")
+  const { value: query, reset: setQuery } = searchInput
   const [quickAddText, setQuickAddText] = useState("")
   const [showClosed, setShowClosed] = useState(false)
   const [wordRetestMode, setWordRetestMode] = useState<WordRetestMode>("assistant")
@@ -8169,7 +8174,9 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   const quickAddInputRef = useRef<HTMLInputElement | null>(null)
   const autoAbsentWordRetestIdsRef = useRef<Set<string>>(new Set())
   const wordRetestTeacherFilterTouchedRef = useRef(false)
-  const deferredQuery = useDeferredValue(query)
+  const deferredOpsQuery = useDeferredValue(isRegistrationWorkspace ? "" : query)
+  const deferredQuery = isRegistrationWorkspace ? searchInput.committed : deferredOpsQuery
+  const registrationSearchPending = isRegistrationWorkspace && query !== searchInput.committed
 
   const currentUserLabel = useMemo(
     () => [user?.name, user?.email, user?.loginId].map((value) => String(value || "").trim()).find(Boolean) || "",
@@ -8393,7 +8400,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     restoreScrollRef.current = saved?.scrollY ?? null
     pendingNavigationRestoreRef.current = false
     setNavigationRestore((current) => ({ key: current.key + 1, page, filtersKey: filters ? JSON.stringify(filters) : "", ready: true }))
-  }, [isAssistant, navigationActorScope, operationalReadOnly, pathname, scopedTaskType, wordRetestViewerRole])
+  }, [isAssistant, navigationActorScope, operationalReadOnly, pathname, scopedTaskType, setQuery, wordRetestViewerRole])
   useEffect(() => { restoreListNavigation() }, [restoreListNavigation])
   const filtersReady = !navigationRestore.filtersKey || navigationRestore.filtersKey === JSON.stringify(taskPageFilters)
   useEffect(() => {
@@ -8421,8 +8428,8 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   // The read controller retains its last accepted page for same-scope refresh.
   // New committed filter scopes must never expose that page's row actions.
   const registrationScopeUnaccepted = isRegistrationWorkspace && numberedServerPage
-    && (!numberedScopeReady || numberedPage.scope !== numberedPage.requestedScope)
-  const registrationListReadError = numberedScopeReady ? numberedPage.currentScopeError : null
+    && (registrationSearchPending || !numberedScopeReady || numberedPage.scope !== numberedPage.requestedScope)
+  const registrationListReadError = numberedScopeReady && !registrationSearchPending ? numberedPage.currentScopeError : null
   const commonReadDenied = operationalReadOnly && isNumberedPagePermissionError(numberedPage.error)
   useEffect(() => {
     if (!commonReadDenied) return
@@ -8903,6 +8910,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   }
 
   const syncRegistrationView = (nextView: RegistrationWorkspaceViewKey) => {
+    searchInput.onSubmit()
     const preserveOwner = registrationNamedOwner(registrationConsultationOwnerScope)
       || isRegistrationConsultationViewKey(nextView) === isRegistrationConsultationViewKey(registrationView)
     const nextOwnerScope = preserveOwner
@@ -8973,6 +8981,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   ])
 
   const syncRegistrationConsultationOwnerScope = (value: RegistrationConsultationOwnerScope, subject = registrationSubjectScope) => {
+    searchInput.onSubmit()
     const ownerScope = registrationOwnerForSubject(value, subject)
     setRegistrationConsultationOwnerScope(ownerScope)
     setRegistrationSubjectScope(subject)
@@ -12833,8 +12842,18 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     && (registrationScopeUnaccepted ? !registrationListReadError : listReadPending)
   const showRegistrationListSkeleton = registrationListReadPending && displayedRegistrationCaseItems.length === 0
   const workspaceSearchControl = isWordRetestWorkspace || isRegistrationList ? (
-    <DataTableSearchField ref={taskSearchInputRef} value={query} onValueChange={setQuery}
-      label={`${workspaceLabel} 검색`} clearLabel="검색 지우기" placeholder={WORKSPACE_SEARCH_PLACEHOLDERS[workspace]} />
+    <DataTableSearchField ref={taskSearchInputRef} value={query}
+      onValueChange={isRegistrationList ? (value, detail) => {
+        if (!value && !detail?.isComposing) setQuery("")
+        else searchInput.onChange(value, { syncUrl: !detail?.isComposing })
+      } : setQuery}
+      onCompositionStart={isRegistrationList ? searchInput.onCompositionStart : undefined}
+      onCompositionEnd={isRegistrationList ? searchInput.onCompositionEnd : undefined}
+      onSubmit={isRegistrationList ? searchInput.onSubmit : undefined}
+      label={`${workspaceLabel} 검색`}
+      clearLabel="검색 지우기"
+      placeholder={WORKSPACE_SEARCH_PLACEHOLDERS[workspace]}
+    />
   ) : showSearch ? (
     <div className="relative min-w-0 flex-1">
       <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -12995,31 +13014,34 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       <div className={workspaceSurfaceClassName}>
         <div className={isTodoWorkspace ? "flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start" : isWordRetestWorkspace ? "flex min-w-0 items-center justify-between gap-2" : isRegistrationWorkspace ? `flex min-w-0 flex-col gap-2${isRegistrationList ? "" : " xl:flex-row xl:items-center xl:gap-2.5"}` : "flex flex-col gap-2 lg:flex-row lg:items-start lg:justify-between"}>
         {isRegistrationWorkspace ? (
-          <div role="group" aria-label="등록 화면 보기" className="inline-flex w-fit shrink-0 rounded-[10px] bg-secondary/85 p-1 ring-1 ring-inset ring-border/50 dark:bg-muted/85 dark:ring-white/[0.06]">
-            <button
-              type="button"
-              aria-pressed={registrationMode === "list"}
-              onClick={() => syncRegistrationMode("list")}
-              className={[
-                "inline-flex h-11 items-center gap-1.5 rounded-md px-3 text-sm font-medium outline-none transition-[background-color,color,box-shadow] duration-[var(--motion-duration-control)] motion-reduce:transition-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-9 [@media(any-pointer:coarse)]:min-h-12 [@media(any-pointer:coarse)]:min-w-12",
-                registrationMode === "list" ? "bg-background text-foreground shadow-[0_1px_2px_oklch(0.2_0.015_260/0.08),0_0_0_1px_oklch(0.2_0.015_260/0.05)] dark:bg-card dark:ring-1 dark:ring-white/[0.09]" : "text-muted-foreground hover:bg-background/60 hover:text-foreground",
-              ].join(" ")}
-            >
-              <List className="size-4" />
-              목록
-            </button>
-            <button
-              type="button"
-              aria-pressed={registrationMode === "calendar"}
-              onClick={() => syncRegistrationMode("calendar")}
-              className={[
-                "inline-flex h-11 items-center gap-1.5 rounded-md px-3 text-sm font-medium outline-none transition-[background-color,color,box-shadow] duration-[var(--motion-duration-control)] motion-reduce:transition-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-9 [@media(any-pointer:coarse)]:min-h-12 [@media(any-pointer:coarse)]:min-w-12",
-                registrationMode === "calendar" ? "bg-background text-foreground shadow-[0_1px_2px_oklch(0.2_0.015_260/0.08),0_0_0_1px_oklch(0.2_0.015_260/0.05)] dark:bg-card dark:ring-1 dark:ring-white/[0.09]" : "text-muted-foreground hover:bg-background/60 hover:text-foreground",
-              ].join(" ")}
-            >
-              <CalendarDays className="size-4" />
-              달력
-            </button>
+          <div className={isRegistrationList ? "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1" : "contents"}>
+            <div role="group" aria-label="등록 화면 보기" className="inline-flex w-fit shrink-0 rounded-[10px] bg-secondary/85 p-1 ring-1 ring-inset ring-border/50 dark:bg-muted/85 dark:ring-white/[0.06]">
+              <button
+                type="button"
+                aria-pressed={registrationMode === "list"}
+                onClick={() => syncRegistrationMode("list")}
+                className={[
+                  "inline-flex h-11 items-center gap-1.5 rounded-md px-3 text-sm font-medium outline-none transition-[background-color,color,box-shadow] duration-[var(--motion-duration-control)] motion-reduce:transition-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-9 [@media(any-pointer:coarse)]:min-h-12 [@media(any-pointer:coarse)]:min-w-12",
+                  registrationMode === "list" ? "bg-background text-foreground shadow-[0_1px_2px_oklch(0.2_0.015_260/0.08),0_0_0_1px_oklch(0.2_0.015_260/0.05)] dark:bg-card dark:ring-1 dark:ring-white/[0.09]" : "text-muted-foreground hover:bg-background/60 hover:text-foreground",
+                ].join(" ")}
+              >
+                <List className="size-4" />
+                목록
+              </button>
+              <button
+                type="button"
+                aria-pressed={registrationMode === "calendar"}
+                onClick={() => syncRegistrationMode("calendar")}
+                className={[
+                  "inline-flex h-11 items-center gap-1.5 rounded-md px-3 text-sm font-medium outline-none transition-[background-color,color,box-shadow] duration-[var(--motion-duration-control)] motion-reduce:transition-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-9 [@media(any-pointer:coarse)]:min-h-12 [@media(any-pointer:coarse)]:min-w-12",
+                  registrationMode === "calendar" ? "bg-background text-foreground shadow-[0_1px_2px_oklch(0.2_0.015_260/0.08),0_0_0_1px_oklch(0.2_0.015_260/0.05)] dark:bg-card dark:ring-1 dark:ring-white/[0.09]" : "text-muted-foreground hover:bg-background/60 hover:text-foreground",
+                ].join(" ")}
+              >
+                <CalendarDays className="size-4" />
+                달력
+              </button>
+            </div>
+            {isRegistrationList ? <RegistrationAgentGuide /> : null}
           </div>
         ) : null}
           <WorkspaceTabsList className="w-fit max-w-full" wrapOnDesktop={isRegistrationList} aria-label={isTodoWorkspace ? "할 일 목록" : isWordRetestWorkspace ? "단어 재시험 역할" : isRegistrationWorkspace ? registrationMode === "calendar" ? "등록 예약 종류" : "등록 흐름" : isWithdrawalWorkspace ? "퇴원 흐름" : isTransferWorkspace ? "전반 흐름" : `${workspaceLabel} 보기`}>
@@ -13061,7 +13083,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
 	                    )
 	                  })
 	                  : registrationViewTabs.map((tab) => {
-	                    const registrationCount = isTerminalRegistrationView(tab.key) ? 0 : registrationCounts[tab.key]
+	                    const registrationCount = registrationSearchPending || isTerminalRegistrationView(tab.key) ? 0 : registrationCounts[tab.key]
 
 	                    return (
 	                      <WorkspaceTabsTrigger
@@ -13171,7 +13193,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
               label: isRegistrationConsultationViewKey(registrationView) ? "상담 목록 범위" : "등록 담당자",
               value: registrationConsultationOwnerScope,
               subject: registrationSubjectScope,
-              counts: registrationConsultationScopeCounts,
+              counts: registrationSearchPending ? null : registrationConsultationScopeCounts,
               onChange: (scope) => syncRegistrationConsultationOwnerScope(scope),
               onSubjectChange: (subject) => syncRegistrationConsultationOwnerScope(registrationConsultationOwnerScope, subject),
             }}
