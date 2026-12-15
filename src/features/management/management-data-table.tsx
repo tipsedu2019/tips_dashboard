@@ -2195,7 +2195,7 @@ const ManagementDataTableContent = memo(function ManagementDataTableContent({
   const readFeedback = loading ? (
     <span role="status" className="min-w-0 text-xs text-muted-foreground">{rows.length ? "목록 갱신 중…" : "조회 중…"}</span>
   ) : readError ? (
-    <DataTableReadFeedback label={readErrorSource === "metadata" ? "부가 정보 조회 실패" : "목록 조회 실패"}
+    <DataTableReadFeedback mobileIcon={kind === "students" || kind === "classes"} label={readErrorSource === "metadata" ? "부가 정보 조회 실패" : "목록 조회 실패"}
       message={`${readError}${rows.length ? " 기존 목록은 유지됩니다." : ""}`}
       retryLabel={`${emptyLabel} 목록 다시 시도`} returnFocusRef={searchInputRef}
       onRetry={() => onRetryRead?.()} />
@@ -2387,6 +2387,13 @@ const ManagementDataTableContent = memo(function ManagementDataTableContent({
       </Select>
     </div>
   );
+
+  const activeStudentFilters = [
+    { label: "재원 상태", value: normalizedStudentStatusFilter },
+    { label: "학교 구분", value: studentSchoolCategoryFilter },
+    { label: "학교", value: studentSchoolFilter },
+    { label: "학년", value: studentGradeFilter },
+  ].filter((filter) => Boolean(filter.value));
 
   const renderStudentQuickFilter = (label: string, select: ReactNode, className?: string) => (
     <div className={cn(DATA_TABLE_FILTER_FIELD_CLASS_NAME, className)}>
@@ -2653,6 +2660,7 @@ const ManagementDataTableContent = memo(function ManagementDataTableContent({
       {kind === "classes" ? (
         <ClassFilterPanel
           selects={classFilterSelects}
+          pairMobileFilters
           searchValue={String(globalFilter || "")}
           searchPlaceholder={`${emptyLabel} 검색`}
           onSearchChange={updateGlobalFilter}
@@ -2674,16 +2682,11 @@ const ManagementDataTableContent = memo(function ManagementDataTableContent({
       ) : kind === "students" ? (
         <DataTableWorkspaceToolbar
           aria-label="학생 검색 도구"
-          className="[@media(any-pointer:coarse)]:[&_[data-slot=data-table-actions]]:min-h-12 [@media(any-pointer:coarse)]:[&_input[type=search]]:min-h-12 [@media(any-pointer:coarse)]:[&_button]:min-h-12 [@media(any-pointer:coarse)]:[&_button]:min-w-12"
+          mobileFilterSummary={readFeedback || bulkActionBar ? null : activeStudentFilters.map(filter => filter.value).join(" · ") || "전체"}
           search={searchControl}
           actions={<>{readFeedback}{bulkActionBar ?? <>{createControl}{columnSettingsControl}</>}</>}
           filters={<DataTableFilterPanel stableHeight touchTarget mobileColumns={2} label="학생 검색 조건" onReset={resetFilters} canReset={hasActiveFilters}
-            activeFilters={[
-              { label: "재원 상태", value: normalizedStudentStatusFilter },
-              { label: "학교 구분", value: studentSchoolCategoryFilter },
-              { label: "학교", value: studentSchoolFilter },
-              { label: "학년", value: studentGradeFilter },
-            ].filter((filter) => Boolean(filter.value))}>
+            activeFilters={activeStudentFilters}>
             <DataTableFilters data-testid="student-quick-filters" aria-label="학생 검색 조건">
               {renderStudentQuickFilter("재원 상태", renderStudentStatusSelect())}
               {renderStudentQuickFilter("학교 구분", renderStudentSchoolCategorySelect())}

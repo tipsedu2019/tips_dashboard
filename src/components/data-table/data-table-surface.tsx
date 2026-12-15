@@ -84,18 +84,38 @@ export function DataTableCommandRow({ search, actions, feedback, reserveActions 
 }
 
 /** Shared two-row layout: search and actions, then conditions and a compact total. */
-export function DataTableWorkspaceToolbar({ search, actions, feedback, filters, summary, reserveActions, ...props }: {
+export function DataTableWorkspaceToolbar({ search, actions, feedback, filters, summary, reserveActions, mobileFilterSummary, className, ...props }: {
   search: ReactNode;
   actions?: ReactNode;
   feedback?: ReactNode;
   filters?: ReactNode;
   summary?: ReactNode;
+  /** A null summary keeps the same layout while feedback or a selection uses the action lane. */
+  mobileFilterSummary?: string | null;
   reserveActions?: boolean;
 } & Omit<React.ComponentProps<"div">, "children">) {
+  const paired = mobileFilterSummary !== undefined && reserveActions !== false;
   return (
-    <DataTableToolbar {...props}>
-      <DataTableCommandRow search={search} actions={actions} feedback={feedback} reserveActions={reserveActions} />
-      <div data-slot="data-table-condition-row" className="flex min-h-11 min-w-0 flex-col justify-center gap-2 sm:min-h-9 lg:flex-row lg:items-center lg:justify-between">
+    <DataTableToolbar {...props} data-mobile-layout={paired ? "search-filter" : undefined}
+      className={cn(paired && [
+        "max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-center max-md:gap-2 max-md:[reading-flow:grid-rows]",
+        "max-md:[&_[data-slot=data-table-actions]]:col-span-full max-md:[&_[data-slot=data-table-actions]]:row-start-2",
+        "max-md:[&_[data-slot=data-table-mobile-filters]>button]:min-w-[6.5rem] max-md:[&_[data-slot=data-table-selection-actions]]:min-w-max",
+        "max-md:[&_[data-slot=data-table-filter-summary]]:hidden max-md:[&_button[data-size=icon]]:min-w-11",
+        "max-md:[&_button]:min-h-11 max-md:[&_input[type=search]]:min-h-11 max-md:[&_[data-slot=data-table-actions]]:min-h-11",
+        "[@media(any-pointer:coarse)]:[&_[data-slot=data-table-actions]]:min-h-12 [@media(any-pointer:coarse)]:[&_input[type=search]]:min-h-12 [@media(any-pointer:coarse)]:[&_button]:min-h-12 [@media(any-pointer:coarse)]:[&_button]:min-w-12",
+      ], className)}>
+      <DataTableCommandRow search={search} className={paired ? "max-md:contents" : undefined}
+        actions={paired ? <>
+          {mobileFilterSummary ? (
+            <span data-slot="data-table-mobile-summary" className="mr-auto min-w-0 truncate pr-2 text-sm text-muted-foreground md:hidden"
+              aria-live="polite" title={mobileFilterSummary}>{mobileFilterSummary}</span>
+          ) : null}
+          {actions}
+        </> : actions}
+        feedback={feedback} reserveActions={reserveActions} />
+      <div data-slot="data-table-condition-row" className={cn("flex min-h-11 min-w-0 flex-col justify-center gap-2 sm:min-h-9 lg:flex-row lg:items-center lg:justify-between",
+        paired && "max-md:col-start-2 max-md:row-start-1")}>
         {filters ? <div className="min-w-0 flex-1">{filters}</div> : null}
         {summary ? <span className="shrink-0 text-xs tabular-nums text-muted-foreground" aria-live="polite">{summary}</span> : null}
       </div>
@@ -104,22 +124,25 @@ export function DataTableWorkspaceToolbar({ search, actions, feedback, filters, 
 }
 
 /** Read failures use the existing command row, so recovery never moves the search or table. */
-export function DataTableReadFeedback({ label, message, retryLabel, onRetry, returnFocusRef, compact = false }: {
+export function DataTableReadFeedback({ label, message, retryLabel, onRetry, returnFocusRef, compact = false, mobileIcon = false }: {
   label: string;
   message: string;
   retryLabel: string;
   onRetry: () => unknown;
   returnFocusRef?: React.RefObject<HTMLElement | null>;
   compact?: boolean;
+  mobileIcon?: boolean;
 }) {
-  return <div role="alert" className="flex min-w-0 items-center gap-2 text-sm">
-    <span className={compact ? "sr-only" : "min-w-0 text-destructive"} title={message}>{label}</span>
+  return <div role="alert" className={cn("flex min-w-0 items-center gap-2 text-sm", mobileIcon && "max-md:@container/read-feedback max-md:mr-auto max-md:flex-1 max-md:gap-1 max-md:text-xs")}>
+    <span className={cn(compact ? "sr-only" : "min-w-0 text-destructive", mobileIcon && "max-md:break-keep @max-[6.25rem]/read-feedback:sr-only")} title={message}>{label}</span>
     <span className="sr-only">{message}</span>
     <Button type="button" variant={compact ? "destructive-outline" : "outline"} size={compact ? "icon" : "sm"}
-      className="shrink-0" aria-label={retryLabel} title={compact ? `${label} · ${retryLabel}` : undefined} onClick={() => {
+      className={cn("shrink-0", mobileIcon && "max-md:w-11 max-md:px-0 @max-[6.25rem]/read-feedback:text-destructive")} aria-label={retryLabel} title={compact || mobileIcon ? `${label} · ${retryLabel}` : undefined} onClick={() => {
       returnFocusRef?.current?.focus({ preventScroll: true });
       void onRetry();
-    }}>{compact ? <RotateCw aria-hidden="true" /> : "다시 시도"}</Button>
+    }}>{compact ? <RotateCw aria-hidden="true" /> : mobileIcon ? (
+      <><RotateCw aria-hidden="true" className="md:hidden" /><span className="max-md:sr-only">다시 시도</span></>
+    ) : "다시 시도"}</Button>
   </div>;
 }
 

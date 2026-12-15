@@ -1606,6 +1606,10 @@ for (const kind of ["students", "classes"]) {
     const label = kind === "students" ? "학생" : "수업";
     await act(async () => page.finish(0, 2));
     const search = document.querySelector(`input[aria-label="${label} 검색"]`);
+    const toolbar = search.closest('[data-slot="data-table-toolbar"]');
+    const mobileSummary = () => toolbar.querySelector('[data-slot="data-table-mobile-summary"]');
+    assert.equal(toolbar.dataset.mobileLayout, "search-filter");
+    assert.equal(mobileSummary()?.textContent, kind === "students" ? "재원" : "수강");
     const settingsTrigger = document.querySelector('button[aria-label="표 설정"]');
     await act(async () => settingsTrigger.click());
     const settings = document.querySelector('[role="dialog"]');
@@ -1616,6 +1620,8 @@ for (const kind of ["students", "classes"]) {
     await act(async () => page.requests[1].reject(new Error("synthetic retained read unavailable")));
     assert.equal(page.state.errorSource, "list");
     assert.equal(page.state.totalCount, 2);
+    assert.equal(mobileSummary(), null, "feedback uses the existing action row");
+    assert.equal(toolbar.querySelector('[role="alert"] button').getAttribute("aria-label"), label + " 목록 다시 시도");
     assert.ok(document.querySelector('[role="dialog"]') === settings, "read failure preserves the settings dialog owner");
     assert.ok(settings.querySelector('input[aria-label="컬럼 검색"]') === settingsSearch, "read failure preserves the settings search input owner");
     assert.equal(document.querySelectorAll('tr[data-management-row="true"]').length, 2);

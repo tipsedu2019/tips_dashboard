@@ -198,3 +198,42 @@ test("toolbar search and filter retain DOM identity and focus through loading, f
   }
   await act(async () => root.unmount());
 });
+
+test("mobile filters share the search row without remounting search, commands or the filter trigger", async (t) => {
+  const dom = installDom();
+  const { DataTableWorkspaceToolbar } = await loadSurface();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const { createRoot } = await import("react-dom/client");
+  const root = createRoot(container);
+  t.after(async () => { await act(async () => root.unmount()); dom.window.close(); });
+  const render = (value, action) => act(async () => root.render(createElement(DataTableWorkspaceToolbar, {
+    mobileFilterSummary: value,
+    search: createElement("input", { type: "search", "aria-label": "학생 검색", defaultValue: "합성 학생" }),
+    filters: createElement("button", { "aria-label": "학생 검색 조건 필터" }, "필터"),
+    actions: createElement("button", null, action),
+  })));
+  const slot = name => container.querySelector('[data-slot="data-table-' + name + '"]');
+  await render("재원 · 고1", "학생 등록");
+  const field = container.querySelector("input"), filters = container.querySelector("[aria-label='학생 검색 조건 필터']");
+  const lane = slot("actions");
+  const summary = slot("mobile-summary");
+  assert.equal(summary?.textContent, "재원 · 고1");
+  assert.ok(lane.contains(summary));
+  assert.equal(slot("toolbar").getAttribute("data-mobile-layout"), "search-filter");
+  field.focus();
+  for (const [value, action] of [[null, "조회 중"], [null, "선택 해제"], [null, "다시 시도"], ["대기", "학생 등록"]]) {
+    await render(value, action);
+    assert.equal(container.querySelector("input"), field);
+    assert.equal(container.querySelector("[aria-label='학생 검색 조건 필터']"), filters);
+    assert.equal(slot("actions"), lane);
+    assert.equal(slot("toolbar").getAttribute("data-mobile-layout"), "search-filter");
+    assert.equal(slot("mobile-summary")?.textContent ?? null, value);
+    assert.equal(lane.querySelector("button").textContent, action);
+    assert.equal(field.value, "합성 학생");
+    assert.equal(document.activeElement, field);
+  }
+  await render(undefined, "다른 메뉴");
+  assert.equal(slot("toolbar").hasAttribute("data-mobile-layout"), false);
+  assert.equal(slot("mobile-summary"), null);
+});

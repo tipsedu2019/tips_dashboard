@@ -59,7 +59,7 @@ export function DataTableFilterPanel({
             {activeFilters.length ? <Badge variant="outline" className="px-1.5 py-0 tabular-nums">{activeFilters.length}</Badge> : null}
           </Button>
         </SheetTrigger>
-        <span className="min-w-0 truncate text-sm text-muted-foreground" title={accessibleSummary} aria-live="polite">
+        <span data-slot="data-table-filter-summary" className="min-w-0 truncate text-sm text-muted-foreground" title={accessibleSummary} aria-live="polite">
           {summary || "전체"}
         </span>
       </div>
