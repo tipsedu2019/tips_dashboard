@@ -27,7 +27,7 @@ export async function mountApiSettings(t, options = {}) {
  ]));
  const { createRoot } = await import('react-dom/client'); const root = createRoot(document.getElementById('root'));
  const flush = async callback => act(async () => { callback?.(); await new Promise(resolve => setTimeout(resolve, 20)); });
- const render = () => root.render(createElement(AgentAccessWorkspace, { apiEnabled: options.apiEnabled ?? true }));
+ const render = () => root.render(createElement(AgentAccessWorkspace, { apiEnabled: options.apiEnabled ?? true, previewSettings: options.previewSettings ?? false }));
  await flush(render);
  t.after(async () => { await flush(() => root.unmount()); globalThis.fetch = previousFetch; dom.window.close(); });
  const button = name => [...document.querySelectorAll('button')].find(button => button.textContent.trim() === name);

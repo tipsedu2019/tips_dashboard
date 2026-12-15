@@ -28,7 +28,7 @@ type Credential = { id: string; label: string; scopes: string[]; classIds: strin
 type ClassOption = { id: string; name: string; teacher: string | null; schedule: string | null };
 const dateLabel = (value: string | null) => value ? new Intl.DateTimeFormat("ko-KR", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Seoul" }).format(new Date(value)) : "—";
 
-export function AgentAccessWorkspace({ apiEnabled }: { apiEnabled: boolean }) {
+export function AgentAccessWorkspace({ apiEnabled, previewSettings = false }: { apiEnabled: boolean; previewSettings?: boolean }) {
   const { role, loading, user } = useAuth();
   const [tab, setTab] = useState("support");
   const allowed = !loading && role === "admin" && user?.isFallbackRole === false;
@@ -36,11 +36,11 @@ export function AgentAccessWorkspace({ apiEnabled }: { apiEnabled: boolean }) {
   if (!allowed) return <SettingsWorkspaceShell><Alert variant="destructive"><AlertDescription>관리자 계정에서만 API 설정을 이용할 수 있습니다.</AlertDescription></Alert></SettingsWorkspaceShell>;
   return <WorkspaceTabs value={tab} onValueChange={(value) => requestAppNavigation(() => setTab(value))} className="space-y-4">
     <div className="mx-auto w-full max-w-[1560px] px-4 sm:px-5 lg:px-6"><WorkspaceTabsList aria-label="API 설정"><WorkspaceTabsTrigger value="support">지원 기능</WorkspaceTabsTrigger><WorkspaceTabsTrigger value="connections">연결 키</WorkspaceTabsTrigger><WorkspaceTabsTrigger value="guide">사용 안내</WorkspaceTabsTrigger></WorkspaceTabsList></div>
-    <WorkspaceTabsPanel>{tab === "connections" ? <AgentConnectionWorkspace key={user.id} apiEnabled={apiEnabled} /> : tab === "guide" ? <ApiUsageGuide /> : <ApiSupportWorkspace apiEnabled={apiEnabled} />}</WorkspaceTabsPanel>
+    <WorkspaceTabsPanel>{tab === "connections" ? <AgentConnectionWorkspace key={user.id} apiEnabled={apiEnabled} previewSettings={previewSettings} /> : tab === "guide" ? <ApiUsageGuide /> : <ApiSupportWorkspace apiEnabled={apiEnabled} />}</WorkspaceTabsPanel>
   </WorkspaceTabs>;
 }
 
-function AgentConnectionWorkspace({ apiEnabled }: { apiEnabled: boolean }) {
+function AgentConnectionWorkspace({ apiEnabled, previewSettings }: { apiEnabled: boolean; previewSettings: boolean }) {
   const { role, loading: authLoading, user } = useAuth();
   const allowed = !authLoading && role === "admin" && user?.isFallbackRole === false;
   const [rows, setRows] = useState<Credential[]>([]);
@@ -95,7 +95,7 @@ function AgentConnectionWorkspace({ apiEnabled }: { apiEnabled: boolean }) {
   }, [allowed, user?.id, ready, page, pageSize, revision]);
 
   useEffect(() => {
-    if (!allowed || !createOpen || classAccess !== "selected" || !supabase) return;
+    if (!allowed || !apiEnabled || !createOpen || classAccess !== "selected" || !supabase) return;
     const controller = new AbortController();
     let active = true;
     const timer = setTimeout(async () => {
@@ -112,7 +112,7 @@ function AgentConnectionWorkspace({ apiEnabled }: { apiEnabled: boolean }) {
       finally { if (active) setSearching(false); }
     }, 250);
     return () => { active = false; controller.abort(); clearTimeout(timer); };
-  }, [allowed, user?.id, createOpen, query, classAccess]);
+  }, [allowed, apiEnabled, user?.id, createOpen, query, classAccess]);
 
   // Commit the actor reset before passive reads can resolve. The keyed parent
   // also hides the previous account's inventory and one-time secret immediately.
@@ -128,7 +128,7 @@ function AgentConnectionWorkspace({ apiEnabled }: { apiEnabled: boolean }) {
   };
   const create = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (busyRef.current || actorIdentity !== currentActor.current || !allowed || !supabase || (classAccess === "selected" && !selected.length) || (needsAllRosterConfirmation && !confirmAllRoster) || !label.trim() || (mode === "write" && !edits.length && calendar !== "write")) return;
+    if (busyRef.current || actorIdentity !== currentActor.current || !allowed || !apiEnabled || !supabase || (classAccess === "selected" && !selected.length) || (needsAllRosterConfirmation && !confirmAllRoster) || !label.trim() || (mode === "write" && !edits.length && calendar !== "write")) return;
     busyRef.current = true; setBusy(true); setError("");
     const current = generation.current;
     try {
@@ -163,7 +163,7 @@ function AgentConnectionWorkspace({ apiEnabled }: { apiEnabled: boolean }) {
   return <SettingsWorkspaceShell>
     <SettingsMasterHeader filters={<span className="text-sm font-medium text-muted-foreground">내가 발급한 연결</span>} actions={<>
       <Button variant="outline" size="form" onClick={() => setRevision((value) => value + 1)} disabled={loading} aria-label="연결 목록 새로고침"><RefreshCw />새로고침</Button>
-      <Button ref={createRef} size="form" onClick={beginCreate} disabled={!apiEnabled || busy || loading || Boolean(loadError || mutationError)}><Plus />연결 키 발급</Button>
+      <Button ref={createRef} size="form" onClick={beginCreate} disabled={(!apiEnabled && !previewSettings) || busy || loading || Boolean(loadError || mutationError)}><Plus />{apiEnabled ? "연결 키 발급" : previewSettings ? "발급 설정 미리보기" : "연결 키 발급"}</Button>
     </>} />
     {!apiEnabled ? <Alert><AlertDescription>업무 API가 아직 활성화되지 않았습니다.</AlertDescription></Alert> : null}
     {loadError ? <Alert variant="destructive"><AlertDescription>{loadError}</AlertDescription></Alert> : null}
@@ -187,7 +187,7 @@ function AgentConnectionWorkspace({ apiEnabled }: { apiEnabled: boolean }) {
     </div>
     </SettingsTableFrame>
     {message || mutationError ? <ActionFeedback message={mutationError || message} error={Boolean(mutationError)} onDismiss={() => { setMessage(""); setMutationError(""); }} /> : null}
-    <Dialog open={createOpen} onOpenChange={(open) => { if (!open) closeCreate(); }}><FormDialogContent title="연결 키 발급" description="수업 범위와 허용 작업을 지정해 연결 키를 발급합니다." onSubmit={create} onCancel={closeCreate} cancelLabel="키 발급 취소" submitLabel="키 발급" busy={busy} submitDisabled={(classAccess === "selected" && (!selected.length || selected.length > 50)) || (needsAllRosterConfirmation && !confirmAllRoster) || !label.trim() || (mode === "write" && !edits.length && calendar !== "write")} error={error} returnFocusRef={createRef}>
+    <Dialog open={createOpen} onOpenChange={(open) => { if (!open) closeCreate(); }}><FormDialogContent title={apiEnabled ? "연결 키 발급" : "발급 설정 미리보기"} description={apiEnabled ? "수업 범위와 허용 작업을 지정해 연결 키를 발급합니다." : "선택할 수 있는 권한만 확인합니다. 업무 API가 꺼져 있어 키는 발급되지 않습니다."} onSubmit={create} onCancel={closeCreate} cancelLabel="키 발급 취소" submitLabel="키 발급" busy={busy} submitDisabled={!apiEnabled || (classAccess === "selected" && (!selected.length || selected.length > 50)) || (needsAllRosterConfirmation && !confirmAllRoster) || !label.trim() || (mode === "write" && !edits.length && calendar !== "write")} error={error} returnFocusRef={createRef}>
       <div className="grid gap-2"><Label htmlFor="agent-label">연결 이름</Label><Input id="agent-label" value={label} onChange={(event) => setLabel(event.target.value)} maxLength={80} required disabled={busy} /></div>
       <div className="grid grid-cols-2 gap-3"><div className="grid gap-2"><Label htmlFor="agent-mode">허용 작업</Label><NativeSelect id="agent-mode" value={mode} onChange={(event) => { setMode(event.target.value); if (event.target.value === "read" && calendar === "write") setCalendar("read"); }} disabled={busy}><option value="read">조회만</option><option value="write">조회 + 수정</option></NativeSelect></div><div className="grid gap-2"><Label htmlFor="agent-days">유효 기간</Label><NativeSelect id="agent-days" value={days} onChange={(event) => setDays(event.target.value)} disabled={busy}>{[1,7,30].map((day) => <option key={day} value={day}>{day}일</option>)}<option value="never">무제한</option></NativeSelect></div></div>
       {mode === "write" ? <fieldset className="grid gap-2"><legend className="mb-2 text-sm font-medium">수정 허용 범위</legend>{[
@@ -206,7 +206,8 @@ function AgentConnectionWorkspace({ apiEnabled }: { apiEnabled: boolean }) {
           <div className="flex items-center gap-2"><Checkbox id="agent-student-roster-confirm-all" checked={confirmAllRoster} onCheckedChange={(checked) => setConfirmAllRoster(checked === true)} disabled={busy} /><Label htmlFor="agent-student-roster-confirm-all">전체 수업 학생 명단 조회를 승인합니다</Label></div>
         </div>
       ) : null}
-      {classAccess === "selected" ? <>
+      {classAccess === "selected" && !apiEnabled ? <p className="text-sm text-muted-foreground">수업 검색은 업무 API가 켜진 환경에서만 사용할 수 있습니다.</p> : null}
+      {classAccess === "selected" && apiEnabled ? <>
       <div className="grid gap-2"><Label htmlFor="agent-classes">대상 수업 ({selected.length}/50)</Label><Input id="agent-classes" placeholder="수업 이름 검색" value={query} onChange={(event) => setQuery(event.target.value)} disabled={busy} maxLength={100} />
         <ul className="flex flex-wrap gap-2" aria-label="선택한 수업">{selected.map((item) => <li key={item.id}><Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => setSelected((items) => items.filter((entry) => entry.id !== item.id))} aria-label={`${item.name} 선택 해제`}>{item.name}<X /></Button></li>)}</ul>
         <p className="text-xs text-muted-foreground">수강 중인 수업 최대 20개 표시 · 찾는 수업이 없으면 이름을 입력하세요.</p>
