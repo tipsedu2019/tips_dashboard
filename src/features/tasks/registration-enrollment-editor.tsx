@@ -325,6 +325,7 @@ export type RegistrationEnrollmentEditorProps = {
   taskId: string
   viewerId: string
   active?: boolean
+  observationDecision?: { status: "pending" } | { status: "ready"; observationId: string | null }
   track: OpsRegistrationTrackSummary
   enrollments: OpsRegistrationEnrollment[]
   admissionBatches: OpsRegistrationAdmissionBatch[]
@@ -341,6 +342,7 @@ export function RegistrationEnrollmentEditor({
   taskId,
   viewerId,
   active = true,
+  observationDecision,
   track,
   enrollments,
   admissionBatches,
@@ -423,12 +425,15 @@ export function RegistrationEnrollmentEditor({
   const [enrollmentHistoryOpen, setEnrollmentHistoryOpen] = useState(false)
   const [externalReconciliationRequired, setExternalReconciliationRequired] = useState(false)
   const [matchingObservation, setMatchingObservation] = useState<RegistrationObservationFeedbackDetail | null>(null)
+  const decisionPending = observationDecision?.status === "pending"
+  const decisionObservationId = observationDecision?.status === "ready" ? observationDecision.observationId : undefined
   const currentMatchingObservation = permissions.canManage && matchingObservation?.trackId === track.id
+    && !decisionPending && (decisionObservationId === undefined || matchingObservation.observationId === decisionObservationId)
     ? matchingObservation
     : null
   const sectionRef = useRef<HTMLElement | null>(null)
   const observationLoadOwnerRef = useRef(createRegistrationEnrollmentStartLoadOwner())
-  const loadedObservationScopeRef = useRef<{ trackId: string; feedbackRevision: number | null } | null>(null)
+  const loadedObservationScopeRef = useRef<{ trackId: string; feedbackRevision: number | null; decisionObservationId?: string | null } | null>(null)
   const initialDraftRowsRef = useRef(cachedEnrollmentDraft?.baseline || JSON.stringify(draftRows))
   const saveSnapshotRef = useRef(cachedEnrollmentDraft?.saveSnapshot || canonicalSaveSnapshot)
   const canonicalKeyRef = useRef(cachedEnrollmentDraft?.canonicalKey || canonicalEnrollmentKey)
@@ -530,15 +535,20 @@ export function RegistrationEnrollmentEditor({
     }
     // Hidden subject forms stay mounted to preserve their drafts and completed reads.
     const loadedScope = loadedObservationScopeRef.current
-    if (!active || (loadedScope?.trackId === track.id && loadedScope.feedbackRevision === observationFeedbackRevision)) {
+    if (!active || decisionPending || (loadedScope?.trackId === track.id
+      && loadedScope.feedbackRevision === observationFeedbackRevision
+      && loadedScope.decisionObservationId === decisionObservationId)) {
       return () => owner.release(token)
     }
     loadedObservationScopeRef.current = null
     setMatchingObservation(null)
 
-    void loadRegistrationEnrollmentStartObservation({ trackId: track.id }).then((detail) => {
+    void loadRegistrationEnrollmentStartObservation({
+      trackId: track.id,
+      ...(decisionObservationId === undefined ? {} : { decisionObservationId }),
+    }).then((detail) => {
       if (!owner.owns(token, track.id)) return
-      loadedObservationScopeRef.current = { trackId: track.id, feedbackRevision: observationFeedbackRevision }
+      loadedObservationScopeRef.current = { trackId: track.id, feedbackRevision: observationFeedbackRevision, decisionObservationId }
       setMatchingObservation(detail)
       if (!detail) return
       const observationOption = getRegistrationEnrollmentStartOptions({
@@ -556,7 +566,7 @@ export function RegistrationEnrollmentEditor({
     })
 
     return () => owner.release(token)
-  }, [active, observationFeedbackRevision, permissions.canManage, track.id])
+  }, [active, decisionObservationId, decisionPending, observationFeedbackRevision, permissions.canManage, track.id])
 
   useEffect(() => {
     const missingClassIds = selectedClassIds.filter((classId) => !(classId in classDetailById))

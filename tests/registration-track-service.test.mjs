@@ -6101,3 +6101,31 @@ test("linked books use a legacy projection only for missing fields on page one",
     assert.deepEqual(h.queries[0].filters, h.queries[1].filters);
   }
 });
+
+test("first lesson reuses the active manager decision without a second manager RPC and still checks feedback identity", async () => {
+  const trackId = "73000000-0000-4000-8000-000000000001";
+  const observationId = "73000000-0000-4000-8000-000000000002";
+  const detail = { trackId, observationId };
+  const feedback = [];
+  let result = detail;
+  const harness = createClient();
+  const { createRegistrationTrackService } = await loadFactory({
+    async loadRegistrationObservationManagerDetail() { assert.fail("duplicate manager read"); },
+    async loadRegistrationObservationFeedback(client, id, options) {
+      assert.strictEqual(client, harness.client);
+      feedback.push({ id, ...options });
+      return result;
+    },
+  });
+  const service = createRegistrationTrackService(harness.client, readyOptions({ requestTimeoutMs: 4321 }));
+  const read = (id) => service.loadRegistrationEnrollmentStartObservation({ trackId, decisionObservationId: id });
+  assert.equal(await read(null), null);
+  assert.equal(feedback.length, 0);
+  assert.strictEqual(await read(observationId), detail);
+  assert.deepEqual(feedback, [{ id: observationId, timeoutMs: 4321, force: true }]);
+  result = { ...detail, trackId: "other" };
+  assert.equal(await read(observationId), null);
+  result = { ...detail, observationId: "other" };
+  assert.equal(await read(observationId), null);
+  assert.equal(feedback.length, 3);
+});
