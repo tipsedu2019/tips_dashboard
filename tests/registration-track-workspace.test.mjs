@@ -1,3 +1,4 @@
+import * as visitAppointment from "../src/features/tasks/registration-visit-appointment.ts";
 import { REGISTRATION_SYNTHETIC_PHONES } from "../src/features/tasks/registration-track-fixtures.ts";
 import { registrationDefaultTextbookIds } from "../src/features/tasks/registration-class-options.ts"
 import assert from "node:assert/strict";
@@ -9,6 +10,7 @@ import { createElement } from "react";
 import { loadNotificationComponent } from "./helpers/notification-component-loader.mjs";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
+  getRegistrationApplicationAppointmentActionPlans,
   getRegistrationApplicationProgress,
   reconcileRegistrationEnrollmentDraft,
   resolveRegistrationWorkspaceWorkflowStatus,
@@ -512,7 +514,7 @@ async function loadMountedRegistrationApplication({
         viewerRole === "admin" || viewerRole === "staff"
       ),
       getRegistrationApplicationProgress,
-      getRegistrationApplicationAppointmentActionPlans: () => [],
+      getRegistrationApplicationAppointmentActionPlans,
       getRegistrationApplicationCaseEditableSections: () => [],
       getRegistrationEnrollmentDirtyKey: (trackId, scope) => `enrollment:${trackId}:${scope}`,
       getRegistrationApplicationSectionStates: () => sectionStates,
@@ -598,7 +600,8 @@ async function loadMountedRegistrationApplication({
       canStartRegistrationObservation: canStartObservation,
       getRegistrationIdentityEditLock: () => false,
     }],
-    ["./registration-appointment-editor", { RegistrationAppointmentEditor }],
+    ["./registration-appointment-editor", { RegistrationAppointmentEditor, RegistrationAppointmentFields: Passthrough }],
+    ["./registration-visit-appointment", visitAppointment],
     ["./registration-observation-completion", { RegistrationObservationCompletion }],
     ["./registration-save-flow", registrationSaveFlow],
     ["./registration-appointment-draft", { getRegistrationResultLinkHref }],
@@ -3351,7 +3354,7 @@ test("canonical consultation persists only an explicit eligible director under t
   assert.match(director, /const selectedDirectorIsAvailable = Boolean\(directorProfileId\)[\s\S]*?availableDirectors\.some\(\(profile\) => profile\.id === directorProfileId\)/)
   assert.match(director, /const ready = canEdit && selectedDirectorIsAvailable && !manualDirectorConflictAttempt && !refreshPending/)
   assert.match(manualSave, /if \(!ready \|\| savingManual \|\| \(consultation && consultation\.trackId !== track\.id\)\) return false/)
-  assert.match(manualSave, /trackId: track\.id, mode, directorProfileId,\s*expectedWorkflowRevision: track\.workflowRevision,\s*expectedDirectorProfileId: track\.directorProfileId,\s*expectedConsultationId: consultation\?\.id \?\? null,\s*expectedConsultationUpdatedAt: consultation\?\.updatedAt \?\? null/)
+  assert.match(manualSave, /trackId: track\.id, mode, directorProfileId,\s*\.\.\.\(visit \? \{ visit \} : \{\}\),\s*expectedWorkflowRevision: track\.workflowRevision,\s*expectedDirectorProfileId: track\.directorProfileId,\s*expectedConsultationId: consultation\?\.id \?\? null,\s*expectedConsultationUpdatedAt: consultation\?\.updatedAt \?\? null/)
   assert.match(manualSave, /saveRegistrationConsultationApplication\(\{ \.\.\.request, requestKey \}\)/)
   assert.doesNotMatch(manualSave, /assignRegistrationTrackDirector|directorProfileId \|\| null|setRegistrationWorkflowStatus/)
   assert.match(director, /\{ value: "", label: "미지정" \}/)
@@ -3587,11 +3590,14 @@ test("mounted registration detail makes level-test, visit-consultation, and mode
       legacy: false,
       waitingKind: null,
     }],
-    appointments: [],
+    appointments: [{
+      id: "appointment-english", taskId, kind: "visit_consultation", status: "scheduled",
+      scheduledAt: "2026-12-17T15:47:00Z", place: "본관", notificationRevision: 1,
+    }],
     levelTests: [],
     consultations: [{
-      id: "7a000000-0000-4000-8000-000000000004", trackId,
-      mode: "visit", status: "waiting", directorProfileId: "7a000000-0000-4000-8000-000000000003",
+      id: "7a000000-0000-4000-8000-000000000004", trackId, appointmentId: "appointment-english",
+      mode: "visit", status: "scheduled", directorProfileId: "7a000000-0000-4000-8000-000000000003",
     }],
     enrollments: [],
     admissionBatches: [],
@@ -3702,7 +3708,7 @@ test("ordinary tracks expose one director draft with no standalone status or dir
   assert.match(source, /const activeVisitAppointment = activeVisitPlan/)
   assert.match(source, /onOpenVisit=\{handleSubjectTabChange\}/)
   assert.match(source, /ref=\{activeTrackId === context\.track\.id \? activeConsultationDirectorRef : undefined\}/)
-  assert.match(source, /activeConsultationDirectorRef\.current\?\.saveApplication\(activeConsultationMode\.mode, openConsultation\)/)
+  assert.match(source, /activeConsultationDirectorRef\.current\?\.saveApplication\(activeConsultationMode\.mode, openConsultation, isVisit && visit \? visit : undefined\)/)
   assert.doesNotMatch(director, /REGISTRATION_DIRECTOR_EDITABLE_STATUSES|>\s*담당 저장\s*<|assignRegistrationTrackDirector\(|setRegistrationWorkflowStatus\(/)
   assert.doesNotMatch(source, /REGISTRATION_DIRECTOR_VISIBLE_STATUSES\.has\(context\.track\.status\)/)
 })
@@ -3715,7 +3721,7 @@ test("consultation editor restores phone and visit choice with one shared save a
   assert.match(source, /aria-label=\{`\$\{activeGenericTrack\.subject\} 상담 방식`\}/)
   assert.match(source, />전화상담</)
   assert.match(source, />방문상담</)
-  assert.match(source, /activeConsultationDirectorRef\.current\?\.saveApplication\(activeConsultationMode\.mode, openConsultation\)/)
+  assert.match(source, /activeConsultationDirectorRef\.current\?\.saveApplication\(activeConsultationMode\.mode, openConsultation, isVisit && visit \? visit : undefined\)/)
   assert.match(source, /actionLabel="상담 정보 저장"/)
   assert.match(source, /aria-label=\{`\$\{activeGenericTrack\.subject\} 상담 정보 저장`\}/)
   assert.match(source, /const applicationDirty = Boolean\(activeConsultationDirectorDirty \|\| activeConsultationMode\?\.dirty/)
@@ -3740,7 +3746,7 @@ test("consultation applications require saved director facts, and visit cancella
   assert.match(directorSave, /await saveRegistrationConsultationApplication\(\{ \.\.\.request, requestKey \}\)/)
   assert.match(save, /if \(!applicationReady \|\| !applicationDirty/)
   assert.match(save, /if \(activeVisitAppointment && activeConsultationMode\.mode === "phone"\) \{\s*setConsultationSwitchTarget\([\s\S]*?\)\s*return/)
-  assert.match(save, /await activeConsultationDirectorRef\.current\?\.saveApplication\(activeConsultationMode\.mode, openConsultation\)/)
+  assert.match(save, /await activeConsultationDirectorRef\.current\?\.saveApplication\(activeConsultationMode\.mode, openConsultation, isVisit && visit \? visit : undefined\)/)
   assert.match(switchToPhone, /if \(!canManageAppointments \|\| resultInProgress[\s\S]*?!consultationSwitchPending/)
   assert.match(switchToPhone, /await cancelRegistrationAppointment\(\{\s*appointmentId: activeVisitAppointment\.id,\s*expectedNotificationRevision: activeVisitAppointment\.notificationRevision/)
   assert.match(switchToPhone, /setConsultationSwitchTarget\(null\)[\s\S]*?await handleAppointmentSaved\(saved\)/)
@@ -3748,7 +3754,9 @@ test("consultation applications require saved director facts, and visit cancella
   assert.match(application, /const consultationSwitchPending = Boolean\(consultationSwitchTarget[\s\S]*?taskId === detail\.task\.id[\s\S]*?trackId === activeTrackId[\s\S]*?appointmentId === activeVisitAppointment\?\.id[\s\S]*?revision === activeVisitAppointment\?\.notificationRevision/)
   assert.match(application, /예약 취소 후 전화상담 신청을 다시 저장해 주세요\. 알림은 자동으로 전송되지 않습니다\./)
   assert.match(application, /visitBooking=\{[\s\S]*?readOnly=\{resultInProgress \|\| !canManageAppointments \|\| activeConsultationDirectorDirty \|\| consultationSharedSaving\}/)
-  assert.match(visitBooking, /activeGenericTrack && activeConsultationMode\?\.mode === "visit"\s*&& \(activeVisitAppointment \|\| \(currentConsultation\?\.mode === "visit" && currentConsultation\.status === "waiting"\)\)/)
+  assert.match(visitBooking, /activeGenericTrack && activeConsultationMode\?\.mode === "visit"\s*&& activeVisitAppointment && openConsultation\?\.appointmentId === activeVisitAppointment.id/)
+  assert.match(application, /needsVisitBooking \? \(\s*<RegistrationAppointmentFields/)
+  assert.match(application, /const applicationReady =[\s\S]*?&& \(!isVisit \|\| Boolean\(visit\)\)/)
   assert.match(visitBooking, /subjectScoped\s+visibleTrackId=\{activeGenericTrack.id\}/)
   assert.doesNotMatch(application, /기존 방문상담 예약과 예정된 리마인드가 취소됩니다/)
 })
@@ -4058,7 +4066,7 @@ test("consultation reservation renders before the consultation result", async ()
   assert.match(consultation, /상담 취소/)
   assert.match(source, /const consultationSwitchPending = Boolean\(consultationSwitchTarget[\s\S]*?consultationSwitchTarget\.taskId === detail\.task\.id[\s\S]*?consultationSwitchTarget\.trackId === activeTrackId[\s\S]*?consultationSwitchTarget\.appointmentId === activeVisitAppointment\?\.id[\s\S]*?consultationSwitchTarget\.revision === activeVisitAppointment\?\.notificationRevision/)
   assert.match(source, /cancelRegistrationAppointment\(\{[\s\S]*?appointmentId: activeVisitAppointment\.id,[\s\S]*?expectedNotificationRevision: activeVisitAppointment\.notificationRevision/)
-  assert.match(source, /activeConsultationDirectorRef\.current\?\.saveApplication\(activeConsultationMode\.mode, openConsultation\)/)
+  assert.match(source, /activeConsultationDirectorRef\.current\?\.saveApplication\(activeConsultationMode\.mode, openConsultation, isVisit && visit \? visit : undefined\)/)
 })
 
 test("all-terminal appointment results keep details editable while preserving participant integrity", async () => {
@@ -4154,7 +4162,7 @@ test("phone and visit consultation completion share one inline subject outcome e
   const outcomeSource = sourceBetween(actions, "export function RegistrationConsultationOutcomeEditor", "export function RegistrationMigrationReviewEditor")
   const stageSource = sourceBetween(actions, "export function RegistrationTrackStageEditor", "export type RegistrationConsultationOutcomeEditorProps")
   assert.match(application, /RegistrationConsultationOutcomeEditor/)
-  assert.match(application, /activeConsultationDirectorRef\.current\?\.saveApplication\(activeConsultationMode\.mode, openConsultation\)/)
+  assert.match(application, /activeConsultationDirectorRef\.current\?\.saveApplication\(activeConsultationMode\.mode, openConsultation, isVisit && visit \? visit : undefined\)/)
   assert.match(actions, /async function saveApplication\(mode: "phone" \| "visit"[\s\S]*?saveRegistrationConsultationApplication\(\{ \.\.\.request, requestKey \}\)/)
   assert.doesNotMatch(outcomeSource, /saveRegistrationConsultationApplication|saveRegistrationConsultationDetails/)
   assert.match(actions, /saveRegistrationConsultationResult/)
@@ -4223,7 +4231,9 @@ test("active subject resolves its existing appointments without an expand state"
   const source = await readFile(new URL("../src/features/tasks/registration-track-editor.tsx", import.meta.url), "utf8")
 
   assert.match(source, /activeAppointmentActionPlans\.find\(\(plan\) => plan\.kind === "level_test"/)
-  assert.match(source, /activeAppointmentActionPlans\.find\(\(plan\) => plan\.kind === "visit_consultation"/)
+  const activeVisit = sourceBetween(source, "const activeVisitPlan", "const unbookedConsultation")
+  assert.match(activeVisit, /activeAppointmentActionPlans\.find\(\(plan\) => \(\s*plan\.kind === "visit_consultation" && plan\.appointmentId === openConsultation\?\.appointmentId/)
+  assert.match(activeVisit, /item\.id === activeVisitPlan\.appointmentId\s*&& item\.taskId === detail\.task\.id && item\.kind === "visit_consultation" && item\.status === "scheduled"/)
   assert.match(source, /initialAppointmentId/)
   assert.doesNotMatch(source, /setAppointmentEditor|appointmentDraftParticipantTrackIds/)
 })

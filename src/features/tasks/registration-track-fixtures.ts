@@ -46,6 +46,8 @@ import type {
   RegistrationObservationSchemaReadiness,
   RegistrationObservationSessionOption,
 } from "./registration-observation-model"
+import { normalizeRegistrationVisitAppointment, readRegistrationVisitAppointment } from "./registration-visit-appointment.ts"
+import { seoulDateTimeInputToIso } from "../../lib/seoul-datetime-input.ts"
 import { normalizeRegistrationLevelTestPlace } from "./registration-level-test-place.ts"
 import {
   REGISTRATION_WORKFLOW_STATUSES,
@@ -4248,9 +4250,30 @@ export function reduceRegistrationSubjectTrackFixture(
       if (previous?.status === "completed" || !FIXTURE_APPLICATION_STAGES.includes(selected.workflowStatus)) {
         throw new Error("registration_consultation_progress_locked")
       }
+      let appointment = detail.appointments.find(item => item.id === previous?.appointmentId) ?? null
+      if (mode === "visit") {
+        const visit = normalizeRegistrationVisitAppointment(payload.visit)
+        if (!visit) throw new Error("registration_visit_appointment_required")
+        if (previous?.appointmentId || visit.appointmentId) {
+          const saved = readRegistrationVisitAppointment(detail.task.id, selected.id, previous ?? null, appointment)
+          if (!saved || saved.appointmentId !== visit.appointmentId || saved.notificationRevision !== visit.notificationRevision
+            || saved.place !== visit.place || saved.scheduledAt !== visit.scheduledAt) {
+            throw new Error("registration_appointment_revision_conflict")
+          }
+        } else {
+          appointment = {
+            id: nextId(state, "appointment"), taskId: detail.task.id, kind: "visit_consultation",
+            scheduledAt: seoulDateTimeInputToIso(visit.scheduledAt), place: visit.place, status: "scheduled",
+            notificationRevision: 1, createdAt: FIXTURE_NOW, updatedAt: FIXTURE_NOW,
+          }
+          detail.appointments.push(appointment)
+        }
+      } else if (payload.visit != null) {
+        throw new Error("registration_consultation_application_invalid")
+      }
       const consultation: OpsRegistrationConsultation = {
-        id: previous?.id ?? nextId(state, "consultation"), trackId: selected.id, appointmentId: previous?.appointmentId ?? null,
-        mode, status: previous?.status ?? "waiting", directorProfileId: owner.id,
+        id: previous?.id ?? nextId(state, "consultation"), trackId: selected.id, appointmentId: appointment?.id ?? null,
+        mode, status: appointment ? "scheduled" : previous?.status ?? "waiting", directorProfileId: owner.id,
         readyAt: mode === "phone" ? previous?.readyAt ?? FIXTURE_NOW : null,
         readySource: mode === "phone" ? previous?.readySource ?? "inquiry" : null, completedAt: null, outcome: null, note: previous?.note ?? null,
         createdAt: previous?.createdAt ?? FIXTURE_NOW,
@@ -4262,7 +4285,13 @@ export function reduceRegistrationSubjectTrackFixture(
       selected.directorName = owner.label
       setFixtureSavedStage(selected, "consultation_requested")
       syncCase(state, detail)
-      result = consultation
+      result = appointment ? {
+        ...consultation,
+        booking: {
+          appointmentId: appointment.id, notificationRevision: appointment.notificationRevision,
+          notificationTargets: [], requiresDirectorAssignmentTrackIds: [], notificationJobs: [],
+        },
+      } : consultation
       break
     }
     case "cancelRegistrationConsultationApplication": {
@@ -4295,6 +4324,9 @@ export function reduceRegistrationSubjectTrackFixture(
         throw new Error("registration_consultation_result_invalid")
       }
       if (payload.applyProgress) {
+        if (consultation.mode === "visit" && consultation.status !== "completed" && !consultation.appointmentId) {
+          throw new Error("registration_visit_appointment_required")
+        }
         if (!FIXTURE_COMPLETION_STAGES.includes(selected.workflowStatus)) throw new Error("registration_consultation_progress_locked")
         consultation.status = "completed"
         consultation.completedAt ||= FIXTURE_NOW

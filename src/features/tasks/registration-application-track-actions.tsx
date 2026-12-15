@@ -20,6 +20,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 
+import type { RegistrationVisitAppointment } from "./registration-visit-appointment"
 import type { RegistrationSubjectCapability } from "./registration-subject-capability-probe"
 import type {
   OpsClassOption,
@@ -49,6 +50,8 @@ import {
   saveRegistrationWaitingDetails,
   type OpsRegistrationCaseDetail,
   type OpsRegistrationAppointment,
+  type RegistrationAppointmentMutationResponse,
+  type RegistrationConsultationApplicationResult,
   type OpsRegistrationConsultation,
   type OpsRegistrationMigrationLegacySnapshot,
   type OpsRegistrationTrackStatus,
@@ -158,7 +161,7 @@ function RegistrationTransitionConfirmDialog({
 }
 
 export type RegistrationTrackDirectorSectionHandle = {
-  saveApplication: (mode: "phone" | "visit", consultation: OpsRegistrationConsultation | null) => Promise<boolean>
+  saveApplication: (mode: "phone" | "visit", consultation: OpsRegistrationConsultation | null, visit?: RegistrationVisitAppointment) => Promise<boolean>
 }
 
 export const RegistrationTrackDirectorSection = forwardRef<RegistrationTrackDirectorSectionHandle, {
@@ -170,6 +173,7 @@ export const RegistrationTrackDirectorSection = forwardRef<RegistrationTrackDire
   subjectCapabilities: readonly RegistrationSubjectCapability[]
   onRetryDirectorCatalog?: () => boolean | Promise<boolean>
   onOpenVisit: (trackId: string) => void
+  onAppointmentSaved?: (saved: RegistrationAppointmentMutationResponse) => void | Promise<void>
   onReload: (preferredTrackId?: string) => void | Promise<void>
   onWarning: (message: string) => void
   onDirtyChange?: (dirty: boolean) => void
@@ -184,6 +188,7 @@ export const RegistrationTrackDirectorSection = forwardRef<RegistrationTrackDire
   subjectCapabilities,
   onRetryDirectorCatalog,
   onOpenVisit,
+  onAppointmentSaved,
   onReload,
   onWarning,
   onDirtyChange,
@@ -238,10 +243,12 @@ export const RegistrationTrackDirectorSection = forwardRef<RegistrationTrackDire
     onDirtyChange,
   )
 
-  async function saveApplication(mode: "phone" | "visit", consultation: OpsRegistrationConsultation | null) {
+  async function saveApplication(mode: "phone" | "visit", consultation: OpsRegistrationConsultation | null, visit?: RegistrationVisitAppointment) {
     if (!ready || savingManual || (consultation && consultation.trackId !== track.id)) return false
+    if ((mode === "visit") !== Boolean(visit)) return false
     const request = {
       trackId: track.id, mode, directorProfileId,
+      ...(visit ? { visit } : {}),
       expectedWorkflowRevision: track.workflowRevision,
       expectedDirectorProfileId: track.directorProfileId,
       expectedConsultationId: consultation?.id ?? null,
@@ -258,14 +265,16 @@ export const RegistrationTrackDirectorSection = forwardRef<RegistrationTrackDire
       requestKeysRef.current.set(logicalKey, requestKey)
     }
     setSavingManual(true)
+    let saved: RegistrationConsultationApplicationResult
     try {
-      await saveRegistrationConsultationApplication({ ...request, requestKey })
+      saved = await saveRegistrationConsultationApplication({ ...request, requestKey })
       onDirtyChange?.(false)
       requestKeysRef.current.delete(logicalKey)
       setManualDirectorConflictAttempt(null)
     } catch (error) {
       const message = errorMessage(error, "상담 신청을 저장하지 못했습니다.")
-      if (message.includes("registration_common_revision_conflict") || message.includes("refresh_required")) {
+      if (message.includes("registration_common_revision_conflict") || message.includes("refresh_required")
+        || message.includes("registration_appointment_revision_conflict")) {
         requestKeysRef.current.delete(logicalKey)
         const comparison = beginRegistrationConflictComparison(attemptedDirector)
         setManualDirectorConflictAttempt(comparison)
@@ -290,6 +299,13 @@ export const RegistrationTrackDirectorSection = forwardRef<RegistrationTrackDire
       }
       setSavingManual(false)
       return false
+    }
+    if (saved.booking) {
+      try {
+        await onAppointmentSaved?.(saved.booking)
+      } catch {
+        onWarning("방문 예약은 저장됐지만 일정표를 새로고침하지 못했습니다.")
+      }
     }
     try {
       await onReload()
@@ -1092,11 +1108,12 @@ export function RegistrationConsultationOutcomeEditor({
 }: RegistrationConsultationOutcomeEditorProps): JSX.Element {
   type Outcome = OpsRegistrationConsultation["outcome"] | ""
   type Draft = { outcome: Outcome; note: string; outcomeChoiceTouched: boolean; revision: number | null; updatedAt: string }
+  const visitBookingMissing = consultation.mode === "visit" && consultation.status !== "completed" && !consultation.appointmentId
   const protectedStage = PROTECTED_CONSULTATION_WORKFLOW_STAGES.has(track.workflowStatus)
   const observationFactHidden = track.observationSummaryVisible === false
   const bookingBlocksOtherOutcomes = Boolean(track.observationCurrentStatus && track.observationCurrentStatus !== "canceled")
   function canChooseOutcome(outcome: Outcome) {
-    return !protectedStage && !observationFactHidden && (!bookingBlocksOtherOutcomes
+    return !visitBookingMissing && !protectedStage && !observationFactHidden && (!bookingBlocksOtherOutcomes
       || (outcome === "observation" && (track.observationCurrentStatus === "scheduled" || track.workflowStatus === "observation_requested")))
   }
   const [storedDraft, setDraft] = useState<Draft | null>(null)
@@ -1251,7 +1268,9 @@ export function RegistrationConsultationOutcomeEditor({
               ))}
             </div>
           </fieldset>
-          {protectedStage || bookingBlocksOtherOutcomes || observationFactHidden ? (
+          {visitBookingMissing ? (
+            <p role="status" className="text-xs leading-relaxed text-muted-foreground">상담 신청에서 방문 예약 일시와 장소를 먼저 저장해 주세요.</p>
+          ) : protectedStage || bookingBlocksOtherOutcomes || observationFactHidden ? (
             <p role="status" className="text-xs leading-relaxed text-muted-foreground">이미 다음 단계가 시작되어 상담 내용만 수정할 수 있어요.</p>
           ) : saveState.plan?.section ? (
             <p role="status" className="text-xs text-muted-foreground">
