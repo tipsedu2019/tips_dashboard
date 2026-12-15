@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { watch } from "node:fs";
-import { lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1612,25 +1612,48 @@ test("close proof phase probe stages its exact SQL fixture and runtime closure",
     await mkdir(dirname(join(root, path)), { recursive: true });
     await writeFile(join(root, path), bytes);
   }
+  const temp = await makeRunnerTempDirectory(t);
+  const alias = join(temp, "alias");
+  await mkdir(join(temp, "physical"));
+  await symlink(join(temp, "physical"), alias, "dir");
+  const receipt = {
+    status: "passed", gatewayInvocations: 3, productFunctionsUnchanged: true,
+    cases: ["stable", "committed-drift", "pure-close"].map(mode => ({ mode, rolledBack: true })),
+    schedulerRestored: true, fixtureDropped: true, sessionsReaped: true,
+  };
   let launched = 0;
-  const result = await runIsolatedSupabaseDbTests({ executeNetwork: isolatedNetworkFixture,
-    root, argv: ["--execute", "--authorized", "--request-id", "close-proof-phase-staging", "--probe", probe],
-    allocatePort: (() => { let port = 55700; return () => ++port; })(),
-    executeProcess: async (invocation) => {
-      if (invocation.args[0] === "init") {
-        for (const path of paths) await writeFile(join(root, path), "-- changed after captured input\n");
-      }
-      if (invocation.command === process.execPath) {
-        launched++;
-        assert.ok(invocation.args[0].endsWith("/" + probe));
-        for (const [path, bytes] of original) assert.deepEqual(await readFile(join(invocation.cwd, path)), bytes, path);
-      }
-      if (invocation.args[0] === "status") return { code: 0, stdout: JSON.stringify({ DB_URL: "postgresql://postgres:postgres@127.0.0.1:55702/postgres" }), stderr: "" };
-      return { code: 0, stdout: "", stderr: "" };
-    },
-  });
+  async function probeWith(stdout) {
+    for (const [path, bytes] of original) await writeFile(join(root, path), bytes);
+    return runIsolatedSupabaseDbTests({ executeNetwork: isolatedNetworkFixture,
+      root, tempDirectory: alias, argv: ["--execute", "--authorized", "--request-id", "close-proof-phase-staging", "--probe", probe],
+      allocatePort: (() => { let port = 55700; return () => ++port; })(),
+      executeProcess: async (invocation) => {
+        if (invocation.args[0] === "init") {
+          for (const path of paths) await writeFile(join(root, path), "-- changed after captured input\n");
+        }
+        if (invocation.command === process.execPath) {
+          launched++;
+          assert.ok(invocation.args[0].endsWith("/" + probe));
+          assert.equal(invocation.args[0], await realpath(join(invocation.cwd, probe)));
+          for (const [path, bytes] of original) assert.deepEqual(await readFile(join(invocation.cwd, path)), bytes, path);
+          return { code: 0, stdout, stderr: "" };
+        }
+        if (invocation.args[0] === "status") return { code: 0, stdout: JSON.stringify({ DB_URL: "postgresql://postgres:postgres@127.0.0.1:55702/postgres" }), stderr: "" };
+        return { code: 0, stdout: "", stderr: "" };
+      },
+    });
+  }
+  const result = await probeWith(JSON.stringify(receipt));
   assert.equal(result.status, "passed");
   assert.equal(launched, 1);
+  for (const stdout of ["", "not-json", "null", JSON.stringify({ ...receipt, gatewayInvocations: 0 }),
+    JSON.stringify({ ...receipt, cases: [] }), JSON.stringify({ ...receipt, cases: receipt.cases.toReversed() }),
+    JSON.stringify({ ...receipt, schedulerRestored: false }), JSON.stringify({ ...receipt, sessionsReaped: false })]) {
+    const start = launched;
+    await assert.rejects(probeWith(stdout), /isolated_supabase_db_close_proof_receipt_invalid/);
+    assert.equal(launched - start, 1, "each invocation runs once");
+    assert.deepEqual(await readdir(alias), []);
+  }
 });
 
 test("close proof prepares the disposable database once and never launches a measurement on failed preparation", async () => {

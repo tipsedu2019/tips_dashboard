@@ -1,7 +1,7 @@
 import {AI_PRODUCERS,AI_CONSUMERS,AI_CREDENTIAL_PREFIX,CURRENT_AI_MIGRATIONS,extractAiCapture,suppressAiCaptures,snapshotAiSource,validateAiReceipt,beginAiCapturePhase,isApprovedAiSqlInventory,approvedAiProbesForSqlInventory} from './lib/ai-producer-receipt.mjs';
 import { spawn } from "node:child_process";
 import { createHash, randomBytes as secureRandomBytes } from "node:crypto";
-import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -196,6 +196,17 @@ export function validateIsolatedPostdeployDiagnosticsOutput(value, { checkKeys, 
     fail("isolated_supabase_db_postdeploy_diagnostic_output_invalid");
   }
   return parsed;
+}
+function requireCloseProofReceipt(stdout) {
+  const invalid = () => fail("isolated_supabase_db_close_proof_receipt_invalid");
+  let result;
+  try { result = JSON.parse(stdout); } catch { invalid(); }
+  const phases = ["stable", "committed-drift", "pure-close"];
+  if (result?.status !== "passed" || result.gatewayInvocations !== phases.length
+    || !Array.isArray(result.cases) || result.cases.length !== phases.length
+    || phases.some((mode, i) => result.cases[i]?.mode !== mode || result.cases[i].rolledBack !== true)
+    || result.schedulerRestored !== true || result.sessionsReaped !== true
+    || result.fixtureDropped !== true || result.productFunctionsUnchanged !== true) invalid();
 }
 export function sanitizeChildDiagnostic(value) {
   if (typeof value !== "string") return "";
@@ -1169,7 +1180,9 @@ export async function runIsolatedSupabaseDbTests({ argv = process.argv.slice(2),
     for (const dependency of probeDependencies) await stageContents(dependency.contents, join(runtime.tempRoot, dependency.path));
     for (const probe of probes) {
       const nonce = secureRandomBytes(16).toString("hex");
-      const stagedProbe = join(runtime.tempRoot, probe.path);
+      // Node resolves the ESM entry point but may leave a symlinked temp
+      // path in argv[1]. Keep both paths identical for guarded entry points.
+      const stagedProbe = join(await realpath(runtime.tempRoot), probe.path);
       await stageContents(probe.contents, stagedProbe);
       const identity = Object.keys(AI_PRODUCERS).find((name) => AI_PRODUCERS[name].path === probe.path);
       if (aiPhase && identity) await beginAiCapturePhase(aiPhase, () => snapshotAiSource(root));
@@ -1192,6 +1205,7 @@ export async function runIsolatedSupabaseDbTests({ argv = process.argv.slice(2),
           stdout: sanitizeChildDiagnostic(diagnosticStdout), stderr: sanitizeChildDiagnostic(diagnosticStderr) }));
         fail("isolated_supabase_db_probe_failed");
       }
+      if (probe.path === "tests/probe-timetable-close-proof-phases.mjs") requireCloseProofReceipt(probeResult.stdout);
       log(JSON.stringify({ event: "isolated_supabase_db_probe_passed", probe: probe.path, stdout: sanitizeChildDiagnostic(diagnosticStdout) }));
     }
     let producerParity = null;
