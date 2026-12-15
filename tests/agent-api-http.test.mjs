@@ -48,5 +48,6 @@ test('OpenAPI advertises name lookup only for newly opted-in V3 and documents ex
   assert.match(paths['/students/lookup'].post.description, /newly opted-in V3 all-class roster grant/);
   assert.match(paths['/students/lookup'].post.description, /selected-class roster keys, cannot call name lookup/);
   assert.match(paths['/classes/{classId}/students'].get.description, /explicit class grant.*V3 all-class roster grant.*textbook_active/);
+  assert.match(paths['/classes/{classId}/students'].get.description, /V3 all-class grants require 수강; textbook_active also supports 개강 준비/);
   assert.equal(h.calls.length, 0);
 });
