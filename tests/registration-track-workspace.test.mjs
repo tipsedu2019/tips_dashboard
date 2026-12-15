@@ -1037,7 +1037,8 @@ test("inquiry fact inputs stay editable without catalog, grade, identity, or com
   assert.doesNotMatch(createGradeChange, /schoolName|reconcileRegistrationSubjectsForGrade|getRegistrationSchoolChoices/)
   assert.doesNotMatch(inquiry, /identityLocked|학생 연결 보정 필요/)
   assert.doesNotMatch(submit, /if \(!valid\)|필수 문의 정보|focusFirstInvalid|isValidRegistrationMobilePhone/)
-  assert.match(submit, /const outcome = await onSave\(attemptedDraft, requestKey\)/)
+  assert.match(submit, /const payloadDraft = \{[\s\S]*?inquiryAt: preserveUnchangedSeoulDateTime\(attemptedDraft\.inquiryAt, registration\.inquiryAt\)/)
+  assert.match(submit, /const outcome = await onSave\(payloadDraft, requestKey\)/)
 })
 
 test("saved subject tabs and workflow status stay in a single inner scroll lane while root-subject controls stay dense", async () => {
@@ -3377,7 +3378,7 @@ test("common information conflicts retain the attempted draft when latest-data r
   const retry = sourceBetween(editor, "async function retryConflictRefresh", "async function retryRefresh")
 
   assert.match(inquiry, /type RegistrationInquirySaveOutcome|Promise<RegistrationInquirySaveOutcome>/)
-  assert.match(editor, /const outcome = await onSave\(attemptedDraft, requestKey\)[\s\S]*?requestKeysRef\.current\.delete/)
+  assert.match(editor, /const outcome = await onSave\(payloadDraft, requestKey\)[\s\S]*?requestKeysRef\.current\.delete/)
   assert.ok(conflict.indexOf("beginRegistrationConflictComparison") < conflict.indexOf("await onReload"))
   assert.match(conflict, /setConflictAttempt\(comparison\)/)
   assert.match(conflict, /settleRegistrationConflictComparison\(comparison, \{ succeeded: false/)

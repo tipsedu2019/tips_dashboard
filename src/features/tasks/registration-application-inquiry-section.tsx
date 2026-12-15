@@ -221,11 +221,15 @@ export function RegistrationInquiryEditor({
       requestNote: draft.requestNote.trim(),
       subjects: sortAcademicSubjects(draft.subjects) as RegistrationSubject[],
     }
+    const payloadDraft = {
+      ...attemptedDraft,
+      inquiryAt: preserveUnchangedSeoulDateTime(attemptedDraft.inquiryAt, registration.inquiryAt),
+    }
     const payloadKey = JSON.stringify({
       taskId: detail.task.id,
       expectedCommonRevision: detail.commonRevision,
       expectedSubjects: canonicalSubjects,
-      ...attemptedDraft,
+      ...payloadDraft,
     })
     const kind = "registration-inquiry"
     const logicalKey = `${kind}:${payloadKey}`
@@ -235,10 +239,7 @@ export function RegistrationInquiryEditor({
     setSaving(true)
     setValidationError("")
     try {
-      const outcome = await onSave({
-        ...attemptedDraft,
-        inquiryAt: preserveUnchangedSeoulDateTime(attemptedDraft.inquiryAt, registration.inquiryAt),
-      }, requestKey)
+      const outcome = await onSave(payloadDraft, requestKey)
       requestKeysRef.current.delete(logicalKey)
       if (outcome === "conflict") {
         const comparison = beginRegistrationConflictComparison(attemptedDraft)
