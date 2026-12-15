@@ -1,11 +1,12 @@
 "use client";
 
 import type { CSSProperties, ReactNode } from "react";
-import { forwardRef } from "react";
+import { forwardRef, Fragment } from "react";
 import { ArrowDown, ArrowUp, ChevronsUpDown, RotateCw } from "lucide-react";
 
 import { TableCell, TableHead, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 
 export const DATA_TABLE_LAYOUT_CLASS_NAME =
@@ -66,19 +67,32 @@ export function DataTableFilters({
   );
 }
 
+// Keep the mounted sheet and action controls when crossing the breakpoint.
+// DOM order determines native Tab order, including on browsers without reading-flow.
+function PairedToolbarControls({ conditions, actions }: { conditions: ReactNode; actions: ReactNode }) {
+  const mobile = useIsMobile();
+  const filters = <Fragment key="conditions">{conditions}</Fragment>;
+  const commands = <Fragment key="actions">{actions}</Fragment>;
+  return mobile ? [filters, commands] : [commands, filters];
+}
+
 /** Selection and read feedback replace actions inside a fixed-size lane. Search never reflows. */
-export function DataTableCommandRow({ search, actions, feedback, reserveActions = true, className, ...props }: {
+export function DataTableCommandRow({ search, actions, feedback, reserveActions = true, pairedConditions, className, ...props }: {
+  pairedConditions?: ReactNode;
   search: ReactNode;
   reserveActions?: boolean;
   actions?: ReactNode;
   feedback?: ReactNode;
 } & Omit<React.ComponentProps<"div">, "children">) {
+  const lane = reserveActions ? (
+    <div data-slot="data-table-actions" className="flex h-11 min-w-0 items-center justify-end gap-1 sm:h-9 sm:gap-2 [&_[data-slot=button]]:h-11 sm:[&_[data-slot=button]]:h-9 [&_[data-slot=button][data-size=icon]]:w-11 sm:[&_[data-slot=button][data-size=icon]]:w-9">
+      {feedback ?? actions}
+    </div>
+  ) : null;
   return (
     <div data-slot="data-table-command-row" className={cn("grid min-w-0 gap-2", reserveActions && "lg:grid-cols-[minmax(0,1fr)_340px] lg:items-center", className)} {...props}>
       <div data-slot="data-table-search" className="min-w-0 lg:min-w-60 lg:max-w-xl [&_input[type=search]]:h-11 sm:[&_input[type=search]]:h-9">{search}</div>
-      {reserveActions ? <div data-slot="data-table-actions" className="flex h-11 min-w-0 items-center justify-end gap-1 sm:h-9 sm:gap-2 [&_[data-slot=button]]:h-11 sm:[&_[data-slot=button]]:h-9 [&_[data-slot=button][data-size=icon]]:w-11 sm:[&_[data-slot=button][data-size=icon]]:w-9">
-        {feedback ?? actions}
-      </div> : null}
+      {pairedConditions ? <PairedToolbarControls conditions={pairedConditions} actions={lane} /> : lane}
     </div>
   );
 }
@@ -95,17 +109,24 @@ export function DataTableWorkspaceToolbar({ search, actions, feedback, filters, 
   reserveActions?: boolean;
 } & Omit<React.ComponentProps<"div">, "children">) {
   const paired = mobileFilterSummary !== undefined && reserveActions !== false;
+  const conditions = (
+    <div data-slot="data-table-condition-row" className={cn("flex min-h-11 min-w-0 flex-col justify-center gap-2 sm:min-h-9 lg:flex-row lg:items-center lg:justify-between",
+      paired && "col-span-full max-md:col-span-1 max-md:col-start-2 max-md:row-start-1 md:mt-1")}>
+      {filters ? <div className="min-w-0 flex-1">{filters}</div> : null}
+      {summary ? <span className="shrink-0 text-xs tabular-nums text-muted-foreground" aria-live="polite">{summary}</span> : null}
+    </div>
+  );
   return (
     <DataTableToolbar {...props} data-mobile-layout={paired ? "search-filter" : undefined}
       className={cn(paired && [
-        "max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-center max-md:gap-2 max-md:[reading-flow:grid-rows]",
         "max-md:[&_[data-slot=data-table-actions]]:col-span-full max-md:[&_[data-slot=data-table-actions]]:row-start-2",
         "max-md:[&_[data-slot=data-table-mobile-filters]>button]:min-w-[6.5rem] max-md:[&_[data-slot=data-table-selection-actions]]:min-w-max",
         "max-md:[&_[data-slot=data-table-filter-summary]]:hidden max-md:[&_button[data-size=icon]]:min-w-11",
         "max-md:[&_button]:min-h-11 max-md:[&_input[type=search]]:min-h-11 max-md:[&_[data-slot=data-table-actions]]:min-h-11",
         "[@media(any-pointer:coarse)]:[&_[data-slot=data-table-actions]]:min-h-12 [@media(any-pointer:coarse)]:[&_input[type=search]]:min-h-12 [@media(any-pointer:coarse)]:[&_button]:min-h-12 [@media(any-pointer:coarse)]:[&_button]:min-w-12",
       ], className)}>
-      <DataTableCommandRow search={search} className={paired ? "max-md:contents" : undefined}
+      <DataTableCommandRow search={search} pairedConditions={paired ? conditions : undefined}
+        className={paired ? "max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-center" : undefined}
         actions={paired ? <>
           {mobileFilterSummary ? (
             <span data-slot="data-table-mobile-summary" className="mr-auto min-w-0 truncate pr-2 text-sm text-muted-foreground md:hidden"
@@ -114,11 +135,7 @@ export function DataTableWorkspaceToolbar({ search, actions, feedback, filters, 
           {actions}
         </> : actions}
         feedback={feedback} reserveActions={reserveActions} />
-      <div data-slot="data-table-condition-row" className={cn("flex min-h-11 min-w-0 flex-col justify-center gap-2 sm:min-h-9 lg:flex-row lg:items-center lg:justify-between",
-        paired && "max-md:col-start-2 max-md:row-start-1")}>
-        {filters ? <div className="min-w-0 flex-1">{filters}</div> : null}
-        {summary ? <span className="shrink-0 text-xs tabular-nums text-muted-foreground" aria-live="polite">{summary}</span> : null}
-      </div>
+      {paired ? null : conditions}
     </DataTableToolbar>
   );
 }

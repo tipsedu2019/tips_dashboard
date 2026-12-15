@@ -43,6 +43,7 @@ async function loadSurface() {
   const runtimeRequire = (specifier) => {
     if (specifier === "react" || specifier === "react/jsx-runtime") return require(specifier);
     if (specifier === "lucide-react") return icons;
+    if (specifier === "@/hooks/use-mobile") return { useIsMobile: () => window.innerWidth < 768 };
     if (specifier === "@/components/ui/table") {
       return { TableCell: passthrough("td"), TableHead: passthrough("th"), TableRow: passthrough("tr") };
     }
@@ -214,12 +215,19 @@ test("mobile filters share the search row without remounting search, commands or
     actions: createElement("button", null, action),
   })));
   const slot = name => container.querySelector('[data-slot="data-table-' + name + '"]');
+  window.innerWidth = 390;
   await render("재원 · 고1", "학생 등록");
   const field = container.querySelector("input"), filters = container.querySelector("[aria-label='학생 검색 조건 필터']");
   const lane = slot("actions");
   const summary = slot("mobile-summary");
   assert.equal(summary?.textContent, "재원 · 고1");
   assert.ok(lane.contains(summary));
+  const expectOrder = (...nodes) => {
+    const controls = [...container.querySelectorAll("input, button")];
+    assert.equal(controls.length, nodes.length);
+    nodes.forEach((node, index) => assert.ok(controls[index] === node, "unexpected focus order at " + index));
+  };
+  expectOrder(field, filters, lane.querySelector("button"));
   assert.equal(slot("toolbar").getAttribute("data-mobile-layout"), "search-filter");
   field.focus();
   for (const [value, action] of [[null, "조회 중"], [null, "선택 해제"], [null, "다시 시도"], ["대기", "학생 등록"]]) {
@@ -231,6 +239,15 @@ test("mobile filters share the search row without remounting search, commands or
     assert.equal(slot("mobile-summary")?.textContent ?? null, value);
     assert.equal(lane.querySelector("button").textContent, action);
     assert.equal(field.value, "합성 학생");
+    assert.equal(document.activeElement, field);
+  }
+  for (const width of [768, 1440, 390]) {
+    window.innerWidth = width;
+    await render("재원", "학생 등록");
+    const action = lane.querySelector("button");
+    expectOrder(field, ...(width < 768 ? [filters, action] : [action, filters]));
+    assert.equal(container.querySelector("[aria-label='학생 검색 조건 필터']"), filters);
+    assert.equal(slot("actions"), lane);
     assert.equal(document.activeElement, field);
   }
   await render(undefined, "다른 메뉴");
