@@ -81,8 +81,10 @@ function getEmbeddedRoster(row: ManagementRow, mode: ClassRosterMode) {
     : raw.waitlistStudents || raw.waitlist_students);
 }
 
-function getRosterCount(row: ManagementRow, mode: ClassRosterMode) {
+function getRosterCount(row: ManagementRow, mode: ClassRosterMode): number | null {
   const raw = row.raw || {};
+  // The numbered list may omit this total; normalization's 0 is not a known empty roster.
+  if (mode === "waitlist" && raw.numbered_waitlist_total_unavailable === true) return null;
   const value = mode === "registered"
     ? raw.registeredCount ?? raw.registered_count ?? row.metrics.studentCount
     : raw.waitlistCount ?? raw.waitlist_count ?? row.metrics.waitlistCount;
@@ -164,7 +166,17 @@ function ClassEnrollmentStatusPopover({
   const handleOpenChange = (mode: ClassRosterMode, open: boolean) => {
     setOpenMode((current) => open ? mode : current === mode ? null : current);
     const count = getRosterCount(row, mode);
-    if (open && count > 0 && !loadedRosters[mode] && embeddedRosters[mode].length < count && !errors[mode]) {
+    if (!open && count === null) {
+      // Unreported totals are only valid while inspecting a newly loaded list.
+      // Ignore an abandoned reply and wait for the next deliberate open.
+      requests.current[mode] += 1;
+      pending.current[mode] = false;
+      setLoadedRosters((current) => ({ ...current, [mode]: null }));
+      setLoading((current) => ({ ...current, [mode]: false }));
+      setErrors((current) => ({ ...current, [mode]: false }));
+      return;
+    }
+    if (open && (count === null || embeddedRosters[mode].length < count) && !loadedRosters[mode] && !errors[mode]) {
       void load(mode, null);
     }
   };
@@ -177,18 +189,19 @@ function ClassEnrollmentStatusPopover({
   const renderRosterPopover = (mode: ClassRosterMode) => {
     const label = mode === "registered" ? "등록" : "대기";
     const page = loadedRosters[mode];
-    const count = getRosterCount(row, mode);
-    const students = count > 0 ? sortClassStudentSummariesAscending(page?.rows ?? embeddedRosters[mode]) : [];
+    const reportedCount = getRosterCount(row, mode);
+    const count = reportedCount ?? (page && !page.hasMore ? page.rows.length : null);
+    const students = count !== 0 ? sortClassStudentSummariesAscending(page?.rows ?? embeddedRosters[mode]) : [];
 
     return (
       <Popover open={openMode === mode} onOpenChange={(open) => handleOpenChange(mode, open)}>
         <PopoverTrigger asChild>
-          <EnrollmentStatusTrigger label={label} count={count} aria-label={`${label} 학생 ${count}명 보기`} />
+          <EnrollmentStatusTrigger label={label} count={count} aria-label={count === null ? `${label} 학생 명단 확인` : `${label} 학생 ${count}명 보기`} />
         </PopoverTrigger>
         <PopoverContent align="start" sideOffset={8} className="flex max-h-[var(--radix-popover-content-available-height)] w-64 max-w-[calc(100vw-2rem)] flex-col overflow-hidden p-0">
           <div className="flex shrink-0 items-center justify-between border-b px-3 py-2">
             <div className="text-sm font-semibold">{label} 학생</div>
-            <Badge variant="secondary" className="h-5 rounded-full px-2 text-[11px]">{count}명</Badge>
+            <Badge variant="secondary" className="h-5 rounded-full px-2 text-[11px]">{count === null ? "인원 미확인" : `${count}명`}</Badge>
           </div>
           <div ref={(node) => { lists.current[mode] = node; }} tabIndex={-1} role="region" aria-label={`${label} 학생 명단`} className="min-h-0 max-h-64 overflow-y-auto overscroll-contain p-2 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" aria-live="polite">
             {students.length > 0 ? (
@@ -205,12 +218,12 @@ function ClassEnrollmentStatusPopover({
             ) : loading[mode] ? (
               <div role="status" className="px-2 py-5 text-center text-sm text-muted-foreground">명단 불러오는 중</div>
             ) : !errors[mode] ? (
-              <div className="px-2 py-5 text-center text-sm text-muted-foreground">{count > 0 ? "학생 정보를 확인할 수 없습니다." : `${label} 학생이 없습니다.`}</div>
+              <div className="px-2 py-5 text-center text-sm text-muted-foreground">{count === 0 ? `${label} 학생이 없습니다.` : "학생 정보를 확인할 수 없습니다."}</div>
             ) : null}
           </div>
           {students.length > 0 || errors[mode] || page?.hasMore ? <div className="grid shrink-0 gap-2 border-t p-2">
             {students.length > 0 ? <div role="status" aria-live="polite" className="text-center text-xs tabular-nums text-muted-foreground">
-              {students.length <= count ? `${students.length} / ${count}명` : `${students.length}명 표시`}
+              {count !== null && students.length <= count ? `${students.length} / ${count}명` : `${students.length}명 표시`}
             </div> : null}
             {errors[mode] ? <div role="alert" className="grid justify-items-center gap-2 text-sm">
               <span>명단을 불러오지 못했습니다.</span>
