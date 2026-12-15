@@ -906,8 +906,12 @@ test("retired period URL cleanup issues only one numbered page request", async (
   assert.equal(requests.length, 1);
   assert.equal(requests[0].args.p_filters.periodId, null);
   assert.equal(requests[0].args.p_page, 11);
-  await act(async () => finish(0));
+  await act(async () => finish(0, 260, [{ waitlistCount: undefined }]));
   assert.equal(JSON.parse(state.scope).filters.periodId, null);
+  assert.equal(state.rows[0].raw.numbered_waitlist_total_unavailable, true,
+    "a missing class waitlist total stays distinguishable from a confirmed zero after list normalization");
+  assert.equal(state.rows[1].raw.numbered_waitlist_total_unavailable, false, "an explicit zero is authoritative");
+  assert.equal(requests.length, 1, "do not prefetch waiting rosters");
   await act(async () => root.render(createElement(StrictMode, null, createElement(Probe, { periodId: "period-default" }))));
   assert.equal(requests.length, 1);
   assert.equal(state.page, 11);

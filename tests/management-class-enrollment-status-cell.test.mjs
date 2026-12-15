@@ -379,3 +379,36 @@ test("class roster preview pagination: late completion after unmount cannot recr
     });
   }
 });
+
+test("a numbered class with an unreported waiting total does not claim 0 and fetches only on request", async () => {
+  const base = rosterRow("class-numbered", 2, 0);
+  await withRoster(async ui => {
+    assert.equal(ui.requests.length, 0);
+    assert.doesNotMatch(ui.container.textContent, /대기 0/);
+    await ui.click("대기 학생 명단 확인");
+    assert.deepEqual(ui.requests.map(({classId,mode,cursor}) => [classId,mode,cursor]), [["class-numbered","waitlist",null]]);
+    assert.match(ui.text(), /명단 불러오는 중/);
+    await ui.reject(0);
+    assertLocalRosterError(ui);
+    assert.doesNotMatch(ui.container.textContent, /대기 0/);
+    await ui.click("다시 시도");
+    await ui.resolve(1, rosterPage());
+    assert.match(ui.text(), /대기 학생이 없습니다/);
+    assert.match(ui.container.textContent, /대기 0/);
+  }, { ...base, raw: { ...base.raw, numbered_waitlist_total_unavailable: true } });
+});
+
+test("an unreported waiting total becomes exact only after the last roster page", async () => {
+  const base = rosterRow("class-more", 5, 0);
+  await withRoster(async ui => {
+    await ui.click("대기 학생 명단 확인");
+    await ui.resolve(0, { rows: [{id:"one",name:"합성 대기 001"}], hasMore:true, nextCursor:"opaque" });
+    assert.match(ui.text(), /1명 표시/);
+    assert.doesNotMatch(ui.container.textContent, /대기 1/);
+    await ui.click("명단 더 불러오기");
+    assert.deepEqual(ui.requests.map(({mode,cursor})=>[mode,cursor]), [["waitlist",null],["waitlist","opaque"]]);
+    await ui.resolve(1, { rows: [{id:"two",name:"합성 대기 002"}], hasMore:false, nextCursor:null });
+    assert.match(ui.container.textContent, /대기 2/);
+    assert.deepEqual(ui.names(), ["합성 대기 001", "합성 대기 002"]);
+  }, { ...base, raw: { ...base.raw, numbered_waitlist_total_unavailable: true } });
+});

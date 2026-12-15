@@ -789,7 +789,13 @@ function detailToSourceRow(kind: ManagementKind, detail: unknown): Record<string
 
 function listRowToSource(kind: ManagementKind, row: Record<string, unknown>) {
   if (kind === "students") return { ...row, updated_at: row.updatedAt };
-  if (kind === "classes") return { ...row, teacher_name: row.teacherName, student_count: row.studentCount, updated_at: row.updatedAt };
+  if (kind === "classes") {
+    const waitlistTotal = row.waitlistCount ?? row.waitlist_count;
+    return {
+      ...row, teacher_name: row.teacherName, student_count: row.studentCount, updated_at: row.updatedAt,
+      numbered_waitlist_total_unavailable: typeof waitlistTotal !== "number" || !Number.isSafeInteger(waitlistTotal) || waitlistTotal < 0,
+    };
+  }
   return { ...row, name: row.title, active_class_count: row.activeClassCount, updated_at: row.updatedAt };
 }
 
