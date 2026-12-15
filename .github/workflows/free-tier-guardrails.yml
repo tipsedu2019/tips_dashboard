@@ -112,6 +112,9 @@ jobs:
             tests/registration-appointment-draft.test.mjs \
             tests/registration-observation-sibling-drafts.test.mjs \
             tests/registration-consultation-progress.test.mjs \
+            tests/registration-class-selection.test.mjs \
+            tests/premium-registration-list.test.mjs \
+            tests/registration-track-model.test.mjs \
             tests/registration-list-owners.test.mjs \
             tests/registration-list-toolbar.test.mjs \
             tests/registration-workspace-route.test.mjs \

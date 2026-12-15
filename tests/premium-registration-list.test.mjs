@@ -138,6 +138,52 @@ test("RegistrationCaseList resolves enrollment class and textbook labels via sha
       disabledRow.dispatchEvent(new dom.window.FocusEvent("focusin", { bubbles: true }))
     })
     assert.equal(preloadCalls, beforeDisabled, "disabled row must not invoke onPreload")
+    const reads = []
+    const loadTextbooks = (ids, signal) => new Promise((resolve, reject) => {
+      reads.push({ ids, signal, resolve, reject })
+    })
+    async function renderViewer(viewerId, viewerRole = "staff", page = items) {
+      await act(async () => {
+        root.render(createElement(RegistrationCaseList, {
+          ...props, items: page, viewerId, viewerRole, loadTextbooks,
+          textbooks: [{ id: "book-1", label: "이전 목록" }],
+        }))
+      })
+    }
+    const title = () => dom.window.document.querySelector('[data-registration-case-row]').textContent
+    await renderViewer("teacher-1", "teacher")
+    await renderViewer("assistant-1", "assistant")
+    await renderViewer("", "staff")
+    await renderViewer("staff-1", "staff", fixture())
+    assert.equal(reads.length, 0, "no textbook reads for other roles, missing viewer, or other tabs")
+    await renderViewer("staff-1")
+    assert.equal(reads.length, 1)
+    assert.deepEqual(reads[0].ids, ["book-1"])
+    assert.match(title(), /교재 확인 중/)
+    assert.doesNotMatch(title(), /이전 목록|교재 정보 확인 필요/)
+    await renderViewer("staff-1")
+    assert.equal(reads.length, 1)
+    await renderViewer("admin-1", "admin")
+    assert.equal(reads[0].signal.aborted, true)
+    await act(async () => reads[0].resolve([{ id: "book-1", label: "늦은 응답" }]))
+    assert.doesNotMatch(title(), /늦은 응답/)
+    await act(async () => reads[1].reject(new Error("denied")))
+    const retry = dom.window.document.querySelector('[role="alert"] button')
+    assert.match(retry.textContent, /교재명 다시 불러오기/)
+    await act(async () => { retry.focus(); retry.click() })
+    assert.equal(dom.window.document.activeElement.getAttribute("aria-label"), "등록 신청 목록")
+    assert.match(title(), /교재 확인 중/)
+    await act(async () => reads[2].resolve([{ id: "book-1", label: "새 교재" }]))
+    assert.match(title(), /새 교재/)
+    assert.equal(dom.window.document.querySelector('[role="alert"]'), null)
+    await renderViewer("admin-1", "admin", fixture())
+    await renderViewer("admin-1", "admin")
+    assert.match(title(), /교재 확인 중/)
+    assert.equal(reads.length, 4)
+    await renderViewer("teacher-1", "teacher")
+    assert.equal(reads[3].signal.aborted, true)
+    assert.doesNotMatch(title(), /새 교재|이전 목록/)
+
     await act(async () => root.unmount())
   } finally {
     Object.assign(globalThis, previous)

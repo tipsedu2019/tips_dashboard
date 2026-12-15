@@ -1079,7 +1079,13 @@ test("tab counts count one application case even when multiple subjects match a 
       { id: "math", taskId: "case-1", subject: "수학", status: "visit_consultation_scheduled", directorName: "", directorProfileId: null, stageEnteredAt: "", phoneReadyAt: null, migrationReviewRequired: false },
     ],
   }])
-  assert.deepEqual(getRegistrationCaseTabCounts(items), { inquiry: 0, level_test: 0, consultation_requested: 1, consultation_completed: 0, observation: 0, waiting: 0, enrollment: 0, payment: 0, completed: 0 })
+  assert.deepEqual(getRegistrationCaseTabCounts(items), {
+    inquiry: 0, level_test: 0, level_test_requested: 0, level_test_completed: 0,
+    consultation_requested: 1, consultation_completed: 0,
+    observation: 0, observation_requested: 0, observation_completed: 0,
+    waiting: 0, waiting_opening: 0, waiting_current_class: 0,
+    enrollment: 0, payment: 0, completed: 0, registered: 0, not_registered: 0, inquiry_only: 0,
+  })
 })
 
 test("phone consultation completion requires an outcome and advances atomically", () => {

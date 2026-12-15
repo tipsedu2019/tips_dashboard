@@ -66,6 +66,11 @@ export function planLocalChecks(files, full = false) {
   };
 }
 
+export function needsWorkflowVerification(files) {
+  return files.some(file => file.startsWith(".github/workflows/")
+    || file === "scripts/verify-supabase-migration-layout.mjs");
+}
+
 function main(args) {
   if (args.some((arg) => arg !== "--full")) throw new Error("Usage: verify:pr [--full]");
   const started = Date.now();
@@ -84,6 +89,9 @@ function main(args) {
   ])];
   const plan = planLocalChecks(files, args.includes("--full"));
   runCommand("Git diff whitespace", ["git", "diff", "--check", base, "--"]);
+  if (needsWorkflowVerification(files)) {
+    runCommand("Pinned workflow and migration layout", [process.execPath, "scripts/verify-supabase-migration-layout.mjs"]);
+  }
   if (plan.full) {
     const commands = extractNodeTestCommands(readFileSync(workflowPath, "utf8"));
     if (commands.length === 0) throw new Error("No Node test commands found in free-tier workflow");

@@ -4,6 +4,7 @@ import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, 
 
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
+import type { RegistrationTextbookLoader } from "./use-registration-textbooks"
 import { Button } from "@/components/ui/button"
 import { selectionToggleClassName } from "@/components/ui/control-styles"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -1043,6 +1044,7 @@ export function RegistrationEnrollmentTrackEditor({
   permissions,
   classOptions,
   textbookOptions,
+  loadTextbooks,
   onReload,
   onWarning,
   onDirtyChange,
@@ -1054,6 +1056,7 @@ export function RegistrationEnrollmentTrackEditor({
   permissions: RegistrationTrackActionPermissions
   classOptions: OpsClassOption[]
   textbookOptions: OpsTextbookOption[]
+  loadTextbooks?: RegistrationTextbookLoader
   onReload: () => void | Promise<void>
   onWarning: (message: string) => void
   onDirtyChange?: (scope: RegistrationEnrollmentDirtyScope, dirty: boolean) => void
@@ -1069,6 +1072,7 @@ export function RegistrationEnrollmentTrackEditor({
       admissionBatches={detail.admissionBatches}
       classes={classOptions}
       textbooks={textbookOptions}
+      loadTextbooks={loadTextbooks}
       permissions={permissions}
       onReload={onReload}
       onWarning={onWarning}

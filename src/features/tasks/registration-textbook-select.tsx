@@ -13,6 +13,7 @@ export function RegistrationTextbookSelect({
   values,
   options,
   disabled,
+  statusLabel,
   emptyLabel = "선택 안 함 · 이미 보유",
   onValuesChange,
 }: {
@@ -21,6 +22,7 @@ export function RegistrationTextbookSelect({
   values: readonly string[]
   options: readonly { id: string; label: string }[]
   disabled?: boolean
+  statusLabel?: string
   emptyLabel?: string
   onValuesChange: (values: string[]) => void
 }) {
@@ -37,15 +39,16 @@ export function RegistrationTextbookSelect({
           variant="outline"
           className="w-full min-w-0 justify-between px-3 font-normal"
           aria-label={label}
-          title={selectedLabel || emptyLabel}
+          aria-description={statusLabel || selectedLabel || emptyLabel}
+          title={statusLabel || selectedLabel || emptyLabel}
           disabled={disabled}
         >
-          <span className="min-w-0 truncate">{selectedLabel || emptyLabel}</span>
+          <span className="min-w-0 truncate">{statusLabel || selectedLabel || emptyLabel}</span>
           <ChevronDown className="size-4 shrink-0 opacity-50" aria-hidden="true" />
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" disablePortal className="w-[max(var(--radix-popover-trigger-width),16rem)] max-w-[calc(100vw-2rem)] p-2">
-        <div role="group" aria-label={`${label} 목록`} className="grid max-h-64 gap-1 overflow-y-auto">
+        <div role="group" aria-label={`${label} 목록`} className="grid max-h-64 gap-1 overflow-y-auto overscroll-contain">
           {options.map((option) => (
             <Label key={option.id} className="flex items-start gap-2 rounded-md px-2 py-2 font-normal">
               <Checkbox

@@ -3,6 +3,7 @@
 import { Children, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 
 import { cn } from "@/lib/utils"
+import type { RegistrationTextbookLoader } from "./use-registration-textbooks"
 import { Button } from "@/components/ui/button"
 import { selectionToggleClassName } from "@/components/ui/control-styles"
 import { RegistrationManagementNotificationActions } from "./registration-management-notification-actions"
@@ -178,6 +179,7 @@ export type RegistrationApplicationProps = {
   onRetrySchools?: () => void
   classOptions?: OpsClassOption[]
   textbookOptions?: OpsTextbookOption[]
+  loadTextbooks?: RegistrationTextbookLoader
   customerMessageClient: RegistrationCustomerMessageClient
   initialAppointmentId?: string | null
   onAppointmentOpenChange?: (appointmentId: string | null) => void
@@ -314,6 +316,7 @@ export function RegistrationApplication({
   onRetryDirectorCatalog,
   classOptions = [],
   textbookOptions = [],
+  loadTextbooks,
   customerMessageClient,
   initialAppointmentId = null,
   onDirtyChange,
@@ -1166,6 +1169,7 @@ export function RegistrationApplication({
             : { ...permissions, canManage: false, canCompleteConsultation: false, readOnly: true }}
           classOptions={classOptions}
           textbookOptions={textbookOptions}
+          loadTextbooks={loadTextbooks}
           onReload={onReload}
           onWarning={onWarning}
           onDirtyChange={(scope, dirty) => setDirty(getRegistrationEnrollmentDirtyKey(track.id, scope), dirty)}

@@ -2339,6 +2339,18 @@ function mapRegistrationClassOptions(classRows: Row[]): OpsClassOption[] {
     } satisfies OpsClassOption))
 }
 
+function mapRegistrationTextbookOptions(catalog: Row[]): OpsTextbookOption[] {
+  return catalog
+    .filter((row) => !isClearlyInactiveStatus(value(row, "status")))
+    .map((row) => ({
+      id: text(value(row, "id")),
+      label: text(value(row, "title")) || text(value(row, "name")) || text(value(row, "id")),
+      meta: [text(value(row, "publisher")), text(value(row, "subject"))].filter(Boolean).join(" · "),
+      publisher: text(value(row, "publisher")),
+      subject: text(value(row, "subject")),
+    } satisfies OpsTextbookOption))
+}
+
 // All five catalogs use UUID primary keys. The first page includes the nil
 // UUID, while continuation uses a strict greater-than bound.
 const REGISTRATION_OPTION_FIRST_ID = "00000000-0000-0000-0000-000000000000"
@@ -3450,14 +3462,53 @@ export function createRegistrationTrackService(
     return request
   }
 
+  // Bound both the URL and the response. Only the IDs on the displayed
+  // page or selected classes are needed, never the entire textbook table.
+  async function loadLinkedTextbooks(ids: readonly string[], signal: AbortSignal): Promise<OpsTextbookOption[]> {
+    const unique = [...new Set(ids.map(id => id.toLowerCase()))].sort()
+    if (unique.length > REGISTRATION_OPTION_MAX_ROWS || unique.some(id => !UUID_PATTERN.test(id))) {
+      throw new Error("registration_book_ids_invalid")
+    }
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(requestTimeoutMs)])
+    const result: Row[] = []
+    let legacy = false
+    for (let i = 0; i < unique.length; i += REGISTRATION_OPTION_PAGE_SIZE) {
+      deadline.throwIfAborted()
+      const batch = unique.slice(i, i + REGISTRATION_OPTION_PAGE_SIZE)
+      const readLegacy = () => client.from("textbooks").select("id,title,name,publisher,subject")
+        .in("id", batch).order("id", { ascending: true }).limit(30)
+        .abortSignal(AbortSignal.any([deadline, AbortSignal.timeout(8_000)])).retry(false)
+      let page = await (legacy ? readLegacy() : client.from("textbooks").select("id,title,name,publisher,subject,status")
+        .in("id", batch).order("id", { ascending: true }).limit(30)
+        .abortSignal(AbortSignal.any([deadline, AbortSignal.timeout(8_000)])).retry(false))
+      deadline.throwIfAborted()
+      if (i === 0 && page.error && missingColumnError(page.error)) {
+        legacy = true
+        page = await readLegacy()
+        deadline.throwIfAborted()
+      }
+      if (page.error) throw page.error
+      const remaining = new Set(batch)
+      if (!Array.isArray(page.data) || page.data.some(row => !remaining.delete(row?.id))) {
+        throw new Error("registration_book_page_invalid")
+      }
+      result.push(...page.data)
+    }
+    return mapRegistrationTextbookOptions(result)
+  }
+
   function loadWorkspaceOptionData(
-    loadOptions: { viewerId: string; force?: boolean },
+    loadOptions: { viewerId: string; force?: boolean; omitTextbooks?: boolean },
   ): Promise<OpsRegistrationWorkspaceOptionData> {
-    const cacheKey = requireViewerId(loadOptions.viewerId)
+    const viewerId = requireViewerId(loadOptions.viewerId)
+    const cacheKey = JSON.stringify([viewerId, !!loadOptions.omitTextbooks])
     if (loadOptions.force) {
-      advanceEpoch(optionEpochs, cacheKey)
-      optionCache.delete(cacheKey)
-      optionInFlight.delete(cacheKey)
+      for (const omit of [false, true]) {
+        const key = JSON.stringify([viewerId, omit])
+        advanceEpoch(optionEpochs, key)
+        optionCache.delete(key)
+        optionInFlight.delete(key)
+      }
     }
     const cached = optionCache.get(cacheKey)
     if (cached && cached.expiresAt > (options.now?.() ?? Date.now())) {
@@ -3467,9 +3518,9 @@ export function createRegistrationTrackService(
     const pending = optionInFlight.get(cacheKey)
     if (pending) return pending
     // A fresh detail catalog supersedes older list-label reads for this viewer.
-    advanceEpoch(completedClassEpochs, cacheKey)
-    completedClassCache.delete(cacheKey)
-    completedClassInFlight.delete(cacheKey)
+    advanceEpoch(completedClassEpochs, viewerId)
+    completedClassCache.delete(viewerId)
+    completedClassInFlight.delete(viewerId)
     const generation = cacheGeneration
     const requestEpoch = optionEpochs.get(cacheKey) || 0
 
@@ -3479,7 +3530,7 @@ export function createRegistrationTrackService(
       const totalTimeoutMs = Math.min(initialTimeoutMs * 2, REGISTRATION_OPTION_TOTAL_TIMEOUT_MS)
       const timeoutMessage = "선택 정보를 불러오는 시간이 초과되었습니다."
       let initialTimer: ReturnType<typeof setTimeout> | null = null
-      let remainingFirstPages = 5
+      let remainingFirstPages = loadOptions.omitTextbooks ? 4 : 5
       const firstPagesTimeout = new Promise<never>((_, reject) => {
         initialTimer = setTimeout(() => {
           reject(registrationRequestTimeout(timeoutMessage))
@@ -3532,7 +3583,7 @@ export function createRegistrationTrackService(
             .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
             .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
         ]),
-        readCatalog([
+        loadOptions.omitTextbooks ? { rows: [], error: null, fallback: false } : readCatalog([
           (cursor, op, signal) => client.from("textbooks").select("id,title,name,publisher,subject,status")
             .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
             .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
@@ -3600,15 +3651,7 @@ export function createRegistrationTrackService(
         role: text(value(row, "role")),
       } satisfies OpsProfileOption))
       const classOptions = mapRegistrationClassOptions(classes.rows)
-      const textbookOptions = textbooks.rows
-        .filter((row) => !isClearlyInactiveStatus(value(row, "status")))
-        .map((row) => ({
-          id: text(value(row, "id")),
-          label: text(value(row, "title")) || text(value(row, "name")) || text(value(row, "id")),
-          meta: [text(value(row, "publisher")), text(value(row, "subject"))].filter(Boolean).join(" · "),
-          publisher: text(value(row, "publisher")),
-          subject: text(value(row, "subject")),
-        } satisfies OpsTextbookOption))
+      const textbookOptions = mapRegistrationTextbookOptions(textbooks.rows)
       const teacherOptions = teachers.rows
         .filter((row) => value(row, "is_visible", "isVisible") !== false)
         .map((row) => ({
@@ -4785,6 +4828,7 @@ export function createRegistrationTrackService(
     loadLegacyCompatibleWorkspaceTrackSummaries,
     loadCaseDetail,
     loadWorkspaceOptionData,
+    loadLinkedTextbooks,
     loadCompletedClassOptions,
     loadAssignedScienceConsultationClassOptions,
     createRegistrationCase,
@@ -5034,8 +5078,10 @@ export function loadRegistrationCompletedClassOptions(
   return defaultRegistrationTrackService.loadCompletedClassOptions(options)
 }
 
+export const loadRegistrationLinkedTextbooks = defaultRegistrationTrackService.loadLinkedTextbooks
+
 export function loadOpsRegistrationWorkspaceOptionData(
-  options: { viewerId: string; force?: boolean },
+  options: { viewerId: string; force?: boolean; omitTextbooks?: boolean },
 ): Promise<OpsRegistrationWorkspaceOptionData> {
   const fixture = loadRegistrationSubjectTrackFixtureOptionData()
   if (fixture) return fixture

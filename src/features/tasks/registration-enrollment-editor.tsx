@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { CalendarDays, ChevronDown, Plus, RefreshCw, Trash2 } from "lucide-react"
 
+import { useRegistrationTextbooks, type RegistrationTextbookLoader } from "./use-registration-textbooks"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -329,6 +330,7 @@ export type RegistrationEnrollmentEditorProps = {
   admissionBatches: OpsRegistrationAdmissionBatch[]
   classes: OpsClassOption[]
   textbooks: OpsTextbookOption[]
+  loadTextbooks?: RegistrationTextbookLoader
   permissions: RegistrationManagementPermissions
   onReload: () => void | Promise<void>
   onWarning: (message: string) => void
@@ -343,7 +345,8 @@ export function RegistrationEnrollmentEditor({
   enrollments,
   admissionBatches,
   classes,
-  textbooks,
+  textbooks: catalogTextbooks,
+  loadTextbooks,
   permissions,
   onReload,
   onWarning,
@@ -434,6 +437,15 @@ export function RegistrationEnrollmentEditor({
     () => classes.filter((classItem) => classItem.subject.trim() === track.subject),
     [classes, track.subject],
   )
+  const linkedIds = loadTextbooks && active ? draftRows.flatMap(row => {
+    if (!row.classId) return []
+    const linked = classDetailById[row.classId]?.textbookIds
+      ?? subjectClasses.find(item => item.id === row.classId)?.textbookIds ?? []
+    return [...linked, ...row.textbookIds]
+  }) : []
+  const linkedBooks = useRegistrationTextbooks(viewerId, linkedIds, loadTextbooks)
+  const booksUnavailable = !!loadTextbooks && (!active || linkedBooks.loading || linkedBooks.failed)
+  const textbooks = loadTextbooks ? linkedBooks.books : catalogTextbooks
   const textbookIds = useMemo(() => textbooks.map((textbook) => textbook.id), [textbooks])
   const selectedClassIds = useMemo(
     () => Array.from(new Set(draftRows.map((row) => row.classId).filter(Boolean))),
@@ -589,7 +601,7 @@ export function RegistrationEnrollmentEditor({
       let changed = false
       const next = current.map((row) => {
         const detail = row.classId ? classDetailById[row.classId] : null
-        if (!detail || textbookDefaultOwnersRef.current.get(row.clientKey) !== row.classId) return row
+        if (booksUnavailable || !detail || textbookDefaultOwnersRef.current.get(row.clientKey) !== row.classId) return row
         const defaults = registrationDefaultTextbookIds(detail, textbooks)
         if (JSON.stringify(defaults) === JSON.stringify(row.textbookIds)) return row
         changed = true
@@ -597,7 +609,7 @@ export function RegistrationEnrollmentEditor({
       })
       return changed ? next : current
     })
-  }, [classDetailById, textbooks, selectedClassIdsKey])
+  }, [booksUnavailable, classDetailById, textbooks, selectedClassIdsKey])
 
   const validScheduleSessionKeysByClassId = useMemo(() => Object.fromEntries(
     selectedClassIds.map((classId) => {
@@ -751,10 +763,14 @@ export function RegistrationEnrollmentEditor({
     }
   }
 
-  const textbookDefaultsPending = draftRows.some((row) => (
-    textbookDefaultOwnersRef.current.get(row.clientKey) === row.classId
-    && !classDetailById[row.classId]
-  ))
+  const textbookDefaultsPending = booksUnavailable || draftRows.some((row) => {
+    if (!row.classId) return false
+    const detail = classDetailById[row.classId]
+    // An explicit choice owns the draft, but never bypasses class verification.
+    if (!detail) return true
+    return textbookDefaultOwnersRef.current.get(row.clientKey) === row.classId
+      && JSON.stringify(registrationDefaultTextbookIds(detail, textbooks)) !== JSON.stringify(row.textbookIds)
+  })
 
   function isCurrentEditableScope() {
     return mountedRef.current && mutationAccessRef.current.allowed
@@ -877,13 +893,27 @@ export function RegistrationEnrollmentEditor({
   const immutableHistory = trackEnrollments.filter((enrollment) => !isMutableDraft(enrollment))
 
   return (
-    <section ref={sectionRef} className="grid gap-3" aria-label={`${track.subject} 수강 수업`}>
+    <section ref={sectionRef} tabIndex={-1} className="grid gap-3" aria-label={`${track.subject} 수강 수업`}>
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">{track.subject} 수강 수업</h3>
         <Badge variant="outline">{draftRows.length}개 수업</Badge>
       </div>
 
       <div data-registration-action-owner={`${track.subject}:enrollment-rows`} className="grid gap-3">
+      {linkedBooks.loading ? <span role="status" className="sr-only">{track.subject} 교재 확인 중…</span> : null}
+      {linkedBooks.failed ? (
+        <Alert variant="destructive">
+          <AlertDescription className="flex flex-wrap items-center gap-2">
+            교재를 불러오지 못했습니다.
+            <Button type="button" variant="outline" size="form" aria-label={`${track.subject} 교재 다시 불러오기`} onClick={() => {
+              sectionRef.current?.focus({ preventScroll: true })
+              linkedBooks.retry()
+            }}>
+              교재 다시 불러오기
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
       {draftRows.map((row, index) => {
         const detail = row.classId ? classDetailById[row.classId] : null
         const regularSessions = getSelectableRegistrationScheduleSessions(detail?.schedulePlan, {
@@ -929,11 +959,12 @@ export function RegistrationEnrollmentEditor({
                 label={`${track.subject} 수업 ${index + 1} 교재 선택`}
                 values={row.textbookIds}
                 options={linkedTextbooks}
+                statusLabel={row.classId && booksUnavailable ? linkedBooks.failed ? "교재 확인 실패" : "교재 확인 중…" : undefined}
                 emptyLabel={awaitingTextbookDefaults
                   ? textbookDefaultsUnavailable ? "현재 사용 교재 확인 실패" : "현재 사용 교재 확인 중"
                   : undefined}
                 onValuesChange={(values) => {
-                  if (awaitingTextbookDefaults) return
+                  if (booksUnavailable || !canEditRows || saving || !row.classId || textbookDefaultsUnavailable) return
                   textbookDefaultOwnersRef.current.delete(row.clientKey)
                   setRowsValidationError("")
                   updateRow(row.clientKey, {
@@ -942,7 +973,7 @@ export function RegistrationEnrollmentEditor({
                     textbookExplicitlyCleared: values.length === 0,
                   })
                 }}
-                disabled={!canEditRows || saving || !row.classId || awaitingTextbookDefaults}
+                disabled={!canEditRows || saving || !row.classId || booksUnavailable || textbookDefaultsUnavailable || (awaitingTextbookDefaults && !linkedTextbooks.length)}
               />
             </div>
             <Label className="grid gap-1.5">

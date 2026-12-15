@@ -36,3 +36,11 @@ test("direct invocation via a symlink still runs argument validation", async () 
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("workflow changes trigger the existing pinned layout gate before push", async () => {
+  const { needsWorkflowVerification } = await import("../scripts/verify-pr-fast.mjs");
+  assert.equal(needsWorkflowVerification(["src/foo.ts", ".github/workflows/free-tier-guardrails.yml"]), true);
+  assert.equal(needsWorkflowVerification([".github/workflows/retired.yaml"]), true);
+  assert.equal(needsWorkflowVerification(["scripts/verify-supabase-migration-layout.mjs"]), true);
+  assert.equal(needsWorkflowVerification(["src/foo.ts", "README.md"]), false);
+});

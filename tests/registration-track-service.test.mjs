@@ -6000,3 +6000,104 @@ test("consultation admission uses one exact Seoul visit RPC, never retries throu
   assert.equal(harness.rpcCalls.at(-1)[0], "save_registration_consultation_application_v1");
   assert.deepEqual({ ...harness.rpcCalls.at(-1)[1] }, { ...shared, p_mode: "phone" });
 });
+
+test("linked textbook reads skip the catalog, isolate complete callers and still refresh school and director identity", async () => {
+  const { createRegistrationTrackService } = await loadFactory();
+  const harness = createClient({queryHandler({table}) {
+    return {data: table === "textbooks" ? [{id:"one",title:"교재"}] : [],error:null};
+  }});
+  const service = createRegistrationTrackService(harness.client, readyOptions());
+  const options = { viewerId:"staff-1", omitTextbooks:true };
+  const first = await service.loadWorkspaceOptionData(options);
+  assert.deepEqual(harness.queries.map(q => q.table).sort(), ["academic_schools", "classes", "profiles", "teacher_catalogs"]);
+  assert.equal(first.schemaReady, true);
+  assert.equal(first.textbooks.length, 0);
+  assert.equal((await service.loadWorkspaceOptionData({viewerId:"staff-1"})).textbooks[0].label, "교재");
+  await service.loadWorkspaceOptionData({...options, force:true});
+  assert.deepEqual(harness.queries.slice(9).map(q => q.table).sort(), ["academic_schools", "classes", "profiles", "teacher_catalogs"]);
+  await service.loadWorkspaceOptionData({viewerId:"staff-1"});
+  assert.equal(harness.queries.filter(q => q.table === "textbooks").length, 2);
+  assert.equal(harness.rpcCalls.length, 0);
+});
+
+const linkedBookIds = Array.from({length:64},(_,i) => "10000000-0000-4000-8000-"+String(i+1).padStart(12,"0"));
+test("linked textbook reads are exact, deduplicated, ordered, bounded and match the full result",async()=>{
+  const {createRegistrationTrackService}=await loadFactory();
+  const catalog = linkedBookIds.map((id,i)=>({id, title:"교재"+i, publisher:"출판사", subject:"수학",status:i===23?"미사용":"사용"}));
+  const h=createClient({queryHandler(q){
+    if(q.table!=="textbooks") return {data:[],error:null};
+    const [op,,filter]=q.filters[0];
+    return {data:catalog.filter(x=>op==="in"?filter.includes(x.id):x.id>filter).slice(0,q.limit),error:null};
+  }});
+  const service=createRegistrationTrackService(h.client,readyOptions());
+  const signal=new AbortController().signal;
+  assert.equal((await service.loadLinkedTextbooks([],signal)).length,0);
+  assert.equal(h.queries.length,0);
+  const ids=linkedBookIds.slice(0,61);
+  const linked=await service.loadLinkedTextbooks([...ids.reverse(),...ids],signal);
+  assert.equal(h.queries.length,3);
+  assert.equal(h.getMaxActiveQueries(),1);
+  for(const q of h.queries){
+    assert.equal(q.table,"textbooks");
+    assert.equal(q.columns,"id,title,name,publisher,subject,status");
+    assert.equal(q.limit,30);
+    assert.deepEqual(q.order.map(([column])=>column),["id"]);
+    assert.equal(q.retryEnabled,false);
+    assert.ok(q.signal);
+    assert.deepEqual(q.filters[0].slice(0,2),["in","id"]);
+    assert.ok(q.filters[0][2].length<=30);
+  }
+  assert.deepEqual(h.queries.flatMap(q=>q.filters[0][2]),linkedBookIds.slice(0,61));
+  const all = await service.loadWorkspaceOptionData({viewerId:"staff"});
+  assert.deepEqual(linked, all.textbooks.filter(row=>ids.includes(row.id)));
+  assert.equal(linked.length,60);
+});
+
+test("linked textbook reads stop on abort, denied or malformed pages and never reuse partial results",async()=>{
+  const {createRegistrationTrackService}=await loadFactory();
+  for(const failure of ["abort","denied","foreign","duplicate","malformed"]){
+    let fail=true; const controller=new AbortController();
+    const h=createClient({queryHandler(q){
+      const ids=q.filters[0][2];
+      if(fail && ids[0]===linkedBookIds[30]){
+        if(failure==="abort") controller.abort();
+        if(failure==="denied") return {error:{code:"42501",message:"denied"},data:null};
+        if(failure==="foreign") return {data:[{id:linkedBookIds[0]}],error:null};
+        if(failure==="duplicate") return {data:[{id:ids[0]},{id:ids[0]}],error:null};
+        if(failure==="malformed") return {data:null,error:null};
+      }
+      return {data:ids.map(id=>({id,title:id})),error:null};
+    }});
+    const service=createRegistrationTrackService(h.client,readyOptions());
+    await assert.rejects(service.loadLinkedTextbooks(linkedBookIds,controller.signal),undefined,failure);
+    assert.equal(h.queries.length,2);
+    fail=false;
+    const fresh=await service.loadLinkedTextbooks(linkedBookIds,new AbortController().signal);
+    assert.equal(fresh.length,64);
+    assert.equal(h.queries.length,5);
+    await assert.rejects(service.loadLinkedTextbooks(["bad-id"],new AbortController().signal));
+    assert.equal(h.queries.length,5);
+  }
+});
+
+test("linked books use a legacy projection only for missing fields on page one", async () => {
+  const { createRegistrationTrackService } = await loadFactory();
+  for (const failOn of [1, 2]) {
+    let count = 0;
+    const h = createClient({ queryHandler(q) {
+      count++;
+      if (count === failOn) return { data: null, error: { code: "42703", message: "column status does not exist" } };
+      return { data: q.filters[0][2].map(id => ({ id, title: id })), error: null };
+    } });
+    const service = createRegistrationTrackService(h.client, readyOptions());
+    const pending = service.loadLinkedTextbooks(linkedBookIds, new AbortController().signal);
+    if (failOn === 2) {
+      await assert.rejects(pending, { code: "42703" });
+      assert.equal(count, 2);
+      continue;
+    }
+    assert.equal((await pending).length, linkedBookIds.length);
+    assert.deepEqual(h.queries.map(q => q.columns.endsWith(",status")), [true, false, false, false]);
+    assert.deepEqual(h.queries[0].filters, h.queries[1].filters);
+  }
+});
