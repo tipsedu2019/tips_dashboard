@@ -212,6 +212,7 @@ export function RegistrationHistoryTimeline({ detail, profiles, embedded = false
     >
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-sm font-semibold tracking-tight">자동 이력</h3>
+        <p className="sr-only">기록된 범위에서 누가 · 언제 · 무엇을 · 어떻게 처리했는지 확인할 수 있습니다.</p>
       </div>
       {history.length > 0 ? (
         <p className="text-xs text-muted-foreground">한국 시각 기준으로 최신 기록부터 표시합니다. 시각을 확인할 수 없는 기록은 아래에 모았습니다.</p>
