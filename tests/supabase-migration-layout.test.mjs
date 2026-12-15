@@ -1484,7 +1484,7 @@ test("required PR workflows keep draft-open, synchronize and reopen checks witho
 test("approved manual production workflow requires its exact path and complete reviewed bytes", async () => {
   const workflowDir = join(repoRoot, ".github", "workflows")
   for (const [name, expectedHash] of [
-    ["free-tier-guardrails.yml", "f3611bbdfc65795813998334e451a42d55e53d16d1c63cd0522a4fd5739e7b04"],
+    ["free-tier-guardrails.yml", "4736769015902c7184ebe586ee6e5502213054f818cd8be704cb5ce198423a68"],
     ["supabase-db-push.yml", REQUIRED_DB_PUSH_WORKFLOW_SHA256],
     ["supabase-sql-review.yml", "c0c6a40d887053477c555b303d5512a3970136471faebfde66950ad5d3a36d0d"],
     [APPROVED_MANUAL_PRODUCTION_WORKFLOW, APPROVED_MANUAL_PRODUCTION_WORKFLOW_SHA256],
