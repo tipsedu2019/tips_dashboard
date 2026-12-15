@@ -2212,7 +2212,7 @@ test('desk retention appends one separately pinned passive prerequisite, activat
  const pin=receiptProtocol.DESK_HANDOFF_RETENTION_MIGRATION;
  const m=JSON.parse(await readFile('supabase/test-baselines/dashboard-free-tier-v1.manifest.json'));
  assert.deepEqual(pin,{fileName:'20261214041800_desk_handoff_retention_schedule.sql',status:'final',sha256:'9003cadcc3077075cf5763e2b32743208cf9d66bac5fb8f091d8897dcaefb91f'});
- const deskManifest=m.orderedNewMigrations.filter(row=>![receiptProtocol.REGISTRATION_INTEGRATED_COUNTER_MIGRATION.fileName,receiptProtocol.REGISTRATION_INTEGRATED_VALIDATION_MIGRATION.fileName].includes(row.fileName));
+ const deskManifest=m.orderedNewMigrations.filter(row=>![receiptProtocol.REGISTRATION_INTEGRATED_COUNTER_MIGRATION.fileName,receiptProtocol.REGISTRATION_INTEGRATED_VALIDATION_MIGRATION.fileName,receiptProtocol.REGISTRATION_VISIT_BOOKING_MIGRATION.fileName].includes(row.fileName));
  assert.equal(deskManifest.length,229);
  assert.equal(hash(JSON.stringify(deskManifest.slice(0,225))),'0a47d2db1bf48032e2b9c0e7e2c6a5707bf7b28d1c31cf137811c0cf265ee9d5');
  assert.deepEqual(deskManifest.slice(225,226),[pin]);
@@ -2233,10 +2233,10 @@ test('desk occurrence hotfix appends exact forward and rollback without changing
  const pin=receiptProtocol.DESK_LEGACY_CANCELLATION_MIGRATION;
  const m=JSON.parse(await readFile('supabase/test-baselines/dashboard-free-tier-v1.manifest.json'));
  assert.deepEqual(pin,{fileName:'20261214054000_desk_legacy_cancellation_scope.sql',status:'final',sha256:'cb4484a3b4ea1519f57fc725e8c31e5ef646e0241fb88be98a83535b5ee9d8ff'});
- const deskManifest=m.orderedNewMigrations.filter(row=>![receiptProtocol.REGISTRATION_INTEGRATED_COUNTER_MIGRATION.fileName,receiptProtocol.REGISTRATION_INTEGRATED_VALIDATION_MIGRATION.fileName].includes(row.fileName));
+ const deskManifest=m.orderedNewMigrations.filter(row=>![receiptProtocol.REGISTRATION_INTEGRATED_COUNTER_MIGRATION.fileName,receiptProtocol.REGISTRATION_INTEGRATED_VALIDATION_MIGRATION.fileName,receiptProtocol.REGISTRATION_VISIT_BOOKING_MIGRATION.fileName].includes(row.fileName));
  assert.equal(deskManifest.length,229);
  assert.equal(hash(JSON.stringify(deskManifest.slice(0,226))),'9b8d38915970d57e008d99eaf764f21f83d1e0e0f1f19a96d8775ce1c38aa7ba');
- assert.deepEqual(deskManifest.slice(226),[pin,...receiptProtocol.DESK_NAMELESS_MIGRATIONS,receiptProtocol.REGISTRATION_VISIT_BOOKING_MIGRATION]);
+ assert.deepEqual(deskManifest.slice(226),[pin,...receiptProtocol.DESK_NAMELESS_MIGRATIONS]);
  const source=await snapshotAiSource();
  for(const [folder,sha] of [['migrations',pin.sha256],['rollbacks','1196ce62379a46a0fe8e2c135ed1160849cb110c9dc0f77b3cb86ea088644769']]){
   const path='supabase/'+folder+'/'+pin.fileName;
