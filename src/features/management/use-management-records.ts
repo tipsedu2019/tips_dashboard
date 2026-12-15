@@ -818,7 +818,7 @@ export function useManagementRecords(
       initialized: requestPagination.initialized || enabled,
     });
   }
-  const [stats, setStats] = useState<ManagementStat[]>([]);
+  const [serverStats, setServerStats] = useState<{ key: string; values: ManagementStat[] } | null>(null);
   const [classFormReferences, setClassFormReferences] = useState<{
     owner: string; status: "loading" | "ready" | "error"; references: ClassFormReferences;
   } | null>(null);
@@ -900,14 +900,17 @@ export function useManagementRecords(
           const deadline = AbortSignal.timeout(MANAGEMENT_TABLE_TIMEOUT_MS);
           setMetadataFailure(null);
           void withReadDeadline((metadataSignal) => Promise.all([
-            client.rpc("get_management_stats_v1", { p_kind: kind, p_filters: effectiveFilters }).abortSignal(AbortSignal.any([metadataSignal, deadline])).retry(false).then((result) => { if (result.error) throw result.error; return result; }),
+            // For a single status the filtered total is already the exact subtotal.
+            effectiveFilters.status === null ? client.rpc("get_management_stats_v1", { p_kind: kind, p_filters: effectiveFilters }).abortSignal(AbortSignal.any([metadataSignal, deadline])).retry(false).then((result) => { if (result.error) throw result.error; return result; }) : null,
             client.rpc("list_management_filter_options_v1", { p_kind: kind, p_filters: effectiveFilters }).abortSignal(AbortSignal.any([metadataSignal, deadline])).retry(false).then((result) => { if (result.error) throw result.error; return result; }),
           ]), { signal: entry.controller.signal, deadline }).then(([statsResult, optionsResult]) => {
             if (!active || metadata !== entry || entry.controller.signal.aborted) return;
-            if (statsResult.error || optionsResult.error) throw statsResult.error || optionsResult.error;
             entry.expiresAt = Date.now() + 30_000;
             setMetadataOwner(owner);
-            setStats(aggregateToStats(kind, (Array.isArray(statsResult.data) ? statsResult.data[0] : statsResult.data) || {}));
+            setServerStats(statsResult ? {
+              key: metadataKey,
+              values: aggregateToStats(kind, (Array.isArray(statsResult.data) ? statsResult.data[0] : statsResult.data) || {}),
+            } : null);
             setFilterOptions((Array.isArray(optionsResult.data) ? optionsResult.data[0] : optionsResult.data) || {});
           }).catch((error) => {
             if (!active || metadata !== entry || entry.controller.signal.aborted) return;
@@ -1037,6 +1040,20 @@ export function useManagementRecords(
   const displayed = snapshot?.authorizationScope === authorizationScope && snapshot.kind === kind ? snapshot : null;
   const displayedQueryScope = displayed?.scope || scope;
   const displayedSort = useMemo(() => JSON.parse(displayedQueryScope).sort as ManagementNumberedSort, [displayedQueryScope]);
+  const acceptedScope = displayed?.scope;
+  const acceptedTotal = displayed?.totalCount;
+  const stats = useMemo(() => {
+    // Loading and failed transitions may retain rows from the last accepted filter.
+    if (!acceptedScope || acceptedTotal == null) return [];
+    const { filters: accepted } = JSON.parse(acceptedScope) as { filters: ManagementListFilters };
+    if (accepted.status === null) {
+      return metadataOwner === owner && serverStats?.key === JSON.stringify(accepted) ? serverStats.values : [];
+    }
+    return aggregateToStats(kind, {
+      total: acceptedTotal,
+      byStatus: acceptedTotal ? { [accepted.status]: acceptedTotal } : {},
+    });
+  }, [acceptedScope, acceptedTotal, kind, metadataOwner, owner, serverStats]);
   const rows = displayed?.rows || [];
   const loading = !displayed || (enabled && displayed.loading);
   const fetchError = displayed?.error;
@@ -1045,7 +1062,7 @@ export function useManagementRecords(
 
   return {
     rows,
-    stats: metadataOwner === owner ? stats : [],
+    stats,
     loading,
     error,
     errorSource,
