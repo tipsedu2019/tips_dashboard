@@ -11,6 +11,7 @@ async function readAllMigrationSource() {
     await Promise.all(
       migrationNames
         .filter((name) => name.endsWith(".sql"))
+        .sort()
         .map((name) => readFile(new URL(name, migrationDir), "utf8")),
     )
   ).join("\n");
@@ -27,19 +28,40 @@ test("official class and student databases separate read access from staff-only 
     );
     assert.match(
       migrationSource,
-      new RegExp(`create policy ${table}_authenticated_select[\\s\\S]*on public\\.${table}[\\s\\S]*for select[\\s\\S]*to authenticated[\\s\\S]*using \\(true\\)`),
+      new RegExp(`create policy ${table}_authenticated_select[^;]*on public\\.${table}[^;]*for select[^;]*to authenticated[^;]*using \\(true\\)`),
       `${table} must stay readable to authenticated dashboard users`,
     );
     assert.match(
       migrationSource,
-      new RegExp(`create policy ${table}_staff_write[\\s\\S]*on public\\.${table}[\\s\\S]*for all[\\s\\S]*to authenticated[\\s\\S]*using \\(public\\.current_dashboard_role\\(\\) in \\('admin', 'staff'\\)\\)[\\s\\S]*with check \\(public\\.current_dashboard_role\\(\\) in \\('admin', 'staff'\\)\\)`),
+      new RegExp(`create policy ${table}_staff_write[^;]*on public\\.${table}[^;]*for all[^;]*to authenticated[^;]*using \\(public\\.current_dashboard_role\\(\\) in \\('admin', 'staff'\\)\\)[^;]*with check \\(public\\.current_dashboard_role\\(\\) in \\('admin', 'staff'\\)\\)`),
       `${table} writes must match the admin/staff-only management UI`,
     );
   }
 
   assert.doesNotMatch(
     migrationSource,
-    /create policy (classes|students)_teacher_write[\s\S]*current_dashboard_role\(\) in \('admin', 'staff', 'teacher'\)/,
+    /create policy (classes|students)_teacher_write\b/,
     "teachers can edit planning surfaces, but not the official class/student database",
   );
+});
+
+test("both management tables keep effective restrictive teacher and assistant policies after later grants", async () => {
+  const migrations = await readAllMigrationSource();
+  // Check a single statement at a time. A later policy cannot supply a missing USING or WITH CHECK.
+  const policies = new Map();
+  for (const [statement, verb, name, table] of migrations.matchAll(
+    /\b(create|alter|drop)\s+policy\s+(?:if\s+exists\s+)?(\w+)\s+on\s+public\.(classes|students)\b[^;]*;/gi,
+  )) {
+    const key = table + "." + name;
+    if (verb.toLowerCase() === "drop") policies.delete(key);
+    else policies.set(key, statement.replace(/\s+/g, " ").trim());
+  }
+  for (const table of ["classes", "students"]) {
+    for (const [role, suffix] of [["teacher", "teacher_common_only_v1"], ["assistant", "assistant_word_retest_scope_v1"]]) {
+      const policy = table + "_" + suffix;
+      const restricted = "((select public.current_dashboard_role()) is distinct from '" + role + "')";
+      assert.equal(policies.get(table + "." + policy),
+        `create policy ${policy} on public.${table} as restrictive for all to authenticated using ${restricted} with check ${restricted};`);
+    }
+  }
 });
