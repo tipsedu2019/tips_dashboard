@@ -362,6 +362,7 @@ async function loadMountedRegistrationEnrollmentEditor({
     ["./registration-select", { RegistrationSelect }],
     ["./registration-class-select", { RegistrationClassSelect: (props) => RegistrationSelect({ ...props, "aria-label": props.label }) }],
     ["./registration-class-options", { registrationDefaultTextbookIds }],
+    ["./use-registration-textbooks", loadNotificationComponent("src/features/tasks/use-registration-textbooks.ts", new Map([["react", hookHarness.react]]))],
     ["./registration-textbook-select", { RegistrationTextbookSelect: Wrapper }],
     ["./registration-consultation-notification.js", {
       dispatchRegistrationSubjectNotificationSources: () => assert.fail("the enrollment harness cannot send notifications"),

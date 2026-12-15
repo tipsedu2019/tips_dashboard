@@ -54,8 +54,8 @@ async function mount(t, persistedRows = []) {
   for (const name of ["HTMLElement", "Element", "MutationObserver", "Event", "Node", "CustomEvent", "getComputedStyle"]) globalThis[name] = dom.window[name]
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   const pending = []; const warnings = []
-  const Select = ({ value, options, onValueChange, ...props }) => h("select", { value, onChange: (event) => onValueChange(event.target.value), "aria-label": props["aria-label"], disabled: props.disabled }, options.map((option) => h("option", { key: option.value, value: option.value }, option.label)))
-  const Textbooks = ({ values, onValuesChange, options }) => h("div", { "data-selected-books": values.join(",") }, options.map((book) => h("input", { key: book.id, type: "checkbox", "aria-label": book.label, checked: values.includes(book.id), onChange: () => onValuesChange(values.includes(book.id) ? values.filter((id) => id !== book.id) : [...values, book.id]) })))
+  const Select = ({ value, options, onValueChange, ...props }) => h("select", { value, onChange: (event) => onValueChange(event.target.value), "aria-label": props["aria-label"], disabled: props.disabled }, options.map((option) => h("option", { key: option.value, value: option.value }, option.textValue ?? option.label)))
+  const Textbooks = ({ values, onValuesChange, options, disabled }) => h("div", { "data-selected-books": values.join(",") }, options.map((book) => h("input", { key: book.id, type: "checkbox", disabled, "aria-label": book.label, checked: values.includes(book.id), onChange: () => onValuesChange(values.includes(book.id) ? values.filter((id) => id !== book.id) : [...values, book.id]) })))
   const overrides = new Map([
     ["./registration-select", { RegistrationSelect: Select }],
     ["./registration-textbook-select", { RegistrationTextbookSelect: Textbooks }],
@@ -114,6 +114,8 @@ test("manual choice while detail is loading owns the draft", async (t) => {
   const ui = await mount(t)
   await ui.changeClass("a10")
   await ui.clickBook("a")
+  assert.equal(ui.selected(), "a")
+  assert.equal(document.querySelector('button[aria-label="영어 등록 정보 저장"]').disabled, true)
   await ui.flush(() => ui.pending[0].resolve({ a10: detailA }))
   assert.equal(ui.selected(), "a")
 })
@@ -131,4 +133,42 @@ test("pending default ownership survives an unsaved editor remount", async (t) =
   await ui.remount()
   await ui.flush(() => ui.pending[2].resolve({ a10: detailA }))
   assert.equal(ui.selected(), "a", "manual ownership survives remount too")
+})
+
+test("scoped registration books block saving on failed read, retry only books and ignore a late class response", async t => {
+  const ui = await mount(t)
+  const reads = []
+  const loadTextbooks = (ids, signal) => {
+    const request = Promise.withResolvers()
+    reads.push({ ids, signal, ...request })
+    return request.promise
+  }
+  const save = () => document.querySelector('button[aria-label="영어 등록 정보 저장"]')
+  await ui.render({ textbooks: [], loadTextbooks })
+  assert.equal(reads.length, 0)
+  await ui.changeClass("a10")
+  await ui.flush(() => ui.pending[0].resolve({ a10: classes[0] }))
+  assert.deepEqual(reads.map(x => x.ids), [["a"]])
+  assert.equal(save().disabled, true)
+  await ui.changeClass("b")
+  await ui.flush(() => ui.pending[1].resolve({ b: { ...classes[2], textbookIds: ["b", "c", "b"] } }))
+  assert.equal(reads[0].signal.aborted, true)
+  assert.deepEqual(reads.at(-1).ids, ["b", "c"])
+  await ui.flush(() => reads.at(-1).reject(Error("postgres raw exception")))
+  assert.doesNotMatch(document.body.textContent, /postgres raw/)
+  assert.equal(save().disabled, true)
+  const retry = document.querySelector('button[aria-label="영어 교재 다시 불러오기"]')
+  assert.ok(retry)
+  const before = reads.length
+  await ui.flush(() => retry.click())
+  assert.equal(reads.length, before + 1)
+  assert.equal(ui.pending.length, 2)
+  await ui.flush(() => reads.at(-1).resolve(books.slice(1,3)))
+  assert.equal(ui.selected(), "b,c")
+  await ui.flush(() => reads[0].resolve([books[0]]))
+  assert.equal(ui.selected(), "b,c")
+  await ui.clickBook("b")
+  await ui.render({ classes: [...classes] })
+  assert.equal(ui.selected(), "c")
+  assert.equal(reads.length, before + 1)
 })

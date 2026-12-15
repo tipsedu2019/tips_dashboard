@@ -539,6 +539,7 @@ type OpsTaskWorkspaceLoadOptions = {
   cursor?: KeysetCursor | null
 }
 type OpsTaskWorkspaceOptionLoadOptions = {
+  omitTextbooks?: boolean
   force?: boolean
   taskType?: OpsTaskType
   viewerId?: string
@@ -1718,13 +1719,14 @@ async function readOpsTaskWorkspaceOptionData(
 }
 
 export async function loadOpsRegistrationWorkspaceOptionData(
-  options: { viewerId?: string; force?: boolean } = {},
+  options: { viewerId?: string; force?: boolean; omitTextbooks?: boolean } = {},
 ): Promise<OpsRegistrationWorkspaceOptionData> {
   const safeViewerId = text(options.viewerId)
   if (!safeViewerId) throw new Error("인증된 사용자 정보를 확인할 수 없습니다.")
   return loadRegistrationWorkspaceOptionData({
     viewerId: safeViewerId,
     force: options.force,
+    omitTextbooks: options.omitTextbooks,
   })
 }
 
@@ -1735,6 +1737,7 @@ export async function loadOpsTaskWorkspaceOptionData(
     return loadOpsRegistrationWorkspaceOptionData({
       viewerId: options.viewerId,
       force: options.force,
+      omitTextbooks: options.omitTextbooks,
     })
   }
 

@@ -2,10 +2,11 @@
 
 import { REGISTRATION_WAITING_LABELS } from "./registration-workflow-status.js"
 
-import { createContext, memo, useContext, useMemo, type CSSProperties, type KeyboardEvent, type ReactNode } from "react"
+import { createContext, memo, useContext, useMemo, useRef, type CSSProperties, type KeyboardEvent, type ReactNode } from "react"
 
 import { DATA_TABLE_LAYOUT_CLASS_NAME } from "@/components/data-table/data-table-surface"
 
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { toSeoulDateTimeDraft } from "@/lib/seoul-datetime-input"
@@ -17,6 +18,7 @@ import {
   type RegistrationCaseListViewItem,
 } from "./registration-case-list-model"
 import { getRegistrationEnrollmentTextbookIds, getRegistrationSummaryActionPermissions } from "./registration-track-model.js"
+import { useRegistrationTextbooks, type RegistrationTextbookLoader } from "./use-registration-textbooks"
 import type { OpsClassOption, OpsTextbookOption } from "./ops-task-service"
 import type { RegistrationObservationTrackWorkflowStatus } from "./registration-observation-model"
 import {
@@ -36,6 +38,7 @@ export type RegistrationCaseListProps = {
   disabled?: boolean
   classes?: OpsClassOption[]
   textbooks?: OpsTextbookOption[]
+  loadTextbooks?: RegistrationTextbookLoader
   onOpen: (taskId: string, preferredTrackId: string) => void
   onRememberRow?: (taskId: string, row: HTMLElement) => void
   onOpenCase?: (taskId: string) => void
@@ -212,8 +215,9 @@ const RegistrationCaseProcessCells = memo(function RegistrationCaseProcessCells(
   textbooks = [],
   classLabelById: providedClassLabelById,
   textbookLabelById: providedTextbookLabelById,
+  textbooksPending,
   cellRole,
-}: Pick<RegistrationCaseRowProps, "item" | "classes" | "textbooks" | "classLabelById" | "textbookLabelById" | "cellRole">) {
+}: Pick<RegistrationCaseRowProps, "item" | "classes" | "textbooks" | "classLabelById" | "textbookLabelById" | "textbooksPending" | "cellRole">) {
   const registration = item.task.registration
   const student = <RegistrationCaseStudentIdentity
     studentName={item.studentName}
@@ -234,6 +238,7 @@ const RegistrationCaseProcessCells = memo(function RegistrationCaseProcessCells(
   const enrollmentTextbookLabel = (track: RegistrationCaseListViewItem["matchingTracks"][number]) => {
     const labels = enrollmentRows(track).map((row) => {
       const ids = getRegistrationEnrollmentTextbookIds(row)
+      if (ids.length && textbooksPending) return "교재 확인 중…"
       return ids.length ? ids.map((id) => textbookLabelById.get(id) || "교재 정보 확인 필요").join(", ") : "보유"
     }).filter(Boolean)
     return labels.length > 0 ? labels.join(", ") : registration?.textbookPreparation || "미정"
@@ -405,6 +410,7 @@ type RegistrationCaseRowProps = Omit<RegistrationCaseListProps, "items" | "loadi
   showActionColumn?: boolean
   classLabelById?: ReadonlyMap<string, string>
   textbookLabelById?: ReadonlyMap<string, string>
+  textbooksPending?: boolean
 }
 
 function RegistrationCaseActions({
@@ -436,6 +442,7 @@ export function RegistrationCaseListRow({
   textbooks,
   classLabelById,
   textbookLabelById,
+  textbooksPending,
   canDelete,
   onDelete,
   cellRole,
@@ -455,6 +462,7 @@ export function RegistrationCaseListRow({
         textbooks={textbooks}
         classLabelById={classLabelById}
         textbookLabelById={textbookLabelById}
+        textbooksPending={textbooksPending}
         cellRole={cellRole}
       />
       {showActionColumn ? <RegistrationCaseActions item={item} disabled={disabled} canDelete={canDelete} onDelete={onDelete} cellRole={cellRole} /> : null}
@@ -473,7 +481,8 @@ export function RegistrationCaseList({
   emptyLabel = "표시할 등록 신청이 없습니다.",
   disabled = false,
   classes = [],
-  textbooks = [],
+  textbooks: catalogTextbooks = [],
+  loadTextbooks,
   onOpen,
   onOpenCase,
   onRememberRow,
@@ -486,12 +495,20 @@ export function RegistrationCaseList({
     () => new Map(classes.map((classItem) => [classItem.id, classItem.label])),
     [classes],
   )
+  const listRef = useRef<HTMLElement>(null)
+  const viewKey = activeView ?? items[0]?.viewKey ?? "inquiry"
+  const canReadBooks = !loading && (viewerRole === "admin" || viewerRole === "staff")
+  const linkedIds = useMemo(() => loadTextbooks && canReadBooks && viewKey === "enrollment"
+    ? items.flatMap(item => item.matchingTracks.flatMap(track =>
+      (track.enrollmentDetailRows || []).flatMap(row => getRegistrationEnrollmentTextbookIds(row))))
+    : [], [canReadBooks, items, loadTextbooks, viewKey])
+  const listBooks = useRegistrationTextbooks(viewerId || "", linkedIds, loadTextbooks)
+  const textbooks = loadTextbooks ? listBooks.books : catalogTextbooks
   const textbookLabelById = useMemo(
     () => new Map(textbooks.map((textbook) => [textbook.id, textbook.label])),
     [textbooks],
   )
   const isEmpty = !loading && items.length === 0
-  const viewKey = activeView ?? items[0]?.viewKey ?? "inquiry"
   const listLayout = viewKey === "inquiry_only" ? viewKey : getRegistrationListLayoutView(viewKey)
   const columns = REGISTRATION_CASE_VIEW_COLUMNS[listLayout]
   const canDelete = (item: RegistrationCaseListViewItem) => item.matchingTracks.length > 0 && canDeleteTrackedCase(item)
@@ -529,7 +546,19 @@ export function RegistrationCaseList({
   }
 
   return (
-    <section className={embedded ? "min-w-0" : DATA_TABLE_LAYOUT_CLASS_NAME} aria-label="등록 신청 목록">
+    <section ref={listRef} tabIndex={-1} className={embedded ? "min-w-0" : DATA_TABLE_LAYOUT_CLASS_NAME} aria-label="등록 신청 목록">
+      {listBooks.loading ? <span role="status" className="sr-only">교재명 확인 중…</span> : null}
+      {listBooks.failed ? (
+        <Alert variant="destructive">
+          <AlertDescription className="flex flex-wrap items-center gap-2">
+            교재명을 불러오지 못했습니다.
+            <Button type="button" variant="outline" size="form" onClick={() => {
+              listRef.current?.focus({ preventScroll: true })
+              listBooks.retry()
+            }}>교재명 다시 불러오기</Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
       {loading ? (
         <div className="grid gap-2.5 p-4" role="status" aria-live="polite">
           <span className="sr-only">불러오는 중입니다.</span>
@@ -575,7 +604,7 @@ export function RegistrationCaseList({
                   onPointerEnter={entryAvailable && onPreload ? onPreload : undefined}
                   onFocus={entryAvailable && onPreload ? onPreload : undefined}
                 >
-                  <RegistrationCaseListRow item={item} viewerId={viewerId} viewerRole={viewerRole} disabled={disabled} classes={classes} textbooks={textbooks} classLabelById={classLabelById} textbookLabelById={textbookLabelById} onOpen={onOpen} onEdit={onEdit} canDelete={canDelete} onDelete={onDelete} cellRole="cell" showActionColumn={showActionColumn} />
+                  <RegistrationCaseListRow item={item} viewerId={viewerId} viewerRole={viewerRole} disabled={disabled} classes={classes} textbooks={textbooks} classLabelById={classLabelById} textbookLabelById={textbookLabelById} textbooksPending={listBooks.loading} onOpen={onOpen} onEdit={onEdit} canDelete={canDelete} onDelete={onDelete} cellRole="cell" showActionColumn={showActionColumn} />
                 </div>
               )
             })}

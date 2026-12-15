@@ -34,7 +34,7 @@ const capabilities = ['영어', '수학', '과학'].map((subject, index) => ({
 }));
 
 function transport(catalogs) {
-  const requests = [], tables = [];
+  const requests = [], tables = [], bookReads = [];
   const supabase = {
     rpc(name, args) {
       const pending = Promise.withResolvers();
@@ -53,17 +53,24 @@ function transport(catalogs) {
       tables.push(name);
       if (catalogs && Object.hasOwn(catalogs, name)) return {
         select() { return this; },
+        in(column, ids) {
+          assert.equal(name, "textbooks");
+          assert.equal(column, "id");
+          bookReads.push(ids);
+          this.books = catalogs[name].filter(book => ids.includes(book.id));
+          return this;
+        },
         filter() { return this; },
         range() { return this; },
         limit() { return this; },
         order() { return this; },
         abortSignal() { return this; },
-        retry(enabled) { assert.equal(enabled, false); return Promise.resolve({ data: catalogs[name], error: null }); },
+        retry(enabled) { assert.equal(enabled, false); return Promise.resolve({ data: this.books ?? catalogs[name], error: null }); },
       };
       throw new Error("Unexpected raw table read in registration owner scope");
     },
   };
-  return { requests, tables, supabase };
+  return { requests, tables, bookReads, supabase };
 }
 
 async function setup(t, initial) {

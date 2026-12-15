@@ -276,6 +276,7 @@ import {
   createRegistrationCase,
   createRegistrationMutationRequestKey,
   loadRegistrationCompletedClassOptions,
+  loadRegistrationLinkedTextbooks,
   probeRegistrationObservationRuntime,
   toObservationAwareCaseDetail,
   updateRegistrationCaseCommon,
@@ -8677,6 +8678,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       taskType: scopedTaskType,
       viewerId: currentUserId,
       viewerRole: resolvedViewerRole,
+      omitTextbooks: true,
       force,
     })
     if (
@@ -9607,6 +9609,8 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   const completeFixtureRegistrationPage = useMemo(() => numberedServerPage ? null : getCompleteOpsTaskFixturePage(visibleRegistrationCaseItems, fixturePage, fixturePageSize.pageSize), [fixturePage, fixturePageSize.pageSize, numberedServerPage, visibleRegistrationCaseItems])
   const visibleTasks = staleOperationQueue ? [] : completeFixtureTaskPage?.rows || filteredTasks
   const displayedRegistrationCaseItems = completeFixtureRegistrationPage?.rows || visibleRegistrationCaseItems
+  const loadRegistrationBooks = isRegistrationWorkspace && canManageRegistrationWorkflow
+    && !operationalReadOnly && !registrationFixtureRequested ? loadRegistrationLinkedTextbooks : undefined
   // Counts and rows are separate reads. Only compare accepted matching scopes;
   // a legitimate empty owner/search scope must not inherit another tab's count.
   const registrationListCountMismatch = isRegistrationWorkspace && numberedServerPage && !registrationScopeUnaccepted
@@ -12707,6 +12711,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
         onRetrySchools={() => void retryRegistrationOptions()}
         classOptions={data?.classes || EMPTY_CLASS_OPTIONS}
         textbookOptions={data?.textbooks || EMPTY_TEXTBOOK_OPTIONS}
+        loadTextbooks={loadRegistrationBooks}
         closeAction={registrationDetailCloseAction}
         customerMessageClient={registrationFixtureEnabled
           ? registrationFixtureCustomerMessageClientRef.current || registrationCustomerMessageClient
@@ -13350,6 +13355,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
 	              viewerRole={registrationViewerRole}
 	              classes={displayCompletedClassLabels ? registrationCompletedClasses : classes}
 	              textbooks={textbooks}
+                loadTextbooks={registrationMode === "list" ? loadRegistrationBooks : undefined}
 	              loading={loading && displayedRegistrationCaseItems.length === 0}
 	              disabled={saving}
 	              onOpen={(taskId, trackId) => void openRegistrationTrack(taskId, trackId)}
@@ -14165,6 +14171,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
                       onRetrySchools={() => void retryRegistrationOptions()}
                       classOptions={data?.classes || EMPTY_CLASS_OPTIONS}
                       textbookOptions={data?.textbooks || EMPTY_TEXTBOOK_OPTIONS}
+                      loadTextbooks={loadRegistrationBooks}
                       closeAction={registrationDetailCloseAction}
                       customerMessageClient={registrationFixtureEnabled
                         ? registrationFixtureCustomerMessageClientRef.current || registrationCustomerMessageClient

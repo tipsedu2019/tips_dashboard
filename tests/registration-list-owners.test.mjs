@@ -105,14 +105,15 @@ test("the real list keeps one page per owner and stage, reuses existing labels a
     assert.doesNotMatch(document.body.textContent, /목록을 불러오지 못했습니다/)
     if (history(view)) assert.doesNotMatch(document.body.textContent, /1건 ·/)
   }
-  // Existing staff enrichment loads the five edit catalogs once, plus one
-  // classes-only label request on entry to history. Owner changes add none.
-  assert.deepEqual(page.tables, [...Object.keys(catalogs), "classes"])
+  // No displayed row references any textbook. History needs only one more classes read.
+  const expectedReads = ["profiles", "classes", "teacher_catalogs", "academic_schools", "classes"]
+  assert.deepEqual(page.bookReads, [])
+  assert.deepEqual(page.tables, expectedReads)
   const beforeChange = scopedPageReads(page).length
   await act(async () => button("전체 담당").click())
   await act(async () => button("김법균").click())
   assert.equal(scopedPageReads(page).length, beforeChange + 2)
-  assert.deepEqual(page.tables, [...Object.keys(catalogs), "classes"])
+  assert.deepEqual(page.tables, expectedReads)
   await act(async () => button("달력").click())
   assert.equal(document.querySelector('[aria-label="등록 과목"]'), null)
   assert.equal(document.querySelector('[aria-label="상담 목록 범위"], [aria-label="등록 담당자"]'), null)
@@ -340,3 +341,32 @@ for (const code of ["PGRST202", "42883", "42501", "22023"]) {
     assert.deepEqual(page.tables, [])
   })
 }
+
+test("the real registration route resolves only displayed books and preserves the saved order", async t => {
+  const catalogs = {
+    profiles: [], classes: [], teacher_catalogs: [], academic_schools: [],
+    textbooks: [
+      { id: id(921), title: "첫 교재" }, { id: id(922), title: "둘째 교재" },
+      { id: id(923), title: "다른 과목" },
+    ],
+  }
+  const page = await mountRegistrationList(t, { catalogs })
+  await act(async () => clickTab(document.querySelector('[data-registration-view-tab="enrollment"]')))
+  const read = scopedPageReads(page).at(-1)
+  assert.equal(read.args.p_filters.view, "enrollment")
+  assert.ok(!page.tables.includes("textbooks"))
+  const row = scopedRegistrationRow(1, "enrollment_requested", true)
+  row.registrationTracks = [{
+    ...row.registrationTracks[0], status: "enrollment_decided",
+    enrollmentDetailRows: [
+      { classId: id(920), sortOrder: 0, textbookId: id(922), textbookIds: [id(922), id(921)] },
+      { classId: id(925), sortOrder: 1, textbookId: id(921) },
+    ],
+  }]
+  await finish(read, [row])
+  assert.deepEqual(page.bookReads, [[id(921), id(922)]])
+  assert.deepEqual(page.tables.filter(name => name === "textbooks"), ["textbooks"])
+  const text = document.querySelector("[data-registration-case-row]").textContent
+  assert.match(text, /둘째 교재, 첫 교재, 첫 교재/)
+  assert.doesNotMatch(text, /다른 과목|교재 확인 중|교재 정보 확인 필요/)
+})
