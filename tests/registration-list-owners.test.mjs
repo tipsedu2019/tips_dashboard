@@ -402,3 +402,118 @@ test("waiting list fetches just the matched current class and never requests edi
     assert.doesNotMatch(list.textContent, /다른 반|수업 정보 확인 필요/)
   }
 })
+
+const searchHandlers = input => input[Object.keys(input).find(key => key.startsWith("__reactProps"))]
+const searchChange = (input, value, isComposing = false) =>
+  act(async () => searchHandlers(input).onChange({ target: { value }, nativeEvent: { isComposing } }))
+const searchKey = (input, key, modifiers = {}) =>
+  act(async () => input.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...modifiers })))
+
+test("Korean registration search sends one final page and count, never intermediate syllables", async t => {
+  const page = await mountRegistrationList(t, { search: "?taskPage=2&taskPageType=registration" })
+  const original = scopedPageReads(page)[0]
+  assert.equal(original.args.p_page, 2)
+  await finish(original, [scopedRegistrationRow(11, "inquiry", true)], 11)
+  const input = document.querySelector('input[aria-label="등록 검색"]')
+  assert.ok(document.querySelector("[data-registration-case-row]"))
+  input.focus()
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  try {
+    const before = [scopedPageReads(page).length, stats(page).length]
+    assert.deepEqual(before, [1, 1])
+    await act(async () => searchHandlers(input).onCompositionStart?.())
+    for (const draft of ["ㄱ", "기", "김"]) {
+      await searchChange(input, draft, true)
+      await act(async () => t.mock.timers.tick(300))
+      assert.equal(input.value, draft)
+      assert.deepEqual([scopedPageReads(page).length, stats(page).length], before)
+      assert.equal(document.querySelector("[data-registration-case-row]"), null, "old student cannot be opened under another search")
+    }
+    await searchKey(input, "Enter", { isComposing: true })
+    await searchKey(input, "Escape", { keyCode: 229 })
+    assert.equal(input.value, "김")
+    assert.equal(scopedPageReads(page).length, 1)
+    await act(async () => searchHandlers(input).onCompositionEnd({ currentTarget: { value: "김" } }))
+    await searchChange(input, "김민")
+    await act(async () => t.mock.timers.tick(200))
+    await searchChange(input, "김민수")
+    await act(async () => t.mock.timers.tick(249))
+    assert.deepEqual([scopedPageReads(page).length, stats(page).length], before)
+    await act(async () => t.mock.timers.tick(1))
+    assert.deepEqual(scopedPageReads(page).map(r => [r.args.p_page, r.args.p_filters.search]), [[2, ""], [1, "김민수"]])
+    assert.deepEqual(stats(page).map(r => r.args.p_filters.search), ["", "김민수"])
+    await finish(scopedPageReads(page).at(-1), [scopedRegistrationRow(1, "inquiry", true)])
+    assert.equal(document.activeElement, input)
+    assert.ok(document.querySelector("[data-registration-case-row]"))
+    await searchKey(input, "Enter")
+    await act(async () => t.mock.timers.tick(1000))
+    assert.equal(scopedPageReads(page).length, 2)
+  } finally {
+    t.mock.timers.reset()
+  }
+})
+
+test("registration Enter, clear, owner and stage commit the visible search once and cancel older timers", async t => {
+  const page = await mountRegistrationList(t)
+  const input = document.querySelector('input[aria-label="등록 검색"]')
+  const criteria = () => scopedPageReads(page).map(r => [r.args.p_filters.search, r.args.p_filters.view, r.args.p_filters.registrationScope.owner])
+  input.focus()
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  try {
+    await searchChange(input, "최")
+    await searchChange(input, "최지")
+    assert.equal(scopedPageReads(page).length, 1)
+    await searchKey(input, "Enter")
+    assert.equal(scopedPageReads(page).length, 2)
+    await searchChange(input, "지워질 값")
+    await searchKey(input, "Escape")
+    assert.equal(input.value, "")
+    assert.equal(document.activeElement, input)
+    await searchChange(input, "담당 전환")
+    await act(async () => button("내 담당").click())
+    await searchChange(input, "단계 전환")
+    await act(async () => clickTab(document.querySelector('[data-registration-view-tab="payment"]')))
+    await act(async () => t.mock.timers.tick(1000))
+    assert.deepEqual(criteria(), [
+      ["", "inquiry", "all"], ["최지", "inquiry", "all"], ["", "inquiry", "all"],
+      ["담당 전환", "inquiry", "mine"], ["단계 전환", "payment", "mine"],
+    ])
+    assert.deepEqual(stats(page).map(r => r.args.p_filters.search), criteria().map(r => r[0]))
+    assert.equal(document.querySelector('input[aria-label="등록 검색"]'), input)
+  } finally {
+    t.mock.timers.reset()
+  }
+})
+
+test("typing hides old badges, failures and student actions without replaying the stale search", async t => {
+  const page = await mountRegistrationList(t)
+  const field = document.querySelector('input[aria-label="등록 검색"]')
+  const inquiry = () => document.querySelector('[data-registration-view-tab="inquiry"]')
+  await act(async () => stats(page)[0].resolve({ data: { total: 1, byView: { inquiry: 1 }, metrics: {}, facets: {} } }))
+  await finish(scopedPageReads(page)[0], [scopedRegistrationRow(1, "inquiry", true)])
+  assert.match(inquiry().getAttribute("aria-label"), /1건/)
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  try {
+    await searchChange(field, "연결 실패")
+    assert.doesNotMatch(inquiry().getAttribute("aria-label"), /1건/)
+    await searchKey(field, "Enter")
+    const request = scopedPageReads(page).at(-1)
+    await act(async () => request.reject(new Error("synthetic timeout")))
+    const retry = () => document.querySelector('button[aria-label="목록 다시 불러오기"]')
+    assert.ok(retry())
+    await searchChange(field, "가")
+    assert.equal(retry(), null)
+    await act(async () => t.mock.timers.tick(250))
+    assert.deepEqual(scopedPageReads(page).map(r => r.args.p_filters.search), ["", "연결 실패", "가"])
+    await searchChange(field, "갑")
+    await finish(scopedPageReads(page).at(-1), [scopedRegistrationRow(2, "inquiry", true)])
+    assert.equal(document.querySelector("[data-registration-case-row]"), null)
+    await act(async () => document.querySelector('button[aria-label="검색 지우기"]').click())
+    assert.equal(document.activeElement, field)
+    await act(async () => t.mock.timers.tick(1000))
+    assert.deepEqual(scopedPageReads(page).map(r => r.args.p_filters.search), ["", "연결 실패", "가", ""])
+    assert.equal(scopedPageReads(page).at(-1).args.p_page, 1)
+  } finally {
+    t.mock.timers.reset()
+  }
+})
