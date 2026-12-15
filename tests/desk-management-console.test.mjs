@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { loadDeskInbox, acknowledgeDeskVisit } from '../src/features/desk-console/inbox-contract.mjs';
 
 const id = 'a1295da3-7866-4608-b8d1-7dd1f8fb106d';
-const item = { id, name: '합성방문자', purpose: 'consultation', createdAt: '2026-12-12T05:00:00Z' };
+const item = { id, site: '본관', purpose: 'consultation', createdAt: '2026-12-12T05:00:00Z' };
 const serverNow = '2026-12-12T05:05:00Z';
 test('asks for only the chosen site and projects an exact response', async () => {
   const calls = [];
@@ -25,6 +25,11 @@ test('fails closed for malformed, nested, extra or unbounded data', async () => 
   const bad = [
     { items:[item], hasMore:false },
     { items:[item], hasMore:false, serverNow:"invalid" },
+    { items: [{ ...item, name: '합성방문자' }], hasMore: false, serverNow },
+    { items: [{ ...item, name: null }], hasMore: false, serverNow },
+    { items: [{ id, purpose: item.purpose, name: '합성방문자', createdAt: item.createdAt }], hasMore: false, serverNow },
+    { items: [{ ...item, site: '별관' }], hasMore: false, serverNow },
+    { items: [{ ...item, purpose: '합성방문자' }], hasMore: false, serverNow },
     { items: [{ ...item, phone: 'synthetic' }], hasMore: false, serverNow },
     { items: [{ ...item, createdAt: '2026-02-30T01:00:00Z' }], hasMore: false, serverNow },
     { items: [item, item], hasMore: false, serverNow },
@@ -32,7 +37,7 @@ test('fails closed for malformed, nested, extra or unbounded data', async () => 
     { items: [item], hasMore: false, allSites: true, serverNow },
   ];
   for (const data of bad) {
-    assert.deepEqual(await loadDeskInbox(async () => ({ data, error: null }), '별관'), { kind: 'unavailable' });
+    assert.deepEqual(await loadDeskInbox(async () => ({ data, error: null }), '본관'), { kind: 'unavailable' });
   }
 });
 test('unavailable queue is not a successful empty inbox', async () => {
@@ -56,7 +61,7 @@ test('staff-only surface does not preload, poll, or persist requests', async () 
   assert.match(source, /onSubmit=/);
   assert.match(source, /visibilitychange/);
   assert.doesNotMatch(source, /setInterval|localStorage|sessionStorage|pushState|console\./);
-  assert.doesNotMatch(source, /fetch\(/);
+  assert.doesNotMatch(source, /fetch\(|item\.name|visitor_?name|<Input|<Textarea/iu);
 });
 test('both private desk pages hide unusable controls from non-staff dashboard roles', async () => {
   for (const slug of ['desk','desk/lookup']) {
