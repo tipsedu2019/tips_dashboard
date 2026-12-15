@@ -1058,6 +1058,24 @@ export function RegistrationApplication({
     onFocusTrack(activeTrackId)
   }, [activeTrackId, focusTrackId, onFocusTrack])
 
+  // The two observation sections above registration expand after their read.
+  // Keep the first requested position only until the user takes over navigation.
+  const registrationAnchorRef = useRef<{ section: HTMLElement; controller: AbortController } | null>(null)
+  useLayoutEffect(() => () => {
+    registrationAnchorRef.current?.controller.abort()
+    registrationAnchorRef.current = null
+  }, [observationManagerVisit, focusTrackId])
+  useLayoutEffect(() => {
+    const anchor = registrationAnchorRef.current
+    if (!anchor || observationDetailLoading) return
+    registrationAnchorRef.current = null
+    const untouched = !anchor.controller.signal.aborted
+    anchor.controller.abort()
+    if (untouched && anchor.section.isConnected) {
+      anchor.section.scrollIntoView({ block: "start", behavior: "instant" })
+    }
+  }, [observationDetailLoading])
+
   useEffect(() => {
     const initialFocusRequest = initialFocusRequestRef.current
     if (!focusTrackId || focusTrackId !== activeTrackId) return
@@ -1086,9 +1104,17 @@ export function RegistrationApplication({
       // The shell measures its sticky header; track panels have a fixed legacy offset.
       const section = panel?.closest<HTMLElement>("[data-registration-application-section]") || panel
       section?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" })
+      if (observationDetailLoading && section?.dataset.registrationApplicationSection === "registration") {
+        const controller = new window.AbortController()
+        registrationAnchorRef.current = { section, controller }
+        const release = () => controller.abort()
+        for (const event of ["pointerdown", "touchstart", "wheel", "keydown", "focusin", "beforeinput"]) {
+          window.addEventListener(event, release, { capture: true, passive: true, signal: controller.signal })
+        }
+      }
     })
     return () => window.cancelAnimationFrame(frame)
-  }, [activeTrack, activeTrackId, deepLinkedObservationHistoryEligible, detail.task.id, focusTrackId, focusedContext, observationWorkspaceAvailable])
+  }, [activeTrack, activeTrackId, deepLinkedObservationHistoryEligible, detail.task.id, focusTrackId, focusedContext, observationDetailLoading, observationWorkspaceAvailable])
 
   async function saveInquiry(draft: RegistrationInquiryDraft, requestKey: string) {
     if (!canManageCase) throw new Error("등록 정보를 수정할 권한이 없습니다.")
