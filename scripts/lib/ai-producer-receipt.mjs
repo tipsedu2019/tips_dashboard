@@ -318,8 +318,8 @@ export const DESK_NAMELESS_MIGRATIONS=Object.freeze([
  Object.freeze({fileName:'20261215013245_desk_nameless_handoffs_validate.sql',status:'final',sha256:'055caea9adab1e32765c9f8ce5d2ebf32cb58b751f2a02e01aac004f95ea7626'}),
 ]);
 export const DESK_NAMELESS_ROLLBACK_SHA256='8207b15b123afb444e43532118036c16e951fd32a9ed18d0c722f92c65b496b5';
-export const REGISTRATION_VISIT_BOOKING_MIGRATION=Object.freeze({fileName:'20261215024900_registration_visit_booking_required.sql',status:'final',sha256:'8faec5edfee9e144eba059c57c22e512166e081daa4c00b31a81c0ef1ccc3109'});
-export const REGISTRATION_VISIT_BOOKING_ROLLBACK_SHA256='2339685af2da25923d0298ebad28b449b3916b89a0fb9f9eaa7c1fa623a91920';
+export const REGISTRATION_VISIT_BOOKING_MIGRATION=Object.freeze({fileName:'20261215024900_registration_visit_booking_required.sql',status:'final',sha256:'1002349e6d1be733e02d2b6b8293ae82aff013c0d7f6807313a32c801b74830c'});
+export const REGISTRATION_VISIT_BOOKING_ROLLBACK_SHA256='9a94b8d87fb623f15443f2e03782544aacf195e8ffb0bd35ffe83a7781c0860e';
 export const OPS_STATS_REUSE_MIGRATION=Object.freeze({"fileName":"20261207160000_ops_transfer_withdrawal_stats_reuse.sql","status":"final","sha256":"9669ad1dd382e257e381232c0afcd4e42effda1a3ef40693eecc085a49a4f369"});
 export const TEXTBOOK_API_RELEASE_MIGRATIONS=Object.freeze([
  Object.freeze({"fileName":"20261203180200_agent_business_non_expiring.sql","status":"final","sha256":"00df813ede24676db0f26e62ab4b88c4d4818758f05b2416a996371b8383876b"}),
@@ -654,7 +654,9 @@ export const PR_AI_SQL_TESTS = Object.freeze([
   ...AI_SQL_TESTS.flatMap(path => path === "supabase/tests/makeup_legacy_approval_occupancy_test.sql"
     ? [path, "supabase/tests/makeup_legacy_pair_adoption_test.sql"]
     : path === "supabase/tests/class_public_memo_test.sql"
-      ? [path, "supabase/tests/public_classes_summary_scalar_test.sql"] : [path]),
+      ? [path, "supabase/tests/public_classes_summary_scalar_test.sql"]
+      : path === "supabase/tests/registration_visit_cancellation_explicit_test.sql"
+        ? [path, "supabase/tests/registration_visit_booking_required_test.sql"] : [path]),
   "supabase/tests/dashboard_audit_predecessor_lookup_test.sql",
   "supabase/tests/timetable_date_override_native_reader_test.sql",
   "supabase/tests/legacy_context_adoption_reuse_test.sql",

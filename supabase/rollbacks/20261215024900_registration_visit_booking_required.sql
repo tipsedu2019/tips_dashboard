@@ -15,13 +15,13 @@ begin
     ('dashboard_private.save_registration_consultation_application_v1_impl(uuid,text,uuid,integer,text,uuid,timestamptz,uuid,boolean)',
      '5af086364cfebe9b8f20523a5309ae5805aab8cedc9d096e7c6b70dce1a01b88'),
     ('dashboard_private.save_registration_appointment_details_impl(uuid,uuid,text,timestamptz,text,uuid[],integer,text)',
-     '62e2e0fafa1dc56ddf10109729c97868fe5e3376a892a9b933a43805e8f5d54b'),
+     'c57650caec8690c522c6cfab0f7d5e810d6aae9faac388521fbf659e447683ea'),
     ('dashboard_private.save_registration_consultation_application_v2_impl(uuid,text,uuid,integer,text,uuid,timestamptz,uuid,boolean,text,text,text,uuid,integer)',
      '2bee1ea1f6f1c66d3d737a86d42560795126e85dfb87ed4052229191f6dc77af'),
     ('public.save_registration_visit_application_v1(uuid,uuid,integer,text,uuid,timestamptz,uuid,text,text,text,uuid,integer)',
      'f10c65f1e7b149e777c1a0c3b05377df7701f839eee38b722a69927ae1a30f20'),
     ('dashboard_private.require_booking_on_visit_completion_v1()',
-     '59e57748d1260af2a45ffe77502ff85b42e1ac23172d44748db340c265553f57')
+     '274b02565b092e1063ed69ceaa693d3cab18befe7415046429a0f8f985577d32')
   ) expected(signature, digest) loop
     v_oid := pg_catalog.to_regprocedure(v_fn.signature);
     if v_oid is null or pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
@@ -42,7 +42,7 @@ begin
       and g.tgenabled='O' and not g.tgisinternal
       and pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
         pg_catalog.pg_get_triggerdef(g.oid),'UTF8')),'hex')
-          ='ae75868bbcbe960b9918049994ae74c7c5c8b17de01eaac79dc0955769f1a830') then
+          ='fc2dedda6b0bd7a47cba0fa1250ced740c3ea3f31b2e2f7488caddd38b5cb6fb') then
     raise exception 'registration_visit_completion_guard_drift' using errcode='55000';
   end if;
 end
@@ -71,6 +71,10 @@ declare
       select 1 from public.ops_registration_subject_tracks t
       where t.id = any(v_track_ids)
         and not dashboard_private.is_active_subject_director(t.director_profile_id, t.subject)
+        -- Repair one imported review-only track without promoting it or assigning a director.
+        and not (p_appointment_id is null and cardinality(v_track_ids)=1
+          and t.director_profile_id is null and t.pipeline_status='migration_review'
+          and t.migration_review_required and t.archived_at is null)
     ) then
       raise exception 'registration_director_not_allowed' using errcode='23514';
     end if;

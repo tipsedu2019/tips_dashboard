@@ -56,6 +56,10 @@ begin
       select 1 from public.ops_registration_subject_tracks t
       where t.id = any(v_track_ids)
         and not dashboard_private.is_active_subject_director(t.director_profile_id, t.subject)
+        -- Repair one imported review-only track without promoting it or assigning a director.
+        and not (p_appointment_id is null and cardinality(v_track_ids)=1
+          and t.director_profile_id is null and t.pipeline_status='migration_review'
+          and t.migration_review_required and t.archived_at is null)
     ) then
       raise exception 'registration_director_not_allowed' using errcode='23514';
     end if;
@@ -318,7 +322,23 @@ create function dashboard_private.require_booking_on_visit_completion_v1()
 returns trigger language plpgsql security invoker set search_path = ''
 as $function$
 begin
-  raise exception 'registration_visit_appointment_required' using errcode='23514';
+  if not exists (
+    select 1 from public.ops_registration_subject_tracks t
+    join public.ops_registration_appointments a on a.task_id=t.task_id and a.id=new.appointment_id
+    where t.id=new.track_id and a.kind='visit_consultation' and a.status='scheduled'
+      and pg_catalog.isfinite(a.scheduled_at) and nullif(pg_catalog.btrim(a.place),'') is not null
+  ) then
+    raise exception 'registration_visit_appointment_required' using errcode='23514';
+  end if;
+  if not exists (
+    select 1 from public.ops_registration_subject_tracks t
+    where t.id=new.track_id and t.archived_at is null
+      and dashboard_private.is_active_subject_director(new.director_profile_id,t.subject)
+      and dashboard_private.is_active_subject_director(t.director_profile_id,t.subject)
+  ) then
+    raise exception 'registration_director_not_allowed' using errcode='23514';
+  end if;
+  return new;
 end;
 $function$;
 alter function dashboard_private.require_booking_on_visit_completion_v1() owner to postgres;
@@ -326,7 +346,7 @@ revoke all on function dashboard_private.require_booking_on_visit_completion_v1(
 create trigger require_booking_on_visit_completion_v1
 before update of status on public.ops_registration_consultations
 for each row when (new.mode='visit' and old.status in ('waiting','scheduled')
-  and new.status='completed' and new.appointment_id is null)
+  and new.status='completed')
 execute function dashboard_private.require_booking_on_visit_completion_v1();
 
 commit;
