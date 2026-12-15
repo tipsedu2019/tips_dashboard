@@ -1,7 +1,7 @@
 import {AI_PRODUCERS,AI_CONSUMERS,AI_CREDENTIAL_PREFIX,CURRENT_AI_MIGRATIONS,extractAiCapture,suppressAiCaptures,snapshotAiSource,validateAiReceipt,beginAiCapturePhase,isApprovedAiSqlInventory,approvedAiProbesForSqlInventory} from './lib/ai-producer-receipt.mjs';
 import { spawn } from "node:child_process";
 import { createHash, randomBytes as secureRandomBytes } from "node:crypto";
-import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -144,8 +144,16 @@ export function buildIsolatedPostdeployDiagnostics(source) {
   const invalidPrefix = "not exists (\n    select 1\n    from functions\n    where ";
   const invalidSuffix = "\n  )";
   const functionKeys = [...prefix.matchAll(/\(\s*'([a-z0-9_]+)',\s*'[^']+'::text,/gu)].map((match) => match[1]);
-  if (predicates.length !== 50 || functionKeys.length !== 77 || new Set(functionKeys).size !== 77
-    || !predicates[1].startsWith(invalidPrefix) || !predicates[1].endsWith(invalidSuffix)) {
+  // The visit-generation fences precede the per-function check. The next
+  // ACL check also uses "from functions", so never infer the slot from that alone.
+  const functionSlot = 3;
+  const isFunctionCheck = (predicate) => predicate.startsWith(invalidPrefix + "oid is null\n");
+  if (predicates.length !== 52 || functionKeys.length !== 77 || new Set(functionKeys).size !== 77
+    || predicates[0] !== "  (select count(*) from functions where oid is not null) = 77"
+    || predicates[1] !== "(select phase from registration_visit_phase) in ('before_visit','visit')"
+    || predicates[2] !== "((select phase from registration_visit_phase) <> 'visit'\n    or (select phase from registration_bridge_phase) = 'integrated')"
+    || predicates.filter(isFunctionCheck).length !== 1 || !isFunctionCheck(predicates[functionSlot])
+    || !predicates[functionSlot].endsWith(invalidSuffix)) {
     fail("isolated_supabase_db_postdeploy_diagnostic_layout_invalid");
   }
   let offset = prefix.length + marker.length;
@@ -155,8 +163,8 @@ export function buildIsolatedPostdeployDiagnostics(source) {
     offset = start + predicate.length;
     return `condition_${String(index + 1).padStart(2, "0")}_line_${line}`;
   });
-  const invalidFunction = predicates[1].slice(invalidPrefix.length, -invalidSuffix.length);
-  predicates[1] = "not exists (select 1 from function_diagnostics where not passed)";
+  const invalidFunction = predicates[functionSlot].slice(invalidPrefix.length, -invalidSuffix.length);
+  predicates[functionSlot] = "not exists (select 1 from function_diagnostics where not passed)";
   const sql = `${prefix},
 function_diagnostics as (
   select function_key, (${invalidFunction}) is not true as passed from functions
@@ -188,6 +196,17 @@ export function validateIsolatedPostdeployDiagnosticsOutput(value, { checkKeys, 
     fail("isolated_supabase_db_postdeploy_diagnostic_output_invalid");
   }
   return parsed;
+}
+function requireCloseProofReceipt(stdout) {
+  const invalid = () => fail("isolated_supabase_db_close_proof_receipt_invalid");
+  let result;
+  try { result = JSON.parse(stdout); } catch { invalid(); }
+  const phases = ["stable", "committed-drift", "pure-close"];
+  if (result?.status !== "passed" || result.gatewayInvocations !== phases.length
+    || !Array.isArray(result.cases) || result.cases.length !== phases.length
+    || phases.some((mode, i) => result.cases[i]?.mode !== mode || result.cases[i].rolledBack !== true)
+    || result.schedulerRestored !== true || result.sessionsReaped !== true
+    || result.fixtureDropped !== true || result.productFunctionsUnchanged !== true) invalid();
 }
 export function sanitizeChildDiagnostic(value) {
   if (typeof value !== "string") return "";
@@ -1161,7 +1180,9 @@ export async function runIsolatedSupabaseDbTests({ argv = process.argv.slice(2),
     for (const dependency of probeDependencies) await stageContents(dependency.contents, join(runtime.tempRoot, dependency.path));
     for (const probe of probes) {
       const nonce = secureRandomBytes(16).toString("hex");
-      const stagedProbe = join(runtime.tempRoot, probe.path);
+      // Node resolves the ESM entry point but may leave a symlinked temp
+      // path in argv[1]. Keep both paths identical for guarded entry points.
+      const stagedProbe = join(await realpath(runtime.tempRoot), probe.path);
       await stageContents(probe.contents, stagedProbe);
       const identity = Object.keys(AI_PRODUCERS).find((name) => AI_PRODUCERS[name].path === probe.path);
       if (aiPhase && identity) await beginAiCapturePhase(aiPhase, () => snapshotAiSource(root));
@@ -1184,6 +1205,7 @@ export async function runIsolatedSupabaseDbTests({ argv = process.argv.slice(2),
           stdout: sanitizeChildDiagnostic(diagnosticStdout), stderr: sanitizeChildDiagnostic(diagnosticStderr) }));
         fail("isolated_supabase_db_probe_failed");
       }
+      if (probe.path === "tests/probe-timetable-close-proof-phases.mjs") requireCloseProofReceipt(probeResult.stdout);
       log(JSON.stringify({ event: "isolated_supabase_db_probe_passed", probe: probe.path, stdout: sanitizeChildDiagnostic(diagnosticStdout) }));
     }
     let producerParity = null;

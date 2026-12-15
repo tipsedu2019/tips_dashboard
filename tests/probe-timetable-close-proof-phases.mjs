@@ -70,6 +70,20 @@ end$$;commit;
 select jsonb_build_object('paused',(select count(*) from ${schema}.jobs_before where active),
  'allInactive',not exists(select 1 from cron.job where active));`));
     assert.equal(paused.allInactive, true);
+    // The preceding rollback-heavy pgTAP suite can leave maintenance due.
+    // Do it once on this disposable cluster before opening any proof session.
+    // A backend or snapshot change during a measurement still fails that run.
+    await runtime.query('vacuum (analyze, truncate false, parallel 0);');
+    await runtime.query(`do $prepare$
+declare deadline timestamptz := clock_timestamp() + interval '3 seconds';
+begin
+ loop
+  perform pg_stat_clear_snapshot();
+  exit when not exists (select 1 from pg_stat_activity where backend_type = 'autovacuum worker');
+  if clock_timestamp() >= deadline then raise exception 'maintenance still active before close proof'; end if;
+  perform pg_sleep(0.05);
+ end loop;
+end $prepare$;`);
     for (const mode of ['stable', 'committed-drift', 'pure-close']) {
       const pure = mode === 'pure-close';
       const expectedSchedule = pure ? '월 09:00-10:00' : '월 10:00-11:00';

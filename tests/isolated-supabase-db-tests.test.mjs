@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { watch } from "node:fs";
-import { lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -503,18 +503,29 @@ test("postdeploy diagnostics retain every predicate and accept only source-keyed
   const { buildIsolatedPostdeployDiagnostics, validateIsolatedPostdeployDiagnosticsOutput } = await import(runnerUrl.href);
   const source = await readFile(new URL("../supabase/tests/active_registration_workflow_postdeploy_readonly.sql", import.meta.url), "utf8");
   const diagnostic = buildIsolatedPostdeployDiagnostics(source);
-  assert.equal(diagnostic.checkKeys.length, 50);
+  assert.equal(diagnostic.checkKeys.length, 52);
   assert.equal(diagnostic.functionKeys.length, 77);
   assert.ok(Buffer.byteLength(diagnostic.sql) < 128 * 1024, "Docker exec must fit the Linux single-argument limit");
   assert.ok(diagnostic.sql.startsWith("begin transaction read only;\nset local statement_timeout = '5s';\nset local lock_timeout = '1s';"));
   assert.ok(diagnostic.sql.endsWith("rollback;\n"));
   const predicates = source.split("\nselect (\n")[1].split("\n) as contract_ok;")[0].split("\n  and ");
   for (const [index, predicate] of predicates.entries()) {
-    assert.ok(diagnostic.sql.includes(index === 1
+    assert.ok(diagnostic.sql.includes(index === 3
       ? predicate.slice("not exists (\n    select 1\n    from functions\n    where ".length, -"\n  )".length)
       : predicate), `predicate ${index + 1} must remain byte-identical`);
   }
-  for (const changed of [source.replace("\nselect (\n", "\nselect(\n"), source.replace("\n  and ", "\n and "), source.replace("begin transaction read only;", "begin;")]) {
+  assert.equal(predicates.length, diagnostic.checkKeys.length);
+  assert.equal(new Set(diagnostic.checkKeys).size, 52);
+  assert.ok(predicates[3].includes("where oid is null"));
+  for (const changed of [
+    source.replace("\nselect (\n", "\nselect(\n"),
+    source.replace("\n  and ", "\n and "),
+    source.replace("begin transaction read only;", "begin;"),
+    source.replace(predicates[1], "true"),
+    source.replace(predicates[2], "true"),
+    source.replace(predicates[3], predicates[4]),
+    source.replace(predicates[4], predicates[3]),
+  ]) {
     assert.throws(() => buildIsolatedPostdeployDiagnostics(changed), /diagnostic_layout_invalid/);
   }
   const expected = {
@@ -1601,25 +1612,78 @@ test("close proof phase probe stages its exact SQL fixture and runtime closure",
     await mkdir(dirname(join(root, path)), { recursive: true });
     await writeFile(join(root, path), bytes);
   }
+  const temp = await makeRunnerTempDirectory(t);
+  const alias = join(temp, "alias");
+  await mkdir(join(temp, "physical"));
+  await symlink(join(temp, "physical"), alias, "dir");
+  const receipt = {
+    status: "passed", gatewayInvocations: 3, productFunctionsUnchanged: true,
+    cases: ["stable", "committed-drift", "pure-close"].map(mode => ({ mode, rolledBack: true })),
+    schedulerRestored: true, fixtureDropped: true, sessionsReaped: true,
+  };
   let launched = 0;
-  const result = await runIsolatedSupabaseDbTests({ executeNetwork: isolatedNetworkFixture,
-    root, argv: ["--execute", "--authorized", "--request-id", "close-proof-phase-staging", "--probe", probe],
-    allocatePort: (() => { let port = 55700; return () => ++port; })(),
-    executeProcess: async (invocation) => {
-      if (invocation.args[0] === "init") {
-        for (const path of paths) await writeFile(join(root, path), "-- changed after captured input\n");
-      }
-      if (invocation.command === process.execPath) {
-        launched++;
-        assert.ok(invocation.args[0].endsWith("/" + probe));
-        for (const [path, bytes] of original) assert.deepEqual(await readFile(join(invocation.cwd, path)), bytes, path);
-      }
-      if (invocation.args[0] === "status") return { code: 0, stdout: JSON.stringify({ DB_URL: "postgresql://postgres:postgres@127.0.0.1:55702/postgres" }), stderr: "" };
-      return { code: 0, stdout: "", stderr: "" };
-    },
-  });
+  async function probeWith(stdout) {
+    for (const [path, bytes] of original) await writeFile(join(root, path), bytes);
+    return runIsolatedSupabaseDbTests({ executeNetwork: isolatedNetworkFixture,
+      root, tempDirectory: alias, argv: ["--execute", "--authorized", "--request-id", "close-proof-phase-staging", "--probe", probe],
+      allocatePort: (() => { let port = 55700; return () => ++port; })(),
+      executeProcess: async (invocation) => {
+        if (invocation.args[0] === "init") {
+          for (const path of paths) await writeFile(join(root, path), "-- changed after captured input\n");
+        }
+        if (invocation.command === process.execPath) {
+          launched++;
+          assert.ok(invocation.args[0].endsWith("/" + probe));
+          assert.equal(invocation.args[0], await realpath(join(invocation.cwd, probe)));
+          for (const [path, bytes] of original) assert.deepEqual(await readFile(join(invocation.cwd, path)), bytes, path);
+          return { code: 0, stdout, stderr: "" };
+        }
+        if (invocation.args[0] === "status") return { code: 0, stdout: JSON.stringify({ DB_URL: "postgresql://postgres:postgres@127.0.0.1:55702/postgres" }), stderr: "" };
+        return { code: 0, stdout: "", stderr: "" };
+      },
+    });
+  }
+  const result = await probeWith(JSON.stringify(receipt));
   assert.equal(result.status, "passed");
   assert.equal(launched, 1);
+  for (const stdout of ["", "not-json", "null", JSON.stringify({ ...receipt, gatewayInvocations: 0 }),
+    JSON.stringify({ ...receipt, cases: [] }), JSON.stringify({ ...receipt, cases: receipt.cases.toReversed() }),
+    JSON.stringify({ ...receipt, schedulerRestored: false }), JSON.stringify({ ...receipt, sessionsReaped: false })]) {
+    const start = launched;
+    await assert.rejects(probeWith(stdout), /isolated_supabase_db_close_proof_receipt_invalid/);
+    assert.equal(launched - start, 1, "each invocation runs once");
+    assert.deepEqual(await readdir(alias), []);
+  }
+});
+
+test("close proof prepares the disposable database once and never launches a measurement on failed preparation", async () => {
+  const { verifyCloseProofPhases } = await import("./probe-timetable-close-proof-phases.mjs");
+  for (const failure of ["maintenance", "worker"]) {
+    const commands = [];
+    const runtime = {
+      async query(sql) {
+        commands.push(sql);
+        if (sql.includes("'paused'")) return JSON.stringify({ paused: 1, allInactive: true });
+        if (sql.startsWith("vacuum (")) {
+          if (failure === "maintenance") throw new Error("maintenance failed");
+          return "";
+        }
+        if (sql.includes("autovacuum worker")) throw new Error("worker still active");
+        if (sql.startsWith("select not exists(") || sql.startsWith("select to_regnamespace(")) return "t";
+        return "";
+      },
+      session() { assert.fail("no gateway transaction before the idle boundary"); },
+    };
+    await assert.rejects(verifyCloseProofPhases(runtime),
+      failure === "maintenance" ? /maintenance failed/u : /worker still active/u);
+    const maintenance = commands.filter(sql => sql.startsWith("vacuum ("));
+    assert.deepEqual(maintenance, ["vacuum (analyze, truncate false, parallel 0);"]);
+    assert.ok(commands.findIndex(sql => sql.includes("'paused'")) < commands.indexOf(maintenance[0]));
+    assert.equal(commands.filter(sql => sql.includes("autovacuum worker")).length, failure === "worker" ? 1 : 0);
+    assert.ok(commands.some(sql => sql.includes("active:=j.active")), "restore every job after failed setup");
+    assert.ok(commands.some(sql => sql.startsWith("drop schema ")), "drop the fixture after failed setup");
+    assert.ok(commands.every(sql => !/alter\s+system|pg_terminate_backend|pg_cancel_backend|autovacuum\s*=/iu.test(sql)));
+  }
 });
 
 test("close proof phase guard fails on snapshot drift or an uncontrolled backend without skipping", async () => {
@@ -1629,7 +1693,7 @@ test("close proof phase guard fails on snapshot drift or an uncontrolled backend
     proofExists: true, baselineExists: true, baselineHashMatches: true, storedProofUnchanged: true,
     snapshotStable: true, snapshotMatchesProof: true, reads: 2, validations: 2, assertions: 2 };
   for (const [field, message] of [["snapshotMatchesProof", /gateway token snapshot already drifted/u],
-    ["otherClientOrWriterAbsent", /uncontrolled backend observed/u]]) {
+    ["otherClientOrWriterAbsent", /uncontrolled backend observed.*autovacuum worker/u]]) {
     const commands = [], writes = [];
     let sessions = 0, closed = 0;
     const runtime = {
@@ -1642,13 +1706,19 @@ test("close proof phase guard fails on snapshot drift or an uncontrolled backend
       session() {
         sessions++;
         return { write(sql) { writes.push(sql); }, end(sql) { writes.push(sql); },
-          async line(pattern) { return pattern.exec("BEFORE:" + JSON.stringify({ ...before, [field]: false })); },
+          async line(pattern) { return pattern.exec("BEFORE:" + JSON.stringify({ ...before, [field]: false,
+            otherBackendCounts: [{ backend_type: "autovacuum worker", client_kind: "other", count: 1 }] })); },
           complete: Promise.resolve({ code: 0, signal: null }) };
       },
       async closeSessions() { closed++; },
       requireComplete() { assert.fail("failed guard must not reach successful completion"); },
     };
     await assert.rejects(verifyCloseProofPhases(runtime), message);
+    assert.equal(commands.filter(sql => sql.startsWith("vacuum (")).length, 1);
+    const [idle] = commands.filter(sql => sql.includes("autovacuum worker"));
+    assert.match(idle, /pg_stat_clear_snapshot\(\)/u);
+    assert.match(idle, /clock_timestamp\(\) >=/u);
+    assert.match(idle, /raise exception/u);
     assert.equal(sessions, 1); assert.equal(closed, 1);
     assert.ok(writes.includes("rollback;\n"));
     assert.ok(!writes.some(sql => sql.includes("set constraints all immediate")));

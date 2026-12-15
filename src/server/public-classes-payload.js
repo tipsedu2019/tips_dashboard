@@ -141,7 +141,10 @@ export function createPublicClassesSupabaseClient(env = process.env, {
   ).trim();
 
   const diagnosticFetch = createPublicClassesDiagnosticFetch(fetchImpl, onFailure);
-  if (!url || !apiKey) {
+  // A browser key alone cannot read the catalog tables on Preview.
+  // Report the same configuration failure before any anonymous request.
+  const missingPreviewAccess = env.VERCEL_ENV === "preview" && !String(env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  if (!url || !apiKey || missingPreviewAccess) {
     diagnosticFetch.unconfigured();
     return null;
   }

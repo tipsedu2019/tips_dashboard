@@ -2129,6 +2129,12 @@ test("isolated receipt는 기존 read-only SQL·실제 local ledger·transaction
   assert.match(sql, /^set local lock_timeout = '1s';$/imu)
   assert.match(sql, /\) as contract_ok;\s*rollback;\s*$/isu)
   assert.equal(hasForbiddenPostdeploySqlExecution(sql), false)
+  const { buildIsolatedPostdeployDiagnostics } = await import(isolatedRunnerUrl.href)
+  const projection = buildIsolatedPostdeployDiagnostics(sql)
+  assert.equal(projection.checkKeys.length, 52)
+  assert.equal(projection.functionKeys.length, 77)
+  assert.ok(Buffer.byteLength(projection.sql) < 128 * 1024)
+  assert.equal(hasForbiddenPostdeploySqlExecution(projection.sql), false)
 })
 
 
