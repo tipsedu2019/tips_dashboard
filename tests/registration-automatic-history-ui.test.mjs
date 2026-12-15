@@ -111,14 +111,14 @@ test("automatic history opens one read-only timeline with honest actors and time
   const unknown = rows.find((row) => row.textContent.includes("대기 시작"))
   assert.equal(unknown.querySelector("p").textContent, "알 수 없음 · 시간 확인 불가")
   const migrated = rows.find((row) => row.textContent.includes("등록 흐름 종료"))
-  assert.equal(migrated.querySelector("p").textContent, "마이그레이션 · 시간 확인 불가")
+  assert.equal(migrated.querySelector("p").textContent, "이전 시스템에서 이관 · 시간 확인 불가")
   assert.equal(timeline.querySelectorAll("input, textarea, select, a, [contenteditable]").length, 0)
   const details = [...timeline.querySelectorAll("button")]
   assert.deepEqual(details.map((button) => button.textContent), Array(4).fill("상세 보기"))
   const createdDetails = created.querySelector("button")
   await flush(() => createdDetails.click())
   assert.equal(createdDetails.textContent, "상세 닫기")
-  assert.match(created.textContent, /자동 기록의 세부 정보가 보존되어 있습니다/u)
+  assert.match(created.textContent, /표시할 세부 정보가 없습니다/u)
   assert.doesNotMatch(timeline.textContent, /PRIVATE_PROVIDER_RECEIPT|notification_delivery|known-actor/u)
 })
 
@@ -179,4 +179,50 @@ test("safe creation and legacy titles survive repeated details, Escape, and reop
     assert.equal(view.timeline(), null)
     assert.ok(view.document.activeElement === view.trigger)
   }
+})
+
+test("automatic history localizes exact timestamps in both summaries without inventing dates or changing manual text", async (t) => {
+  const detail = detailFixture()
+  detail.events.push({
+    id: "summary-time", eventType: "track_closed", payloadVersion: null,
+    legacyText: "이전 기록",
+    reason: "시간 2026-10-29T16:00:00+00:00 → 2026-10-30T01:30:00+09:00. 미확인 2026-02-30T09:00:00Z / 2026-10-30T09:00:00. 코드 REF-2026-10-29T16:00:00Z",
+    metadata: {},
+  })
+  const view = await mount(t, detail)
+  await flush(() => view.trigger.click())
+  const timeline = view.timeline()
+  const row = [...timeline.querySelectorAll(":scope > ol > li")].find(item => item.textContent.includes("REF-"))
+  assert.ok(row)
+  const format = new Intl.DateTimeFormat("ko-KR", {
+    timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+  })
+  const expected = `시간 ${format.format(new Date("2026-10-29T16:00:00Z"))} → ${format.format(new Date("2026-10-30T01:30:00+09:00"))}.`
+  assert.ok(row.textContent.includes(expected), row.textContent)
+  await flush(() => row.querySelector("button").click())
+  assert.ok(row.textContent.includes("기록 요약: " + expected))
+  assert.doesNotMatch(row.textContent, /시간 2026-10-29T16:00:00\+00:00/u)
+  assert.match(row.textContent, /2026-02-30T09:00:00Z.*2026-10-30T09:00:00.*REF-2026-10-29T16:00:00Z/u)
+  assert.match(timeline.textContent, /시각을 확인할 수 없는 기록은 아래/u)
+  const rows = [...timeline.querySelectorAll(":scope > ol > li")]
+  assert.ok(rows[0].textContent.includes("등록 문의 생성"), "dated records precede undated records")
+})
+
+test("the timeline sorts by the actual instant, keeping invalid and unknown times last", async (t) => {
+  const detail = detailFixture()
+  detail.events = [
+    { id: "a", eventType: "case_created", actorKind: "user", actorId: "a", payloadVersion: 2,
+      occurredAt: "2026-10-29T09:30:00+09:00", metadata: {} },
+    { id: "b", eventType: "waiting_started", actorKind: "user", actorId: "b", payloadVersion: 2,
+      occurredAt: "2026-10-29T01:00:00Z", metadata: {} },
+    { id: "c", eventType: "track_closed", actorKind: "migration", payloadVersion: 2,
+      occurredAt: "2026-12-40T00:00:00Z", metadata: {} },
+  ]
+  const view = await mount(t, detail)
+  await flush(() => view.trigger.click())
+  const rows = [...view.timeline().querySelectorAll(":scope > ol > li")]
+  assert.equal(rows.length, 3)
+  assert.match(rows[0].textContent, /대기 시작/u)
+  assert.match(rows[1].textContent, /등록 문의 생성/u)
+  assert.match(rows[2].textContent, /시간 확인 불가/u)
 })
