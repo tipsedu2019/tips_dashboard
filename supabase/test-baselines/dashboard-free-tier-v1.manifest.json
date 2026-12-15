@@ -1169,6 +1169,16 @@
       "fileName": "20261215024900_registration_visit_booking_required.sql",
       "status": "final",
       "sha256": "1002349e6d1be733e02d2b6b8293ae82aff013c0d7f6807313a32c801b74830c"
+    },
+    {
+      "fileName": "20261215110200_registration_start_lesson_key.sql",
+      "status": "final",
+      "sha256": "ae96ed069f836b3692de83fb52a1b5690f505c6a2eaae40f3634a1acd3159cff"
+    },
+    {
+      "fileName": "20261215110201_registration_start_lesson_key_validate.sql",
+      "status": "final",
+      "sha256": "7dd637991babd4f79b09d0cc1926e6664d59c9393e4c3beae1c1684b678016ef"
     }
   ]
 }

@@ -263,7 +263,14 @@ values (pg_temp.registration_guard_sid(41), pg_temp.registration_guard_sid(22), 
   to_char(current_date + 7, 'YYYY-MM-DD') || ':1', current_date + 7, 'active', '18:00', '20:00',
   pg_temp.registration_guard_sid(31), '등록 저장 합성 계정',
   pg_temp.registration_guard_sid(32), '등록 저장 합성 강의실', 'manual', 1);
--- The schedule-write context belongs only to the one normalized lesson seed.
+insert into public.class_lesson_sessions(id, class_id, source_schedule_slot_id, session_key, session_date, schedule_state,
+  start_time, end_time, teacher_catalog_id, teacher_name_snapshot,
+  classroom_catalog_id, classroom_name_snapshot, origin, revision)
+values (pg_temp.registration_guard_sid(44), pg_temp.registration_guard_sid(22), pg_temp.registration_guard_sid(43),
+  'default:' || pg_temp.registration_guard_sid(43)::text || ':' || (current_date + 14)::text, current_date + 14, 'active', '18:00', '20:00',
+  pg_temp.registration_guard_sid(31), '등록 저장 합성 계정',
+  pg_temp.registration_guard_sid(32), '등록 저장 합성 강의실', 'default', 1);
+-- The schedule-write context belongs only to the normalized lesson seeds.
 do $$ begin
   perform set_config('app.class_schedule_mutation', '', true);
   perform set_config('app.class_schedule_class_id', '', true);
@@ -285,6 +292,7 @@ insert into registration_guard_cases(number, initial_status)
 select number, case when number = 25 then 'waiting_new_class'
   when number = 32 then 'consultation_completed' else 'consultation_requested' end
 from generate_series(17, 33) number;
+insert into registration_guard_cases(number, initial_status) values (34, 'inquiry');
 insert into public.ops_tasks(id, title, type, status, requested_by, student_name, subject, campus, priority)
 select pg_temp.registration_guard_sid(200 + number), '등록 저장 합성 ' || number, 'registration', 'requested',
   pg_temp.registration_guard_sid(1), '등록 저장 합성 학생 ' || number, '영어', '본관', 'normal'
@@ -406,6 +414,43 @@ select 'batch', batch.id, to_jsonb(batch) from public.ops_registration_admission
 
 set local role authenticated;
 select pg_temp.registration_guard_actor(1);
+-- Continuous schedules generate opaque keys. Preserve the actual session,
+-- date and key together through the guarded public entry point and RLS.
+select throws_ok($wrong$
+  select public.save_registration_enrollment_details_guarded_v2(
+    pg_temp.registration_guard_sid(334),
+    jsonb_build_array((pg_temp.registration_guard_rows(true, 22) -> 0) || jsonb_build_object(
+      'classStartDate', current_date + 14,
+      'classStartSessionKey', 'default:' || pg_temp.registration_guard_sid(43)::text || ':' || (current_date + 14)::text)),
+    '[]', 1, 'guard-wrong-lesson')
+$wrong$, '23514', 'registration_class_session_invalid', 'a valid key with a different lesson UUID is refused');
+select throws_ok($wrong$
+  select public.save_registration_enrollment_details_guarded_v2(
+    pg_temp.registration_guard_sid(334),
+    jsonb_build_array((pg_temp.registration_guard_rows(true, 22) -> 0) || jsonb_build_object(
+      'classStartLessonSessionId', pg_temp.registration_guard_sid(44),
+      'classStartSessionKey', 'default:' || pg_temp.registration_guard_sid(43)::text || ':' || (current_date + 14)::text)),
+    '[]', 1, 'guard-wrong-date')
+$wrong$, '23514', 'registration_class_session_invalid', 'a valid key and UUID on the wrong date are refused');
+select is((select count(*) from public.ops_registration_enrollments
+  where track_id = pg_temp.registration_guard_sid(334)), 0::bigint, 'failed normalized saves leave no partial enrollment');
+select lives_ok($generated$
+  insert into registration_guard_results
+  select 'generated', public.save_registration_enrollment_details_guarded_v2(
+    pg_temp.registration_guard_sid(334),
+    jsonb_build_array((pg_temp.registration_guard_rows(true, 22) -> 0) || jsonb_build_object(
+      'classStartLessonSessionId', pg_temp.registration_guard_sid(44),
+      'classStartDate', current_date + 14,
+      'classStartSessionKey', 'default:' || pg_temp.registration_guard_sid(43)::text || ':' || (current_date + 14)::text)),
+    '[]', 1, 'guard-generated')
+$generated$, 'generated normalized lesson is a valid registration start');
+select ok(exists(select 1 from public.ops_registration_enrollments e
+  where e.track_id = pg_temp.registration_guard_sid(334)
+    and e.class_id = pg_temp.registration_guard_sid(22)
+    and e.class_start_date = current_date + 14
+    and e.class_start_lesson_session_id = pg_temp.registration_guard_sid(44)
+    and e.class_start_session_key = 'default:' || pg_temp.registration_guard_sid(43)::text || ':' || (current_date + 14)::text),
+  'generated normalized lesson retains its exact class, date, UUID and key');
 insert into registration_guard_results
 select 'first', public.save_registration_enrollment_details_guarded_v2(
   pg_temp.registration_guard_sid(301), pg_temp.registration_guard_rows(), '[]', 1, 'guard-first');
@@ -713,9 +758,19 @@ select is(public.set_registration_workflow_status_v1(pg_temp.registration_guard_
     'observation_requested', 1, 'guard-observation-normalized'),
   (select response from registration_guard_results where result_key = 'observation-normalized'),
   'observation workflow request also replays without a second revision');
-select lives_ok($$select public.set_registration_workflow_status_v1(pg_temp.registration_guard_sid(324),
+select throws_ok($$select public.set_registration_workflow_status_v1(pg_temp.registration_guard_sid(324),
   'consultation_completed', 2, 'guard-observation-leave')$$,
-  'leaving observation through the generic setter retains the workflow pair constraint');
+  '23514', 'registration_workflow_fact_required', 'the final saved-stage contract refuses an unsupported generic transition');
+select ok((select workflow_status = 'observation_requested' and workflow_revision = 2
+    and observation_return_workflow_status = 'consultation_completed'
+  from public.ops_registration_subject_tracks where id = pg_temp.registration_guard_sid(324)),
+  'rejected generic transition preserves the exact observation pair and revision');
+select lives_ok($$select public.save_registration_enrollment_details_guarded_v2(pg_temp.registration_guard_sid(324),
+  pg_temp.registration_guard_rows(), '[]', 2, 'guard-observation-leave-by-save')$$,
+  'saving a real enrollment can leave observation with the workflow pair constraint intact');
+select ok((select workflow_status = 'enrollment_requested' and workflow_revision = 3
+  from public.ops_registration_subject_tracks where id = pg_temp.registration_guard_sid(324)),
+  'leaving observation by a guarded save advances once');
 select is((select observation_return_workflow_status from public.ops_registration_subject_tracks where id = pg_temp.registration_guard_sid(324)),
   null::text, 'leaving observation clears the return-status pair');
 select throws_ok($$select public.set_registration_workflow_status_v1(pg_temp.registration_guard_sid(324),
