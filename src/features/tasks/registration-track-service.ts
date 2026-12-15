@@ -2508,8 +2508,9 @@ export function createRegistrationTrackService(
         throw error
       }
       const result = rows(data)
-      if (kind === "events" && (!Array.isArray(data) || data.length !== result.length)) {
-        throw new Error("registration_history_invalid")
+      if (!Array.isArray(data) || data.length !== result.length) {
+        if (kind === "events") throw new Error("registration_history_invalid")
+        if (kind === "batches_current" || kind === "batches_history") throw new Error("registration_admission_batches_invalid")
       }
       ok = true
       return result
@@ -2562,6 +2563,78 @@ export function createRegistrationTrackService(
     } finally {
       if (kind) metrics.detailObservation?.end(kind, ok)
     }
+  }
+
+  async function queryAdmissionBatches(taskId: string, metrics: QueryMetrics, signal?: AbortSignal) {
+    const deadline = AbortSignal.timeout(8_000)
+    const active = ["draft", "invoiced", "paid"]
+    const terminal = ["completed", "canceled"]
+    const statuses = [...active, ...terminal]
+    const fail = () => new Error("registration_admission_batches_invalid")
+    const seen = new Set<string>()
+    function check(row: Row, allowed: string[], before = Infinity) {
+      const id = text(row.id)
+      if (!id || seen.has(id) || row.task_id !== taskId || !allowed.includes(text(row.status))
+        || typeof row.revision_number !== "number" || !Number.isSafeInteger(row.revision_number)
+        || row.revision_number < 1 || row.revision_number >= before) throw fail()
+      seen.add(id)
+      return row.revision_number
+    }
+
+    // Revisions are unique per task and at most one batch may still be open.
+    // A short page therefore includes the entire current and historical set.
+    metrics.detailObservation?.watchDeadline("batches_current", deadline)
+    const recent = await queryRows(
+      client.from("ops_registration_admission_batches")
+        .select("id,task_id,revision_number,status,invoice_sent_at,payment_confirmed_at,created_at,updated_at")
+        .eq("task_id", taskId)
+        .in("status", statuses)
+        .order("revision_number", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(30)
+        .abortSignal(signal ? AbortSignal.any([signal, deadline]) : deadline)
+        .retry(false),
+      metrics, undefined, "batches_current",
+    )
+    if (recent.length > 30) throw fail()
+    const current: Row[] = []
+    const history: Row[] = []
+    let before = Infinity
+    for (const row of recent) {
+      before = check(row, statuses, before)
+      if (active.includes(text(row.status))) current.push(row)
+      else history.push(row)
+    }
+    if (current.length > 1) throw fail()
+    if (recent.length === 30) {
+      // Fill only the missing slot. An old open invoice must never be hidden
+      // by 30 newer terminal revisions, or displace the 30th historical row.
+      signal?.throwIfAborted()
+      deadline.throwIfAborted()
+      const hasCurrent = current.length > 0
+      const missing = hasCurrent ? terminal : active
+      metrics.detailObservation?.watchDeadline("batches_history", deadline)
+      const tail = await queryRows(
+        client.from("ops_registration_admission_batches")
+          .select("id,task_id,revision_number,status,invoice_sent_at,payment_confirmed_at,created_at,updated_at")
+          .eq("task_id", taskId)
+          .in("status", missing)
+          .lt("revision_number", before)
+          .order("revision_number", { ascending: false })
+          .order("id", { ascending: false })
+          .limit(1)
+          .abortSignal(signal ? AbortSignal.any([signal, deadline]) : deadline)
+          .retry(false),
+        metrics, undefined, "batches_history",
+      )
+      if (tail.length > 1) throw fail()
+      if (tail.length) {
+        check(tail[0], missing, before)
+        if (hasCurrent) history.push(tail[0])
+        else current.push(tail[0])
+      }
+    }
+    return [...current, ...history]
   }
 
   async function queryCustomerReminderSummaries(
@@ -2969,7 +3042,7 @@ export function createRegistrationTrackService(
       metrics.detailSignal = signal
       observation?.begin("detail")
       const detailRequest = (async () => {
-      const loadScheduledAppointmentPage = () => {
+      const loadScheduledAppointmentPage = async () => {
         const deadline = AbortSignal.timeout(8_000)
         observation?.watchDeadline("appointments_current", deadline)
         return queryCountedRows(
@@ -2987,7 +3060,7 @@ export function createRegistrationTrackService(
           "appointments_current",
         )
       }
-      const loadAppointmentHistoryRows = () => {
+      const loadAppointmentHistoryRows = async () => {
         const deadline = AbortSignal.timeout(8_000)
         observation?.watchDeadline("appointments_history", deadline)
         return queryRows(
@@ -3006,43 +3079,7 @@ export function createRegistrationTrackService(
           "appointments_history",
         )
       }
-      const loadOpenBatchRows = () => {
-        const deadline = AbortSignal.timeout(8_000)
-        observation?.watchDeadline("batches_current", deadline)
-        return queryRows(
-          client.from("ops_registration_admission_batches")
-            .select("id,task_id,revision_number,status,invoice_sent_at,payment_confirmed_at,created_at,updated_at")
-            .eq("task_id", safeTaskId)
-            .in("status", ["draft", "invoiced", "paid"])
-            .order("revision_number", { ascending: false })
-            .order("id", { ascending: false })
-            .limit(1)
-            .abortSignal(signal ? AbortSignal.any([signal, deadline]) : deadline)
-            .retry(false),
-          metrics,
-          undefined,
-          "batches_current",
-        )
-      }
-      const loadBatchHistoryRows = () => {
-        const deadline = AbortSignal.timeout(8_000)
-        observation?.watchDeadline("batches_history", deadline)
-        return queryRows(
-          client.from("ops_registration_admission_batches")
-            .select("id,task_id,revision_number,status,invoice_sent_at,payment_confirmed_at,created_at,updated_at")
-            .eq("task_id", safeTaskId)
-            .in("status", ["completed", "canceled"])
-            .order("revision_number", { ascending: false })
-            .order("id", { ascending: false })
-            .limit(30)
-            .abortSignal(signal ? AbortSignal.any([signal, deadline]) : deadline)
-            .retry(false),
-          metrics,
-          undefined,
-          "batches_history",
-        )
-      }
-      const loadActiveTrackRows = () => {
+      const loadActiveTrackRows = async () => {
         const deadline = AbortSignal.timeout(8_000)
         observation?.watchDeadline("tracks", deadline)
         return queryRows(
@@ -3118,13 +3155,10 @@ export function createRegistrationTrackService(
         signal,
         "parent",
       )
-      const messageDeadline = AbortSignal.timeout(8_000)
-      observation?.watchDeadline("admission_message", messageDeadline)
-      const otherRowsRequests = [
-        loadScheduledAppointmentPage(),
-        loadAppointmentHistoryRows(),
-        deferHistory ? Promise.resolve<Row[]>([]) : readCaseEventRows(safeTaskId, metrics, signal),
-        queryRows(
+      const loadAdmissionMessage = async () => {
+        const messageDeadline = AbortSignal.timeout(8_000)
+        observation?.watchDeadline("admission_message", messageDeadline)
+        return queryRows(
           client.from("ops_registration_messages")
             .select("id,status,claim_active,template_key,request_key,updated_at")
             .eq("task_id", safeTaskId)
@@ -3137,10 +3171,15 @@ export function createRegistrationTrackService(
           metrics,
           undefined,
           "admission_message",
-        ),
+        )
+      }
+      const otherRowsRequests = [
+        loadScheduledAppointmentPage(),
+        loadAppointmentHistoryRows(),
+        deferHistory ? Promise.resolve<Row[]>([]) : readCaseEventRows(safeTaskId, metrics, signal),
+        loadAdmissionMessage(),
         queryCustomerReminderSummaries(safeTaskId, metrics),
-        loadOpenBatchRows(),
-        loadBatchHistoryRows(),
+        queryAdmissionBatches(safeTaskId, metrics, signal),
       ] as const
       const trackRowsRequest = loadActiveTrackRows().then((trackRows) => trackRows.map(resolveExplicitLevelTestStage))
       let phaseOneFailure: { error: unknown } | undefined
@@ -3193,10 +3232,10 @@ export function createRegistrationTrackService(
           if (readers.length && metrics.deniedAdmissionRead && metrics.deniedAdmissionRead === phaseOneResult.error) {
             // Only observe requests already issued for this authenticated detail.
             // Keep the failure, abort/epoch rules and cache separate from the four display fields.
-            const [scheduled, history, events, , reminders, openBatches, batchHistory] = otherRowsRequests
+            const [scheduled, history, events, , reminders, batches] = otherRowsRequests
             await Promise.all([
               parentRowRequest, trackRowsRequest, scheduled, history, dependentRowsRequest,
-              events, reminders, openBatches, batchHistory,
+              events, reminders, batches,
             ]).then(([parent, tracks, current, previous, dependent]) => {
               if (signal?.aborted || (dependentRowsStarted && !dependent.ok)) return
               const bookings = [...current.rows, ...previous]
@@ -3213,8 +3252,7 @@ export function createRegistrationTrackService(
           eventRows,
           messageRows,
           reminderSummaries,
-          openBatchRows,
-          batchHistoryRows,
+          batchRows,
           trackRows,
         ] = phaseOne as [
           Row,
@@ -3225,7 +3263,6 @@ export function createRegistrationTrackService(
           Map<string, RegistrationCustomerReminderSummary>,
           Row[],
           Row[],
-          Row[],
         ]
         decoding = "initial_decode"
         observation?.begin(decoding)
@@ -3233,7 +3270,6 @@ export function createRegistrationTrackService(
           scheduledAppointmentPage.rows,
           appointmentHistoryRows,
         )
-        const batchRows = mergeRowsById(openBatchRows, batchHistoryRows)
         const sharedAppointmentRows = appointmentRows.filter(
           (row) => !isBookingOnlyRegistrationAppointmentRow(row),
         )

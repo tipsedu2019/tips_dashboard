@@ -354,7 +354,7 @@ insert into public.ops_registration_observations(id, task_id, track_id, appointm
   session_authority, class_lesson_session_id, legacy_session_key, session_date, starts_at, ends_at,
   session_schedule_state, session_source_revision, legacy_session_source_hash, source_revision, booking_fact_hash,
   teacher_catalog_id, teacher_profile_id, classroom_catalog_id, subject, class_name_snapshot,
-  teacher_name_snapshot, classroom_name_snapshot, campus, status, decision_kind, decided_by, decided_at)
+  teacher_name_snapshot, classroom_name_snapshot, campus, status, decision_kind, decided_by, decided_at, booking_stage_origin)
 select pg_temp.registration_guard_sid(800 + number), pg_temp.registration_guard_sid(200 + number),
   pg_temp.registration_guard_sid(300 + number), pg_temp.registration_guard_sid(700 + number),
   pg_temp.registration_guard_sid(case when number = 25 then 21 else 22 end),
@@ -372,7 +372,8 @@ select pg_temp.registration_guard_sid(800 + number), pg_temp.registration_guard_
   case when number = 26 then 'canceled' else 'scheduled' end,
   case when number = 29 then 'waiting_new_class' else null end,
   case when number = 29 then pg_temp.registration_guard_sid(1) else null end,
-  case when number = 29 then now() else null end
+  case when number = 29 then now() else null end,
+  case when number = 25 then 'waiting_new_class' else null end
 from (values (24), (25), (26), (27), (29)) fixture(number);
 
 -- Validate the complete seed graph now, then restore the original constraint
@@ -789,7 +790,7 @@ set constraints all immediate;
 select is((select count(*) from dashboard_private.ops_registration_mutations
   where request_key in ('guard-observation-missing', 'guard-observation-canceled',
     'guard-observation-canceled-appointment', 'guard-observation-other-track', 'guard-observation-decided',
-    'guard-observation-dead-target', 'guard-observation-teacher')),
+    'guard-observation-leave', 'guard-observation-dead-target', 'guard-observation-teacher')),
   0::bigint, 'rejected observation status edits create no receipt');
 select ok(not exists (
   select 1 from registration_guard_history history
@@ -817,6 +818,21 @@ select is(jsonb_build_object(
   'observationEvents', (select count(*) from dashboard_private.registration_observation_domain_events)
 ), (select counts from registration_guard_no_send),
   'detail saves and observation status edits never send or enqueue provider/customer/observation work');
+
+-- A real cancellation owns its own domain event. Exercise it after the
+-- no-send and history checks for the guarded edits and the generic setter.
+insert into dashboard_private.registration_observation_runtime_settings(singleton, activation_version, updated_at, updated_by)
+values (true, 1, now(), pg_temp.registration_guard_sid(1))
+on conflict (singleton) do update set activation_version = excluded.activation_version,
+  updated_at = excluded.updated_at, updated_by = excluded.updated_by;
+set local role authenticated;
+select is(public.cancel_registration_observation_v1(pg_temp.registration_guard_sid(825),
+  1, 1, 'guard-observation-cancel') -> 'observation' ->> 'status',
+  'canceled', 'the dedicated cancellation closes the booked observation');
+select is((select jsonb_build_array(workflow_status, workflow_revision, observation_return_workflow_status)
+  from public.ops_registration_subject_tracks where id = pg_temp.registration_guard_sid(325)),
+  '["waiting_new_class",3,null]'::jsonb,
+  'leaving observation through cancellation restores the saved waiting status and clears its return-status pair');
 
 select pg_temp.registration_guard_actor(null);
 select ok((select auth.uid()) is null and (select auth.role()) is null

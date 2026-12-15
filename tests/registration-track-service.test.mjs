@@ -2319,9 +2319,8 @@ test("case detail reads overlap a delayed runtime readiness check", async () => 
   await Promise.resolve();
 
   try {
-    assert.equal(harness.queries.length, 8);
+    assert.equal(harness.queries.length, 7);
     assert.deepEqual(harness.queries.map((query) => query.table).sort(), [
-      "ops_registration_admission_batches",
       "ops_registration_admission_batches",
       "ops_registration_appointments",
       "ops_registration_appointments",
@@ -2569,54 +2568,112 @@ test("case detail preserves factual editing and marks more than 30 scheduled app
   });
 });
 
-test("case detail keeps the one open admission batch outside terminal history", async () => {
+test("case detail reads recent batches once and keeps the one open admission batch outside terminal history", async t => {
   const { createRegistrationTrackService } = await loadFactory();
-  const open = {
-    id: "batch-open", task_id: "task-1", revision_number: 2, status: "draft",
-    invoice_sent_at: null, payment_confirmed_at: null,
-    created_at: "2026-07-01T01:00:00Z", updated_at: "2026-07-01T01:00:00Z",
-  };
-  const terminal = {
-    ...open, id: "batch-terminal", revision_number: 40, status: "completed",
-    invoice_sent_at: "2026-08-01T01:00:00Z", payment_confirmed_at: "2026-08-02T01:00:00Z",
-    updated_at: "2026-08-03T01:00:00Z",
-  };
-  const hasStatuses = (query, statuses) => query.filters.some((filter) => (
-    filter[0] === "in" && filter[1] === "status" && JSON.stringify(filter[2]) === JSON.stringify(statuses)
-  ));
-  const harness = createClient({
-    queryHandler(query) {
-      if (query.table !== "ops_registration_admission_batches") return detailRows(query.table);
-      if (hasStatuses(query, ["draft", "invoiced", "paid"])) return { data: [open], error: null };
-      if (hasStatuses(query, ["completed", "canceled"])) return { data: [terminal], error: null };
-      return { data: [terminal], error: null };
-    },
+  const batch = (revision, status) => ({
+    ...detailRows("ops_registration_admission_batches").data[0],
+    id: "batch-" + revision, revision_number: revision, status,
   });
+  const active = ["draft", "invoiced", "paid"];
+  const history = ["completed", "canceled"];
+  const cases = [
+    [0, 0], [1, 0], [1, 1], [5, 1], [29, 1], [30, 0], [30, 1], [31, 1],
+    [31, 2], [31, 31], [41, 1], [41, 2], [41, 12], [41, 41], [41, 0],
+  ];
+  for (const [count, revision] of cases) {
+    await t.test("rows " + count + ", open revision " + revision, async () => {
+      const data = Array.from({ length: count }, (_, i) => batch(count - i,
+        count - i === revision ? active[count % 3] : history[i % 2]));
+      const open = data.filter(row => active.includes(row.status));
+      const terminal = data.filter(row => history.includes(row.status)).slice(0, 30);
+      const harness = createClient({
+        queryHandler(query) {
+          if (query.table !== "ops_registration_admission_batches") return detailRows(query.table);
+          const [, , statuses] = query.filters.find(([op]) => op === "in");
+          const [, , before] = query.filters.find(([op]) => op === "lt") || [];
+          return { data: data.filter(row => statuses.includes(row.status)
+            && (before == null || row.revision_number < before)).slice(0, query.limit), error: null };
+        },
+      });
+      const service = createRegistrationTrackService(harness.client, readyOptions());
+      const detail = await service.loadCaseDetail("task-1", "viewer-1");
+      assert.deepEqual(Array.from(detail.admissionBatches, row => [row.id, row.status, row.revisionNumber]),
+        [...open, ...terminal].map(row => [row.id, row.status, row.revision_number]));
+      const reads = harness.queries.filter(query => query.table === "ops_registration_admission_batches");
+      assert.equal(reads.length, count < 30 ? 1 : 2);
+      const hasOpen = data.slice(0, 30).some(row => active.includes(row.status));
+      for (const [index, query] of reads.entries()) {
+        assert.equal(query.columns, "id,task_id,revision_number,status,invoice_sent_at,payment_confirmed_at,created_at,updated_at");
+        assert.equal(query.options?.count, undefined);
+        assert.equal(query.limit, index === 0 ? 30 : 1);
+        assert.equal(query.retryEnabled, false);
+        assert.ok(query.signal instanceof AbortSignal);
+        assert.equal(query.signal.aborted, false);
+        assert.deepEqual(structuredClone(query.order), [
+          ["revision_number", { ascending: false }], ["id", { ascending: false }],
+        ]);
+        const statuses = index === 0 ? [...active, ...history] : hasOpen ? history : active;
+        assert.deepEqual(structuredClone(query.filters), [
+          ["eq", "task_id", "task-1"],
+          ["in", "status", statuses],
+          ...(index ? [["lt", "revision_number", count - 29]] : []),
+        ]);
+      }
+    });
+  }
+});
+
+test("an invalid or failed admission page never makes an invoice appear absent or enters the detail cache", async () => {
+  const { createRegistrationTrackService } = await loadFactory();
+  const open = detailRows("ops_registration_admission_batches").data[0];
+  const history = Array.from({ length: 30 }, (_, i) => ({
+    ...open, id: "old-" + i, revision_number: 31 - i, status: "completed",
+  }));
+  const wrong = { ...open, task_id: "task-2" };
+  for (const [initial, tail] of [
+    [undefined], [null], [{}], [[null]], [[wrong]], [[{ ...open, status: "future" }]],
+    [[{ ...open, revision_number: 0 }]], [[{ ...open, id: "" }]], [[...history, open]],
+    [[{ ...open, id: "second", revision_number: 2 }, open]], [[history[0], history[0]]],
+    [[history[1], history[0]]], [history, [wrong]], [history, [history[0]]], [history, [open, open]],
+    [history, null], [history, "error"], [[...history.slice(0, 29), open], [history[29]]],
+  ]) {
+    let retry = false, attempts = 0;
+    const harness = createClient({
+      queryHandler(query) {
+        if (query.table !== "ops_registration_admission_batches" || retry) return detailRows(query.table);
+        const rows = attempts++ === 0 ? initial : tail;
+        if (rows === "error") return { data: null, error: new Error("tail failed") };
+        return { data: rows, error: null };
+      },
+    });
+    const service = createRegistrationTrackService(harness.client, readyOptions());
+    await assert.rejects(service.loadCaseDetail("task-1", "viewer-1"),
+      tail === "error" ? /tail failed/ : /registration_admission_batches_invalid/);
+    retry = true;
+    const detail = await service.loadCaseDetail("task-1", "viewer-1");
+    assert.equal(detail.admissionBatches[0].id, open.id);
+    assert.equal(harness.queries.filter(query => query.table === "ops_tasks").length, 2);
+  }
+});
+
+test("synchronous initial query failures are observed together before retry", async () => {
+  const { createRegistrationTrackService } = await loadFactory();
+  const harness = createClient({ queryHandler: query => detailRows(query.table) });
+  const from = harness.client.from;
+  let fail = true;
+  harness.client.from = (name) => {
+    if (fail && (name === "ops_registration_admission_batches" || name === "ops_registration_subject_tracks")) {
+      throw new Error("cannot start " + name);
+    }
+    return from.call(harness.client, name);
+  };
   const service = createRegistrationTrackService(harness.client, readyOptions());
-
+  await assert.rejects(service.loadCaseDetail("task-1", "viewer-1"), /cannot start ops_registration_admission_batches/);
+  await new Promise(resolve => setImmediate(resolve));
+  fail = false;
   const detail = await service.loadCaseDetail("task-1", "viewer-1");
-
-  assert.deepEqual(Array.from(detail.admissionBatches, (batch) => batch.id), [open.id, terminal.id]);
-  const batchQueries = harness.queries.filter(
-    (query) => query.table === "ops_registration_admission_batches",
-  );
-  assert.equal(batchQueries.length, 2);
-  const openQuery = batchQueries.find((query) => hasStatuses(query, ["draft", "invoiced", "paid"]));
-  const historyQuery = batchQueries.find((query) => hasStatuses(query, ["completed", "canceled"]));
-  assert.deepEqual(JSON.parse(JSON.stringify(openQuery?.order)), [
-    ["revision_number", { ascending: false }],
-    ["id", { ascending: false }],
-  ]);
-  assert.equal(openQuery?.limit, 1);
-  assert.equal(openQuery?.retryEnabled, false);
-  assert.ok(openQuery?.signal instanceof AbortSignal);
-  assert.deepEqual(JSON.parse(JSON.stringify(historyQuery?.order)), [
-    ["revision_number", { ascending: false }],
-    ["id", { ascending: false }],
-  ]);
-  assert.equal(historyQuery?.limit, 30);
-  assert.equal(historyQuery?.retryEnabled, false);
-  assert.ok(historyQuery?.signal instanceof AbortSignal);
+  assert.equal(detail.task.id, "task-1");
+  assert.equal(harness.queries.filter(q => q.table === "ops_tasks").length, 2);
 });
 
 test("case detail bounds active and historical embedded children independently", async () => {
@@ -3235,7 +3292,7 @@ test("detail starts track-dependent reads before unrelated collections finish, b
       assert.equal(detail.enrollments.length, 1);
       assert.equal(detail.tracks[0].observationSummaryVisible, true);
       assert.equal(detail.appointments.length, 1);
-      assert.equal(harness.queries.length, 11);
+      assert.equal(harness.queries.length, 10);
       assert.equal(harness.rpcCalls.length, 1);
     });
   }
@@ -3493,7 +3550,7 @@ test("observation detail overlaps its required summary with enrollment reads and
   const detail = await request;
   assert.equal(detail.tracks[0].observationSummaryVisible, true);
   assert.equal(detail.enrollments.length, 1);
-  assert.equal(harness.queries.length, 11);
+  assert.equal(harness.queries.length, 10);
   assert.equal(harness.rpcCalls.length, 1);
 });
 
@@ -3608,7 +3665,8 @@ test("a stalled case-detail read times out and a forced retry can start fresh", 
   stalledEvents.resolve(detailRows("ops_task_events"));
   await Promise.resolve();
   assert.strictEqual(await service.loadCaseDetail("task-1", "viewer-1"), detail);
-  assert.equal(harness.queries.length, 20, "both attempts start the two enrollment reads before the event timeout");
+  assert.equal(harness.queries.filter(q => q.table === "ops_registration_enrollments").length, 4);
+  assert.equal(harness.queries.length, 18, "both attempts start the two enrollment reads before the event timeout");
 });
 
 test("a stalled appointment cancellation returns control to the editor", async () => {
@@ -3658,8 +3716,9 @@ test("a runtime-probe failure aborts the parallel case-detail reads", async () =
     service.loadCaseDetail("task-1", "viewer-1", { force: true }),
     (error) => error === runtimeError,
   );
-  assert.equal(harness.queries.length, 8);
-  assert.equal(harness.getAbortedQueryCount(), 8);
+  assert.equal(harness.queries.length, 7);
+  assert.equal(harness.getAbortedQueryCount(), harness.queries.length);
+  assert.ok(harness.queries.every(({ signal }) => signal.aborted));
 });
 
 test("detail loader bounds current and historical rows, maps them, and shares same-viewer in-flight work", async () => {
@@ -3691,7 +3750,7 @@ test("detail loader bounds current and historical rows, maps them, and shares sa
   gate.resolve();
   const detail = await left;
 
-  assert.equal(harness.queries.length, 10);
+  assert.equal(harness.queries.length, 9);
   assert.equal(detail.commonRevision, 3);
   assert.equal(detail.tracks[0].directorName, "합성인물01");
   assert.equal(detail.tracks[0].phoneReadyAt, "2026-07-12T01:00:00Z");
@@ -3748,12 +3807,12 @@ test("detail loader bounds current and historical rows, maps them, and shares sa
   assert.equal(harness.queries.filter(
     (query) => query.table === "ops_registration_enrollments",
   ).length, 2);
-  assert.deepEqual(measures, [{ name: "registration:case-detail", cacheHit: false, queryCount: 11, ok: true }]);
+  assert.deepEqual(measures, [{ name: "registration:case-detail", cacheHit: false, queryCount: 10, ok: true }]);
   assert.ok(performanceCalls.some((entry) => entry[0] === "measure" && entry[1] === "registration:case-detail"));
 
   const cached = await service.loadCaseDetail("task-1", "viewer-1");
   assert.strictEqual(cached, detail);
-  assert.equal(harness.queries.length, 10);
+  assert.equal(harness.queries.length, 9);
   assert.deepEqual(measures.at(-1), {
     name: "registration:case-detail", cacheHit: true, queryCount: 0, ok: true,
   });
@@ -3779,11 +3838,11 @@ test("detail caches are viewer-scoped, rejected reads are removed, and clear ign
   await service.loadCaseDetail("task-1", "viewer-1");
   const afterViewerOne = harness.queries.length;
   await service.loadCaseDetail("task-1", "viewer-2");
-  assert.equal(harness.queries.length, afterViewerOne + 10);
+  assert.equal(harness.queries.length, afterViewerOne + 9);
 
   service.clearCaches();
   await service.loadCaseDetail("task-1", "viewer-1");
-  assert.equal(harness.queries.length, afterViewerOne + 20);
+  assert.equal(harness.queries.length, afterViewerOne + 18);
 });
 
 test("registration option loader starts five reads, includes schools, excludes students and inactive rows", async () => {
