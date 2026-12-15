@@ -6,7 +6,7 @@ import { loadNotificationComponent } from "./helpers/notification-component-load
 
 const { createRegistrationSubjectTrackFixtureState } = loadNotificationComponent("src/features/tasks/registration-track-fixtures.ts")
 
-async function mount(t) {
+async function mount(t, { initialRegistration = false, reduceMotion = false } = {}) {
   const dom = new JSDOM('<div id="root"></div>', { url: "https://fixture.invalid/admin/registration" })
   const globals = ["window", "document", "HTMLElement", "Element", "DocumentFragment", "MutationObserver", "CustomEvent",
     "Event", "Node", "NodeFilter", "HTMLInputElement", "getComputedStyle", "ResizeObserver", "requestAnimationFrame",
@@ -19,13 +19,16 @@ async function mount(t) {
   globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
   globalThis.requestAnimationFrame = window.requestAnimationFrame = fn => window.setTimeout(fn, 0)
   globalThis.cancelAnimationFrame = window.cancelAnimationFrame = window.clearTimeout
-  window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} })
-  window.HTMLElement.prototype.scrollIntoView = () => {}
+  window.matchMedia = () => ({ matches: reduceMotion, addEventListener() {}, removeEventListener() {} })
+  const scrolls = []
+  window.HTMLElement.prototype.scrollIntoView = function (options) {
+    if (this.hasAttribute("data-registration-application-section")) scrolls.push({ id: this.id, ...options })
+  }
   let networkCalls = 0
   globalThis.fetch = async () => { networkCalls++; throw new Error("network unavailable in this synthetic test") }
 
   const state = createRegistrationSubjectTrackFixtureState()
-  const original = state.caseDetails["fixture-task-dual-test"]
+  const original = state.caseDetails[initialRegistration ? "fixture-task-enrollment-decided" : "fixture-task-dual-test"]
   const detail = structuredClone(original)
   const track = detail.tracks[0]
   const manager = structuredClone(Object.values(state.observation.managerDetails)[0])
@@ -37,13 +40,14 @@ async function mount(t) {
     appointmentStatus: "scheduled", status: "scheduled", attendance: null, decisionKind: null,
     revision: 2, feedbackRevision: 0, appointmentNotificationRevision: 1, createdAt: originalSession.startsAt,
   }
-  Object.assign(track, { workflowStatus: "observation_requested", workflowRevision: 7, observationSummaryVisible: true,
+  if (!initialRegistration) Object.assign(track, { workflowStatus: "observation_requested", workflowRevision: 7, observationSummaryVisible: true,
     observationCurrentId: attempt.observationId, observationCurrentAppointmentId: attempt.appointmentId,
     observationCurrentStatus: "scheduled", observationRevision: 2, observationFeedbackRevision: 0, observationNotificationRevision: 1 })
   Object.assign(manager.track, { taskId: detail.task.id, trackId: track.id, subject: track.subject,
     workflowStatus: track.workflowStatus, workflowRevision: track.workflowRevision })
-  manager.currentObservation = attempt
-  manager.attempts = [attempt]
+  manager.currentObservation = initialRegistration ? null : attempt
+  manager.attempts = initialRegistration ? [] : [attempt]
+  const delayed = initialRegistration ? Promise.withResolvers() : null
 
   const writes = []
   let dirty = false
@@ -53,7 +57,10 @@ async function mount(t) {
   const { RegistrationApplication } = loadNotificationComponent("src/features/tasks/registration-track-editor.tsx", new Map([
     ["./registration-observation-service", {
       ...observationService,
-      loadRegistrationObservationManagerDetail: async () => structuredClone(manager),
+      loadRegistrationObservationManagerDetail: async () => {
+        if (delayed) await delayed.promise
+        return structuredClone(manager)
+      },
       loadRegistrationObservationSessions: async () => [originalSession, secondSession],
       loadRegistrationObservationFeedback: async () => null,
       cancelRegistrationObservation: async (_client, input) => {
@@ -128,7 +135,9 @@ async function mount(t) {
     note().dispatchEvent(new window.Event("input", { bubbles: true }))
   })
   return {
-    note, fillNote, button, writes, get, flush, attempt, secondSession, getSelectProps,
+    note, fillNote, button, writes, get, flush, attempt, secondSession, getSelectProps, scrolls,
+    completeManager: (fail = false) => flush(() => fail ? delayed.reject(new Error("fixture offline")) : delayed.resolve()),
+    changeContext: (change) => flush(() => root.render(createElement(RegistrationApplication, { ...props, ...change }))),
     dirty: () => dirty,
     setFailCompletion: value => { failCompletion = value },
     holdCancellation() {
@@ -200,3 +209,27 @@ test("a clean booking mutation temporarily blocks completion before its updated 
   }
   assert.equal(document.querySelector('textarea[aria-label="청강 결과 메모"]'), null)
 })
+
+for (const scenario of ["ready", "failure", "wheel", "touchstart", "pointerdown", "keydown", "focusin", "beforeinput", "change"]) {
+  test(`late observation data keeps the initial registration position unless the user has moved (${scenario})`, async t => {
+    const ui = await mount(t, { initialRegistration: true, reduceMotion: scenario === "failure" })
+    await ui.flush()
+    const section = ui.get("#registration-application-registration")
+    assert.match(ui.get("#registration-application-observation").textContent, /불러오는 중/)
+    const initial = { id: section.id, block: "start", behavior: scenario === "failure" ? "instant" : "smooth" }
+    assert.deepEqual(ui.scrolls, [initial])
+    if (scenario === "change") await ui.changeContext({ focusTrackId: null })
+    else if (!["ready", "failure"].includes(scenario)) {
+      section.dispatchEvent(new window.Event(scenario, { bubbles: true }))
+    }
+    const focus = document.activeElement
+    await ui.completeManager(scenario === "failure")
+    assert.doesNotMatch(ui.get("#registration-application-observation").textContent, /불러오는 중/)
+    if (scenario === "failure") assert.match(ui.get("#registration-application-observation").textContent, /다시 불러오기/)
+    if (scenario === "ready") assert.match(ui.get("#registration-application-observation").textContent, /청강 예약 저장/)
+    const expected = ["ready", "failure"].includes(scenario) ? [initial, { ...initial, behavior: "instant" }] : [initial]
+    assert.deepEqual(ui.scrolls, expected)
+    assert.equal(document.activeElement, focus)
+    assert.deepEqual(ui.writes, [])
+  })
+}
