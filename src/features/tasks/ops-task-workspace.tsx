@@ -89,6 +89,9 @@ const DatePickerControl = dynamic(() => import("@/components/ui/date-time-picker
 const DateTimePickerControl = dynamic(() => import("@/components/ui/date-time-picker").then((module) => module.DateTimePickerControl), {
   loading: DateTimeControlLoading,
 })
+const RegistrationInquiryDateTimePicker = dynamic(() => import("./registration-application-inquiry-fields").then((module) => module.RegistrationInquiryDateTimePicker), {
+  loading: DateTimeControlLoading,
+})
 
 import {
   OPS_TASK_STATUSES,
@@ -143,6 +146,7 @@ import {
   reportWordRetestResult,
   retryWordRetest,
   isoToSeoulDateTimeInput,
+  seoulDateTimeInputToIso,
   summarizeOpsTasks,
   updateOpsTask,
   updateOpsTaskStatus,
@@ -15635,12 +15639,14 @@ function TypeSpecificFields({
               inputMode="tel"
               onChange={(value) => updateRegistration("studentPhone", normalizeRegistrationPhone(value))}
             />
-            <TextField
-              label={<RegistrationFieldLabel label="문의일시" requirement="optional" />}
-              type="datetime-local"
-              value={registration.inquiryAt || ""}
-              onChange={(value) => updateRegistration("inquiryAt", value)}
-            />
+            <div className="grid min-w-0 gap-1.5" role="group" aria-label="문의일시">
+              <RegistrationFieldLabel label="문의일시" requirement="optional" />
+              <RegistrationInquiryDateTimePicker
+                value={registration.inquiryAt}
+                disabled={registrationDisabled}
+                onChange={(value) => updateRegistration("inquiryAt", seoulDateTimeInputToIso(value))}
+              />
+            </div>
           </div>
           <TextField
             label="요청 사항"
