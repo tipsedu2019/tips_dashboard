@@ -1831,7 +1831,16 @@ export function RegistrationApplication({
       consultation={(
         <RegistrationApplicationConsultationSection editable={openSectionStates.consultation.editable}>
           {activeGenericTrack && activeConsultationMode ? (
-            <div className="grid gap-4">
+            <div
+              role="tabpanel"
+              id={`registration-consultation-${activeGenericTrack.id}`}
+              aria-labelledby={`registration-subject-tab-${activeGenericTrack.id}`}
+              aria-current={activeWorkflowStatus === "consultation_requested" ? "step" : undefined}
+              data-registration-track-id={activeGenericTrack.id}
+              data-registration-subject={activeGenericTrack.subject}
+              data-registration-focus-track={activeGenericTrack.id}
+              className="grid min-w-0 scroll-mt-52 gap-4 lg:scroll-mt-40"
+            >
               <div className="max-w-sm">
                 <fieldset className="m-0 grid min-w-0 gap-1.5 border-0 p-0">
                   <legend className="mb-1.5 text-xs font-medium text-muted-foreground"><span aria-hidden="true" className="text-destructive">*</span> 상담 방식<span className="sr-only">필수 입력</span></legend>

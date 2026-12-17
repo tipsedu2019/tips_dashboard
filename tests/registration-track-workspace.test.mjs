@@ -6178,6 +6178,12 @@ test("registration director editor keeps unbooked visit consultations editable w
       (node) => "applicationLocked" in (node.props || {}) && node.props.track?.id === track.id,
       "director section",
     )
+    const consultationPanel = findMountedRegistrationElement(
+      shell.props.consultation,
+      (node) => node.props?.id === `registration-consultation-${track.id}` && node.props?.role === "tabpanel",
+      "consultation focus panel",
+    )
+    assert.equal(consultationPanel.props["aria-labelledby"], `registration-subject-tab-${track.id}`)
     const promptNodes = findMountedRegistrationElements(
       shell.props.consultation,
       (node) => node.props?.children === "문의에서 상담 책임자를 먼저 선택하세요.",
