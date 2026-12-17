@@ -466,6 +466,17 @@ test("appointment notification readiness names every required fact", () => {
     place: "본관",
     participants: [{ subject: "영어", directorProfileId: "director-1", directorName: "" }],
   }).missingFields, ["담당자"])
+  assert.deepEqual(readiness({
+    studentName: "김학생",
+    scheduledAt: "2026-09-02T10:00:00+09:00",
+    place: "본관",
+    participants: [{ subject: "영어", directorProfileId: null, directorName: "" }],
+    requireDirector: false,
+  }), {
+    ready: true,
+    requiredFields: ["학생", "일시", "장소", "과목"],
+    missingFields: [],
+  })
 })
 
 test("a same-revision director correction gets a fresh explicit visit-notification UUID intent key", async () => {
@@ -766,19 +777,19 @@ test("registration no longer has a generic browser Google Chat sender", () => {
 });
 
 test("registered completion uses its receipt; management Chat keeps a separate explicit action", async () => {
-  const editor = await readFile(new URL(
-    "../src/features/tasks/registration-track-editor.tsx",
-    import.meta.url,
-  ), "utf8")
-  const editorStatus = editor.slice(
-    editor.indexOf("async function changeWorkflowStatus"),
-    editor.indexOf("const subjectPanelIdsByTrackId"),
+  const [editor, enrollment] = await Promise.all([
+    readFile(new URL("../src/features/tasks/registration-track-editor.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/features/tasks/registration-enrollment-editor.tsx", import.meta.url), "utf8"),
+  ])
+  const admissionConfirm = enrollment.slice(
+    enrollment.indexOf("async function confirmSubjectAdmission"),
+    enrollment.indexOf("async function setChecklistItem"),
   )
-  assert.match(editorStatus, /await setRegistrationWorkflowStatus/)
-  assert.doesNotMatch(editorStatus, /ensureRegistrationWorkflowNotificationSourceIds/)
-  assert.doesNotMatch(editorStatus, /dispatchRegistrationManagementNotificationSources/)
-  assert.match(editorStatus, /nextOption.value === "registered" && receipt.sourceEventIds.length > 0/)
-  assert.match(editorStatus, /dispatchRegistrationSubjectNotificationSources\(receipt.sourceEventIds, notificationToken\)/)
+  assert.match(admissionConfirm, /await setRegistrationWorkflowStatus/)
+  assert.doesNotMatch(admissionConfirm, /ensureRegistrationWorkflowNotificationSourceIds/)
+  assert.doesNotMatch(admissionConfirm, /dispatchRegistrationManagementNotificationSources/)
+  assert.match(admissionConfirm, /receipt\.sourceEventIds\.length > 0/)
+  assert.match(admissionConfirm, /dispatchRegistrationSubjectNotificationSources\(receipt\.sourceEventIds, notificationToken\)/)
 
   assert.match(editor, /<RegistrationManagementNotificationActions/)
   const explicitNotification = await readFile(new URL(
@@ -790,15 +801,9 @@ test("registered completion uses its receipt; management Chat keeps a separate e
   assert.ok(confirmAt >= 0 && dispatchAt > confirmAt, "only the reviewed explicit action may create and dispatch a source")
   assert.match(explicitNotification, /dispatch = dispatchRegistrationManagementNotificationSources/)
 
-  const workspaceStatus = workspaceSource.slice(
-    workspaceSource.indexOf("const handleRegistrationWorkflowStatusChange"),
-    workspaceSource.indexOf("const closeRegistrationApplicationHost"),
-  )
-  assert.match(workspaceStatus, /await setRegistrationWorkflowStatus/)
-  assert.doesNotMatch(workspaceStatus, /ensureRegistrationWorkflowNotificationSourceIds/)
-  assert.doesNotMatch(workspaceStatus, /dispatchRegistrationManagementNotificationSources/)
-  assert.match(workspaceStatus, /workflowStatus === "registered" && receipt.sourceEventIds.length > 0/)
-  assert.match(workspaceStatus, /dispatchRegistrationSubjectNotificationSources\(receipt.sourceEventIds, notificationSessionToken\)/)
+  assert.doesNotMatch(workspaceSource, /await setRegistrationWorkflowStatus/)
+  assert.doesNotMatch(workspaceSource, /ensureRegistrationWorkflowNotificationSourceIds/)
+  assert.doesNotMatch(workspaceSource, /dispatchRegistrationManagementNotificationSources/)
 
   const atomicCreate = workspaceSource.slice(
     workspaceSource.indexOf('if (createAttempt.writer === "atomic")'),

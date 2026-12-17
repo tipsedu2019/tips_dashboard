@@ -1204,7 +1204,7 @@ export function RegistrationAdmissionPanel({
   // confirmation may create a completion receipt for the selected track.
   async function confirmSubjectAdmission() {
     if (!completion || !permissions.canManage || permissions.readOnly || confirmationLock.current
-      || savingItems.size || !currentChecklist.registrationCompleted || !completion.hasEnrollment) return
+      || savingItems.size || !completion.hasEnrollment) return
     const { track, notificationToken, reload } = completion
     if (track.taskId !== taskId || track.migrationReviewRequired
       || !["enrollment_requested", "payment_in_progress"].includes(track.workflowStatus)) return
@@ -1218,6 +1218,21 @@ export function RegistrationAdmissionPanel({
     const key = submissionKeys.getOrCreate("subject-admission", entity)
     let saved = false
     try {
+      if (!currentChecklist.registrationCompleted) {
+        const checklistEntity = `${taskId}:registrationCompleted:true`
+        const checklistKey = submissionKeys.getOrCreate("admission-checklist", checklistEntity)
+        const savedChecklist = await setRegistrationAdmissionChecklistItem({
+          taskId,
+          item: "registrationCompleted",
+          checked: true,
+          requestKey: checklistKey,
+        })
+        submissionKeys.clear("admission-checklist", checklistEntity)
+        setCurrentChecklist((current) => ({
+          ...current,
+          registrationCompleted: savedChecklist.checklist.registrationCompleted,
+        }))
+      }
       const receipt = await setRegistrationWorkflowStatus({
         trackId: track.id, workflowStatus: "registered",
         expectedWorkflowRevision: track.workflowRevision, requestKey: key,
@@ -1276,6 +1291,16 @@ export function RegistrationAdmissionPanel({
     }
   }
 
+  const isRegistered = completion?.track.workflowStatus === "registered"
+  const canCompleteRegistration = Boolean(
+    completion
+    && completion.hasEnrollment
+    && permissions.canManage
+    && !permissions.readOnly
+    && !completion.track.migrationReviewRequired
+    && ["enrollment_requested", "payment_in_progress"].includes(completion.track.workflowStatus),
+  )
+
   return (
     <section className="grid gap-3" aria-label="입학 처리">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1297,12 +1322,25 @@ export function RegistrationAdmissionPanel({
         savingItems={savingItems}
         onCheckedChange={(item, checked) => void setChecklistItem(item, checked)}
       />
-      {completion?.hasEnrollment && permissions.canManage && !permissions.readOnly && currentChecklist.registrationCompleted
-        && !completion.track.migrationReviewRequired
-        && ["enrollment_requested", "payment_in_progress"].includes(completion.track.workflowStatus) ? (
+      {completion && (isRegistered || (permissions.canManage && !permissions.readOnly)) ? (
         <div className="flex justify-end">
-          <Button type="button" size="form" disabled={confirming || savingItems.size > 0}
-            onClick={() => void confirmSubjectAdmission()}>{completion.track.subject} 입학 처리 확정</Button>
+          {isRegistered ? (
+            <Button type="button" variant="outline" size="form" disabled>
+              등록 완료됨
+            </Button>
+          ) : (
+            <RegistrationSaveButton
+              type="button"
+              size="form"
+              dirty={canCompleteRegistration}
+              saving={confirming}
+              blocked={!canCompleteRegistration || savingItems.size > 0}
+              actionLabel="등록 완료"
+              cleanLabel={!completion.hasEnrollment ? "수강 수업을 먼저 저장하세요" : "등록 완료"}
+              aria-label={`${completion.track.subject} 등록 완료`}
+              onClick={() => void confirmSubjectAdmission()}
+            />
+          )}
         </div>
       ) : null}
     </section>

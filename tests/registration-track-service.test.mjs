@@ -5986,7 +5986,10 @@ test("revision-bound completed level detail preserves a browser-safe copied resu
   assert.equal(getRegistrationResultLinkHref(copiedUrl), "https://example.invalid/a%C2%A0b");
   for (const [materialLink, markerRevision, expectedStage] of [
     [copiedUrl, 3, "level_test_completed"],
+    [copiedUrl, "3", "level_test_completed"],
     [copiedUrl, 2, "level_test_requested"],
+    [copiedUrl, "2", "level_test_requested"],
+    [copiedUrl, "3a", "level_test_requested"],
     ["file:///fixture/not-public", 3, "level_test_requested"],
   ]) {
     const previous = detailRows("ops_registration_subject_tracks").data[0];

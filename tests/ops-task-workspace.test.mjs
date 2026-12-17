@@ -4841,7 +4841,7 @@ test("registration completion does not depend on admission checklist items", asy
   );
 });
 
-test("registration admission checklist is five independent checkboxes and is omitted during create", async () => {
+test("registration admission checklist is four independent checkboxes plus a completion button and is omitted during create", async () => {
   const [workspaceSource, createSource, checklistSource, enrollmentSource] = await Promise.all([
     readSource("src/features/tasks/ops-task-workspace.tsx"),
     readSource("src/features/tasks/registration-application-create.tsx"),
@@ -4853,7 +4853,6 @@ test("registration admission checklist is five independent checkboxes and is omi
     "메이크에듀 등록(수업, 교재)",
     "청구서 발송",
     "수납 완료 확인",
-    "등록 완료",
   ];
   const admissionPanelSource = enrollmentSource.slice(
     enrollmentSource.indexOf("export function RegistrationAdmissionPanel"),
@@ -4867,11 +4866,12 @@ test("registration admission checklist is five independent checkboxes and is omi
     "checked={checklist[item.key]}",
     "onCheckedChange(item.key, event.target.checked)",
   ]);
-  assert.doesNotMatch(checklistSource, /aria-current|locked|active|pending|optional|statusLabel/);
+  assert.doesNotMatch(checklistSource, /aria-current|locked|active|pending|optional|statusLabel|registrationCompleted/);
   assert.match(admissionPanelSource, /<RegistrationAdmissionChecklist/);
   assert.match(admissionPanelSource, /setRegistrationAdmissionChecklistItem\(\{/);
+  assert.match(admissionPanelSource, /actionLabel="등록 완료"/);
   assert.doesNotMatch(admissionPanelSource, /getRegistrationChecklistAvailability|RegistrationAdmissionProgress/);
-  for (const label of orderedLabels) assert.ok(!createSource.includes(label), `create omits future field: ${label}`);
+  for (const label of [...orderedLabels, "등록 완료"]) assert.ok(!createSource.includes(label), `create omits future field: ${label}`);
   assert.doesNotMatch(createSource, /RegistrationApplicationAdmissionSection|RegistrationAdmissionChecklist/);
   assert.doesNotMatch(workspaceSource, /RegistrationOperationsChecklistChips|입학 처리 정보|입학신청서 알림톡 \(선택\)/);
 });

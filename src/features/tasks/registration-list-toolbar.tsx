@@ -27,6 +27,13 @@ export function RegistrationAgentGuide() {
   )
 }
 
+export type RegistrationListScopeCounts = {
+  mine?: number
+  all?: number
+  subjects?: Partial<Record<RegistrationSubjectScope, number>>
+  owners?: Partial<Record<RegistrationOwnerScope, number>>
+}
+
 export function RegistrationListToolbar({ search, actions, feedback, consultationScope }: {
   search: ReactNode
   actions?: ReactNode
@@ -35,7 +42,7 @@ export function RegistrationListToolbar({ search, actions, feedback, consultatio
     label: string
     subject: RegistrationSubjectScope
     value: RegistrationOwnerScope
-    counts: { mine: number; all: number } | null
+    counts: RegistrationListScopeCounts | null
     onChange: (scope: RegistrationOwnerScope) => void
     onSubjectChange: (subject: RegistrationSubjectScope) => void
   }
@@ -44,18 +51,25 @@ export function RegistrationListToolbar({ search, actions, feedback, consultatio
     <DataTableToolbar>
       <DataTableCommandRow search={search} actions={<>{feedback}{actions}</>} />
       {consultationScope ? (
-        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
           <div role="group" aria-label="등록 과목" className="flex flex-wrap items-center gap-1">
-            {(["all", "영어", "수학", "과학"] as const).map(subject => (
-              <Button key={subject} type="button" size="sm" className="max-sm:min-h-[var(--touch-target-height)]"
-                variant={consultationScope.subject === subject ? "secondary" : "ghost"}
-                aria-pressed={consultationScope.subject === subject}
-                onClick={() => consultationScope.onSubjectChange(subject)}
-              >
-                {subject === "all" ? "전체 과목" : subject}
-              </Button>
-            ))}
+            {(["all", "영어", "수학", "과학"] as const).map(subject => {
+              const label = subject === "all" ? "전체 과목" : subject
+              const count = consultationScope.counts?.subjects?.[subject]
+              return (
+                <Button key={subject} type="button" size="sm" className="max-sm:min-h-[var(--touch-target-height)]"
+                  variant={consultationScope.subject === subject ? "secondary" : "ghost"}
+                  aria-pressed={consultationScope.subject === subject}
+                  aria-label={count === undefined ? label : `${label} ${count}건`}
+                  onClick={() => consultationScope.onSubjectChange(subject)}
+                >
+                  {label}
+                  {count !== undefined ? <span aria-hidden="true" className="text-xs tabular-nums text-muted-foreground">{count}</span> : null}
+                </Button>
+              )
+            })}
           </div>
+          <span aria-hidden="true" className="hidden h-4 w-px bg-border/70 sm:inline-block" />
           <div role="group" aria-label={consultationScope.label} className="flex flex-wrap items-center gap-x-0.5 gap-y-1 sm:gap-x-1">
             {[
               { key: "mine" as const, label: "내 담당" },
@@ -63,7 +77,8 @@ export function RegistrationListToolbar({ search, actions, feedback, consultatio
               ...REGISTRATION_LIST_OWNERS.filter(owner =>
                 consultationScope.subject === "all" || owner.subject === consultationScope.subject),
             ].map(({ key, label }) => {
-              const count = key === "mine" || key === "all" ? consultationScope.counts?.[key] : undefined
+              const count = consultationScope.counts?.owners?.[key]
+                ?? (key === "mine" || key === "all" ? consultationScope.counts?.[key] : undefined)
               return (
                 <Button key={key} type="button" size="sm" className="max-sm:min-h-[var(--touch-target-height)]"
                   variant={consultationScope.value === key ? "secondary" : "ghost"}

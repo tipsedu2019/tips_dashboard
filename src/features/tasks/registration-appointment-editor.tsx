@@ -434,6 +434,13 @@ export function RegistrationAppointmentEditor({
       directorName: track.directorName,
     }] : []
   })
+  const customerBookingNotificationReadiness = getRegistrationAppointmentNotificationReadiness({
+    studentName,
+    scheduledAt: appointment?.scheduledAt,
+    place: appointment?.place,
+    participants: appointmentNotificationParticipants,
+    requireDirector: false,
+  })
   const appointmentNotificationReadiness = getRegistrationAppointmentNotificationReadiness({
     studentName,
     scheduledAt: appointment?.scheduledAt,
@@ -457,7 +464,7 @@ export function RegistrationAppointmentEditor({
     || Boolean(conflict)
   const customerMessageBlocked = readOnly
     || notificationActionBlocked
-    || !appointmentNotificationReadiness.ready
+    || !customerBookingNotificationReadiness.ready
     || appointment?.status !== "scheduled"
   const visitManagementNotificationBlocked = readOnly
     || !canSendManagementNotification
@@ -996,7 +1003,7 @@ export function RegistrationAppointmentEditor({
                 size="form"
                 variant="outline"
                 disabled={customerMessageBlocked}
-                title={customerMessageBlocked && appointmentNotificationReadiness.ready
+                title={customerMessageBlocked && customerBookingNotificationReadiness.ready
                   ? (appointment?.status === "completed"
                     ? "완료된 예약에는 예약 안내 알림톡을 보낼 수 없습니다."
                     : "예약을 저장한 뒤 알림톡을 보낼 수 있습니다.")
@@ -1019,11 +1026,30 @@ export function RegistrationAppointmentEditor({
             {customerReminderHistoryLabel}
           </p>
         ) : null}
-        {(canOpenCustomerMessage || (canSendManagementNotification && kind === "visit_consultation")) && appointmentNotificationReadiness.missingFields.length > 0 ? (
-          <p data-registration-appointment-notification-readiness className="text-right text-xs text-muted-foreground">
-            알림 필수 정보: 학생, 일시, 장소, 과목, 담당자 · 미입력: {appointmentNotificationReadiness.missingFields.join(", ")}
-          </p>
-        ) : null}
+        {kind === "level_test" ? (
+          canOpenCustomerMessage && customerBookingNotificationReadiness.missingFields.length > 0 ? (
+            <p data-registration-appointment-notification-readiness className="text-right text-xs text-muted-foreground">
+              알림 필수 정보: 학생, 일시, 장소, 과목 · 미입력: {customerBookingNotificationReadiness.missingFields.join(", ")}
+            </p>
+          ) : null
+        ) : (
+          <>
+            {canOpenCustomerMessage && customerBookingNotificationReadiness.missingFields.length > 0 ? (
+              <p data-registration-appointment-notification-readiness className="text-right text-xs text-muted-foreground">
+                알림톡 필수 정보: 학생, 일시, 장소, 과목 · 미입력: {customerBookingNotificationReadiness.missingFields.join(", ")}
+              </p>
+            ) : null}
+            {canSendManagementNotification && appointmentNotificationReadiness.missingFields.length > 0 && (
+              !canOpenCustomerMessage
+              || customerBookingNotificationReadiness.missingFields.length === 0
+              || appointmentNotificationReadiness.missingFields.includes("담당자")
+            ) ? (
+              <p data-registration-appointment-notification-readiness className="text-right text-xs text-muted-foreground">
+                관리 알림 필수 정보: 학생, 일시, 장소, 과목, 담당자 · 미입력: {appointmentNotificationReadiness.missingFields.join(", ")}
+              </p>
+            ) : null}
+          </>
+        )}
         {canSendManagementNotification && kind === "visit_consultation" && !notificationToken ? <p className="text-right text-xs text-muted-foreground">관리 알림 연결을 확인한 뒤 보낼 수 있습니다.</p> : null}
         {pendingConfirmation ? (
           <div
@@ -1134,6 +1160,11 @@ export function RegistrationAppointmentEditor({
                       onClick={() => void completeAttempt(activity)}
                     />
                   </div>
+                  {materialLink.trim().length > 0 && !resultLinkHref ? (
+                    <p role="alert" className="break-words text-xs text-destructive sm:col-span-2">
+                      http:// 또는 https://로 시작하는 결과 링크를 입력하세요.
+                    </p>
+                  ) : null}
                   {resultError?.activityId === activity.id ? (
                     <p role="alert" className="break-words text-sm text-destructive sm:col-span-2">{resultError.message}</p>
                   ) : null}

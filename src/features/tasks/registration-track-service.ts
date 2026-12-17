@@ -2214,13 +2214,24 @@ export type RegistrationLevelTestRead = {
   onMessageDenied: (facts: RegistrationReadOnlyLevelTest) => void
 }
 
+function parsePositiveSafeRevision(value: unknown): number | null {
+  if (typeof value === "number") {
+    return Number.isSafeInteger(value) && value >= 1 ? value : null
+  }
+  if (typeof value === "string" && /^[1-9][0-9]{0,15}$/.test(value.trim())) {
+    const parsed = Number(value.trim())
+    return Number.isSafeInteger(parsed) && parsed >= 1 ? parsed : null
+  }
+  return null
+}
+
 // The numbered row identifies the selected revision. Neither parent history nor
 // a shared appointment identifies which subject and attempt produced a result.
 // The versioned list reads the same revision-bound latest-attempt marker in SQL.
 function resolveExplicitLevelTestStage(row: Row): Row {
+  const workflowRevision = parsePositiveSafeRevision(row.workflow_revision)
   if (row.workflow_status !== "level_test_requested" || !Array.isArray(row.active_level_tests)
-    || !Array.isArray(row.level_test_history) || !Number.isSafeInteger(row.workflow_revision)
-    || Number(row.workflow_revision) < 1) return row
+    || !Array.isArray(row.level_test_history) || workflowRevision === null) return row
   const candidates = [...rows(row.active_level_tests), ...rows(row.level_test_history)]
   if (candidates.length !== row.active_level_tests.length + row.level_test_history.length
     || candidates.some((attempt) => attempt.track_id !== row.id
@@ -2229,7 +2240,7 @@ function resolveExplicitLevelTestStage(row: Row): Row {
   const latest = candidates.sort((a, b) => Number(b.attempt_number) - Number(a.attempt_number))[0]
   if (!latest || latest.status !== "completed" || !text(latest.completed_at)
     || !getRegistrationResultLinkHref(text(latest.material_link))
-    || latest.level_stage_v2_revision !== row.workflow_revision) return row
+    || parsePositiveSafeRevision(latest.level_stage_v2_revision) !== workflowRevision) return row
   return { ...row, workflow_status: "level_test_completed" }
 }
 
