@@ -1444,6 +1444,14 @@ export function RegistrationApplication({
   const savedVisit = readRegistrationVisitAppointment(
     detail.task.id, activeTrackId || "", openConsultation, activeVisitAppointment,
   )
+  const bookedVisitDirectorLocked = Boolean(
+    activeWorkflowStatus === "consultation_requested"
+    && openConsultation
+    && openConsultation.trackId === activeGenericTrack?.id
+    && openConsultation.mode === "visit"
+    && (openConsultation.status === "scheduled" || Boolean(openConsultation.appointmentId))
+    && (!canManageAppointments || !savedVisit),
+  )
   const visit = needsVisitBooking && !visitFields.partial
     ? normalizeRegistrationVisitAppointment({
       scheduledAt: visitFields.scheduledAt, place: visitFields.place, appointmentId: null, notificationRevision: null,
@@ -1750,14 +1758,7 @@ export function RegistrationApplication({
                       || !canManageCase
                       || activeGenericTrack.migrationReviewRequired
                       || ["registered", "not_registered", "inquiry_only"].includes(activeWorkflowStatus || "")
-                      || Boolean(
-                        activeWorkflowStatus === "consultation_requested"
-                        && openConsultation
-                        && openConsultation.trackId === activeGenericTrack.id
-                        && (openConsultation.status === "waiting" || openConsultation.status === "scheduled")
-                        && openConsultation.mode === "visit"
-                        && (!canManageAppointments || !savedVisit),
-                      )
+                      || bookedVisitDirectorLocked
                     }
                     onReadyChange={(ready) => setConsultationReadyByTrackId((current) =>
                       current[activeGenericTrack.id] === ready ? current : { ...current, [activeGenericTrack.id]: ready }
@@ -1856,7 +1857,7 @@ export function RegistrationApplication({
                   </div>
                 </fieldset>
               </div>
-              {applicationEditable && activeTrackId && !consultationReadyByTrackId[activeTrackId] ? (
+              {applicationEditable && !bookedVisitDirectorLocked && activeTrackId && !consultationReadyByTrackId[activeTrackId] ? (
                 <p className="text-xs text-muted-foreground">문의에서 상담 책임자를 먼저 선택하세요.</p>
               ) : null}
               {needsVisitBooking ? (

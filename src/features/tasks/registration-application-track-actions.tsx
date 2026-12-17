@@ -248,15 +248,24 @@ export const RegistrationTrackDirectorSection = forwardRef<RegistrationTrackDire
   const [catalogRefreshing, setCatalogRefreshing] = useState(false)
   const requestKeysRef = useRef(new Map<string, string>())
 
-  const visitConsultationIncomplete = Boolean(
+  const bookedVisitConsultationIncomplete = Boolean(
     track.workflowStatus === "consultation_requested"
     && activeConsultation
     && activeConsultation.trackId === track.id
-    && (activeConsultation.status === "waiting" || activeConsultation.status === "scheduled")
     && activeConsultation.mode === "visit"
+    && (activeConsultation.status === "scheduled" || Boolean(activeConsultation.appointmentId))
     && !savedVisit,
   )
-  const canEdit = permissions.canManage && !applicationLocked && !visitConsultationIncomplete
+  const unbookedVisitConsultationOpen = Boolean(
+    track.workflowStatus === "consultation_requested"
+    && activeConsultation
+    && activeConsultation.trackId === track.id
+    && activeConsultation.mode === "visit"
+    && activeConsultation.status === "waiting"
+    && !activeConsultation.appointmentId
+    && !savedVisit,
+  )
+  const canEdit = permissions.canManage && !applicationLocked && !bookedVisitConsultationIncomplete
   const currentOptionMissing = Boolean(
     track.directorProfileId && !availableDirectors.some((profile) => profile.id === track.directorProfileId),
   )
@@ -272,7 +281,7 @@ export const RegistrationTrackDirectorSection = forwardRef<RegistrationTrackDire
   )
 
   async function saveDirector() {
-    if (!ready || !directorDirty || savingManual) return
+    if (!ready || !directorDirty || savingManual || unbookedVisitConsultationOpen) return
     if (
       track.workflowStatus === "consultation_requested"
       && activeConsultation
@@ -530,7 +539,7 @@ export const RegistrationTrackDirectorSection = forwardRef<RegistrationTrackDire
             size="form"
             dirty={directorDirty}
             saving={savingManual}
-            blocked={!ready || !directorDirty}
+            blocked={!ready || !directorDirty || unbookedVisitConsultationOpen}
             actionLabel="담당자 저장"
             cleanLabel={track.directorProfileId ? "저장됨" : "담당자를 선택하세요"}
             aria-label={`${track.subject} 상담 책임자 저장`}

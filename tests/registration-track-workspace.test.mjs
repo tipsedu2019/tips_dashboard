@@ -6118,19 +6118,102 @@ test("registration application publishes only the current subject's confirmed en
   }
 })
 
-test("registration director editor locks when an open visit consultation has incomplete savedVisit data", async () => {
-  const [editorSource, actionsSource] = await Promise.all([
-    readFile(new URL("../src/features/tasks/registration-track-editor.tsx", import.meta.url), "utf8"),
-    readFile(new URL("../src/features/tasks/registration-application-track-actions.tsx", import.meta.url), "utf8"),
-  ])
-  assert.match(
-    editorSource,
-    /openConsultation\.mode === "visit"\s*&&\s*\(!canManageAppointments \|\| !savedVisit\)/,
-    "registration-track-editor must lock director editing when visit data or appointment management permission is incomplete",
-  )
-  assert.match(
-    actionsSource,
-    /visitConsultationIncomplete[\s\S]*?activeConsultation\.mode === "visit"[\s\S]*?!savedVisit[\s\S]*?const canEdit = permissions\.canManage && !applicationLocked && !visitConsultationIncomplete/,
-    "RegistrationTrackDirectorSection must lock editing whenever an open visit consultation lacks savedVisit",
-  )
+test("registration director editor keeps unbooked visit consultations editable while locking incomplete booked visits", async () => {
+  const hookHarness = createRegistrationEditorHookHarness()
+  const mounted = await loadMountedRegistrationApplication({
+    hookHarness,
+    loadManagerDetail: async () => null,
+    loadFeedback: async () => null,
+    consultationMode: "visit",
+  })
+  const task = { id: "fixture-visit-lock-task", title: "방문상담 테스트", studentName: "홍길동", type: "registration", registration: null }
+  const track = {
+    id: "fixture-visit-lock-track",
+    taskId: task.id,
+    subject: "영어",
+    observationFeedbackRevision: 1,
+    status: "consultation_waiting",
+    workflowStatus: "consultation_requested",
+    workflowRevision: 2,
+    directorProfileId: "director-1",
+    directorName: "정보영",
+    observationAttemptCount: 0,
+    observationSummaryVisible: false,
+    migrationReviewRequired: false,
+    legacy: false,
+    waitingKind: null,
+  }
+  const originalWindow = globalThis.window
+  const originalDocument = globalThis.document
+  globalThis.window = { matchMedia: () => ({ matches: true }), requestAnimationFrame: () => 1, cancelAnimationFrame() {} }
+  globalThis.document = { activeElement: null, getElementById: () => null }
+  const renderWithConsultation = (consultation) => {
+    const view = hookHarness.render(mounted.RegistrationApplication, {
+      task,
+      detail: {
+        task,
+        commonRevision: 1,
+        tracks: [track],
+        appointments: [],
+        levelTests: [],
+        consultations: [consultation],
+        enrollments: [],
+        admissionBatches: [],
+      },
+      focusTrackId: track.id,
+      viewerId: "fixture-viewer",
+      viewerRole: "staff",
+      subjectCapabilities: [],
+      onFocusTrack: () => {},
+      onReload: async () => {},
+      onWarning: () => {},
+      customerMessageClient: {},
+      observationRuntime: { available: true, runtimeVersion: 1 },
+      closeAction: null,
+    })
+    hookHarness.flushEffects()
+    const shell = findMountedRegistrationElement(view, (node) => node.type === mounted.RegistrationApplicationShell, "application shell")
+    const directorSection = findMountedRegistrationElement(
+      shell.props.inquiry.props.editorContent,
+      (node) => "applicationLocked" in (node.props || {}) && node.props.track?.id === track.id,
+      "director section",
+    )
+    const promptNodes = findMountedRegistrationElements(
+      shell.props.consultation,
+      (node) => node.props?.children === "문의에서 상담 책임자를 먼저 선택하세요.",
+    )
+    return { directorSection, hasPrompt: promptNodes.length > 0 }
+  }
+  try {
+    const unbooked = renderWithConsultation({
+      id: "consult-unbooked",
+      trackId: track.id,
+      mode: "visit",
+      status: "waiting",
+      directorProfileId: "director-1",
+      appointmentId: null,
+      updatedAt: "2026-12-17T00:00:00Z",
+    })
+    assert.equal(unbooked.directorSection.props.applicationLocked, false, "unbooked waiting visit consultation must stay editable so booking or phone switch is not deadlocked")
+
+    const incompleteBooked = renderWithConsultation({
+      id: "consult-booked-missing-appt",
+      trackId: track.id,
+      mode: "visit",
+      status: "scheduled",
+      directorProfileId: "director-1",
+      appointmentId: "appt-overflow-missing",
+      updatedAt: "2026-12-17T00:00:00Z",
+    })
+    assert.equal(incompleteBooked.directorSection.props.applicationLocked, true, "booked visit consultation missing savedVisit must lock director editing")
+    assert.equal(incompleteBooked.hasPrompt, false, "locked booked visit consultation must not show the misleading select-director prompt")
+
+    const actionsSource = await readFile(new URL("../src/features/tasks/registration-application-track-actions.tsx", import.meta.url), "utf8")
+    assert.match(actionsSource, /bookedVisitConsultationIncomplete[\s\S]*?unbookedVisitConsultationOpen[\s\S]*?const canEdit = permissions\.canManage && !applicationLocked && !bookedVisitConsultationIncomplete/)
+    assert.match(actionsSource, /blocked=\{!ready \|\| !directorDirty \|\| unbookedVisitConsultationOpen\}/)
+  } finally {
+    hookHarness.cleanup()
+    globalThis.window = originalWindow
+    globalThis.document = originalDocument
+  }
 })
