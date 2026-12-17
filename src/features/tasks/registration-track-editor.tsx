@@ -1745,7 +1745,20 @@ export function RegistrationApplication({
                     onReload={onReload}
                     onWarning={onWarning}
                     onDirtyChange={(dirty) => setConsultationDirectorDirty(activeGenericTrack.id, dirty)}
-                    applicationLocked={resultInProgress || !canManageCase || activeGenericTrack.migrationReviewRequired || ["registered", "not_registered", "inquiry_only"].includes(activeWorkflowStatus || "")}
+                    applicationLocked={
+                      resultInProgress
+                      || !canManageCase
+                      || activeGenericTrack.migrationReviewRequired
+                      || ["registered", "not_registered", "inquiry_only"].includes(activeWorkflowStatus || "")
+                      || Boolean(
+                        activeWorkflowStatus === "consultation_requested"
+                        && openConsultation
+                        && openConsultation.trackId === activeGenericTrack.id
+                        && (openConsultation.status === "waiting" || openConsultation.status === "scheduled")
+                        && openConsultation.mode === "visit"
+                        && (!canManageAppointments || !savedVisit),
+                      )
+                    }
                     onReadyChange={(ready) => setConsultationReadyByTrackId((current) =>
                       current[activeGenericTrack.id] === ready ? current : { ...current, [activeGenericTrack.id]: ready }
                     )}

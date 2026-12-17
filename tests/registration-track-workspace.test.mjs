@@ -6117,3 +6117,20 @@ test("registration application publishes only the current subject's confirmed en
     globalThis.document = originalDocument
   }
 })
+
+test("registration director editor locks when an open visit consultation has incomplete savedVisit data", async () => {
+  const [editorSource, actionsSource] = await Promise.all([
+    readFile(new URL("../src/features/tasks/registration-track-editor.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/features/tasks/registration-application-track-actions.tsx", import.meta.url), "utf8"),
+  ])
+  assert.match(
+    editorSource,
+    /openConsultation\.mode === "visit"\s*&&\s*\(!canManageAppointments \|\| !savedVisit\)/,
+    "registration-track-editor must lock director editing when visit data or appointment management permission is incomplete",
+  )
+  assert.match(
+    actionsSource,
+    /visitConsultationIncomplete[\s\S]*?activeConsultation\.mode === "visit"[\s\S]*?!savedVisit[\s\S]*?const canEdit = permissions\.canManage && !applicationLocked && !visitConsultationIncomplete/,
+    "RegistrationTrackDirectorSection must lock editing whenever an open visit consultation lacks savedVisit",
+  )
+})

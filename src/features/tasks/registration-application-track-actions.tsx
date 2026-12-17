@@ -248,7 +248,15 @@ export const RegistrationTrackDirectorSection = forwardRef<RegistrationTrackDire
   const [catalogRefreshing, setCatalogRefreshing] = useState(false)
   const requestKeysRef = useRef(new Map<string, string>())
 
-  const canEdit = permissions.canManage && !applicationLocked
+  const visitConsultationIncomplete = Boolean(
+    track.workflowStatus === "consultation_requested"
+    && activeConsultation
+    && activeConsultation.trackId === track.id
+    && (activeConsultation.status === "waiting" || activeConsultation.status === "scheduled")
+    && activeConsultation.mode === "visit"
+    && !savedVisit,
+  )
+  const canEdit = permissions.canManage && !applicationLocked && !visitConsultationIncomplete
   const currentOptionMissing = Boolean(
     track.directorProfileId && !availableDirectors.some((profile) => profile.id === track.directorProfileId),
   )
