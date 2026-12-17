@@ -3690,27 +3690,31 @@ test("mounted registration detail makes level-test, visit-consultation, and mode
   }
 })
 
-test("ordinary tracks expose one director draft with no standalone status or director save", async () => {
+test("ordinary tracks expose director assignment in inquiry with standalone save and consultation application handle", async () => {
   const source = await readRegistrationApplicationSource()
   const director = sourceBetween(source, "export const RegistrationTrackDirectorSection", "const REGISTRATION_HISTORY_DATE_FORMATTER")
   const save = sourceBetween(director, "async function saveApplication", "useImperativeHandle(ref")
+  const standaloneSave = sourceBetween(director, "async function saveDirector", "async function saveApplication")
   assert.match(source, /RegistrationTrackDirectorSection/)
   assert.match(director, /aria-label=\{`\$\{track\.subject\} 상담 책임자 선택`\}/)
+  assert.match(director, /aria-label=\{`\$\{track\.subject\} 상담 책임자 저장`\}/)
   assert.match(director, /\{ value: "", label: "미지정" \}/)
   assert.match(director, /const canEdit = permissions\.canManage && !applicationLocked/)
   assert.match(director, /const selectedDirectorIsAvailable = Boolean\(directorProfileId\)[\s\S]*?availableDirectors\.some\(\(profile\) => profile\.id === directorProfileId\)/)
   assert.match(director, /const ready = canEdit && selectedDirectorIsAvailable && !manualDirectorConflictAttempt && !refreshPending/)
   assert.match(director, /directorDraft\.trackId === track\.id\s*&& directorDraft\.baselineProfileId === serverDirectorProfileId/)
   assert.match(director, /activeDirectorProfileIds/)
-  assert.match(director, /teacherOptions\.map\(\(teacher\) => teacher\.profileId\)/)
+  assert.match(director, /isSelectableRegistrationDirectorName/)
+  assert.match(standaloneSave, /assignRegistrationTrackDirector\(\{ \.\.\.request, requestKey \}\)/)
+  assert.match(standaloneSave, /track\.workflowStatus === "consultation_requested"[\s\S]*?saveApplication/)
   assert.match(save, /expectedDirectorProfileId: track\.directorProfileId/)
   assert.match(save, /registration_visit_reassign_requires_reschedule[\s\S]*?onOpenVisit\(track\.id\)[\s\S]*?방문상담 예약에서 담당 원장을 다시 확인하세요/)
   assert.match(save, /requestKeysRef\.current\.delete\(logicalKey\)/)
   assert.match(source, /const activeVisitAppointment = activeVisitPlan/)
   assert.match(source, /onOpenVisit=\{handleSubjectTabChange\}/)
-  assert.match(source, /ref=\{activeTrackId === context\.track\.id \? activeConsultationDirectorRef : undefined\}/)
+  assert.match(source, /inquiry=\{\([\s\S]*?<RegistrationTrackDirectorSection[\s\S]*?ref=\{activeConsultationDirectorRef\}/)
   assert.match(source, /activeConsultationDirectorRef\.current\?\.saveApplication\(activeConsultationMode\.mode, openConsultation, isVisit && visit \? visit : undefined\)/)
-  assert.doesNotMatch(director, /REGISTRATION_DIRECTOR_EDITABLE_STATUSES|>\s*담당 저장\s*<|assignRegistrationTrackDirector\(|setRegistrationWorkflowStatus\(/)
+  assert.doesNotMatch(director, /REGISTRATION_DIRECTOR_EDITABLE_STATUSES|setRegistrationWorkflowStatus\(/)
   assert.doesNotMatch(source, /REGISTRATION_DIRECTOR_VISIBLE_STATUSES\.has\(context\.track\.status\)/)
 })
 
@@ -3855,8 +3859,8 @@ test("migration review remains an attribution tool without blocking ordinary fac
   assert.doesNotMatch(frameGate, /if \(track\.migrationReviewRequired\)/)
   assert.doesNotMatch(trackActions, /if \(track\.migrationReviewRequired\) return null/)
   assert.doesNotMatch(director, /permissions\.canManage && !track\.migrationReviewRequired/)
-  assert.match(frameGate, /return section === "consultation"/)
-  assert.match(source, /section === "consultation" && !consultationResult \? \([\s\S]*?<RegistrationTrackDirectorSection/)
+  assert.match(frameGate, /return \(section === "consultation" && consultationResult\)/)
+  assert.match(source, /inquiry=\{\([\s\S]*?<RegistrationTrackDirectorSection/)
   assert.match(source, /<RegistrationInquiryEditor[\s\S]*?canEdit=\{canManageCase\}/)
 })
 
@@ -4703,7 +4707,7 @@ test("appointment editor keeps an unchanged or empty reservation quiet until a f
   assert.match(source, /<RegistrationSaveButton[\s\S]*?dirty=\{appointmentDirty \|\| externalDirty\}[\s\S]*?cleanLabel=\{appointment \? "저장됨" : "예약 정보를 입력하세요"\}/)
 })
 
-test("admission processing keeps five freely editable checklist rows beside an explicit message action", async () => {
+test("admission processing keeps four freely editable checklist rows and a dedicated completion button beside an explicit message action", async () => {
   const [progress, enrollment] = await Promise.all([
     readAdmissionProgressSource(),
     readFile(new URL("../src/features/tasks/registration-enrollment-editor.tsx", import.meta.url), "utf8"),
@@ -4714,7 +4718,6 @@ test("admission processing keeps five freely editable checklist rows beside an e
     "메이크에듀 등록(수업, 교재)",
     "청구서 발송",
     "수납 완료 확인",
-    "등록 완료",
   ]
 
   assert.match(progress, /export function RegistrationAdmissionChecklist/)
@@ -4724,11 +4727,14 @@ test("admission processing keeps five freely editable checklist rows beside an e
   assert.match(progress, /checked=\{checklist\[item\.key\]\}/)
   assert.match(progress, /onChange=\{\(event\) => onCheckedChange\(item\.key, event\.target\.checked\)\}/)
   assert.doesNotMatch(progress, /aria-current|locked|active|pending|optional|content|statusLabel/)
+  assert.doesNotMatch(progress, /registrationCompleted/)
 
   for (const label of labels) assert.match(progress, new RegExp(label.replace(/[()]/g, "\\$&")))
   assert.equal((panel.match(/\n\s*<RegistrationAdmissionChecklist\n/g) || []).length, 1)
   assert.match(panel, /setRegistrationAdmissionChecklistItem\(\{/)
   assert.match(panel, /taskId,[\s\S]*?item,[\s\S]*?checked,[\s\S]*?requestKey/)
+  assert.match(panel, /actionLabel="등록 완료"/)
+  assert.match(panel, /aria-label=\{`\$\{completion\.track\.subject\} 등록 완료`\}/)
   for (const removedAction of [
     "startRegistrationAdmissionBatch",
     "setRegistrationEnrollmentMakeedu",
@@ -4791,15 +4797,15 @@ test("admission preview is independent of checklist edits and unavailable to rea
   }
 })
 
-test("registration-completed may be checked while every earlier checklist item is unchecked", async () => {
+test("admission checklist renders the four operational rows independently while completion uses an explicit button", async () => {
   const { RegistrationAdmissionChecklist } = await loadAdmissionProgressRuntime()
   const html = renderToStaticMarkup(createElement(RegistrationAdmissionChecklist, {
     checklist: {
       applicationSent: false,
       makeeduRegistered: false,
       invoiceSent: false,
-      paymentConfirmed: false,
-      registrationCompleted: true,
+      paymentConfirmed: true,
+      registrationCompleted: false,
     },
     editable: true,
     savingItems: new Set(),
@@ -4807,14 +4813,14 @@ test("registration-completed may be checked while every earlier checklist item i
   }))
   const rows = html.match(/<li\b[\s\S]*?<\/li>/g) || []
 
-  assert.equal(rows.length, 5)
-  assert.equal((html.match(/type="checkbox"/g) || []).length, 5)
+  assert.equal(rows.length, 4)
+  assert.equal((html.match(/type="checkbox"/g) || []).length, 4)
   assert.equal((html.match(/disabled=""/g) || []).length, 0)
   assert.doesNotMatch(rows[0], /checked=""/)
   assert.doesNotMatch(rows[1], /checked=""/)
   assert.doesNotMatch(rows[2], /checked=""/)
-  assert.doesNotMatch(rows[3], /checked=""/)
-  assert.match(rows[4], /checked=""/)
+  assert.match(rows[3], /checked=""/)
+  assert.doesNotMatch(html, /등록 완료/)
 })
 
 test("the legacy registration detail does not render a second dependent admission checklist", async () => {
@@ -4946,7 +4952,7 @@ test("enrollment stages show the real work surface without a redundant placehold
   assert.match(stageEditor, /\["enrollment_decided", "enrollment_processing", "registered"\]\.includes\(track\.status\)[\s\S]*?return null/)
   assert.doesNotMatch(stageEditor, /전용 입력 화면|현재 상태와 권한/)
   assert.doesNotMatch(source, /REGISTRATION_DIRECTOR_VISIBLE_STATUSES/)
-  assert.match(source, /section === "consultation" && !consultationResult \? \(\s*<RegistrationTrackDirectorSection/)
+  assert.match(source, /inquiry=\{\([\s\S]*?<RegistrationTrackDirectorSection/)
   assert.match(source, /section === "placement" && placementMode === "registration"[\s\S]*?<RegistrationEnrollmentTrackEditor[\s\S]*?permissions=\{currentEnrollmentWindowComplete\s*\? permissions/)
   assert.doesNotMatch(source, /section === "consultation" && !context\.track\.migrationReviewRequired/)
 })
@@ -5021,9 +5027,9 @@ test("read-only admission viewers see checklist status without mutation buttons"
     savingItems: new Set(),
     onCheckedChange: () => undefined,
   }))
-  assert.equal((html.match(/type="checkbox"/g) || []).length, 5)
-  assert.equal((html.match(/disabled=""/g) || []).length, 5)
-  assert.equal((html.match(/checked=""/g) || []).length, 3)
+  assert.equal((html.match(/type="checkbox"/g) || []).length, 4)
+  assert.equal((html.match(/disabled=""/g) || []).length, 4)
+  assert.equal((html.match(/checked=""/g) || []).length, 2)
 })
 
 test("admission panel leaves provider recovery timing to the shared dialog", async () => {
@@ -5431,7 +5437,7 @@ test("saved detail keeps every operational frame available without repeating she
   assert.doesNotMatch(frameGate, /REGISTRATION_DIRECTOR_VISIBLE_STATUSES/)
   assert.match(frameGate, /if \(section === "inquiry"\) return track\.migrationReviewRequired/)
   assert.doesNotMatch(frameGate, /if \(track\.migrationReviewRequired\)/)
-  assert.match(frameGate, /return section === "consultation"/)
+  assert.match(frameGate, /return \(section === "consultation" && consultationResult\)/)
   assert.match(frameGate, /placementMode === "waiting"/)
   assert.match(frameGate, /placementMode === "registration"/)
   assert.match(focusPanel, /currentSection === "admission"[\s\S]*?return null/)
@@ -6105,6 +6111,112 @@ test("registration application publishes only the current subject's confirmed en
     assert.deepEqual(render(1, 3), { status: "ready", observationId: "recovered" })
     const source = await readFile(new URL("../src/features/tasks/registration-application-track-actions.tsx", import.meta.url), "utf8")
     assert.match(source, /<RegistrationEnrollmentEditor[\s\S]*?observationDecision=\{observationDecision\}/)
+  } finally {
+    hookHarness.cleanup()
+    globalThis.window = originalWindow
+    globalThis.document = originalDocument
+  }
+})
+
+test("registration director editor keeps unbooked visit consultations editable while locking incomplete booked visits", async () => {
+  const hookHarness = createRegistrationEditorHookHarness()
+  const mounted = await loadMountedRegistrationApplication({
+    hookHarness,
+    loadManagerDetail: async () => null,
+    loadFeedback: async () => null,
+    consultationMode: "visit",
+  })
+  const task = { id: "fixture-visit-lock-task", title: "방문상담 테스트", studentName: "홍길동", type: "registration", registration: null }
+  const track = {
+    id: "fixture-visit-lock-track",
+    taskId: task.id,
+    subject: "영어",
+    observationFeedbackRevision: 1,
+    status: "consultation_waiting",
+    workflowStatus: "consultation_requested",
+    workflowRevision: 2,
+    directorProfileId: "director-1",
+    directorName: "정보영",
+    observationAttemptCount: 0,
+    observationSummaryVisible: false,
+    migrationReviewRequired: false,
+    legacy: false,
+    waitingKind: null,
+  }
+  const originalWindow = globalThis.window
+  const originalDocument = globalThis.document
+  globalThis.window = { matchMedia: () => ({ matches: true }), requestAnimationFrame: () => 1, cancelAnimationFrame() {} }
+  globalThis.document = { activeElement: null, getElementById: () => null }
+  const renderWithConsultation = (consultation) => {
+    const view = hookHarness.render(mounted.RegistrationApplication, {
+      task,
+      detail: {
+        task,
+        commonRevision: 1,
+        tracks: [track],
+        appointments: [],
+        levelTests: [],
+        consultations: [consultation],
+        enrollments: [],
+        admissionBatches: [],
+      },
+      focusTrackId: track.id,
+      viewerId: "fixture-viewer",
+      viewerRole: "staff",
+      subjectCapabilities: [],
+      onFocusTrack: () => {},
+      onReload: async () => {},
+      onWarning: () => {},
+      customerMessageClient: {},
+      observationRuntime: { available: true, runtimeVersion: 1 },
+      closeAction: null,
+    })
+    hookHarness.flushEffects()
+    const shell = findMountedRegistrationElement(view, (node) => node.type === mounted.RegistrationApplicationShell, "application shell")
+    const directorSection = findMountedRegistrationElement(
+      shell.props.inquiry.props.editorContent,
+      (node) => "applicationLocked" in (node.props || {}) && node.props.track?.id === track.id,
+      "director section",
+    )
+    const consultationPanel = findMountedRegistrationElement(
+      shell.props.consultation,
+      (node) => node.props?.id === `registration-consultation-${track.id}` && node.props?.role === "tabpanel",
+      "consultation focus panel",
+    )
+    assert.equal(consultationPanel.props["aria-labelledby"], `registration-subject-tab-${track.id}`)
+    const promptNodes = findMountedRegistrationElements(
+      shell.props.consultation,
+      (node) => node.props?.children === "문의에서 상담 책임자를 먼저 선택하세요.",
+    )
+    return { directorSection, hasPrompt: promptNodes.length > 0 }
+  }
+  try {
+    const unbooked = renderWithConsultation({
+      id: "consult-unbooked",
+      trackId: track.id,
+      mode: "visit",
+      status: "waiting",
+      directorProfileId: "director-1",
+      appointmentId: null,
+      updatedAt: "2026-12-17T00:00:00Z",
+    })
+    assert.equal(unbooked.directorSection.props.applicationLocked, false, "unbooked waiting visit consultation must stay editable so booking or phone switch is not deadlocked")
+
+    const incompleteBooked = renderWithConsultation({
+      id: "consult-booked-missing-appt",
+      trackId: track.id,
+      mode: "visit",
+      status: "scheduled",
+      directorProfileId: "director-1",
+      appointmentId: "appt-overflow-missing",
+      updatedAt: "2026-12-17T00:00:00Z",
+    })
+    assert.equal(incompleteBooked.directorSection.props.applicationLocked, true, "booked visit consultation missing savedVisit must lock director editing")
+    assert.equal(incompleteBooked.hasPrompt, false, "locked booked visit consultation must not show the misleading select-director prompt")
+
+    const actionsSource = await readFile(new URL("../src/features/tasks/registration-application-track-actions.tsx", import.meta.url), "utf8")
+    assert.match(actionsSource, /bookedVisitConsultationIncomplete[\s\S]*?unbookedVisitConsultationOpen[\s\S]*?const canEdit = permissions\.canManage && !applicationLocked && !bookedVisitConsultationIncomplete/)
+    assert.match(actionsSource, /blocked=\{!ready \|\| !directorDirty \|\| unbookedVisitConsultationOpen\}/)
   } finally {
     hookHarness.cleanup()
     globalThis.window = originalWindow

@@ -235,7 +235,15 @@ const REGISTRATION_APPOINTMENT_NOTIFICATION_REQUIRED_FIELDS = Object.freeze([
   "담당자",
 ])
 
+const REGISTRATION_CUSTOMER_BOOKING_NOTIFICATION_REQUIRED_FIELDS = Object.freeze([
+  "학생",
+  "일시",
+  "장소",
+  "과목",
+])
+
 export function getRegistrationAppointmentNotificationReadiness(input = {}) {
+  const requireDirector = input.requireDirector !== false
   const participants = Array.isArray(input.participants) ? input.participants : []
   const missingFields = []
   if (!text(input.studentName)) missingFields.push("학생")
@@ -245,16 +253,21 @@ export function getRegistrationAppointmentNotificationReadiness(input = {}) {
     missingFields.push("과목")
   }
   if (
-    participants.length === 0
-    || participants.some((participant) => (
-      !text(participant?.directorProfileId) || !text(participant?.directorName)
-    ))
+    requireDirector
+    && (
+      participants.length === 0
+      || participants.some((participant) => (
+        !text(participant?.directorProfileId) || !text(participant?.directorName)
+      ))
+    )
   ) {
     missingFields.push("담당자")
   }
   return {
     ready: missingFields.length === 0,
-    requiredFields: [...REGISTRATION_APPOINTMENT_NOTIFICATION_REQUIRED_FIELDS],
+    requiredFields: [...(requireDirector
+      ? REGISTRATION_APPOINTMENT_NOTIFICATION_REQUIRED_FIELDS
+      : REGISTRATION_CUSTOMER_BOOKING_NOTIFICATION_REQUIRED_FIELDS)],
     missingFields,
   }
 }

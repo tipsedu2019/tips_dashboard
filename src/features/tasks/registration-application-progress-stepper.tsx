@@ -104,7 +104,7 @@ export function RegistrationApplicationProgressStepper({
       <ol
         ref={listRef}
         aria-label="과목별 등록 진행 상황"
-        className="tips-scroll-strip flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overscroll-x-contain pb-0.5"
+        className="tips-scroll-strip flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto overscroll-x-contain pb-0.5 sm:gap-1"
         onFocus={(event) => revealStep(event.currentTarget, event.target)}
       >
         {steps.map((step, index) => {
@@ -118,16 +118,16 @@ export function RegistrationApplicationProgressStepper({
               key={step.key}
               data-registration-progress-state={step.state}
               aria-current={isActive ? "step" : undefined}
-              className="flex min-w-max shrink-0 items-center gap-1"
+              className="flex min-w-max shrink-0 items-center gap-0.5 sm:gap-1"
             >
               {index > 0 ? (
-                <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-border" />
+                <ChevronRight aria-hidden="true" className="size-3 shrink-0 text-border" />
               ) : null}
               <button
                 type="button"
                 aria-label={enabled ? `${step.label} 섹션으로 이동` : `${step.label}: 저장 후 사용 가능`}
                 aria-controls={enabled ? `registration-application-${step.key}` : undefined}
-                className={`flex min-h-[var(--touch-target-height)] items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-left transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-[32px] [@media(any-pointer:coarse)]:min-h-12 [@media(any-pointer:coarse)]:min-w-12 ${presentation.className}`}
+                className={`flex min-h-[var(--touch-target-height)] items-center gap-1 rounded-md border px-2 py-1 text-left transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-[30px] sm:px-2 [@media(any-pointer:coarse)]:min-h-12 [@media(any-pointer:coarse)]:min-w-12 ${presentation.className}`}
                 disabled={!enabled}
                 onClick={enabled ? () => moveToSection(step.key) : undefined}
               >

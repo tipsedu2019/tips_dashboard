@@ -107,3 +107,54 @@ test("all owners are in subject order and subject choices limit the named filter
     } finally { dom.window.close() }
   }
 })
+
+test("subject and owner tabs render right-aligned numeric counts and accessible labels when provided", () => {
+  const html = renderToStaticMarkup(createElement(RegistrationListToolbar, {
+    search: createElement("input", { type: "search" }),
+    consultationScope: {
+      label: "등록 담당자",
+      subject: "all",
+      value: "all",
+      counts: {
+        subjects: { all: 12, 영어: 5, 수학: 6, 과학: 1 },
+        owners: {
+          mine: 2,
+          all: 12,
+          "english-1": 2,
+          "english-2": 2,
+          "english-3": 1,
+          "math-1": 4,
+          "math-2": 2,
+          "science-1": 1,
+        },
+      },
+      onChange() {},
+      onSubjectChange() {},
+    },
+  }))
+  const dom = new JSDOM(html)
+  try {
+    const doc = dom.window.document
+    assert.ok(doc.querySelector('[aria-label="전체 과목 12건"]'))
+    assert.ok(doc.querySelector('[aria-label="영어 5건"]'))
+    assert.ok(doc.querySelector('[aria-label="수학 6건"]'))
+    assert.ok(doc.querySelector('[aria-label="과학 1건"]'))
+    assert.ok(doc.querySelector('[aria-label="내 담당 2건"]'))
+    assert.ok(doc.querySelector('[aria-label="전체 담당 12건"]'))
+    assert.ok(doc.querySelector('[aria-label="강부희 2건"]'))
+    assert.ok(doc.querySelector('[aria-label="강정은 4건"]'))
+    assert.ok(doc.querySelector('[aria-label="김법균 1건"]'))
+  } finally {
+    dom.window.close()
+  }
+})
+
+test("selectable registration director helper excludes 임현준 and preserves active directors", async () => {
+  const { isSelectableRegistrationDirectorName, REGISTRATION_LIST_OWNERS } = await import("../src/features/tasks/registration-list-owners.ts")
+  assert.equal(isSelectableRegistrationDirectorName("임현준"), false)
+  assert.equal(isSelectableRegistrationDirectorName(" 임현준 "), false)
+  assert.equal(isSelectableRegistrationDirectorName(""), false)
+  for (const owner of REGISTRATION_LIST_OWNERS) {
+    assert.equal(isSelectableRegistrationDirectorName(owner.label), true, owner.label)
+  }
+})

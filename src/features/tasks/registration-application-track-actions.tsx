@@ -71,6 +71,7 @@ import { RegistrationSelect } from "./registration-select"
 import { registrationClassStatusLabel } from "./registration-class-options"
 import { RegistrationClassSelect } from "./registration-class-select"
 import { RegistrationSaveButton } from "./registration-save-button"
+import { isSelectableRegistrationDirectorName } from "./registration-list-owners"
 import type { RegistrationCustomerMessageTarget } from "./registration-customer-message-contract"
 
 import {
@@ -167,6 +168,9 @@ export type RegistrationTrackDirectorSectionHandle = {
 
 export const RegistrationTrackDirectorSection = forwardRef<RegistrationTrackDirectorSectionHandle, {
   track: OpsRegistrationTrackSummary
+  commonRevision?: number
+  activeConsultation?: OpsRegistrationConsultation | null
+  savedVisit?: RegistrationVisitAppointment | null
   permissions: ActionPermissions
   directorOptions: OpsProfileOption[]
   teacherOptions: OpsTeacherOption[]
@@ -182,6 +186,9 @@ export const RegistrationTrackDirectorSection = forwardRef<RegistrationTrackDire
   onReadyChange: (ready: boolean) => void
 }>(function RegistrationTrackDirectorSection({
   track,
+  commonRevision = 0,
+  activeConsultation = null,
+  savedVisit = null,
   permissions,
   directorOptions,
   teacherOptions,
@@ -197,19 +204,30 @@ export const RegistrationTrackDirectorSection = forwardRef<RegistrationTrackDire
   onReadyChange,
 }, ref) {
   const activeDirectorProfileIds = useMemo(
-    () => new Set(teacherOptions.map((teacher) => teacher.profileId).filter(Boolean)),
+    () => new Set(
+      teacherOptions
+        .filter((teacher) => isSelectableRegistrationDirectorName(teacher.label))
+        .map((teacher) => teacher.profileId)
+        .filter(Boolean),
+    ),
     [teacherOptions],
   )
   const availableDirectors = useMemo(() => {
     if (track.subject !== "과학") {
-      return directorOptions.filter((profile) => profile.role === "admin" && activeDirectorProfileIds.has(profile.id))
+      return directorOptions.filter((profile) => (
+        profile.role === "admin"
+        && activeDirectorProfileIds.has(profile.id)
+        && isSelectableRegistrationDirectorName(profile.label)
+      ))
     }
     const configuredProfileId = subjectCapabilities.find((item) => item.subject === "과학" && item.isActive)?.defaultDirectorProfileId || ""
     const linkedScienceProfileIds = new Set(teacherOptions.filter((teacher) => (
       teacher.subjects?.includes("과학팀")
     )).map((teacher) => teacher.profileId).filter(Boolean))
     return directorOptions.filter((profile) => (
-      profile.id === configuredProfileId && linkedScienceProfileIds.has(profile.id)
+      profile.id === configuredProfileId
+      && linkedScienceProfileIds.has(profile.id)
+      && isSelectableRegistrationDirectorName(profile.label)
     ))
   }, [activeDirectorProfileIds, directorOptions, subjectCapabilities, teacherOptions, track.subject])
   const [directorDraft, setDirectorDraft] = useState({
@@ -230,19 +248,115 @@ export const RegistrationTrackDirectorSection = forwardRef<RegistrationTrackDire
   const [catalogRefreshing, setCatalogRefreshing] = useState(false)
   const requestKeysRef = useRef(new Map<string, string>())
 
-  const canEdit = permissions.canManage && !applicationLocked
+  const bookedVisitConsultationIncomplete = Boolean(
+    track.workflowStatus === "consultation_requested"
+    && activeConsultation
+    && activeConsultation.trackId === track.id
+    && activeConsultation.mode === "visit"
+    && (activeConsultation.status === "scheduled" || Boolean(activeConsultation.appointmentId))
+    && !savedVisit,
+  )
+  const unbookedVisitConsultationOpen = Boolean(
+    track.workflowStatus === "consultation_requested"
+    && activeConsultation
+    && activeConsultation.trackId === track.id
+    && activeConsultation.mode === "visit"
+    && activeConsultation.status === "waiting"
+    && !activeConsultation.appointmentId
+    && !savedVisit,
+  )
+  const canEdit = permissions.canManage && !applicationLocked && !bookedVisitConsultationIncomplete
   const currentOptionMissing = Boolean(
     track.directorProfileId && !availableDirectors.some((profile) => profile.id === track.directorProfileId),
   )
   const selectedDirectorIsAvailable = Boolean(directorProfileId)
     && availableDirectors.some((profile) => profile.id === directorProfileId)
   const directorSelectorLocked = refreshPending
+  const directorDirty = !directorSelectorLocked && directorProfileId !== serverDirectorProfileId
   const ready = canEdit && selectedDirectorIsAvailable && !manualDirectorConflictAttempt && !refreshPending
   useEffect(() => { onReadyChange(ready) }, [onReadyChange, ready])
   useOwnedDirtyState(
-    Boolean(manualDirectorConflictAttempt) || (!directorSelectorLocked && directorProfileId !== serverDirectorProfileId),
+    Boolean(manualDirectorConflictAttempt) || directorDirty,
     onDirtyChange,
   )
+
+  async function saveDirector() {
+    if (!ready || !directorDirty || savingManual || unbookedVisitConsultationOpen) return
+    if (
+      track.workflowStatus === "consultation_requested"
+      && activeConsultation
+      && activeConsultation.trackId === track.id
+      && (activeConsultation.status === "waiting" || activeConsultation.status === "scheduled")
+    ) {
+      if (activeConsultation.mode === "visit") {
+        if (!savedVisit) {
+          onWarning("방문상담 예약 정보를 확인한 뒤 다시 저장해 주세요.")
+          return
+        }
+        await saveApplication("visit", activeConsultation, savedVisit)
+        return
+      }
+      await saveApplication("phone", activeConsultation)
+      return
+    }
+    const request = {
+      trackId: track.id,
+      directorProfileId,
+      assignmentSource: "manual" as const,
+      ruleKey: null,
+      expectedCommonRevision: commonRevision,
+    }
+    const logicalKey = JSON.stringify(request)
+    const attemptedDirector = {
+      profileId: directorProfileId,
+      label: availableDirectors.find((profile) => profile.id === directorProfileId)?.label || "미지정",
+    }
+    let requestKey = requestKeysRef.current.get(logicalKey)
+    if (!requestKey) {
+      requestKey = createRegistrationMutationRequestKey("registration-track-director", track.id)
+      requestKeysRef.current.set(logicalKey, requestKey)
+    }
+    setSavingManual(true)
+    try {
+      await assignRegistrationTrackDirector({ ...request, requestKey })
+      onDirtyChange?.(false)
+      requestKeysRef.current.delete(logicalKey)
+      setManualDirectorConflictAttempt(null)
+    } catch (error) {
+      const message = errorMessage(error, "상담 책임자를 저장하지 못했습니다.")
+      if (message.includes("registration_common_revision_conflict") || message.includes("refresh_required")) {
+        requestKeysRef.current.delete(logicalKey)
+        const comparison = beginRegistrationConflictComparison(attemptedDirector)
+        setManualDirectorConflictAttempt(comparison)
+        try {
+          await onReload()
+          setManualDirectorConflictAttempt(settleRegistrationConflictComparison(comparison, { succeeded: true }))
+          onWarning("상담 책임자 정보가 변경되었습니다. 최신 저장 내용을 확인해 주세요.")
+        } catch {
+          const refreshMessage = "다른 사용자의 변경을 감지했지만 최신 정보를 다시 불러오지 못했습니다."
+          setManualDirectorConflictAttempt(settleRegistrationConflictComparison(comparison, { succeeded: false, error: refreshMessage }))
+          setRefreshPending(true)
+          onWarning("최신 정보 다시 불러오기를 눌러 주세요.")
+        }
+      } else if (isRegistrationDirectorCatalogRefreshError(message)) {
+        setCatalogRefreshRequired(true)
+        onWarning("담당자 기준이 변경되었습니다. 담당자 정보를 다시 불러오세요.")
+      } else {
+        onWarning(message)
+      }
+      setSavingManual(false)
+      return
+    }
+    try {
+      await onReload()
+      setRefreshPending(false)
+    } catch {
+      setRefreshPending(true)
+      onWarning(COMMITTED_REFRESH_ERROR)
+    } finally {
+      setSavingManual(false)
+    }
+  }
 
   async function saveApplication(mode: "phone" | "visit", consultation: OpsRegistrationConsultation | null, visit?: RegistrationVisitAppointment) {
     if (!ready || savingManual || (consultation && consultation.trackId !== track.id)) return false
@@ -388,36 +502,51 @@ export const RegistrationTrackDirectorSection = forwardRef<RegistrationTrackDire
           </AlertDescription>
         </Alert>
       ) : null}
-      <Label className="grid min-w-0 gap-1.5">
-        <span><span aria-hidden="true" className="text-destructive">*</span> 상담 책임자<span className="sr-only">필수 입력</span></span>
+      <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+        <Label className="grid min-w-0 gap-1.5">
+          <span><span aria-hidden="true" className="text-destructive">*</span> 상담 책임자 <span className="text-xs font-normal text-muted-foreground">({track.subject})</span><span className="sr-only">필수 입력</span></span>
+          {canEdit ? (
+            <RegistrationSelect
+              aria-label={`${track.subject} 상담 책임자 선택`}
+              required
+              aria-required="true"
+              value={directorProfileId}
+              placeholder="미지정"
+              options={[
+                { value: "", label: "미지정" },
+                ...(currentOptionMissing
+                  ? [{ value: track.directorProfileId || "", label: track.directorName || "현재 담당 원장" }]
+                  : []),
+                ...availableDirectors.map((profile) => ({ value: profile.id, label: profile.label })),
+              ]}
+              onValueChange={(value) => {
+                setManualDirectorConflictAttempt(null)
+                setDirectorDraft({
+                  trackId: track.id,
+                  baselineProfileId: serverDirectorProfileId,
+                  value,
+                })
+              }}
+              disabled={Boolean(manualDirectorConflictAttempt) || directorSelectorLocked || savingManual}
+            />
+          ) : (
+            <span className="flex h-9 items-center text-sm font-medium text-foreground">{track.directorName || "담당자 지정 필요"}</span>
+          )}
+        </Label>
         {canEdit ? (
-          <RegistrationSelect
-            aria-label={`${track.subject} 상담 책임자 선택`}
-            required
-            aria-required="true"
-            value={directorProfileId}
-            placeholder="미지정"
-            options={[
-              { value: "", label: "미지정" },
-              ...(currentOptionMissing
-                ? [{ value: track.directorProfileId || "", label: track.directorName || "현재 담당 원장" }]
-                : []),
-              ...availableDirectors.map((profile) => ({ value: profile.id, label: profile.label })),
-            ]}
-            onValueChange={(value) => {
-              setManualDirectorConflictAttempt(null)
-              setDirectorDraft({
-                trackId: track.id,
-                baselineProfileId: serverDirectorProfileId,
-                value,
-              })
-            }}
-            disabled={Boolean(manualDirectorConflictAttempt) || directorSelectorLocked || savingManual}
+          <RegistrationSaveButton
+            type="button"
+            size="form"
+            dirty={directorDirty}
+            saving={savingManual}
+            blocked={!ready || !directorDirty || unbookedVisitConsultationOpen}
+            actionLabel="담당자 저장"
+            cleanLabel={track.directorProfileId ? "저장됨" : "담당자를 선택하세요"}
+            aria-label={`${track.subject} 상담 책임자 저장`}
+            onClick={() => void saveDirector()}
           />
-        ) : (
-          <span className="flex h-9 items-center text-sm font-medium text-foreground">{track.directorName || "담당자 지정 필요"}</span>
-        )}
-      </Label>
+        ) : null}
+      </div>
       {directorCatalogStatus === "loading" ? (
         <span role="status" className="text-xs text-muted-foreground">담당자 정보 확인 중</span>
       ) : null}
@@ -1491,8 +1620,17 @@ export function RegistrationMigrationReviewEditor({
   const directorConflictResetVersionRef = useRef(directorConflictResetVersion)
   const reviewConflictResetVersionRef = useRef(reviewConflictResetVersion)
   const submissionKeys = useSubmissionKeys()
-  const activeDirectorProfileIds = new Set(teacherOptions.map((teacher) => teacher.profileId).filter(Boolean))
-  const availableDirectors = directorOptions.filter((profile) => profile.role === "admin" && activeDirectorProfileIds.has(profile.id))
+  const activeDirectorProfileIds = new Set(
+    teacherOptions
+      .filter((teacher) => isSelectableRegistrationDirectorName(teacher.label))
+      .map((teacher) => teacher.profileId)
+      .filter(Boolean),
+  )
+  const availableDirectors = directorOptions.filter((profile) => (
+    profile.role === "admin"
+    && activeDirectorProfileIds.has(profile.id)
+    && isSelectableRegistrationDirectorName(profile.label)
+  ))
   const hasLevelTestReservation = hasLegacyLevelTestReservation(detail.migrationLegacy)
   const hasVisitReservation = hasLegacyVisitReservation(detail.migrationLegacy)
   const directorBaseline = Object.fromEntries(reviewTracks.map((item) => [item.id, item.directorProfileId || ""]))

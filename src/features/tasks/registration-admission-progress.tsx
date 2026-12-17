@@ -10,7 +10,6 @@ export const REGISTRATION_ADMISSION_CHECKLIST_ITEMS: ReadonlyArray<{
   { key: "makeeduRegistered", label: "메이크에듀 등록(수업, 교재)" },
   { key: "invoiceSent", label: "청구서 발송" },
   { key: "paymentConfirmed", label: "수납 완료 확인" },
-  { key: "registrationCompleted", label: "등록 완료" },
 ]
 
 export function RegistrationAdmissionChecklist({

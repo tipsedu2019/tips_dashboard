@@ -11,6 +11,13 @@ export const REGISTRATION_LIST_OWNERS = [
   { key: "science-1", subject: "과학", label: "김법균" },
 ] as const
 
+export const EXCLUDED_REGISTRATION_DIRECTOR_NAMES = new Set<string>(["임현준"])
+
+export function isSelectableRegistrationDirectorName(name: string | null | undefined): boolean {
+  const normalized = String(name ?? "").trim()
+  return Boolean(normalized) && !EXCLUDED_REGISTRATION_DIRECTOR_NAMES.has(normalized)
+}
+
 export type RegistrationNamedOwner = typeof REGISTRATION_LIST_OWNERS[number]
 export type RegistrationOwnerScope = "mine" | "all" | RegistrationNamedOwner["key"]
 export type RegistrationSubjectScope = "all" | RegistrationSubject

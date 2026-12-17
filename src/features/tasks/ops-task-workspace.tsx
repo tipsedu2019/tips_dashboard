@@ -268,7 +268,14 @@ import {
   type RegistrationDirectDeepLinkTarget,
   type RegistrationWorkspaceRouteTarget,
 } from "./registration-workspace-route"
-import { registrationNamedOwner, registrationOwnerForSubject, type RegistrationSubjectScope } from "./registration-list-owners"
+import {
+  REGISTRATION_LIST_OWNERS,
+  isSelectableRegistrationDirectorName,
+  registrationNamedOwner,
+  registrationOwnerForSubject,
+  type RegistrationOwnerScope,
+  type RegistrationSubjectScope,
+} from "./registration-list-owners"
 import {
   preloadRegistrationApplication,
   RegistrationApplication,
@@ -8637,6 +8644,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       workspaceLoadAbortControllerRef.current?.abort()
       workspaceLoadAbortControllerRef.current = null
       registrationOptionsLoadGenerationRef.current += 1
+      setRegistrationOptionsLoading(false)
     }
   }, [deferRegistrationWorkspaceLoad, numberedServerPage, reload])
 
@@ -8674,32 +8682,38 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       || (!force && registrationOptionsLoadedRef.current)
     ) return registrationOptionsLoadedRef.current
     const loadGeneration = ++registrationOptionsLoadGenerationRef.current
-    setRegistrationOptionsLoading(true)
+    const hasAuthoritativeCatalog = registrationOptionsLoadedRef.current
+      && registrationOptionsDataRef.current?.directorCatalogStatus === "authoritative"
+    if (!hasAuthoritativeCatalog) setRegistrationOptionsLoading(true)
     setRegistrationOptionsError("")
 
-    const enrichmentData = await loadOpsTaskWorkspaceOptionData({
-      taskType: scopedTaskType,
-      viewerId: currentUserId,
-      viewerRole: resolvedViewerRole,
-      omitTextbooks: true,
-      force,
-    })
-    if (
-      latestWorkspaceViewerIdRef.current !== currentUserId
-      || registrationOptionsLoadGenerationRef.current !== loadGeneration
-    ) return false
+    try {
+      const enrichmentData = await loadOpsTaskWorkspaceOptionData({
+        taskType: scopedTaskType,
+        viewerId: currentUserId,
+        viewerRole: resolvedViewerRole,
+        omitTextbooks: true,
+        force,
+      })
+      if (
+        latestWorkspaceViewerIdRef.current !== currentUserId
+        || registrationOptionsLoadGenerationRef.current !== loadGeneration
+      ) return false
 
-    if (!enrichmentData.schemaReady) {
-      setRegistrationOptionsError(enrichmentData.error || "선택 정보를 불러오지 못했습니다.")
-      setRegistrationOptionsLoading(false)
-      return false
+      if (!enrichmentData.schemaReady) {
+        setRegistrationOptionsError(enrichmentData.error || "선택 정보를 불러오지 못했습니다.")
+        return false
+      }
+
+      registrationOptionsLoadedRef.current = true
+      registrationOptionsDataRef.current = enrichmentData
+      setData((current) => mergeOpsTaskWorkspaceOptionData(current || emptyOpsTaskWorkspaceData, enrichmentData))
+      return enrichmentData.directorCatalogStatus === "authoritative"
+    } finally {
+      if (registrationOptionsLoadGenerationRef.current === loadGeneration) {
+        setRegistrationOptionsLoading(false)
+      }
     }
-
-    registrationOptionsLoadedRef.current = true
-    registrationOptionsDataRef.current = enrichmentData
-    setData((current) => mergeOpsTaskWorkspaceOptionData(current || emptyOpsTaskWorkspaceData, enrichmentData))
-    setRegistrationOptionsLoading(false)
-    return enrichmentData.directorCatalogStatus === "authoritative"
   }, [canManageRegistrationWorkflow, currentUserId, isRegistrationWorkspace, operationalReadOnly, registrationFixtureEnabled, registrationFixtureRequested, scopedTaskType, resolvedViewerRole])
 
   const retryRegistrationOptions = useCallback(async () => {
@@ -9149,13 +9163,16 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
   ])
   const registrationDirectorOptionsBySubject = useMemo(() => {
     const profileOptions = profiles
-      .filter((profile) => String(profile.role || "").trim().toLowerCase() === "admin")
+      .filter((profile) => (
+        String(profile.role || "").trim().toLowerCase() === "admin"
+        && isSelectableRegistrationDirectorName(profile.label)
+      ))
       .map((profile) => ({ value: profile.id, label: profile.label }))
     const optionsFor = (subject: RegistrationSubject) => {
       const seen = new Set<string>()
       const teacherOptions = teachers.flatMap((teacher) => {
         const profileId = String(teacher.profileId || "").trim()
-        if (!profileId || seen.has(profileId)) return []
+        if (!profileId || seen.has(profileId) || !isSelectableRegistrationDirectorName(teacher.label)) return []
         if (teacher.subjects?.length && !teacher.subjects.includes(subject)) return []
         seen.add(profileId)
         return [{ value: profileId, label: teacher.label }]
@@ -9176,7 +9193,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     return {
       영어: optionsFor("영어"),
       수학: optionsFor("수학"),
-      과학: configuredScienceProfileId && configuredScienceTeacher && configuredScienceProfile
+      과학: configuredScienceProfileId && configuredScienceTeacher && configuredScienceProfile && isSelectableRegistrationDirectorName(configuredScienceTeacher.label || configuredScienceProfile.label) && (!configuredScienceProfile.label || isSelectableRegistrationDirectorName(configuredScienceProfile.label))
         ? [{ value: configuredScienceProfileId, label: configuredScienceTeacher.label || configuredScienceProfile.label }]
         : [],
     }
@@ -9406,18 +9423,50 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     [registrationOwnerId, registrationSubject, numberedPage.scope, numberedServerPage, deferredQuery, registrationCaseItems, registrationScopeUnaccepted, registrationView],
   )
   const registrationConsultationScopeCounts = useMemo(() => {
-    if (!isRegistrationConsultationViewKey(registrationView)) return null
+    if (isTerminalRegistrationView(registrationView)) return null
     const subject = registrationSubjectScope === "all" ? undefined : registrationSubjectScope
-    if (!hasAuthoritativeTaskStats) return {
-      mine: filterRegistrationCaseListItems(registrationCaseItems, registrationView, deferredQuery, { subject, ownerId: registrationViewerId }).length,
-      all: filterRegistrationCaseListItems(registrationCaseItems, registrationView, deferredQuery, { subject }).length,
+    const isConsultation = isRegistrationConsultationViewKey(registrationView)
+    if (!hasAuthoritativeTaskStats) {
+      const subjects: Partial<Record<RegistrationSubjectScope, number>> = {
+        all: filterRegistrationCaseListItems(registrationCaseItems, registrationView, deferredQuery, {}).length,
+        영어: filterRegistrationCaseListItems(registrationCaseItems, registrationView, deferredQuery, { subject: "영어" }).length,
+        수학: filterRegistrationCaseListItems(registrationCaseItems, registrationView, deferredQuery, { subject: "수학" }).length,
+        과학: filterRegistrationCaseListItems(registrationCaseItems, registrationView, deferredQuery, { subject: "과학" }).length,
+      }
+      const mine = filterRegistrationCaseListItems(registrationCaseItems, registrationView, deferredQuery, { subject, ownerId: registrationViewerId }).length
+      const all = filterRegistrationCaseListItems(registrationCaseItems, registrationView, deferredQuery, { subject }).length
+      const owners: Partial<Record<RegistrationOwnerScope, number>> = { mine, all }
+      const fixtureTeachers = registrationFixtureStateRef.current?.optionData.teachers || teachers
+      for (const owner of REGISTRATION_LIST_OWNERS) {
+        const profileId = fixtureTeachers.find((teacher) => teacher.label === owner.label)?.profileId
+        owners[owner.key] = profileId
+          ? filterRegistrationCaseListItems(registrationCaseItems, registrationView, deferredQuery, { subject: owner.subject, ownerId: profileId }).length
+          : 0
+      }
+      return { mine, all, subjects, owners }
     }
     if (numberedPage.loading || numberedPage.error || !authoritativeTaskStats || numberedPage.totalCount !== authoritativeTaskStats.total) return null
-    return {
-      mine: authoritativeTaskStats.metrics.consultationMine,
-      all: authoritativeTaskStats.metrics.consultationAll,
-    }
-  }, [authoritativeTaskStats, hasAuthoritativeTaskStats, numberedPage.error, numberedPage.loading, numberedPage.totalCount, registrationCaseItems, registrationView, registrationViewerId, registrationSubjectScope, deferredQuery])
+    const subjectFacet = authoritativeTaskStats.facets.registrationSubject || []
+    const ownerFacet = authoritativeTaskStats.facets.registrationOwner || []
+    const subjects = subjectFacet.length > 0
+      ? Object.fromEntries(
+        subjectFacet
+          .filter((option) => option.count !== null && ["all", "영어", "수학", "과학"].includes(option.value))
+          .map((option) => [option.value, Number(option.count)]),
+      ) as Partial<Record<RegistrationSubjectScope, number>>
+      : undefined
+    const owners = ownerFacet.length > 0
+      ? Object.fromEntries(
+        ownerFacet
+          .filter((option) => option.count !== null)
+          .map((option) => [option.value, Number(option.count)]),
+      ) as Partial<Record<RegistrationOwnerScope, number>>
+      : undefined
+    const mine = owners?.mine ?? (isConsultation ? authoritativeTaskStats.metrics.consultationMine : undefined)
+    const all = owners?.all ?? (isConsultation ? authoritativeTaskStats.metrics.consultationAll : undefined)
+    if (!subjects && !owners && mine === undefined && all === undefined) return null
+    return { mine, all, subjects, owners }
+  }, [authoritativeTaskStats, hasAuthoritativeTaskStats, numberedPage.error, numberedPage.loading, numberedPage.totalCount, registrationCaseItems, registrationView, registrationViewerId, registrationSubjectScope, deferredQuery, teachers])
   const wordRetestRoleTabs = isAssistant || wordRetestViewerRole === "assistant"
     ? WORD_RETEST_ROLE_TABS.filter((tab) => tab.key === "assistant")
     : WORD_RETEST_ROLE_TABS
