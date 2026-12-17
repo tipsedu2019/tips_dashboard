@@ -9193,7 +9193,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     return {
       영어: optionsFor("영어"),
       수학: optionsFor("수학"),
-      과학: configuredScienceProfileId && configuredScienceTeacher && configuredScienceProfile
+      과학: configuredScienceProfileId && configuredScienceTeacher && configuredScienceProfile && isSelectableRegistrationDirectorName(configuredScienceTeacher.label || configuredScienceProfile.label) && (!configuredScienceProfile.label || isSelectableRegistrationDirectorName(configuredScienceProfile.label))
         ? [{ value: configuredScienceProfileId, label: configuredScienceTeacher.label || configuredScienceProfile.label }]
         : [],
     }
