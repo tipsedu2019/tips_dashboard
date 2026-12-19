@@ -3267,9 +3267,15 @@ test('normalized PR3: month range change persists via save_class_billing_period_
   assert.equal(billing()[0].args.p_month, 8);
   assert.equal(billing()[0].args.p_start_date, '2026-07-31');
   assert.equal(billing()[0].args.p_end_date, '2026-08-31');
+  const detailReadsBefore = page.requests.filter(r => r.name === 'get_operations_class_lesson_design_detail_v1').length;
   await act(async () => billing()[0].resolve({ data: null, error: { code: '22023', message: 'class_schedule_billing_period_overlap' } }));
+  const reload = page.requests.filter(r => r.name === 'get_operations_class_lesson_design_detail_v1').at(-1);
+  assert.equal(page.requests.filter(r => r.name === 'get_operations_class_lesson_design_detail_v1').length, detailReadsBefore + 1,
+    'rejected period save reloads the authoritative range instead of pinning the pre-save override');
+  await act(async () => reload.resolve({ error: null, data: detail() }));
   assert.match(page.observed.lessonDesignSaveError, /겹칩니다/);
-  assert.match(pickerTrigger('8월 시작일').getAttribute('aria-label'), /2026\. 08\. 01\./, 'failed period save reverts the displayed range');
+  assert.match(pickerTrigger('8월 시작일').getAttribute('aria-label'), /2026\. 08\. 01\./, 'failed period save shows the authoritative range, not a stale override');
+  assert.match(pickerTrigger('8월 종료일').getAttribute('aria-label'), /2026\. 08\. 31\./);
   await chooseLessonDate('8월 시작일', '2026-07-31');
   assert.equal(billing().length, 2);
   await act(async () => billing()[1].resolve({ error: null, data: { classId: id(999), scheduleRevision: 1, retaggedCount: 1,

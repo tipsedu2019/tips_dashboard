@@ -3785,7 +3785,6 @@ export function ClassScheduleWorkspace() {
     monthKey: string,
     startDate: string,
     endDate: string,
-    previousRange: { startDate: string; endDate: string },
   ) => {
     const classId = text(selectedRow?.id);
     if (!canEditLessonPlan || !supabase || !isNormalizedLessonSchedule || !classId || lessonSessionSaveRef.current) return;
@@ -3850,12 +3849,26 @@ export function ClassScheduleWorkspace() {
         }
       },
       onError: async (error: unknown) => {
-        setNormalizedCustomMonthRanges((current) => ({
-          ...current,
-          [`${classId}:${monthKey}`]: previousRange,
-        }));
+        // A rejected save may mean another operator already changed the
+        // period. Drop the local override instead of pinning the pre-save
+        // range, then reload the authoritative range so a later endpoint
+        // edit cannot submit a stale opposite endpoint.
+        if (lessonMutationLifecycleRef.current?.isCurrent(mutationToken)) {
+          setNormalizedCustomMonthRanges((current) => {
+            const next = { ...current };
+            delete next[`${classId}:${monthKey}`];
+            return next;
+          });
+        }
+        let refreshed = true;
+        try { await refreshSelectedLessonDetail(mutationToken); }
+        catch { refreshed = false; }
+        if (!lessonMutationLifecycleRef.current?.isCurrent(mutationToken)) return;
+        if (!refreshed) setLessonReadRetryNeeded(true);
         setLessonDesignSaveFeedback({
-          message: normalizedMutationErrorMessage(error, "회차 기간을 저장하지 못했습니다. 이전 기간으로 되돌렸으니 다시 시도해 주세요."),
+          message: normalizedMutationErrorMessage(error, refreshed
+            ? "회차 기간을 저장하지 못했습니다. 최신 기간을 다시 불러왔으니 확인 후 다시 시도해 주세요."
+            : "회차 기간을 저장하지 못했습니다. 다시 불러오기를 눌러 최신 기간을 확인해 주세요."),
           conflicts: parseTimetableOperationalConflictDetails(error),
         });
       },
@@ -3886,10 +3899,7 @@ export function ClassScheduleWorkspace() {
         setLessonDesignSaveError(validationError);
         return;
       }
-      void saveNormalizedBillingPeriod(normalizedReadMonthKey, nextStart, nextEnd, {
-        startDate: activeLessonMonthRange.dateFrom,
-        endDate: activeLessonMonthRange.dateTo,
-      });
+      void saveNormalizedBillingPeriod(normalizedReadMonthKey, nextStart, nextEnd);
     },
     [activeLessonMonthRange, canEditLessonPlan, dirtyLessonSessions.size, isNormalizedLessonSchedule, normalizedReadMonthKey, saveNormalizedBillingPeriod, selectedRow?.id, setLessonDesignSaveError],
   );
@@ -3901,10 +3911,7 @@ export function ClassScheduleWorkspace() {
       setLessonDesignSaveError(`저장 전 일정 변경 ${dirtyLessonSessions.size}건이 있습니다. 먼저 일정 저장을 눌러 주세요.`);
       return;
     }
-    void saveNormalizedBillingPeriod(normalizedReadMonthKey, calendarRange.dateFrom, calendarRange.dateTo, {
-      startDate: activeLessonMonthRange.dateFrom,
-      endDate: activeLessonMonthRange.dateTo,
-    });
+    void saveNormalizedBillingPeriod(normalizedReadMonthKey, calendarRange.dateFrom, calendarRange.dateTo);
   }, [activeLessonMonthRange, canEditLessonPlan, dirtyLessonSessions.size, isNormalizedLessonSchedule, normalizedReadMonthKey, saveNormalizedBillingPeriod, selectedRow?.id, setLessonDesignSaveError]);
   const createNormalizedManualSession = useCallback(async (dateKey: string) => {
     const classId = text(selectedRow?.id);
