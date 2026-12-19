@@ -9,7 +9,7 @@ import { authoredLegacyLessonDraft, applyAuthoredLegacyLessonEdit, createLegacyP
   setAuthoredLegacyLessonFields, setAuthoredLegacyMakeupDate, authoredLegacyMakeupSource, authoredLegacyLessonValidationError } from "./legacy-authored-lesson-plan";
 import { projectMaterializedLessonOrdinals } from "@/lib/materialized-lesson-ordinals";
 import { normalizedLessonDisplayOrdinals, resolveNormalizedMonthRange } from "./normalized-lesson-display";
-import { findLinkedMakeupSession, isValidLessonDate, normalizedBillingPeriodError, normalizedManualSessionDefaults, normalizedMutationErrorMessage } from "./normalized-lesson-mutations";
+import { findLinkedMakeupSession, findLinkedMakeupSessions, isValidLessonDate, normalizedBillingPeriodError, normalizedManualSessionDefaults, normalizedMutationErrorMessage } from "./normalized-lesson-mutations";
 import { resolveLegacyPastStateCorrectionTarget, resolveLegacyPastStateCorrectionDraft,
   type LegacyPastStateCorrectionInput, type LegacyPastStateCorrectionTarget } from "./legacy-past-state-correction";
 import { LegacyPastStateCorrectionDialog } from "./legacy-past-state-correction-dialog";
@@ -3982,8 +3982,8 @@ export function ClassScheduleWorkspace() {
       setLessonDesignSaveError(timeError);
       return;
     }
-    const linkedMakeup = findLinkedMakeupSession(normalizedRawSessions(), draft.sessionId);
-    if (linkedMakeup && dirtyLessonSessions.has(text(linkedMakeup.id))) {
+    const linkedMakeups = findLinkedMakeupSessions(normalizedRawSessions(), draft.sessionId);
+    if (linkedMakeups.some((row) => dirtyLessonSessions.has(text(row.id)))) {
       setLessonDesignSaveError("보강 회차에 저장 전 변경이 있습니다. 먼저 일정 저장을 눌러 주세요.");
       return;
     }
@@ -4034,7 +4034,9 @@ export function ClassScheduleWorkspace() {
           };
           normalizedLessonSessionDraftsRef.current = next;
           setNormalizedLessonSessionDrafts(next);
-          setNormalizedMakeupDateDraft({ sessionId: draft.sessionId, date: makeupDate || "" });
+          // Drop the date override so the picker re-derives from refreshed
+          // authoritative rows instead of pinning a stale saved date.
+          setNormalizedMakeupDateDraft({ sessionId: "", date: "" });
         }
         return result;
       },

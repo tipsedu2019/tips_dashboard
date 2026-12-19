@@ -99,13 +99,20 @@ export function normalizedManualSessionDefaults(
   };
 }
 
-// The linked makeup row for a source session, when it is inside the loaded
-// range. Absence here does not prove none exists server-side; the pair RPC
-// resolves create/move/unlink atomically either way.
+// Every row linked to a source session, in any state. After unlink the pair
+// RPC leaves the makeup row skipped with its link intact and reuses that same
+// row on the next pair save, so dirty-edit guards must cover skipped rows too.
+export function findLinkedMakeupSessions(sessions: Row[], sourceSessionId: string): Row[] {
+  if (!sourceSessionId) return [];
+  return sessions.filter((row) => text(row.makeup_of_session_id || row.makeupOfSessionId) === sourceSessionId);
+}
+
+// The active linked makeup row for a source session, when it is inside the
+// loaded range. Absence here does not prove none exists server-side; the pair
+// RPC resolves create/move/unlink atomically either way.
 export function findLinkedMakeupSession(sessions: Row[], sourceSessionId: string): Row | null {
-  if (!sourceSessionId) return null;
-  const linked = sessions.filter((row) => text(row.makeup_of_session_id || row.makeupOfSessionId) === sourceSessionId
-    && text(row.schedule_state || row.scheduleState) === "makeup");
+  const linked = findLinkedMakeupSessions(sessions, sourceSessionId)
+    .filter((row) => text(row.schedule_state || row.scheduleState) === "makeup");
   linked.sort((left, right) => {
     const byDate = text(right.session_date || right.sessionDate)
       .localeCompare(text(left.session_date || left.sessionDate));

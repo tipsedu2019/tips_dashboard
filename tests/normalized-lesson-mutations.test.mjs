@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   findLinkedMakeupSession,
+  findLinkedMakeupSessions,
   normalizedBillingPeriodError,
   normalizedManualSessionDefaults,
   normalizedMutationErrorMessage,
@@ -57,6 +58,10 @@ test('linked makeup lookup requires the makeup state and picks the latest row', 
   assert.equal(findLinkedMakeupSession(sessions, 's1').id, 'm1');
   assert.equal(findLinkedMakeupSession(sessions, 'missing'), null);
   assert.equal(findLinkedMakeupSession(sessions, ''), null);
+  // The dirty-edit guard covers the skipped row left behind by unlink, which
+  // the pair RPC reuses and overwrites on the next save.
+  assert.deepEqual(findLinkedMakeupSessions(sessions, 's1').map(row => row.id), ['m1', 'm2']);
+  assert.deepEqual(findLinkedMakeupSessions(sessions, ''), []);
 });
 
 test('mutation error messages distinguish overlap, stale, not-found and validation', () => {
