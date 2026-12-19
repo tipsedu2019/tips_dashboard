@@ -4306,8 +4306,10 @@ export function ClassScheduleWorkspace() {
       const row = rawRows.find((candidate) => text(candidate.id) === id);
       const savedDate = text(row?.session_date);
       const draftDate = text(normalizedLessonSessionDraftsRef.current[id]?.sessionDate);
-      const effectiveDate = savedDate || draftDate;
-      if (effectiveDate && (effectiveDate < nextStart || effectiveDate > nextEnd)) return true;
+      if ((savedDate && (savedDate < nextStart || savedDate > nextEnd))
+        || (draftDate && (draftDate < nextStart || draftDate > nextEnd))) {
+        return true;
+      }
     }
     return false;
   }, [dirtyLessonSessions, normalizedRawSessions]);
@@ -4617,6 +4619,20 @@ export function ClassScheduleWorkspace() {
             scrollLessonDesignPeriodSessionToCalendarAfterRender(skippedId, dialogScrollTop);
             return;
           }
+          if (lessonGenerationRequestRef.current) {
+            setLessonDesignSaveError("일정 생성 미리보기·확정이 진행 중입니다. 완료된 뒤 추가해 주세요.");
+            return;
+          }
+          const hasPendingGenerationCandidate = Boolean(
+            generationPreview && Array.isArray(generationPreview.candidates)
+            && (generationPreview.candidates as Record<string, unknown>[]).some((candidate) => (
+              text(candidate.sessionDate) === dateKey && text(candidate.status) === "creatable"
+            )),
+          );
+          if (hasPendingGenerationCandidate) {
+            setLessonDesignSaveError("생성 미리보기에 포함된 날짜입니다. 생성 확정하거나 미리보기를 닫은 뒤 추가해 주세요.");
+            return;
+          }
           const defaults = normalizedManualSessionDefaults(rawRows, dateKey);
           const newId = `draft-create:${dateKey}`;
           const nextCreates = {
@@ -4697,7 +4713,7 @@ export function ClassScheduleWorkspace() {
         scrollLessonDesignPeriodSessionToCalendarAfterRender(nextFocusedSessionId, dialogScrollTop);
       }
     },
-    [canEditLessonPlan, isReadOnlyLessonDate, buildNextLessonPlanDraft, isNormalizedLessonSchedule, lessonDesignSnapshot, lessonScheduleReadReady, markPendingLessonSessionSelection, normalizedRawSessions, setLessonDesignSaveError, syncLessonDesignDraftSnapshot, updateNormalizedLessonSessionDraftById],
+    [canEditLessonPlan, generationPreview, isReadOnlyLessonDate, buildNextLessonPlanDraft, isNormalizedLessonSchedule, lessonDesignSnapshot, lessonScheduleReadReady, markPendingLessonSessionSelection, normalizedRawSessions, setLessonDesignSaveError, syncLessonDesignDraftSnapshot, updateNormalizedLessonSessionDraftById],
   );
   const handleLessonCalendarPointerDown = useCallback(() => {
     pendingLessonDesignCalendarPointerScrollTopRef.current = getLessonDesignDialogScrollTop();
@@ -4999,10 +5015,13 @@ export function ClassScheduleWorkspace() {
         // the generator deduplicates by slot and date, so another slot on
         // the same date stays creatable.
         const rawPreview = (preview || {}) as Record<string, unknown>;
-        const occupiedDates = new Set(normalizedRawSessions()
-          .filter((row) => isStandaloneManualSessionRow(row))
-          .map((row) => text(row.session_date))
-          .filter(Boolean));
+        const occupiedDates = new Set([
+          ...normalizedRawSessions()
+            .filter((row) => isStandaloneManualSessionRow(row))
+            .map((row) => text(row.session_date))
+            .filter(Boolean),
+          ...Object.keys(normalizedPendingCreatesRef.current),
+        ]);
         let manualConflictCount = 0;
         const candidates = Array.isArray(rawPreview.candidates)
           ? (rawPreview.candidates as Record<string, unknown>[]).map((candidate) => {
@@ -5094,10 +5113,13 @@ export function ClassScheduleWorkspace() {
       setLessonDesignSaveError("수동 회차 정보를 확인하지 못해 생성 확정을 중단했습니다. 다시 시도해 주세요.");
       return;
     }
-    const authoritativeManualDates = new Set(authoritativeManualRows
-      .filter((row) => isStandaloneManualSessionRow(row))
-      .map((row) => text(row.session_date))
-      .filter(Boolean));
+    const authoritativeManualDates = new Set([
+      ...authoritativeManualRows
+        .filter((row) => isStandaloneManualSessionRow(row))
+        .map((row) => text(row.session_date))
+        .filter(Boolean),
+      ...Object.keys(normalizedPendingCreatesRef.current),
+    ]);
     const previewCandidates = Array.isArray(generationPreview.candidates)
       ? generationPreview.candidates as Record<string, unknown>[] : [];
     let newManualConflictCount = 0;

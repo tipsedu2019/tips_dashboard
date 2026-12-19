@@ -3952,3 +3952,48 @@ test('normalized PR3: dragging then toggling source with out-of-range saved make
   assert.equal(pairs.length, 1, 'out-of-range saved linked makeup must still be unlinked on save');
   assert.equal(pairs[0].args.p_makeup_date, null);
 });
+
+test('normalized PR3: empty calendar draft is blocked during active/in-flight preview and staged draft marks preview conflict', async t => {
+  const page = await normalizedEditor(t, { start_time: '17:00:00', end_time: '19:00:00',
+    teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
+  // Stage a manual draft on 2026-08-05 before starting preview.
+  await act(async () => document.querySelector('[data-lesson-calendar-date="2026-08-05"]').click());
+  assert.equal(document.querySelector('[data-lesson-calendar-date="2026-08-05"]').getAttribute('data-lesson-calendar-state'), 'active');
+  // Start preview (in flight): clicking 2026-08-04 is blocked.
+  await act(async () => { void page.observed.previewLessonSessionGeneration(); });
+  const preview = page.requests.filter(r => r.name === 'preview_class_lesson_session_generation_v1').at(-1);
+  assert.ok(preview);
+  await act(async () => document.querySelector('[data-lesson-calendar-date="2026-08-04"]').click());
+  assert.match(page.observed.lessonDesignSaveError, /미리보기·확정이 진행 중/);
+  assert.equal(document.querySelector('[data-lesson-calendar-date="2026-08-04"]').getAttribute('data-lesson-calendar-state'), '');
+  // Resolve preview with 2026-08-04 and 2026-08-05 as creatable.
+  await act(async () => preview.resolve({ error: null, data: { creatableCount: 2, existingCount: 0,
+    candidates: [
+      { sessionKey: 'k1', sessionDate: '2026-08-04', status: 'creatable' },
+      { sessionKey: 'k2', sessionDate: '2026-08-05', status: 'creatable' },
+    ] } }));
+  // Staged draft on 2026-08-05 marks it manual-conflict and blocks confirmation.
+  assert.equal(page.observed.generationPreview.manualConflictCount, 1);
+  assert.equal(page.observed.generationPreview.candidates[1].status, 'manual-conflict');
+  await act(async () => { void page.observed.confirmLessonSessionGeneration(); });
+  assert.equal(page.requests.filter(r => r.name === 'generate_class_lesson_sessions_v1').length, 0);
+  // Active creatable candidate on 2026-08-04 blocks staging a manual draft there.
+  await act(async () => document.querySelector('[data-lesson-calendar-date="2026-08-04"]').click());
+  assert.match(page.observed.lessonDesignSaveError, /생성 미리보기에 포함된 날짜/);
+  assert.equal(document.querySelector('[data-lesson-calendar-date="2026-08-04"]').getAttribute('data-lesson-calendar-state'), '');
+});
+
+test('normalized PR3: narrowing range past an edited sessionDate draft is blocked even if saved date stays inside', async t => {
+  const page = await normalizedEditor(t);
+  await openNormalizedSidebarSession(id(600));
+  await act(async () => page.observed.updateNormalizedLessonSessionDraft({ sessionDate: '2026-08-01' }));
+  // Saved date 2026-08-03 is still inside [2026-08-02, 2026-08-31], but draft date 2026-08-01 is outside!
+  const trigger = pickerTrigger('8월 시작일');
+  await act(async () => trigger.click());
+  const option = document.querySelector('[data-slot=calendar] button[data-day="2026-08-02"]');
+  assert.ok(option);
+  await act(async () => option.click());
+  await afterPickerClose(trigger);
+  assert.match(page.observed.lessonDesignSaveError, /저장 전 일정 변경이 있는 날짜가 새 범위 밖에 있습니다/);
+  assert.match(pickerTrigger('8월 시작일').getAttribute('aria-label'), /2026\. 08\. 01\./);
+});
