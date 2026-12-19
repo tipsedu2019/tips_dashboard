@@ -3484,3 +3484,64 @@ test('normalized PR3: later generation preview reconciles manual dates and block
     'generation must not confirm while a manual date is in the candidate set');
   assert.match(page.observed.lessonDesignSaveError, /수동 회차가 있는 날짜/);
 });
+
+test('normalized PR3: pair save keeps unsaved source fields dirty', async t => {
+  const page = await normalizedEditor(t, { start_time: '17:00:00', end_time: '19:00:00',
+    teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
+  await openNormalizedSidebarSession(id(600));
+  await act(async () => page.observed.updateNormalizedLessonSessionDraft({ memo: 'UNSAVED MEMO' }));
+  assert.equal(dirty(), true, 'memo edit is dirty before pairing');
+  await chooseLessonDate('1회차 보강일', '2026-08-06');
+  const savePair = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '휴강+보강 저장');
+  assert.ok(savePair && !savePair.disabled);
+  await act(async () => savePair.click());
+  const pairs = page.requests.filter(r => r.name === 'save_class_lesson_makeup_pair_v1');
+  assert.equal(pairs.length, 1);
+  await act(async () => pairs[0].resolve({ error: null, data: {
+    sourceSession: { id: id(600), revision: 2, schedule_state: 'exception' },
+    makeupSession: { id: id(601), revision: 0, schedule_state: 'makeup', session_date: '2026-08-06' } } }));
+  const read = page.requests.filter(r => r.name === 'get_operations_class_lesson_design_detail_v1').at(-1);
+  await act(async () => read.resolve({ error: null, data: detail() }));
+  assert.equal(page.observed.normalizedLessonSessionDraft.scheduleState, 'exception');
+  assert.equal(page.observed.normalizedLessonSessionDraft.expectedRevision, 2);
+  assert.equal(page.observed.normalizedLessonSessionDraft.memo, 'UNSAVED MEMO',
+    'unsaved source memo survives the pair save');
+  assert.equal(dirty(), true,
+    'baseline comes from prior saved values, so the unsaved memo stays dirty');
+});
+
+test('normalized PR3: default slot session does not block another slot candidate', async t => {
+  const page = await normalizedEditor(t, { origin: 'default', start_time: '17:00:00', end_time: '19:00:00',
+    teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
+  await act(async () => { void page.observed.previewLessonSessionGeneration(); });
+  const preview = page.requests.filter(r => r.name === 'preview_class_lesson_session_generation_v1').at(-1);
+  assert.ok(preview);
+  await act(async () => preview.resolve({ error: null, data: { creatableCount: 1, existingCount: 0,
+    candidates: [
+      { sessionKey: 'slot-b-key', sessionDate: '2026-08-03', status: 'creatable' },
+    ] } }));
+  assert.equal(page.observed.generationPreview.manualConflictCount, 0,
+    'an existing default-slot session is not a manual conflict');
+  assert.equal(page.observed.generationPreview.candidates[0].status, 'creatable',
+    'another slot on the same date stays creatable');
+  assert.equal(page.observed.generationPreview.creatableCount, 1);
+});
+
+test('normalized PR3: preview cannot start while a manual create is in flight', async t => {
+  const page = await normalizedEditor(t, { start_time: '17:00:00', end_time: '19:00:00',
+    teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
+  const emptyCell = document.querySelector('[data-lesson-calendar-date="2026-08-04"]');
+  assert.equal(emptyCell.tagName, 'BUTTON');
+  await act(async () => emptyCell.click());
+  const creates = () => page.requests.filter(r => r.name === 'create_class_lesson_session_v1');
+  assert.equal(creates().length, 1, 'manual create is in flight');
+  await act(async () => { void page.observed.previewLessonSessionGeneration(); });
+  assert.equal(page.requests.filter(r => r.name === 'preview_class_lesson_session_generation_v1').length, 0,
+    'preview must not start during manual creation');
+  assert.match(page.observed.lessonDesignSaveError, /회차 저장이 진행 중입니다/);
+  await act(async () => creates()[0].resolve({ error: null, data: { id: id(601), session_date: '2026-08-04', revision: 0 } }));
+  const read = page.requests.filter(r => r.name === 'get_operations_class_lesson_design_detail_v1').at(-1);
+  await act(async () => read.resolve({ error: null, data: detail() }));
+  assert.equal(page.observed.generationPreview, null,
+    'no stale preview is applied after manual creation');
+});

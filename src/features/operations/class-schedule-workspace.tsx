@@ -2244,6 +2244,10 @@ export function ClassScheduleWorkspace() {
   const [generationPreview, setGenerationPreview] = useState<Record<string, unknown> | null>(null);
   const [generationSaving, setGenerationSaving] = useState(false);
   const lessonGenerationRequestRef = useRef<symbol | null>(null);
+  // Bumped when a manual session is created so a preview response that was
+  // requested before the create cannot re-enable duplicate-date confirmation.
+  const generationPreviewEpochRef = useRef(0);
+  const manualSessionCreateRef = useRef<symbol | null>(null);
   const [normalizedScheduleRefreshNonce, setNormalizedScheduleRefreshNonce] = useState(0);
   const [monthSummaryRetryNonce, setMonthSummaryRetryNonce] = useState(0);
   const [normalizedCustomMonthRanges, setNormalizedCustomMonthRanges] = useState<Record<string, { startDate: string; endDate: string }>>({});
@@ -3951,6 +3955,7 @@ export function ClassScheduleWorkspace() {
       reason: null,
     };
     const submission = Symbol(); lessonSessionSaveRef.current = submission;
+    manualSessionCreateRef.current = submission;
     setIsNormalizedLessonSessionSaving(true); setLessonDesignSaveError(""); setLessonDesignSaveNotice("");
     const requestBody = JSON.stringify({ operation: "create-session", input });
     if (!normalizedScheduleRequestKeys.current.has(requestBody)) normalizedScheduleRequestKeys.current.set(requestBody, crypto.randomUUID());
@@ -3966,8 +3971,10 @@ export function ClassScheduleWorkspace() {
       afterCommit: async () => await invalidatePublicClassesCacheAfterMutation(client, "schedule"),
       onSuccess: async (result: unknown, refreshReceipt: { status?: string } | undefined) => {
         // A preview started while this manual row was being created may
-        // still mark the date creatable; drop it so confirming cannot
-        // create a second lesson on the same date.
+        // still mark the date creatable; drop it and invalidate any
+        // outstanding preview response so confirming cannot create a
+        // second lesson on the same date.
+        generationPreviewEpochRef.current += 1;
         setGenerationPreview(null);
         const saved = `${dateKey} 회차를 추가했습니다.`;
         setLessonDesignSaveNotice(refreshReceipt?.status === "pending" ? `${saved} 공개 수업 캐시 갱신 대기 중입니다.` : saved);
@@ -3993,6 +4000,7 @@ export function ClassScheduleWorkspace() {
       },
       onSettled: async () => {
         if (lessonSessionSaveRef.current === submission) lessonSessionSaveRef.current = null;
+        if (manualSessionCreateRef.current === submission) manualSessionCreateRef.current = null;
         setIsNormalizedLessonSessionSaving(false);
       },
     });
@@ -4019,6 +4027,13 @@ export function ClassScheduleWorkspace() {
     const client = supabase;
     const mutationToken = lessonMutationLifecycleRef.current?.capture(selectedRow?.id) || null;
     if (!mutationToken) return;
+    // Prior saved source values, captured before the pair RPC runs. The
+    // pair persists only the source state and revision, so the post-save
+    // baseline must come from these saved values, never from a dirty draft.
+    const savedSourceRow = normalizedRawSessions().find((row) => text(row.id) === draft.sessionId);
+    const savedSource = savedSourceRow
+      ? buildNormalizedLessonSessionSaveInput(savedSourceRow) as SaveClassLessonSessionInput
+      : null;
     const submission = Symbol(); lessonSessionSaveRef.current = submission;
     setIsNormalizedLessonSessionSaving(true);
     // The linked makeup can sit outside the loaded month range. Read the
@@ -4098,10 +4113,14 @@ export function ClassScheduleWorkspace() {
             scheduleState: "exception" as const,
             ...(Number.isFinite(revision) ? { expectedRevision: revision } : {}),
           };
-          setNormalizedLessonSessionBaselines((current) => ({
-            ...current,
-            [draft.sessionId]: { ...(current[draft.sessionId] || draft), ...accepted },
-          }));
+          setNormalizedLessonSessionBaselines((current) => {
+            const priorSaved = current[draft.sessionId] || savedSource;
+            if (!priorSaved) return current;
+            return {
+              ...current,
+              [draft.sessionId]: { ...priorSaved, ...accepted },
+            };
+          });
           const current = normalizedLessonSessionDraftsRef.current;
           const next = {
             ...current,
@@ -4463,11 +4482,16 @@ export function ClassScheduleWorkspace() {
   const previewLessonSessionGeneration = useCallback(async () => {
     if (!canEditLessonPlan) return;
     if (!supabase || !normalizedGenerationContext || lessonGenerationRequestRef.current) return;
+    if (manualSessionCreateRef.current) {
+      setLessonDesignSaveError("회차 저장이 진행 중입니다. 완료된 뒤 미리보기를 다시 확인해 주세요.");
+      return;
+    }
     const client = supabase;
     const mutationToken = lessonMutationLifecycleRef.current?.capture(normalizedGenerationContext.classId) || null;
     if (!mutationToken) return;
     const submission = Symbol(); lessonGenerationRequestRef.current = submission;
     const submittedScope = generationScopeRef.current;
+    const submittedEpoch = generationPreviewEpochRef.current;
     setGenerationSaving(true);
     setLessonDesignSaveError("");
     const action = createContinuousScheduleMutationAction({ rpc: async (name, parameters) => await invokeContinuousScheduleRpc(client, name, parameters) });
@@ -4477,13 +4501,18 @@ export function ClassScheduleWorkspace() {
       mutate: async () => await action.previewGeneration(normalizedGenerationContext),
       onSuccess: async (preview: unknown) => {
         if (generationScopeRef.current !== submittedScope) return;
+        // A manual create that committed after this preview was requested
+        // invalidates the response; its snapshot predates the new row.
+        if (generationPreviewEpochRef.current !== submittedEpoch) return;
         // Generation deduplication does not treat manual rows as existing,
         // so a later preview can mark a manual lesson's date creatable.
-        // Reconcile against loaded sessions and block confirmation for
-        // those dates instead of creating a duplicate lesson.
+        // Reconcile against loaded manual rows only and block confirmation
+        // for those dates instead of creating a duplicate lesson. Default
+        // slot sessions must not conflict: the generator deduplicates by
+        // slot and date, so another slot on the same date stays creatable.
         const rawPreview = (preview || {}) as Record<string, unknown>;
         const occupiedDates = new Set(normalizedRawSessions()
-          .filter((row) => text(row.schedule_state) !== "skipped")
+          .filter((row) => text(row.origin) === "manual" && text(row.schedule_state) !== "skipped")
           .map((row) => text(row.session_date))
           .filter(Boolean));
         let manualConflictCount = 0;
@@ -4505,7 +4534,7 @@ export function ClassScheduleWorkspace() {
         });
       },
       onError: async () => {
-        if (generationScopeRef.current === submittedScope) setLessonDesignSaveError("일정 미리보기를 불러오지 못했습니다. 다시 시도해 주세요.");
+        if (generationScopeRef.current === submittedScope && generationPreviewEpochRef.current === submittedEpoch) setLessonDesignSaveError("일정 미리보기를 불러오지 못했습니다. 다시 시도해 주세요.");
       },
       onSettled: async () => {
         if (lessonGenerationRequestRef.current === submission) { lessonGenerationRequestRef.current = null; setGenerationSaving(false); }
