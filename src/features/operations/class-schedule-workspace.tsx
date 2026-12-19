@@ -4001,9 +4001,14 @@ export function ClassScheduleWorkspace() {
     const client = supabase;
     const mutationToken = lessonMutationLifecycleRef.current?.capture(selectedRow?.id) || null;
     if (!mutationToken) return;
-    // Moving an existing linked makeup preserves its own saved time, teacher,
-    // classroom and notes; only a newly created pair inherits the source draft.
-    const existingMakeup = makeupDate ? findLinkedMakeupSession(normalizedRawSessions(), draft.sessionId) : null;
+    // The pair RPC reuses the latest linked row in any state (including the
+    // skipped row left by unlink), so preserve that row's own saved time,
+    // teacher, classroom and notes; only a brand-new pair inherits the
+    // source draft.
+    const existingMakeup = makeupDate
+      ? [...linkedMakeups].sort((left, right) => text(right.created_at).localeCompare(text(left.created_at))
+        || text(right.id).localeCompare(text(left.id)))[0] || null
+      : null;
     const existingInput = existingMakeup
       ? buildNormalizedLessonSessionSaveInput(existingMakeup) as SaveClassLessonSessionInput
       : null;
