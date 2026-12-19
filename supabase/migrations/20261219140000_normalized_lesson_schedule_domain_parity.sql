@@ -500,6 +500,7 @@ declare
   v_actor uuid;
   v_month_key text;
   v_cal_start date;
+  v_cal_end date;
   v_prev_bound date;
   v_next_bound date;
   v_old_plan jsonb;
@@ -548,6 +549,7 @@ begin
   if p_year is null or p_year < 1 or p_year > 9998
     or p_month is null or p_month < 1 or p_month > 12
     or p_start_date is null or p_end_date is null
+    or not isfinite(p_start_date) or not isfinite(p_end_date)
     or p_start_date > p_end_date
     or (p_end_date - p_start_date) > 62
   then
@@ -555,9 +557,14 @@ begin
   end if;
 
   v_cal_start := pg_catalog.make_date(p_year, p_month, 1);
+  v_cal_end := (v_cal_start + interval '1 month' - interval '1 day')::date;
   v_prev_bound := case when p_year = 1 and p_month = 1 then v_cal_start else (v_cal_start - interval '1 month')::date end;
   v_next_bound := (v_cal_start + interval '2 months' - interval '1 day')::date;
-  if p_start_date < v_prev_bound or p_end_date > v_next_bound then
+  if p_start_date < v_prev_bound
+    or p_end_date > v_next_bound
+    or p_end_date < v_cal_start
+    or p_start_date > v_cal_end
+  then
     raise exception using errcode = '22023', message = 'class_schedule_validation';
   end if;
 
@@ -593,7 +600,7 @@ begin
           nullif(btrim(coalesce(v_entry->>'color', '')), ''),
           v_period_color
         );
-        v_saved_period := v_entry || jsonb_build_object(
+        v_saved_period := (v_entry - 'start_date' - 'end_date') || jsonb_build_object(
           'id', v_period_id,
           'month', p_month,
           'label', v_period_label,

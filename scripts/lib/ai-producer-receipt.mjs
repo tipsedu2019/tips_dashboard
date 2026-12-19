@@ -345,7 +345,7 @@ export const REGISTRATION_START_LESSON_ROLLBACK_SHA256=Object.freeze([
 ]);
 export const REGISTRATION_LIST_FACETS_MIGRATION=Object.freeze({fileName:'20261217120000_registration_list_scope_facets.sql',status:'final',sha256:'ab31c9f00d1aeff83df63891aaec289d4a94dc43aa2855937de67157eb570f17'});
 export const REGISTRATION_LIST_FACETS_ROLLBACK_SHA256='564629460cb0b44859479b45ea0f8ea2673c28af45220577f0f2e71c87002595';
-export const NORMALIZED_LESSON_PARITY_MIGRATION=Object.freeze({fileName:'20261219140000_normalized_lesson_schedule_domain_parity.sql',status:'final',sha256:'999ed377bd3820ed48495742c37aa57944f0ba451f790a6d485cfdc72fc065c9'});
+export const NORMALIZED_LESSON_PARITY_MIGRATION=Object.freeze({fileName:'20261219140000_normalized_lesson_schedule_domain_parity.sql',status:'final',sha256:'547eee175541e6873e5719126ba4458c97b678b09e8d88dc30330f56f6f15ccb'});
 export const NORMALIZED_LESSON_PARITY_ROLLBACK_SHA256='d4aed9c029f5683aa7b644a7219bf715aa3752c82df366099d69c03ba65fc1e1';
 export const OPS_STATS_REUSE_MIGRATION=Object.freeze({"fileName":"20261207160000_ops_transfer_withdrawal_stats_reuse.sql","status":"final","sha256":"9669ad1dd382e257e381232c0afcd4e42effda1a3ef40693eecc085a49a4f369"});
 export const TEXTBOOK_API_RELEASE_MIGRATIONS=Object.freeze([

@@ -113,6 +113,14 @@ select throws_ok(
   $$select public.save_class_billing_period_v1(pg_temp.pid(301), 0, 2026, 12, '2026-10-31', '2026-12-05', pg_temp.pid(514), null, null, null)$$,
   '22023', 'class_schedule_validation', 'start outside adjacent month window rejected'
 );
+select throws_ok(
+  $$select public.save_class_billing_period_v1(pg_temp.pid(301), 0, 2026, 12, '2026-11-01', '2026-11-30', pg_temp.pid(515), null, null, null)$$,
+  '22023', 'class_schedule_validation', 'range wholly in previous month rejected'
+);
+select throws_ok(
+  $$select public.save_class_billing_period_v1(pg_temp.pid(301), 0, 2026, 12, '2027-01-01', '2027-01-15', pg_temp.pid(516), null, null, null)$$,
+  '22023', 'class_schedule_validation', 'range wholly in next month rejected'
+);
 
 -- 1. Save cross-month December 2026 billing period (2026-11-30 ~ 2026-12-28)
 select lives_ok(
