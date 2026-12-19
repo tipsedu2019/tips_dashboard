@@ -75,6 +75,7 @@ test("RPC errors are mapped to safe schedule action states", () => {
     [{ code: "23514", message: "slot_invalid" }, "validation"],
     [{ code: "22023", message: "class_schedule_billing_period_overlap" }, "validation"],
     [{ code: "22023", message: "class_schedule_catalog_invalid" }, "validation"],
+    [{ message: "class_schedule_date_occupied" }, "validation"],
     [{ code: "P0002", message: "class_schedule_not_found" }, "not_found"],
   ]) {
     assert.equal(mapContinuousScheduleRpcError(error).kind, expected);

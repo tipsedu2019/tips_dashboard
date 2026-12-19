@@ -112,6 +112,8 @@ async function setup(t, domain, initial = {}) {
       const chain = { eq(column, value) { request.filters[column] = value; return chain; },
         gte(column, value) { request.filters[column + '>='] = value; return chain; },
         lte(column, value) { request.filters[column + '<='] = value; return chain; },
+        is(column, value) { request.filters[column + ' is'] = value; return chain; },
+        like(column, pattern) { request.filters[column + ' like'] = pattern; return chain; },
         neq(column, value) { request.filters[column + '!='] = value; return chain; },
         in(column, values) { request.filters[column + ' in'] = values; return chain; },
         order() { return chain; }, limit() { return chain; }, abortSignal() { return chain; },
@@ -123,11 +125,19 @@ async function setup(t, domain, initial = {}) {
             // after this editor's bounded snapshot was loaded.
             const rows = (authoritativeSessions || []).filter(row =>
               (!request.filters.origin || row.origin === request.filters.origin)
+              && (!('source_schedule_slot_id is' in request.filters)
+                || (request.filters['source_schedule_slot_id is'] === null ? row.source_schedule_slot_id == null : row.source_schedule_slot_id === request.filters['source_schedule_slot_id is']))
+              && (!('makeup_of_session_id is' in request.filters)
+                || (request.filters['makeup_of_session_id is'] === null ? row.makeup_of_session_id == null : row.makeup_of_session_id === request.filters['makeup_of_session_id is']))
+              && (!request.filters['session_key like']
+                || (request.filters['session_key like'].endsWith('%')
+                  ? String(row.session_key || '').startsWith(request.filters['session_key like'].slice(0, -1))
+                  : row.session_key === request.filters['session_key like']))
               && (!request.filters['schedule_state!='] || row.schedule_state !== request.filters['schedule_state!='])
               && (!request.filters['session_date in'] || request.filters['session_date in'].includes(row.session_date))
               && (!request.filters['session_date>='] || row.session_date >= request.filters['session_date>='])
               && (!request.filters['session_date<='] || row.session_date <= request.filters['session_date<=']));
-            return Promise.resolve({ data: rows, error: null });
+            return Promise.resolve({ data: rows.slice(0, 30), error: null });
           }
           const sessions = normalized?.value?.data?.sessions || [];
           const rows = sessions.filter(row => row.makeup_of_session_id === request.filters.makeup_of_session_id);
@@ -3660,4 +3670,45 @@ test('normalized PR3: create RPC occupied-date error surfaces exact Korean messa
     data: null,
   }));
   assert.match(page.observed.lessonDesignSaveError, /이미 회차가 있는 날짜입니다/);
+});
+
+test('normalized PR3: confirm pushes standalone manual filters before limit(30)', async t => {
+  const page = await normalizedEditor(t, { start_time: '17:00:00', end_time: '19:00:00',
+    teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
+  await act(async () => { void page.observed.previewLessonSessionGeneration(); });
+  const preview = page.requests.filter(r => r.name === 'preview_class_lesson_session_generation_v1').at(-1);
+  assert.ok(preview);
+  await act(async () => preview.resolve({ error: null, data: { creatableCount: 1, existingCount: 0,
+    candidates: [
+      { sessionKey: 'new-key', sessionDate: '2026-08-05', status: 'creatable' },
+    ] } }));
+  const linkedMakeups = Array.from({ length: 35 }, (_, i) => ({
+    id: id(700 + i),
+    session_key: `makeup-${i}`,
+    source_schedule_slot_id: null,
+    makeup_of_session_id: id(599),
+    session_date: '2026-08-05',
+    origin: 'manual',
+    schedule_state: 'makeup',
+  }));
+  const realConflict = {
+    id: id(900),
+    session_key: 'manual-900',
+    source_schedule_slot_id: null,
+    makeup_of_session_id: null,
+    session_date: '2026-08-05',
+    origin: 'manual',
+    schedule_state: 'active',
+  };
+  page.setAuthoritativeSessions([...linkedMakeups, realConflict]);
+  await act(async () => { void page.observed.confirmLessonSessionGeneration(); });
+  const selectReq = page.requests.filter(r => r.name === 'select:class_lesson_sessions').at(-1);
+  assert.ok(selectReq);
+  assert.equal(selectReq.filters['source_schedule_slot_id is'], null);
+  assert.equal(selectReq.filters['makeup_of_session_id is'], null);
+  assert.equal(selectReq.filters['session_key like'], 'manual-%');
+  assert.equal(page.requests.filter(r => r.name === 'generate_class_lesson_sessions_v1').length, 0,
+    '35 linked makeup rows must not crowd out a standalone manual-* conflict before limit(30)');
+  assert.equal(page.observed.generationPreview.manualConflictCount, 1);
+  assert.equal(page.observed.generationPreview.candidates[0].status, 'manual-conflict');
 });

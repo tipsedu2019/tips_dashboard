@@ -4580,13 +4580,17 @@ export function ClassScheduleWorkspace() {
     let manualRecheckFailed = false;
     if (creatableDates.length > 0) {
       try {
-        // Filtered to creatable candidate dates; linked makeups and non-
-        // manual-* rows are excluded client-side via isStandaloneManualSessionRow.
+        // Push the standalone manual-create predicate before limit(30) so
+        // non-standalone rows (linked makeups, approval rows, slot rows) can
+        // never fill the window and hide a real conflict.
         const { data, error } = await client
           .from("class_lesson_sessions")
           .select("id,session_key,session_date,origin,source_schedule_slot_id,makeup_of_session_id,schedule_state")
           .eq("class_id", normalizedGenerationContext.classId)
           .eq("origin", "manual")
+          .is("source_schedule_slot_id", null)
+          .is("makeup_of_session_id", null)
+          .like("session_key", "manual-%")
           .neq("schedule_state", "skipped")
           .in("session_date", creatableDates)
           .order("session_date", { ascending: true })

@@ -172,7 +172,8 @@ export function mapContinuousScheduleRpcError(error: unknown): ContinuousSchedul
   if (["22023", "22007", "23514", "23505"].includes(code)
     || message.includes("class_schedule_validation")
     || message.includes("class_schedule_billing_period_overlap")
-    || message.includes("class_schedule_catalog_invalid")) {
+    || message.includes("class_schedule_catalog_invalid")
+    || message.includes("class_schedule_date_occupied")) {
     return { kind: "validation", code };
   }
   return { kind: "unknown", code };
