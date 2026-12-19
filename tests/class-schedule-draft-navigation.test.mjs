@@ -3477,7 +3477,9 @@ test('normalized PR3: pending generation candidate cannot be manually created', 
 });
 
 test('normalized PR3: later generation preview reconciles manual dates and blocks confirmation', async t => {
-  const page = await normalizedEditor(t, { origin: 'manual', start_time: '17:00:00', end_time: '19:00:00',
+  const page = await normalizedEditor(t, { origin: 'manual', session_key: 'manual-one',
+    source_schedule_slot_id: null, makeup_of_session_id: null,
+    start_time: '17:00:00', end_time: '19:00:00',
     teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
   await act(async () => { void page.observed.previewLessonSessionGeneration(); });
   const preview = page.requests.filter(r => r.name === 'preview_class_lesson_session_generation_v1').at(-1);
@@ -3517,7 +3519,8 @@ test('normalized PR3: confirm rechecks authoritative manual rows and blocks dupl
   // Another editor commits a manual lesson on the preview date after this
   // preview was reconciled against the bounded snapshot.
   page.setAuthoritativeSessions([
-    { id: id(610), session_date: '2026-08-05', origin: 'manual', schedule_state: 'active' },
+    { id: id(610), session_key: 'manual-610', source_schedule_slot_id: null, makeup_of_session_id: null,
+      session_date: '2026-08-05', origin: 'manual', schedule_state: 'active' },
   ]);
   await act(async () => { void page.observed.confirmLessonSessionGeneration(); });
   assert.equal(page.requests.filter(r => r.name === 'select:class_lesson_sessions').length, 1,
@@ -3617,4 +3620,44 @@ test('normalized PR3: preview cannot start while a manual create is in flight', 
   await act(async () => read.resolve({ error: null, data: detail() }));
   assert.equal(page.observed.generationPreview, null,
     'no stale preview is applied after manual creation');
+});
+
+test('normalized PR3: linked makeup row does not trigger manual-conflict in preview or confirm', async t => {
+  const page = await normalizedEditor(t, { origin: 'manual', session_key: 'makeup-one',
+    source_schedule_slot_id: null, makeup_of_session_id: id(599), schedule_state: 'makeup',
+    start_time: '17:00:00', end_time: '19:00:00',
+    teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
+  await act(async () => { void page.observed.previewLessonSessionGeneration(); });
+  const preview = page.requests.filter(r => r.name === 'preview_class_lesson_session_generation_v1').at(-1);
+  assert.ok(preview);
+  await act(async () => preview.resolve({ error: null, data: { creatableCount: 2, existingCount: 0,
+    candidates: [
+      { sessionKey: 'slot-a-key', sessionDate: '2026-08-03', status: 'creatable' },
+      { sessionKey: 'slot-b-key', sessionDate: '2026-08-05', status: 'creatable' },
+    ] } }));
+  assert.equal(page.observed.generationPreview.manualConflictCount, 0,
+    'linked makeup row in snapshot must not block default slot candidate');
+  assert.equal(page.observed.generationPreview.creatableCount, 2);
+  page.setAuthoritativeSessions([
+    { id: id(611), session_key: 'makeup-611', source_schedule_slot_id: null, makeup_of_session_id: id(600),
+      session_date: '2026-08-05', origin: 'manual', schedule_state: 'makeup' },
+  ]);
+  await act(async () => { void page.observed.confirmLessonSessionGeneration(); });
+  assert.equal(page.requests.filter(r => r.name === 'generate_class_lesson_sessions_v1').length, 1,
+    'linked makeup row in authoritative recheck must not block default generation');
+});
+
+test('normalized PR3: create RPC occupied-date error surfaces exact Korean message', async t => {
+  const page = await normalizedEditor(t, { start_time: '17:00:00', end_time: '19:00:00',
+    teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
+  const emptyCell = document.querySelector('[data-lesson-calendar-date="2026-08-04"]');
+  assert.equal(emptyCell.tagName, 'BUTTON');
+  await act(async () => emptyCell.click());
+  const creates = page.requests.filter(r => r.name === 'create_class_lesson_session_v1');
+  assert.equal(creates.length, 1);
+  await act(async () => creates[0].resolve({
+    error: { code: '22023', message: 'class_schedule_date_occupied' },
+    data: null,
+  }));
+  assert.match(page.observed.lessonDesignSaveError, /이미 회차가 있는 날짜입니다/);
 });

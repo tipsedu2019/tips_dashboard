@@ -1186,9 +1186,19 @@
       "sha256": "ab31c9f00d1aeff83df63891aaec289d4a94dc43aa2855937de67157eb570f17"
     },
     {
+      "fileName": "20261219102546_generation_manual_conflict_atomic.sql",
+      "status": "final",
+      "sha256": "bf69c30dc321e9d5bd9421347c0a1931cce976ec7ee0aa3a56158e5bf4012612"
+    },
+    {
       "fileName": "20261219140000_normalized_lesson_schedule_domain_parity.sql",
       "status": "final",
       "sha256": "547eee175541e6873e5719126ba4458c97b678b09e8d88dc30330f56f6f15ccb"
+    },
+    {
+      "fileName": "20261219213000_manual_session_occupancy_and_makeup_candidate_guard.sql",
+      "status": "final",
+      "sha256": "a9e46003b79b87f974141eedc4079b325942e80b8a000dba82f7982dd336deee"
     }
   ]
 }

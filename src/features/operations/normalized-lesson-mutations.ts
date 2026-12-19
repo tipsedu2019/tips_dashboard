@@ -130,13 +130,27 @@ export function findLinkedMakeupSession(sessions: Row[], sourceSessionId: string
   return linked[0] || null;
 }
 
+// Matches the standalone manual-create predicate in
+// dashboard_private.continuous_class_schedule_generation_candidates_v1 so
+// linked makeup rows and non-manual-* keyed rows never suppress default slots.
+export function isStandaloneManualSessionRow(row: Row): boolean {
+  return text(row.origin) === "manual"
+    && !text(row.source_schedule_slot_id || row.sourceScheduleSlotId)
+    && !text(row.makeup_of_session_id || row.makeupOfSessionId)
+    && text(row.session_key || row.sessionKey).startsWith("manual-")
+    && text(row.schedule_state || row.scheduleState) !== "skipped";
+}
+
 // Specific Korean messages for the SQLSTATE/message pairs the three new RPCs
 // raise: P0001 class_schedule_stale, P0002 class_schedule_not_found,
 // 22023 class_schedule_validation / class_schedule_billing_period_overlap /
-// class_schedule_catalog_invalid.
+// class_schedule_catalog_invalid / class_schedule_date_occupied.
 export function normalizedMutationErrorMessage(error: unknown, fallback: string): string {
   const value = error as { code?: string; message?: string } | null;
   const message = text(value?.message);
+  if (message === "class_schedule_date_occupied") {
+    return "이미 회차가 있는 날짜입니다. 최신 일정을 확인하거나 다른 빈 날짜를 선택해 주세요.";
+  }
   if (message === "class_schedule_billing_period_overlap") {
     return "다른 월의 회차 기간과 겹칩니다. 겹치는 월의 기간을 먼저 조정해 주세요.";
   }

@@ -9,7 +9,7 @@ import { authoredLegacyLessonDraft, applyAuthoredLegacyLessonEdit, createLegacyP
   setAuthoredLegacyLessonFields, setAuthoredLegacyMakeupDate, authoredLegacyMakeupSource, authoredLegacyLessonValidationError } from "./legacy-authored-lesson-plan";
 import { projectMaterializedLessonOrdinals } from "@/lib/materialized-lesson-ordinals";
 import { normalizedLessonDisplayOrdinals, resolveNormalizedMonthRange } from "./normalized-lesson-display";
-import { findLinkedMakeupSession, findLinkedMakeupSessions, isValidLessonDate, latestLinkedMakeupSession, normalizedBillingPeriodError, normalizedManualSessionDefaults, normalizedMutationErrorMessage } from "./normalized-lesson-mutations";
+import { findLinkedMakeupSession, findLinkedMakeupSessions, isStandaloneManualSessionRow, isValidLessonDate, latestLinkedMakeupSession, normalizedBillingPeriodError, normalizedManualSessionDefaults, normalizedMutationErrorMessage } from "./normalized-lesson-mutations";
 import { resolveLegacyPastStateCorrectionTarget, resolveLegacyPastStateCorrectionDraft,
   type LegacyPastStateCorrectionInput, type LegacyPastStateCorrectionTarget } from "./legacy-past-state-correction";
 import { LegacyPastStateCorrectionDialog } from "./legacy-past-state-correction-dialog";
@@ -3937,9 +3937,8 @@ export function ClassScheduleWorkspace() {
       return;
     }
     // The calendar only offers manual creation on empty dates; the date
-    // form must apply the same rule. create_class_lesson_session_v1 does
-    // not check occupancy, so submitting an occupied date would insert a
-    // second lesson that day.
+    // form fails fast with the same rule while create_class_lesson_session_v1
+    // enforces occupancy atomically under the timetable lock.
     const occupiedDate = normalizedRawSessions().some((row) =>
       text(row.session_date) === dateKey && text(row.schedule_state) !== "skipped");
     if (occupiedDate) {
@@ -4514,15 +4513,14 @@ export function ClassScheduleWorkspace() {
         // A manual create that committed after this preview was requested
         // invalidates the response; its snapshot predates the new row.
         if (generationPreviewEpochRef.current !== submittedEpoch) return;
-        // Generation deduplication does not treat manual rows as existing,
-        // so a later preview can mark a manual lesson's date creatable.
-        // Reconcile against loaded manual rows only and block confirmation
-        // for those dates instead of creating a duplicate lesson. Default
-        // slot sessions must not conflict: the generator deduplicates by
-        // slot and date, so another slot on the same date stays creatable.
+        // Reconcile against standalone manual-create rows only so linked
+        // makeup rows and non-manual-* keyed rows never suppress default
+        // weekly slot candidates. Default slot sessions must not conflict:
+        // the generator deduplicates by slot and date, so another slot on
+        // the same date stays creatable.
         const rawPreview = (preview || {}) as Record<string, unknown>;
         const occupiedDates = new Set(normalizedRawSessions()
-          .filter((row) => text(row.origin) === "manual" && text(row.schedule_state) !== "skipped")
+          .filter((row) => isStandaloneManualSessionRow(row))
           .map((row) => text(row.session_date))
           .filter(Boolean));
         let manualConflictCount = 0;
@@ -4567,13 +4565,11 @@ export function ClassScheduleWorkspace() {
     setGenerationSaving(true);
     setLessonDesignSaveError("");
     // The preview conflict set was reconciled against the bounded snapshot
-    // loaded earlier. Another editor can commit a manual lesson on a
-    // preview date after that, and manual creation does not advance the
-    // schedule revision, so the generator would accept the stale revision
-    // and insert a duplicate (its candidate check does not treat manual
-    // rows as existing). Re-read authoritative manual rows for the
-    // generation range at confirmation time and abort on any new
-    // conflict; if the re-read fails, abort rather than risk a duplicate.
+    // loaded earlier. Re-read authoritative standalone manual rows for the
+    // generation range at confirmation time so newly committed manual rows
+    // surface as conflicts immediately (the generator also checks atomically
+    // inside its transaction under the timetable lock). If the re-read
+    // fails, abort rather than skip the client precheck.
     const creatableDates = [...new Set(
       (Array.isArray(generationPreview.candidates) ? generationPreview.candidates as Record<string, unknown>[] : [])
         .filter((candidate) => text(candidate.status) === "creatable")
@@ -4584,18 +4580,16 @@ export function ClassScheduleWorkspace() {
     let manualRecheckFailed = false;
     if (creatableDates.length > 0) {
       try {
-        // Filtered to creatable candidate dates, so every returned row is
-        // a conflict; the bounded limit only caps how many conflicts are
-        // marked, never whether confirmation is blocked.
+        // Filtered to creatable candidate dates; linked makeups and non-
+        // manual-* rows are excluded client-side via isStandaloneManualSessionRow.
         const { data, error } = await client
           .from("class_lesson_sessions")
-          .select("id,session_date,origin,schedule_state")
+          .select("id,session_key,session_date,origin,source_schedule_slot_id,makeup_of_session_id,schedule_state")
           .eq("class_id", normalizedGenerationContext.classId)
           .eq("origin", "manual")
           .neq("schedule_state", "skipped")
           .in("session_date", creatableDates)
           .order("session_date", { ascending: true })
-          .order("id", { ascending: true })
           .order("id", { ascending: true })
           .limit(30)
           .abortSignal(AbortSignal.timeout(8_000))
@@ -4617,7 +4611,7 @@ export function ClassScheduleWorkspace() {
       return;
     }
     const authoritativeManualDates = new Set(authoritativeManualRows
-      .filter((row) => text(row.schedule_state) !== "skipped")
+      .filter((row) => isStandaloneManualSessionRow(row))
       .map((row) => text(row.session_date))
       .filter(Boolean));
     const previewCandidates = Array.isArray(generationPreview.candidates)

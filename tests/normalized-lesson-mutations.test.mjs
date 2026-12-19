@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   findLinkedMakeupSession,
   findLinkedMakeupSessions,
+  isStandaloneManualSessionRow,
   latestLinkedMakeupSession,
   normalizedBillingPeriodError,
   normalizedManualSessionDefaults,
@@ -71,7 +72,47 @@ test('linked makeup lookup requires the makeup state and picks the latest row', 
   assert.equal(latestLinkedMakeupSession(sessions, 'missing'), null);
 });
 
-test('mutation error messages distinguish overlap, stale, not-found and validation', () => {
+test('isStandaloneManualSessionRow matches only standalone non-skipped manual-* rows', () => {
+  assert.equal(isStandaloneManualSessionRow({
+    origin: 'manual',
+    session_key: 'manual-abc',
+    source_schedule_slot_id: null,
+    makeup_of_session_id: null,
+    schedule_state: 'active',
+  }), true);
+  assert.equal(isStandaloneManualSessionRow({
+    origin: 'manual',
+    session_key: 'makeup-abc',
+    source_schedule_slot_id: null,
+    makeup_of_session_id: 'source-1',
+    schedule_state: 'makeup',
+  }), false);
+  assert.equal(isStandaloneManualSessionRow({
+    origin: 'manual',
+    session_key: 'manual-abc',
+    source_schedule_slot_id: null,
+    makeup_of_session_id: null,
+    schedule_state: 'skipped',
+  }), false);
+  assert.equal(isStandaloneManualSessionRow({
+    origin: 'manual',
+    session_key: 'manual-abc',
+    source_schedule_slot_id: 'slot-1',
+    makeup_of_session_id: null,
+    schedule_state: 'active',
+  }), false);
+  assert.equal(isStandaloneManualSessionRow({
+    origin: 'manual',
+    session_key: 'normalized-edit',
+    source_schedule_slot_id: null,
+    makeup_of_session_id: null,
+    schedule_state: 'active',
+  }), false);
+});
+
+test('mutation error messages distinguish occupied date, overlap, stale, not-found and validation', () => {
+  assert.match(normalizedMutationErrorMessage(
+    { code: '22023', message: 'class_schedule_date_occupied' }, 'fallback'), /이미 회차가 있는 날짜/);
   assert.match(normalizedMutationErrorMessage(
     { code: '22023', message: 'class_schedule_billing_period_overlap' }, 'fallback'), /겹칩니다/);
   assert.match(normalizedMutationErrorMessage(

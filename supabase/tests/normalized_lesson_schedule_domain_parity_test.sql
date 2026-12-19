@@ -319,7 +319,79 @@ select is(
   '2026 December summary excludes 2026-12-30 owned by 2027-01 (still 4 active/makeup)'
 );
 
+-- 5. Locked server-side occupied-date check in create_class_lesson_session_v1
+--    and standalone manual-only generation occupancy guard (PR #414 Codex P2s).
+select throws_ok(
+  $$select public.create_class_lesson_session_v1(pg_temp.pid(301), 0, '2026-12-07', 'active', '18:00', '20:00', pg_temp.pid(101), pg_temp.pid(201), 'dup default', '', '', pg_temp.pid(570), null)$$,
+  '22023', 'class_schedule_date_occupied', 'manual create rejects date occupied by active default session'
+);
+select throws_ok(
+  $$select public.create_class_lesson_session_v1(pg_temp.pid(301), 0, '2026-12-03', 'active', '18:00', '20:00', pg_temp.pid(101), pg_temp.pid(201), 'dup exception', '', '', pg_temp.pid(571), null)$$,
+  '22023', 'class_schedule_date_occupied', 'manual create rejects date occupied by exception session'
+);
+select is(
+  (select count(*) from public.class_lesson_sessions where class_id = pg_temp.pid(301) and session_date = '2026-12-07'),
+  1::bigint,
+  'rejected manual create on active date inserts no extra row'
+);
+select is(
+  (select count(*) from public.class_lesson_sessions where class_id = pg_temp.pid(301) and session_date = '2026-12-03'),
+  1::bigint,
+  'rejected manual create on exception date inserts no extra row'
+);
+
+-- Date holding only a skipped unlinked makeup (2026-12-06) remains creatable and replays idempotently.
+select lives_ok(
+  $$insert into parity_state values ('manual-skipped-date', public.create_class_lesson_session_v1(pg_temp.pid(301), 0, '2026-12-06', 'active', '18:00', '20:00', pg_temp.pid(101), pg_temp.pid(201), 'reuse skipped date', '', '', pg_temp.pid(572), null))$$,
+  'manual create allows date whose only existing row is skipped'
+);
+select is(
+  public.create_class_lesson_session_v1(pg_temp.pid(301), 0, '2026-12-06', 'active', '18:00', '20:00', pg_temp.pid(101), pg_temp.pid(201), 'reuse skipped date', '', '', pg_temp.pid(572), null),
+  (select payload from parity_state where name = 'manual-skipped-date'),
+  'manual create on formerly skipped date replays idempotently even after date becomes occupied'
+);
+
+-- Standalone manual-* session on Monday 2027-01-04 suppresses duplicate generation.
+select lives_ok(
+  $$select public.create_class_lesson_session_v1(pg_temp.pid(301), 0, '2027-01-04', 'active', '18:00', '20:00', pg_temp.pid(101), pg_temp.pid(201), 'standalone manual monday', '', '', pg_temp.pid(573), null)$$,
+  'create standalone manual session on future Monday 2027-01-04'
+);
+select lives_ok(
+  $$select public.generate_class_lesson_sessions_v1(pg_temp.pid(301), 0, '2027-01-04', '2027-01-04', pg_temp.pid(574), null)$$,
+  'generation over standalone manual Monday succeeds as safe no-op'
+);
+select is(
+  (select count(*) from public.class_lesson_sessions where class_id = pg_temp.pid(301) and session_date = '2027-01-04'),
+  1::bigint,
+  'standalone manual-* session prevents duplicate default generation on 2027-01-04'
+);
+
+-- Linked makeup placed on Monday 2027-01-11 does NOT suppress regular weekly slot generation.
+select lives_ok(
+  $$select public.save_class_lesson_makeup_pair_v1(((select payload->>'id' from parity_state where name = 'manual-1'))::uuid, 3, '2027-01-11', '18:00', '20:00', pg_temp.pid(101), pg_temp.pid(201), 'monday linked makeup', '', '', pg_temp.pid(575), null)$$,
+  'place linked makeup onto future Monday 2027-01-11'
+);
+select lives_ok(
+  $$select public.generate_class_lesson_sessions_v1(pg_temp.pid(301), 0, '2027-01-11', '2027-01-11', pg_temp.pid(576), null)$$,
+  'generation over linked-makeup Monday succeeds'
+);
+select is(
+  (select count(*) from public.class_lesson_sessions where class_id = pg_temp.pid(301) and session_date = '2027-01-11'),
+  2::bigint,
+  'linked makeup on 2027-01-11 coexists with generated default session (not suppressed)'
+);
+select is(
+  (select count(*) from public.class_lesson_sessions where class_id = pg_temp.pid(301) and session_date = '2027-01-11' and origin = 'default'),
+  1::bigint,
+  'default weekly session is generated on 2027-01-11 despite linked makeup'
+);
+
 reset role;
+select is(
+  (select count(*) from dashboard_private.class_schedule_mutation_receipts where request_key = any(array[pg_temp.pid(570), pg_temp.pid(571)])),
+  0::bigint,
+  'rejected occupied-date manual creates leave no receipt'
+);
 select is(
   (select count(*) from dashboard_private.class_lesson_input_scopes where transaction_id = txid_current()),
   0::bigint,
