@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  expectedLinkedMakeupSession,
   expectedNormalizedBillingPeriod,
   findLinkedMakeupSession,
   findLinkedMakeupSessions,
   isStandaloneManualSessionRow,
   latestLinkedMakeupSession,
+  nextPendingNormalizedCreateState,
   normalizedBillingPeriodError,
   normalizedManualSessionDefaults,
   normalizedMutationErrorMessage,
@@ -149,4 +151,22 @@ test('mutation error messages distinguish occupied date, overlap, stale, not-fou
     { code: '22023', message: 'class_schedule_validation' }, 'fallback'), /날짜·시간/);
   assert.equal(normalizedMutationErrorMessage({ code: 'XX000', message: 'boom' }, 'fallback'), 'fallback');
   assert.equal(normalizedMutationErrorMessage(null, 'fallback'), 'fallback');
+});
+
+test('expectedLinkedMakeupSession mirrors linked makeup revision CAS', () => {
+  assert.deepEqual(expectedLinkedMakeupSession(null), { exists: false });
+  assert.deepEqual(expectedLinkedMakeupSession({ id: 'm1', revision: 3 }), { exists: true, id: 'm1', revision: 3 });
+  assert.deepEqual(expectedLinkedMakeupSession({ id: 'm1', revision: 0 }), { exists: true, id: 'm1', revision: 0 });
+  assert.deepEqual(expectedLinkedMakeupSession({ id: 'm1', revision: '2' }), { exists: true, id: 'm1', revision: 2 });
+  assert.deepEqual(expectedLinkedMakeupSession({ id: 'm1', revision: -1 }), { exists: false });
+  assert.deepEqual(expectedLinkedMakeupSession({ id: 'm1', revision: 'bad' }), { exists: false });
+  assert.deepEqual(expectedLinkedMakeupSession({ id: '', revision: 1 }), { exists: false });
+});
+
+test('nextPendingNormalizedCreateState follows legacy 5-step calendar cycle', () => {
+  assert.equal(nextPendingNormalizedCreateState(null), 'active');
+  assert.equal(nextPendingNormalizedCreateState('active'), 'exception');
+  assert.equal(nextPendingNormalizedCreateState('exception'), 'makeup');
+  assert.equal(nextPendingNormalizedCreateState('makeup'), 'tbd');
+  assert.equal(nextPendingNormalizedCreateState('tbd'), null);
 });

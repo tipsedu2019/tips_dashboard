@@ -114,9 +114,13 @@ export type CreateClassLessonSessionInput = {
   reason: string | null;
 };
 
-// 20261219140000: atomically marks the source session exception and
-// creates/moves its linked makeup session, or unlinks it when makeupDate is
-// null (the existing makeup becomes skipped). Returns
+export type ExpectedLinkedMakeupSession =
+  | { exists: false }
+  | { exists: true; id: string; revision: number };
+
+// 20261219140000 (+ CAS 20261219213000): atomically marks the source session
+// exception and creates/moves its linked makeup session, or unlinks it when
+// makeupDate is null (the existing makeup becomes skipped). Returns
 // { sourceSession, makeupSession } with makeupSession null after unlink.
 export type SaveClassLessonMakeupPairInput = {
   sourceSessionId: string;
@@ -130,6 +134,7 @@ export type SaveClassLessonMakeupPairInput = {
   publicNote: string;
   teacherNote: string;
   reason: string | null;
+  expectedMakeup?: ExpectedLinkedMakeupSession | null;
 };
 
 export type SaveClassLessonContentInput = {

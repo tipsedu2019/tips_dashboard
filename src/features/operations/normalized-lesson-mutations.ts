@@ -156,6 +156,32 @@ export function expectedNormalizedBillingPeriod(
   return { exists: true, startDate, endDate };
 }
 
+export type ExpectedLinkedMakeupSession =
+  | { exists: false }
+  | { exists: true; id: string; revision: number };
+
+// Mirrors the linked makeup row revision CAS in save_class_lesson_makeup_pair_v1.
+export function expectedLinkedMakeupSession(linkedRow: Row | null): ExpectedLinkedMakeupSession {
+  if (!linkedRow || typeof linkedRow !== "object") return { exists: false };
+  const id = text(linkedRow.id);
+  const rawRevision = linkedRow.revision;
+  const revision = typeof rawRevision === "number" ? rawRevision : Number(rawRevision);
+  if (!id || !Number.isInteger(revision) || revision < 0) return { exists: false };
+  return { exists: true, id, revision };
+}
+
+// Legacy-parity 5-step calendar cycle for a drafted new normalized session:
+// null -> active (정상) -> exception (휴강) -> makeup (보강) -> tbd (미정) -> null (해제).
+export function nextPendingNormalizedCreateState(
+  currentState: string | null,
+): "active" | "exception" | "makeup" | "tbd" | null {
+  if (!currentState) return "active";
+  if (currentState === "active") return "exception";
+  if (currentState === "exception") return "makeup";
+  if (currentState === "makeup") return "tbd";
+  return null;
+}
+
 // Matches the standalone manual-create predicate in
 // dashboard_private.continuous_class_schedule_generation_candidates_v1 so
 // linked makeup rows and non-manual-* keyed rows never suppress default slots.

@@ -375,6 +375,7 @@ export function createContinuousScheduleMutationAction(input: {
         p_teacher_note: value.teacherNote,
         p_request_key: requestKey,
         p_reason: value.reason,
+        p_expected_makeup: value.expectedMakeup ?? null,
       });
     },
   };

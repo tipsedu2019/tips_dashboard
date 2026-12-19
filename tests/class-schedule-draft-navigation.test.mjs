@@ -1457,47 +1457,44 @@ test('normalized schedule: calendar supports 1-click toggle, drag move, release,
   window.history.replaceState(null, '', `?lessonDesign=1&classId=${id(999)}&section=lesson-design-periods&sessionId=${id(600)}`);await page.render();
   const add = [...document.querySelectorAll('button')].find(b => b.textContent === '월 추가');
   assert.ok(!add || add.disabled, 'normalized schedule must not offer a legacy-only month write');
+  assert.equal([...document.querySelectorAll('button')].find(b => b.textContent.trim() === '일정 미리보기'), undefined,
+    'normalized header must not show the legacy-divergent 일정 미리보기 button');
+  assert.equal([...document.querySelectorAll('button')].find(b => b.textContent.trim() === '회차 추가'), undefined,
+    'normalized sidebar must not show the standalone 회차 추가 form');
+  const batchSave = document.querySelector('[data-testid="normalized-batch-save-button"]');
+  assert.ok(batchSave, 'batch save button is always visible in the header');
+  assert.equal(batchSave.disabled, true, 'batch save button is disabled when clean');
+  assert.equal(batchSave.textContent.trim(), '일정 저장');
   const cell = document.querySelector('[data-lesson-calendar-date="2026-08-03"]');assert.ok(cell);
   const emptyCell = document.querySelector('[data-lesson-calendar-date="2026-08-04"]');
-  assert.equal(emptyCell.tagName, 'BUTTON', 'an empty normalized day offers manual session creation (#413)');
-  assert.match(emptyCell.getAttribute('aria-label'), /회차 추가/);
+  assert.equal(emptyCell.tagName, 'BUTTON', 'an empty normalized day matches legacy toggle button');
+  assert.equal(emptyCell.getAttribute('aria-label'), '2026-08-04 일정 없음');
   assert.equal(cell.draggable, true);
   await act(async () => cell.click());
   assert.equal(dirty(), true, '1-click toggle drafts normalized schedule state');
   assert.equal(page.observed.normalizedLessonSessionDraft.scheduleState, 'exception');
   assert.deepEqual(page.observed.lessonPlanDraft.sessionStates, {}, 'normalized toggle does not mutate legacy sessionStates');
-  // Switching month or narrowing range while dirty is blocked until saved.
+  // Switching month while dirty is blocked until saved.
   await act(async () => monthRow('2026-09').querySelector('button').click());
   assert.match(page.observed.lessonDesignSaveError, /저장 전 일정 변경/);
   assert.equal(page.observed.focusedLessonMonthKey, '2026-08');
-  const batchSave = document.querySelector('[data-testid="normalized-batch-save-button"]');
-  assert.ok(batchSave, 'batch save button appears for dirty normalized drafts');
+  assert.equal(batchSave.disabled, false);
   await act(async () => batchSave.click());
   assert.equal(saveRequests(page).length, 1);
   assert.equal(saveRequests(page)[0].name, 'save_class_lesson_session_v1');
   assert.equal(saveRequests(page)[0].args.p_session_id, id(600));
   assert.equal(saveRequests(page)[0].args.p_schedule_state, 'exception');
   await act(async () => saveRequests(page)[0].resolve({ data: { revision: 2 }, error: null }));
+  const afterSaveRead = page.requests.filter(r => r.name === 'get_operations_class_lesson_design_detail_v1').at(-1);
+  await act(async () => afterSaveRead.resolve({ error: null, data: detail() }));
+  await page.normalized({ status: 'ready', value: { source: 'normalized', data: { scheduleRevision: 1, contentHash: 'rev2', sessions: [
+    { id: id(600), session_key: 'session-one', session_date: '2026-08-03', session_number: 1, revision: 2, schedule_state: 'exception' },
+  ] } } });
 
-  // Dropping onto an out-of-range calendar cell is rejected without clearing ordinals.
-  const outOfRangeTarget = document.querySelector('[data-lesson-calendar-date="2026-07-31"]');
-  assert.ok(outOfRangeTarget);
-  await act(async () => {
-    const startEvent = new window.Event('dragstart', { bubbles: true, cancelable: true });
-    startEvent.dataTransfer = { effectAllowed: '', setData() {} };
-    document.querySelector('[data-lesson-calendar-date="2026-08-03"]').dispatchEvent(startEvent);
-  });
-  await act(async () => {
-    const dropEvent = new window.Event('drop', { bubbles: true, cancelable: true });
-    dropEvent.dataTransfer = { getData: () => '2026-08-03' };
-    outOfRangeTarget.dispatchEvent(dropEvent);
-  });
-  assert.match(page.observed.lessonDesignSaveError, /선택한 월 범위 안/);
-  assert.equal(page.observed.normalizedLessonSessionDraft.sessionDate, '2026-08-03');
-
-  // Dragging moves the normalized session date inside the loaded range.
+  // Dragging a session onto another visible date (including outside the month)
+  // sets source = 휴강 and target = 보강 in draft with zero immediate RPCs.
   const source = document.querySelector('[data-lesson-calendar-date="2026-08-03"]');
-  const target = document.querySelector('[data-lesson-calendar-date="2026-08-05"]');
+  const target = document.querySelector('[data-lesson-calendar-date="2026-07-31"]');
   assert.ok(source && target);
   await act(async () => {
     const startEvent = new window.Event('dragstart', { bubbles: true, cancelable: true });
@@ -1514,15 +1511,18 @@ test('normalized schedule: calendar supports 1-click toggle, drag move, release,
     dropEvent.dataTransfer = { getData: () => '2026-08-03' };
     target.dispatchEvent(dropEvent);
   });
-  assert.equal(page.observed.normalizedLessonSessionDraft.sessionDate, '2026-08-05');
-  assert.ok(document.querySelector('[data-lesson-calendar-date="2026-08-05"] [data-slot="badge"]'));
+  assert.equal(page.requests.filter(r => r.name === 'save_class_lesson_makeup_pair_v1').length, 0,
+    'drag draft must not call makeup pair RPC immediately');
+  assert.equal(document.querySelector('[data-lesson-calendar-date="2026-08-03"]').getAttribute('data-lesson-calendar-state'), 'exception');
+  assert.equal(document.querySelector('[data-lesson-calendar-date="2026-07-31"]').getAttribute('data-lesson-calendar-state'), 'makeup');
+  assert.ok(document.querySelector('[data-lesson-calendar-date="2026-07-31"] [data-slot="badge"]'));
 
-  // Release button sets skipped cleanly without removing the drafted row from view.
+  // Release button sets skipped cleanly without removing the row from view.
   const releaseBtn = document.querySelector('button[aria-label$="일정 해제"]');
   assert.ok(releaseBtn);
   await act(async () => releaseBtn.click());
   assert.equal(page.observed.normalizedLessonSessionDraft.scheduleState, 'skipped');
-  assert.ok(document.querySelector('[data-lesson-calendar-date="2026-08-05"]'));
+  assert.ok(document.querySelector('[data-lesson-calendar-date="2026-08-03"]'));
   assert.ok(pickerTrigger('일정 조회·생성 월'));
 
   // Read-only teacher cannot drag or toggle.
@@ -3283,10 +3283,26 @@ for (const route of ['curriculum', 'curriculum/lesson-design']) test(
   assert.deepEqual(args.p_patch.schedule_plan.sessions, before.sessions.map(row => row.id === first.id ? { ...row, memo } : row));
 });
 
-test('normalized PR3: month range change persists via save_class_billing_period_v1 and overlap reverts', async t => {
+test('normalized PR3: month range change is draft-only and batch save persists via save_class_billing_period_v1 LAST', async t => {
   const page = await normalizedEditor(t);
-  await chooseLessonDate('8월 시작일', '2026-07-31');
   const billing = () => page.requests.filter(r => r.name === 'save_class_billing_period_v1');
+  const sessions = () => page.requests.filter(r => r.name === 'save_class_lesson_session_v1');
+  const batchSave = () => document.querySelector('[data-testid="normalized-batch-save-button"]');
+  // Edit both a session and the billing period before clicking 일정 저장.
+  await act(async () => document.querySelector('[data-lesson-calendar-date="2026-08-03"]').click());
+  await chooseLessonDate('8월 시작일', '2026-07-31');
+  assert.equal(billing().length, 0, 'period change stays draft-only until 일정 저장');
+  assert.equal(sessions().length, 0, 'session toggle stays draft-only until 일정 저장');
+  // Changing range causes a read-only refresh for the wider window; resolve it.
+  await page.normalized({ status: 'ready', value: { source: 'normalized', data: { scheduleRevision: 1, contentHash: 'wide', sessions: [
+    { id: id(600), session_key: 'session-one', session_date: '2026-08-03', session_number: 1, revision: 1, schedule_state: 'active' },
+  ] } } });
+  assert.equal(batchSave().disabled, false);
+  assert.match(batchSave().textContent, /일정 저장 \(2\)/);
+  await act(async () => batchSave().click());
+  assert.equal(sessions().length, 1, 'session edit commits before billing period retagging');
+  assert.equal(billing().length, 0);
+  await act(async () => sessions()[0].resolve({ error: null, data: { revision: 2 } }));
   assert.equal(billing().length, 1);
   assert.equal(billing()[0].args.p_class_id, id(999));
   assert.equal(billing()[0].args.p_expected_schedule_revision, 1);
@@ -3305,21 +3321,47 @@ test('normalized PR3: month range change persists via save_class_billing_period_
   assert.match(pickerTrigger('8월 시작일').getAttribute('aria-label'), /2026\. 08\. 01\./, 'failed period save shows the authoritative range, not a stale override');
   assert.match(pickerTrigger('8월 종료일').getAttribute('aria-label'), /2026\. 08\. 31\./);
   await chooseLessonDate('8월 시작일', '2026-07-31');
+  await page.normalized({ status: 'ready', value: { source: 'normalized', data: { scheduleRevision: 1, contentHash: 'wide2', sessions: [
+    { id: id(600), session_key: 'session-one', session_date: '2026-08-03', session_number: 1, revision: 2, schedule_state: 'exception' },
+  ] } } });
+  await act(async () => batchSave().click());
   assert.equal(billing().length, 2);
   await act(async () => billing()[1].resolve({ error: null, data: { classId: id(999), scheduleRevision: 1, retaggedCount: 1,
     billingPeriod: { id: 'period:2026-08', month: 8, label: '8월', color: '#3182f6', startDate: '2026-07-31', endDate: '2026-08-31' } } }));
   const read = page.requests.filter(r => r.name === 'get_operations_class_lesson_design_detail_v1').at(-1);
   await act(async () => read.resolve({ error: null, data: detail() }));
-  assert.match(page.observed.lessonDesignSaveNotice, /8월 회차 기간을 저장했습니다/);
+  assert.match(page.observed.lessonDesignSaveNotice, /일정 변경/);
 });
 
-test('normalized PR3: empty calendar date and add form create manual sessions with inherited defaults', async t => {
+test('normalized PR3: empty calendar date cycles 5 states in draft and commits on 일정 저장', async t => {
   const page = await normalizedEditor(t, { start_time: '17:00:00', end_time: '19:00:00',
     teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
   const creates = () => page.requests.filter(r => r.name === 'create_class_lesson_session_v1');
-  const emptyCell = document.querySelector('[data-lesson-calendar-date="2026-08-04"]');
-  assert.equal(emptyCell.tagName, 'BUTTON');
-  await act(async () => emptyCell.click());
+  const batchSave = () => document.querySelector('[data-testid="normalized-batch-save-button"]');
+  const emptyCell = () => document.querySelector('[data-lesson-calendar-date="2026-08-04"]');
+  assert.equal(emptyCell().tagName, 'BUTTON');
+  // 1st click: active (정상)
+  await act(async () => emptyCell().click());
+  assert.equal(creates().length, 0, 'empty cell click drafts locally with zero immediate RPC');
+  assert.equal(emptyCell().getAttribute('data-lesson-calendar-state'), 'active');
+  assert.match(batchSave().textContent, /일정 저장 \(1\)/);
+  // 2nd click: exception (휴강)
+  await act(async () => emptyCell().click());
+  assert.equal(emptyCell().getAttribute('data-lesson-calendar-state'), 'exception');
+  // 3rd click: makeup (보강)
+  await act(async () => emptyCell().click());
+  assert.equal(emptyCell().getAttribute('data-lesson-calendar-state'), 'makeup');
+  // 4th click: tbd (미정)
+  await act(async () => emptyCell().click());
+  assert.equal(emptyCell().getAttribute('data-lesson-calendar-state'), 'tbd');
+  // 5th click: cleared (해제)
+  await act(async () => emptyCell().click());
+  assert.equal(emptyCell().getAttribute('data-lesson-calendar-state'), '');
+  assert.equal(batchSave().disabled, true);
+  assert.equal(creates().length, 0);
+  // Draft again and commit as active.
+  await act(async () => emptyCell().click());
+  await act(async () => batchSave().click());
   assert.equal(creates().length, 1);
   assert.equal(creates()[0].args.p_class_id, id(999));
   assert.equal(creates()[0].args.p_expected_schedule_revision, 1);
@@ -3330,19 +3372,52 @@ test('normalized PR3: empty calendar date and add form create manual sessions wi
   assert.equal(creates()[0].args.p_teacher_catalog_id, id(101));
   assert.equal(creates()[0].args.p_classroom_catalog_id, id(201));
   await act(async () => creates()[0].resolve({ error: null, data: { id: id(601), session_date: '2026-08-04', revision: 0 } }));
-  let read = page.requests.filter(r => r.name === 'get_operations_class_lesson_design_detail_v1').at(-1);
+  const read = page.requests.filter(r => r.name === 'get_operations_class_lesson_design_detail_v1').at(-1);
   await act(async () => read.resolve({ error: null, data: detail() }));
-  assert.match(page.observed.lessonDesignSaveNotice, /2026-08-04 회차를 추가했습니다/);
-  await chooseLessonDate('회차 추가 날짜', '2026-08-05');
-  const addButton = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '회차 추가');
-  assert.ok(addButton, 'manual add form button');
-  await act(async () => addButton.click());
-  assert.equal(creates().length, 2);
-  assert.equal(creates()[1].args.p_session_date, '2026-08-05');
-  await act(async () => creates()[1].resolve({ error: null, data: { id: id(602), session_date: '2026-08-05', revision: 0 } }));
-  read = page.requests.filter(r => r.name === 'get_operations_class_lesson_design_detail_v1').at(-1);
+  assert.match(page.observed.lessonDesignSaveNotice, /일정 변경/);
+  assert.equal(batchSave().disabled, true);
+});
+
+test('normalized PR3: dragging saved session commits makeup pair via batch save with expectedMakeup CAS', async t => {
+  const page = await editor(t);
+  await page.normalized({ status: 'ready', value: { source: 'normalized', data: { scheduleRevision: 1, contentHash: 'safe-hash', sessions: [
+    { id: id(600), session_key: 'session-one', session_date: '2026-08-03', revision: 2, schedule_state: 'active',
+      start_time: '17:00:00', end_time: '19:00:00', teacher_catalog_id: id(101), classroom_catalog_id: id(201), memo: 'SOURCE' },
+    { id: id(601), session_key: 'makeup-one', session_date: '2026-08-06', revision: 4, schedule_state: 'makeup',
+      makeup_of_session_id: id(600), start_time: '15:00:00', end_time: '16:30:00',
+      teacher_catalog_id: id(102), classroom_catalog_id: id(202), memo: 'EXISTING MAKEUP' },
+  ] } } });
+  const source = document.querySelector('[data-lesson-calendar-date="2026-08-03"]');
+  const target = document.querySelector('[data-lesson-calendar-date="2026-08-08"]');
+  await act(async () => {
+    const startEvent = new window.Event('dragstart', { bubbles: true, cancelable: true });
+    startEvent.dataTransfer = { effectAllowed: '', setData() {} };
+    source.dispatchEvent(startEvent);
+  });
+  await act(async () => {
+    const dropEvent = new window.Event('drop', { bubbles: true, cancelable: true });
+    dropEvent.dataTransfer = { getData: () => '2026-08-03' };
+    target.dispatchEvent(dropEvent);
+  });
+  const batchSave = document.querySelector('[data-testid="normalized-batch-save-button"]');
+  assert.match(batchSave.textContent, /일정 저장 \(1\)/, 'dragged source exception + pair count as 1 change');
+  await act(async () => batchSave.click());
+  const pairs = page.requests.filter(r => r.name === 'save_class_lesson_makeup_pair_v1');
+  assert.equal(pairs.length, 1);
+  assert.equal(pairs[0].args.p_source_session_id, id(600));
+  assert.equal(pairs[0].args.p_expected_source_revision, 2);
+  assert.equal(pairs[0].args.p_makeup_date, '2026-08-08');
+  assert.equal(pairs[0].args.p_makeup_start_time, '15:00:00');
+  assert.equal(pairs[0].args.p_memo, 'EXISTING MAKEUP');
+  assert.deepEqual(pairs[0].args.p_expected_makeup, { exists: true, id: id(601), revision: 4 });
+  await act(async () => pairs[0].resolve({ error: null, data: {
+    sourceSession: { id: id(600), revision: 3, schedule_state: 'exception' },
+    makeupSession: { id: id(601), revision: 5, schedule_state: 'makeup', session_date: '2026-08-08' } } }));
+  assert.equal(page.requests.filter(r => r.name === 'save_class_lesson_session_v1').length, 0,
+    'pair save must not double-save the exception-only source draft');
+  const read = page.requests.filter(r => r.name === 'get_operations_class_lesson_design_detail_v1').at(-1);
   await act(async () => read.resolve({ error: null, data: detail() }));
-  assert.match(page.observed.lessonDesignSaveNotice, /2026-08-05 회차를 추가했습니다/);
+  assert.equal(batchSave.disabled, true);
 });
 
 test('normalized PR3: makeup pair save and unlink go through save_class_lesson_makeup_pair_v1', async t => {
@@ -3363,6 +3438,7 @@ test('normalized PR3: makeup pair save and unlink go through save_class_lesson_m
   assert.equal(pairs()[0].args.p_makeup_end_time, '19:00:00');
   assert.equal(pairs()[0].args.p_teacher_catalog_id, id(101));
   assert.equal(pairs()[0].args.p_classroom_catalog_id, id(201));
+  assert.deepEqual(pairs()[0].args.p_expected_makeup, { exists: false });
   await act(async () => pairs()[0].resolve({ error: null, data: {
     sourceSession: { id: id(600), revision: 2, schedule_state: 'exception' },
     makeupSession: { id: id(601), revision: 0, schedule_state: 'makeup', session_date: '2026-08-06' } } }));
@@ -3378,6 +3454,7 @@ test('normalized PR3: makeup pair save and unlink go through save_class_lesson_m
   assert.equal(pairs().length, 2);
   assert.equal(pairs()[1].args.p_makeup_date, null);
   assert.equal(pairs()[1].args.p_expected_source_revision, 2);
+  assert.deepEqual(pairs()[1].args.p_expected_makeup, { exists: false });
   await act(async () => pairs()[1].resolve({ error: null, data: {
     sourceSession: { id: id(600), revision: 3, schedule_state: 'exception' }, makeupSession: null } }));
   read = page.requests.filter(r => r.name === 'get_operations_class_lesson_design_detail_v1').at(-1);
@@ -3411,6 +3488,7 @@ test('normalized PR3: moving an existing linked makeup preserves its saved detai
   assert.equal(pairs[0].args.p_teacher_catalog_id, id(102));
   assert.equal(pairs[0].args.p_classroom_catalog_id, id(202));
   assert.equal(pairs[0].args.p_memo, 'MAKEUP MEMO');
+  assert.deepEqual(pairs[0].args.p_expected_makeup, { exists: true, id: id(601), revision: 1 });
 });
 
 test('normalized PR3: re-pairing after unlink preserves the skipped makeup details', async t => {
@@ -3436,6 +3514,7 @@ test('normalized PR3: re-pairing after unlink preserves the skipped makeup detai
   assert.equal(pairs[0].args.p_makeup_start_time, '15:00:00');
   assert.equal(pairs[0].args.p_teacher_catalog_id, id(102));
   assert.equal(pairs[0].args.p_memo, 'OLD MAKEUP');
+  assert.deepEqual(pairs[0].args.p_expected_makeup, { exists: true, id: id(601), revision: 2 });
 });
 
 test('normalized PR3: makeup pair aborts when linked makeup lookup fails', async t => {
@@ -3456,19 +3535,12 @@ test('normalized PR3: makeup pair aborts when linked makeup lookup fails', async
   assert.equal(savePair.disabled, false, 'saving state is released after the aborted lookup');
 });
 
-test('normalized PR3: pending generation candidate cannot be manually created', async t => {
+test('normalized PR3: pending generation preview still renders confirm and keeps legacy-parity cells', async t => {
   const page = await normalizedEditor(t, { start_time: '17:00:00', end_time: '19:00:00',
     teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
-  assert.equal(document.querySelector('[data-lesson-calendar-date="2026-08-04"]').tagName, 'BUTTON',
-    'empty day offers manual creation before preview');
   await act(async () => { void page.observed.previewLessonSessionGeneration(); });
   const preview = page.requests.filter(r => r.name === 'preview_class_lesson_session_generation_v1').at(-1);
   assert.ok(preview);
-  assert.equal(document.querySelector('[data-lesson-calendar-date="2026-08-04"]').tagName, 'DIV',
-    'manual creation is blocked while the generation preview is in flight');
-  const inFlightAddButton = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '회차 추가');
-  assert.equal(inFlightAddButton?.disabled, true, 'manual add form is disabled while preview is in flight');
-  assert.match(document.body.textContent, /일정 생성 미리보기·확정이 진행 중이라 수동 추가를 막았습니다/);
   await act(async () => preview.resolve({ error: null, data: { creatableCount: 1, existingCount: 1,
     candidates: [
       { sessionKey: 'existing-key', sessionDate: '2026-08-03', status: 'existing' },
@@ -3476,14 +3548,8 @@ test('normalized PR3: pending generation candidate cannot be manually created', 
     ] } }));
   const pendingCell = document.querySelector('[data-lesson-calendar-date="2026-08-04"]');
   assert.ok(pendingCell);
-  assert.equal(pendingCell.tagName, 'DIV', 'pending generation date is not a manual-create button');
   assert.match(pendingCell.textContent, /생성 예정/);
   assert.doesNotMatch(pendingCell.textContent, /회차 추가/);
-  await chooseLessonDate('회차 추가 날짜', '2026-08-04');
-  const addButton = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '회차 추가');
-  assert.ok(addButton);
-  assert.equal(addButton.disabled, true, 'manual add form is disabled for a pending generation date');
-  assert.match(document.body.textContent, /생성 미리보기에 포함된 날짜라 수동 추가를 막았습니다/);
   assert.equal(page.requests.filter(r => r.name === 'create_class_lesson_session_v1').length, 0);
 });
 
@@ -3560,16 +3626,13 @@ test('normalized PR3: confirm aborts when authoritative manual recheck fails', a
   assert.match(page.observed.lessonDesignSaveError, /수동 회차 정보를 확인하지 못해 생성 확정을 중단했습니다/);
 });
 
-test('normalized PR3: manual add form rejects occupied dates', async t => {
+test('normalized PR3: drafted cell blocks empty-day save error cleanly on validation', async t => {
   const page = await normalizedEditor(t, { start_time: '17:00:00', end_time: '19:00:00',
     teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
-  await chooseLessonDate('회차 추가 날짜', '2026-08-03');
-  const addButton = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '회차 추가');
-  assert.ok(addButton);
-  await act(async () => addButton.click());
-  assert.equal(page.requests.filter(r => r.name === 'create_class_lesson_session_v1').length, 0,
-    'manual creation must not submit an occupied date');
-  assert.match(page.observed.lessonDesignSaveError, /이미 회차가 있는 날짜입니다/);
+  // Sidebar no longer renders the standalone 회차 추가 form.
+  assert.equal([...document.querySelectorAll('button')].find(b => b.textContent.trim() === '회차 추가'), undefined);
+  assert.equal(document.querySelector('[aria-label*="회차 추가 날짜"]'), null);
+  assert.equal(page.requests.filter(r => r.name === 'create_class_lesson_session_v1').length, 0);
 });
 
 test('normalized PR3: pair save keeps unsaved source fields dirty', async t => {
@@ -3620,6 +3683,7 @@ test('normalized PR3: preview cannot start while a manual create is in flight', 
   const emptyCell = document.querySelector('[data-lesson-calendar-date="2026-08-04"]');
   assert.equal(emptyCell.tagName, 'BUTTON');
   await act(async () => emptyCell.click());
+  await act(async () => document.querySelector('[data-testid="normalized-batch-save-button"]').click());
   const creates = () => page.requests.filter(r => r.name === 'create_class_lesson_session_v1');
   assert.equal(creates().length, 1, 'manual create is in flight');
   await act(async () => { void page.observed.previewLessonSessionGeneration(); });
@@ -3664,6 +3728,7 @@ test('normalized PR3: create RPC occupied-date error surfaces exact Korean messa
   const emptyCell = document.querySelector('[data-lesson-calendar-date="2026-08-04"]');
   assert.equal(emptyCell.tagName, 'BUTTON');
   await act(async () => emptyCell.click());
+  await act(async () => document.querySelector('[data-testid="normalized-batch-save-button"]').click());
   const creates = page.requests.filter(r => r.name === 'create_class_lesson_session_v1');
   assert.equal(creates.length, 1);
   await act(async () => creates[0].resolve({
@@ -3724,6 +3789,11 @@ test('normalized PR3: billing period save sends expectedPeriod CAS and recovers 
   await refreshDetail(page, initial);
   await chooseLessonDate('8월 시작일', '2026-07-31');
   const billing = () => page.requests.filter(r => r.name === 'save_class_billing_period_v1');
+  assert.equal(billing().length, 0, 'period edit is draft-only before 일정 저장');
+  await page.normalized({ status: 'ready', value: { source: 'normalized', data: { scheduleRevision: 1, contentHash: 'wide', sessions: [
+    { id: id(600), session_key: 'session-one', session_date: '2026-08-03', session_number: 1, revision: 1, schedule_state: 'active' },
+  ] } } });
+  await act(async () => document.querySelector('[data-testid="normalized-batch-save-button"]').click());
   assert.equal(billing().length, 1);
   assert.deepEqual(billing()[0].args.p_expected_period, {
     exists: true,

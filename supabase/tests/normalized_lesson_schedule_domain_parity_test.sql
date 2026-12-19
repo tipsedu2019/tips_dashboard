@@ -56,9 +56,10 @@ select ok(not has_function_privilege('anon', 'public.create_class_lesson_session
 select ok(not has_function_privilege('service_role', 'public.create_class_lesson_session_v1(uuid,bigint,date,text,time,time,uuid,uuid,text,text,text,uuid,text)', 'execute'), 'service_role cannot create manual session');
 select ok(has_function_privilege('authenticated', 'public.create_class_lesson_session_v1(uuid,bigint,date,text,time,time,uuid,uuid,text,text,text,uuid,text)', 'execute'), 'authenticated can invoke manual session RPC');
 
-select ok(not has_function_privilege('anon', 'public.save_class_lesson_makeup_pair_v1(uuid,bigint,date,time,time,uuid,uuid,text,text,text,uuid,text)', 'execute'), 'anon cannot save makeup pair');
-select ok(not has_function_privilege('service_role', 'public.save_class_lesson_makeup_pair_v1(uuid,bigint,date,time,time,uuid,uuid,text,text,text,uuid,text)', 'execute'), 'service_role cannot save makeup pair');
-select ok(has_function_privilege('authenticated', 'public.save_class_lesson_makeup_pair_v1(uuid,bigint,date,time,time,uuid,uuid,text,text,text,uuid,text)', 'execute'), 'authenticated can invoke makeup pair RPC');
+select ok(to_regprocedure('public.save_class_lesson_makeup_pair_v1(uuid,bigint,date,time,time,uuid,uuid,text,text,text,uuid,text)') is null, 'old 12-arg save_class_lesson_makeup_pair_v1 overload removed');
+select ok(not has_function_privilege('anon', 'public.save_class_lesson_makeup_pair_v1(uuid,bigint,date,time,time,uuid,uuid,text,text,text,uuid,text,jsonb)', 'execute'), 'anon cannot save makeup pair');
+select ok(not has_function_privilege('service_role', 'public.save_class_lesson_makeup_pair_v1(uuid,bigint,date,time,time,uuid,uuid,text,text,text,uuid,text,jsonb)', 'execute'), 'service_role cannot save makeup pair');
+select ok(has_function_privilege('authenticated', 'public.save_class_lesson_makeup_pair_v1(uuid,bigint,date,time,time,uuid,uuid,text,text,text,uuid,text,jsonb)', 'execute'), 'authenticated can invoke makeup pair RPC');
 
 select ok(not has_function_privilege('authenticated', 'dashboard_private.billing_period_owned_month_key_v1(jsonb)', 'execute'), 'billing period key helper stays private');
 select ok(not has_function_privilege('authenticated', 'dashboard_private.resolve_class_billing_period_for_date_v1(jsonb,date)', 'execute'), 'billing period resolver helper stays private');
@@ -419,11 +420,35 @@ select throws_ok(
   'P0001', 'class_schedule_stale', 'billing period CAS rejects second exists=false write after month was created'
 );
 
+-- Linked makeup revision CAS on save_class_lesson_makeup_pair_v1 (Codex P2 4987881505).
+-- After line 360 (pid 575), manual-1 has revision = 4 and its linked makeup row has revision = 3.
+select throws_ok(
+  $$select public.save_class_lesson_makeup_pair_v1(((select payload->>'id' from parity_state where name = 'manual-1'))::uuid, 4, '2027-01-12', '18:00', '20:00', pg_temp.pid(101), pg_temp.pid(201), 'stale makeup rev', '', '', pg_temp.pid(590), null, jsonb_build_object('exists', true, 'id', ((select payload#>>'{makeupSession,id}' from parity_state where name = 'pair-1'))::uuid, 'revision', 0))$$,
+  'P0001', 'class_schedule_stale', 'makeup pair CAS rejects stale linked makeup revision'
+);
+select throws_ok(
+  $$select public.save_class_lesson_makeup_pair_v1(((select payload->>'id' from parity_state where name = 'manual-1'))::uuid, 4, '2027-01-12', '18:00', '20:00', pg_temp.pid(101), pg_temp.pid(201), 'expect absent', '', '', pg_temp.pid(591), null, '{"exists":false}'::jsonb)$$,
+  'P0001', 'class_schedule_stale', 'makeup pair CAS rejects exists=false when linked row exists'
+);
+select throws_ok(
+  $$select public.save_class_lesson_makeup_pair_v1(((select payload->>'id' from parity_state where name = 'manual-1'))::uuid, 4, '2027-01-12', '18:00', '20:00', pg_temp.pid(101), pg_temp.pid(201), 'malformed cas', '', '', pg_temp.pid(592), null, '{"exists":true,"id":"not-a-uuid","revision":0}'::jsonb)$$,
+  '22023', 'class_schedule_validation', 'makeup pair CAS rejects malformed expectedMakeup payload'
+);
+select lives_ok(
+  $$insert into parity_state values ('pair-cas-ok', public.save_class_lesson_makeup_pair_v1(((select payload->>'id' from parity_state where name = 'manual-1'))::uuid, 4, '2027-01-12', '18:00', '20:00', pg_temp.pid(101), pg_temp.pid(201), 'cas moved makeup', '', '', pg_temp.pid(593), null, jsonb_build_object('exists', true, 'id', ((select payload#>>'{makeupSession,id}' from parity_state where name = 'pair-1'))::uuid, 'revision', 3)))$$,
+  'makeup pair CAS accepts matching linked makeup id and revision'
+);
+select is(
+  public.save_class_lesson_makeup_pair_v1(((select payload->>'id' from parity_state where name = 'manual-1'))::uuid, 4, '2027-01-12', '18:00', '20:00', pg_temp.pid(101), pg_temp.pid(201), 'cas moved makeup', '', '', pg_temp.pid(593), null, jsonb_build_object('exists', true, 'id', ((select payload#>>'{makeupSession,id}' from parity_state where name = 'pair-1'))::uuid, 'revision', 3)),
+  (select payload from parity_state where name = 'pair-cas-ok'),
+  'makeup pair CAS replays idempotently after linked makeup revision advances'
+);
+
 reset role;
 select is(
-  (select count(*) from dashboard_private.class_schedule_mutation_receipts where request_key = any(array[pg_temp.pid(570), pg_temp.pid(571), pg_temp.pid(580), pg_temp.pid(581), pg_temp.pid(582), pg_temp.pid(585)])),
+  (select count(*) from dashboard_private.class_schedule_mutation_receipts where request_key = any(array[pg_temp.pid(570), pg_temp.pid(571), pg_temp.pid(580), pg_temp.pid(581), pg_temp.pid(582), pg_temp.pid(585), pg_temp.pid(590), pg_temp.pid(591), pg_temp.pid(592)])),
   0::bigint,
-  'rejected occupied-date manual creates and stale billing period CAS leave no receipt'
+  'rejected occupied-date creates, stale period CAS, and stale makeup CAS leave no receipt'
 );
 select is(
   (select count(*) from dashboard_private.class_lesson_input_scopes where transaction_id = txid_current()),

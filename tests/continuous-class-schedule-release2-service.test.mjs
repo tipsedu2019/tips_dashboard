@@ -200,6 +200,7 @@ test("billing period, manual creation and makeup pair send the exact #413 RPC pa
     sourceSessionId: "20000000-0000-4000-8000-000000000001", expectedSourceRevision: 2,
     makeupDate: "2026-12-07", makeupStartTime: "17:00", makeupEndTime: "19:00",
     teacherCatalogId: null, classroomCatalogId: null, memo: "", publicNote: "", teacherNote: "", reason: null,
+    expectedMakeup: { exists: true, id: "20000000-0000-4000-8000-000000000002", revision: 1 },
   });
   await action.saveMakeupPair({
     sourceSessionId: "20000000-0000-4000-8000-000000000001", expectedSourceRevision: 3,
@@ -221,11 +222,13 @@ test("billing period, manual creation and makeup pair send the exact #413 RPC pa
       p_source_session_id: "20000000-0000-4000-8000-000000000001", p_expected_source_revision: 2,
       p_makeup_date: "2026-12-07", p_makeup_start_time: "17:00", p_makeup_end_time: "19:00",
       p_teacher_catalog_id: null, p_classroom_catalog_id: null, p_memo: "", p_public_note: "",
-      p_teacher_note: "", p_request_key: REQUEST_KEY, p_reason: null } },
+      p_teacher_note: "", p_request_key: REQUEST_KEY, p_reason: null,
+      p_expected_makeup: { exists: true, id: "20000000-0000-4000-8000-000000000002", revision: 1 } } },
     { name: "save_class_lesson_makeup_pair_v1", parameters: {
       p_source_session_id: "20000000-0000-4000-8000-000000000001", p_expected_source_revision: 3,
       p_makeup_date: null, p_makeup_start_time: null, p_makeup_end_time: null,
       p_teacher_catalog_id: null, p_classroom_catalog_id: null, p_memo: "", p_public_note: "",
-      p_teacher_note: "", p_request_key: REQUEST_KEY, p_reason: null } },
+      p_teacher_note: "", p_request_key: REQUEST_KEY, p_reason: null,
+      p_expected_makeup: null } },
   ]);
 });
