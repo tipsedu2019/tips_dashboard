@@ -1184,6 +1184,11 @@
       "fileName": "20261217120000_registration_list_scope_facets.sql",
       "status": "final",
       "sha256": "ab31c9f00d1aeff83df63891aaec289d4a94dc43aa2855937de67157eb570f17"
+    },
+    {
+      "fileName": "20261219140000_normalized_lesson_schedule_domain_parity.sql",
+      "status": "final",
+      "sha256": "547eee175541e6873e5719126ba4458c97b678b09e8d88dc30330f56f6f15ccb"
     }
   ]
 }
