@@ -9,7 +9,7 @@ import { authoredLegacyLessonDraft, applyAuthoredLegacyLessonEdit, createLegacyP
   setAuthoredLegacyLessonFields, setAuthoredLegacyMakeupDate, authoredLegacyMakeupSource, authoredLegacyLessonValidationError } from "./legacy-authored-lesson-plan";
 import { projectMaterializedLessonOrdinals } from "@/lib/materialized-lesson-ordinals";
 import { normalizedLessonDisplayOrdinals, resolveNormalizedMonthRange } from "./normalized-lesson-display";
-import { findLinkedMakeupSession, findLinkedMakeupSessions, isValidLessonDate, normalizedBillingPeriodError, normalizedManualSessionDefaults, normalizedMutationErrorMessage } from "./normalized-lesson-mutations";
+import { findLinkedMakeupSession, findLinkedMakeupSessions, isValidLessonDate, latestLinkedMakeupSession, normalizedBillingPeriodError, normalizedManualSessionDefaults, normalizedMutationErrorMessage } from "./normalized-lesson-mutations";
 import { resolveLegacyPastStateCorrectionTarget, resolveLegacyPastStateCorrectionDraft,
   type LegacyPastStateCorrectionInput, type LegacyPastStateCorrectionTarget } from "./legacy-past-state-correction";
 import { LegacyPastStateCorrectionDialog } from "./legacy-past-state-correction-dialog";
@@ -3993,22 +3993,44 @@ export function ClassScheduleWorkspace() {
       setLessonDesignSaveError(timeError);
       return;
     }
-    const linkedMakeups = findLinkedMakeupSessions(normalizedRawSessions(), draft.sessionId);
-    if (linkedMakeups.some((row) => dirtyLessonSessions.has(text(row.id)))) {
-      setLessonDesignSaveError("보강 회차에 저장 전 변경이 있습니다. 먼저 일정 저장을 눌러 주세요.");
-      return;
-    }
     const client = supabase;
     const mutationToken = lessonMutationLifecycleRef.current?.capture(selectedRow?.id) || null;
     if (!mutationToken) return;
+    const submission = Symbol(); lessonSessionSaveRef.current = submission;
+    setIsNormalizedLessonSessionSaving(true);
+    // The linked makeup can sit outside the loaded month range. Read the
+    // linked rows directly (authenticated select) so moving or re-pairing
+    // preserves that row's saved details instead of resetting them to the
+    // source draft; fall back to the loaded range if the read is unavailable.
+    let linkedMakeups = findLinkedMakeupSessions(normalizedRawSessions(), draft.sessionId);
+    try {
+      const { data, error } = await client
+        .from("class_lesson_sessions")
+        .select("id,session_date,schedule_state,start_time,end_time,teacher_catalog_id,classroom_catalog_id,memo,public_note,teacher_note,revision,created_at,makeup_of_session_id")
+        .eq("makeup_of_session_id", draft.sessionId)
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(5)
+        .abortSignal(AbortSignal.timeout(8_000))
+        .retry(false);
+      if (!error && Array.isArray(data)) linkedMakeups = data as Record<string, unknown>[];
+    } catch { /* keep the loaded-range rows */ }
+    if (!lessonMutationLifecycleRef.current?.isCurrent(mutationToken)) {
+      if (lessonSessionSaveRef.current === submission) lessonSessionSaveRef.current = null;
+      setIsNormalizedLessonSessionSaving(false);
+      return;
+    }
+    if (linkedMakeups.some((row) => dirtyLessonSessions.has(text(row.id)))) {
+      if (lessonSessionSaveRef.current === submission) lessonSessionSaveRef.current = null;
+      setIsNormalizedLessonSessionSaving(false);
+      setLessonDesignSaveError("보강 회차에 저장 전 변경이 있습니다. 먼저 일정 저장을 눌러 주세요.");
+      return;
+    }
     // The pair RPC reuses the latest linked row in any state (including the
     // skipped row left by unlink), so preserve that row's own saved time,
     // teacher, classroom and notes; only a brand-new pair inherits the
     // source draft.
-    const existingMakeup = makeupDate
-      ? [...linkedMakeups].sort((left, right) => text(right.created_at).localeCompare(text(left.created_at))
-        || text(right.id).localeCompare(text(left.id)))[0] || null
-      : null;
+    const existingMakeup = makeupDate ? latestLinkedMakeupSession(linkedMakeups, draft.sessionId) : null;
     const existingInput = existingMakeup
       ? buildNormalizedLessonSessionSaveInput(existingMakeup) as SaveClassLessonSessionInput
       : null;
@@ -4025,8 +4047,7 @@ export function ClassScheduleWorkspace() {
       teacherNote: makeupDate ? (existingInput ? existingInput.teacherNote : draft.teacherNote) : "",
       reason: draft.correctionReason,
     };
-    const submission = Symbol(); lessonSessionSaveRef.current = submission;
-    setIsNormalizedLessonSessionSaving(true); setLessonDesignSaveError(""); setLessonDesignSaveNotice("");
+    setLessonDesignSaveError(""); setLessonDesignSaveNotice("");
     const requestBody = JSON.stringify({ operation: "makeup-pair", input });
     if (!normalizedScheduleRequestKeys.current.has(requestBody)) normalizedScheduleRequestKeys.current.set(requestBody, crypto.randomUUID());
     const action = createContinuousScheduleMutationAction({ createRequestKey: () => normalizedScheduleRequestKeys.current.get(requestBody)!, rpc: async (name, parameters) => await invokeContinuousScheduleRpc(client, name, parameters) });

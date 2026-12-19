@@ -107,6 +107,15 @@ export function findLinkedMakeupSessions(sessions: Row[], sourceSessionId: strin
   return sessions.filter((row) => text(row.makeup_of_session_id || row.makeupOfSessionId) === sourceSessionId);
 }
 
+// The row the pair RPC reuses: latest linked row by created_at, then id,
+// matching its `order by created_at desc, id desc limit 1` selection.
+export function latestLinkedMakeupSession(sessions: Row[], sourceSessionId: string): Row | null {
+  const linked = findLinkedMakeupSessions(sessions, sourceSessionId);
+  linked.sort((left, right) => text(right.created_at).localeCompare(text(left.created_at))
+    || text(right.id).localeCompare(text(left.id)));
+  return linked[0] || null;
+}
+
 // The active linked makeup row for a source session, when it is inside the
 // loaded range. Absence here does not prove none exists server-side; the pair
 // RPC resolves create/move/unlink atomically either way.

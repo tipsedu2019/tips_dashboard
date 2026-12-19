@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   findLinkedMakeupSession,
   findLinkedMakeupSessions,
+  latestLinkedMakeupSession,
   normalizedBillingPeriodError,
   normalizedManualSessionDefaults,
   normalizedMutationErrorMessage,
@@ -62,6 +63,12 @@ test('linked makeup lookup requires the makeup state and picks the latest row', 
   // the pair RPC reuses and overwrites on the next save.
   assert.deepEqual(findLinkedMakeupSessions(sessions, 's1').map(row => row.id), ['m1', 'm2']);
   assert.deepEqual(findLinkedMakeupSessions(sessions, ''), []);
+  // RPC reuse selection: latest created_at wins, id breaks ties, any state.
+  assert.equal(latestLinkedMakeupSession([
+    { id: 'm1', schedule_state: 'makeup', makeup_of_session_id: 's1', created_at: '2026-08-01T00:00:00Z' },
+    { id: 'm2', schedule_state: 'skipped', makeup_of_session_id: 's1', created_at: '2026-08-02T00:00:00Z' },
+  ], 's1').id, 'm2');
+  assert.equal(latestLinkedMakeupSession(sessions, 'missing'), null);
 });
 
 test('mutation error messages distinguish overlap, stale, not-found and validation', () => {
