@@ -3436,6 +3436,11 @@ test('normalized PR3: pending generation candidate cannot be manually created', 
   await act(async () => { void page.observed.previewLessonSessionGeneration(); });
   const preview = page.requests.filter(r => r.name === 'preview_class_lesson_session_generation_v1').at(-1);
   assert.ok(preview);
+  assert.equal(document.querySelector('[data-lesson-calendar-date="2026-08-04"]').tagName, 'DIV',
+    'manual creation is blocked while the generation preview is in flight');
+  const inFlightAddButton = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '회차 추가');
+  assert.equal(inFlightAddButton?.disabled, true, 'manual add form is disabled while preview is in flight');
+  assert.match(document.body.textContent, /일정 생성 미리보기·확정이 진행 중이라 수동 추가를 막았습니다/);
   await act(async () => preview.resolve({ error: null, data: { creatableCount: 1, existingCount: 1,
     candidates: [
       { sessionKey: 'existing-key', sessionDate: '2026-08-03', status: 'existing' },

@@ -3920,6 +3920,10 @@ export function ClassScheduleWorkspace() {
       setLessonDesignSaveError("추가할 날짜를 선택해 주세요.");
       return;
     }
+    if (lessonGenerationRequestRef.current) {
+      setLessonDesignSaveError("일정 생성 미리보기·확정이 진행 중입니다. 완료된 뒤 수동으로 추가해 주세요.");
+      return;
+    }
     const pendingGenerationCandidate = generationPreview && Array.isArray(generationPreview.candidates)
       ? (generationPreview.candidates as Record<string, unknown>[]).some(candidate =>
         text(candidate.sessionDate) === dateKey && text(candidate.status) === "creatable")
@@ -3961,6 +3965,10 @@ export function ClassScheduleWorkspace() {
       },
       afterCommit: async () => await invalidatePublicClassesCacheAfterMutation(client, "schedule"),
       onSuccess: async (result: unknown, refreshReceipt: { status?: string } | undefined) => {
+        // A preview started while this manual row was being created may
+        // still mark the date creatable; drop it so confirming cannot
+        // create a second lesson on the same date.
+        setGenerationPreview(null);
         const saved = `${dateKey} 회차를 추가했습니다.`;
         setLessonDesignSaveNotice(refreshReceipt?.status === "pending" ? `${saved} 공개 수업 캐시 갱신 대기 중입니다.` : saved);
         setCalendarLiveAnnouncement(saved);
@@ -5537,6 +5545,7 @@ export function ClassScheduleWorkspace() {
     ? normalizedManualDate : activeLessonMonthRange?.dateFrom || "";
   const normalizedManualDatePendingGeneration = generationCandidates.some(candidate =>
     text(candidate.sessionDate) === normalizedManualDateValue && text(candidate.status) === "creatable");
+  const normalizedManualCreationBlockedByGeneration = generationSaving || normalizedManualDatePendingGeneration;
   const generationPreviewList = generationPreview ? (
     <div aria-label="일정 생성 미리보기" className="border-t pt-2">
       <div className="mb-2 flex items-center justify-between gap-2">
@@ -5826,13 +5835,15 @@ export function ClassScheduleWorkspace() {
                           />
                         </div>
                         <Button type="button" size="sm" variant="outline"
-                          disabled={isNormalizedLessonSessionSaving || normalizedMonthPending || normalizedManualDatePendingGeneration}
+                          disabled={isNormalizedLessonSessionSaving || normalizedMonthPending || normalizedManualCreationBlockedByGeneration}
                           onClick={() => void createNormalizedManualSession(normalizedManualDateValue)}>
                           {isNormalizedLessonSessionSaving ? "추가 중" : "회차 추가"}
                         </Button>
-                        {normalizedManualDatePendingGeneration ? (
+                        {normalizedManualCreationBlockedByGeneration ? (
                           <p role="status" className="text-xs text-muted-foreground @[24rem]:col-span-2">
-                            생성 미리보기에 포함된 날짜라 수동 추가를 막았습니다. 생성 확정하거나 미리보기를 닫아 주세요.
+                            {generationSaving
+                              ? "일정 생성 미리보기·확정이 진행 중이라 수동 추가를 막았습니다. 완료된 뒤 추가해 주세요."
+                              : "생성 미리보기에 포함된 날짜라 수동 추가를 막았습니다. 생성 확정하거나 미리보기를 닫아 주세요."}
                           </p>
                         ) : null}
                       </div>
@@ -6131,7 +6142,7 @@ export function ClassScheduleWorkspace() {
                                      ? Boolean(activeLessonMonthRange && isDateWithinRange(dateKey, activeLessonMonthRange.dateFrom, activeLessonMonthRange.dateTo))
                                      : lessonSidebarPeriods.some((period) => isDateWithinRange(dateKey, period.startDate, period.endDate));
                                    const canCreateManualSession = isNormalizedLessonSchedule && canEditLessonPlan && !dateReadOnly
-                                     && !primarySession && cellInAnyBillingPeriod && !normalizedMonthPending
+                                     && !primarySession && cellInAnyBillingPeriod && !normalizedMonthPending && !generationSaving
                                      && !previewCandidates.some(candidate => text(candidate.status) === "creatable")
                                      && Boolean(normalizedScheduleRange) && dateKey >= (normalizedScheduleRange?.dateFrom || "")
                                      && dateKey <= (normalizedScheduleRange?.dateTo || "");
