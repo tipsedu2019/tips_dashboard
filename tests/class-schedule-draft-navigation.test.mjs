@@ -3815,3 +3815,140 @@ test('normalized PR3: billing period save sends expectedPeriod CAS and recovers 
   assert.match(pickerTrigger('8월 시작일').getAttribute('aria-label'), /2026\. 08\. 03\./);
   assert.match(pickerTrigger('8월 종료일').getAttribute('aria-label'), /2026\. 08\. 29\./);
 });
+
+test('normalized PR3: create + dragged makeup partial failure preserves pending pair for retry', async t => {
+  const page = await normalizedEditor(t, { start_time: '17:00:00', end_time: '19:00:00',
+    teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
+  const emptyCell = document.querySelector('[data-lesson-calendar-date="2026-08-04"]');
+  const targetCell = document.querySelector('[data-lesson-calendar-date="2026-08-06"]');
+  await act(async () => emptyCell.click());
+  await act(async () => {
+    const startEvent = new window.Event('dragstart', { bubbles: true, cancelable: true });
+    startEvent.dataTransfer = { effectAllowed: '', setData() {} };
+    document.querySelector('[data-lesson-calendar-date="2026-08-04"]').dispatchEvent(startEvent);
+  });
+  await act(async () => {
+    const dropEvent = new window.Event('drop', { bubbles: true, cancelable: true });
+    dropEvent.dataTransfer = { getData: () => '2026-08-04' };
+    targetCell.dispatchEvent(dropEvent);
+  });
+  const batchSave = () => document.querySelector('[data-testid="normalized-batch-save-button"]');
+  assert.match(batchSave().textContent, /일정 저장 \(1\)/);
+  await act(async () => batchSave().click());
+  const creates = page.requests.filter(r => r.name === 'create_class_lesson_session_v1');
+  assert.equal(creates.length, 1);
+  await act(async () => creates[0].resolve({ error: null, data: { id: id(601), session_date: '2026-08-04', revision: 0, schedule_state: 'exception' } }));
+  const pairs = page.requests.filter(r => r.name === 'save_class_lesson_makeup_pair_v1');
+  assert.equal(pairs.length, 1);
+  assert.equal(pairs[0].args.p_source_session_id, id(601));
+  assert.equal(pairs[0].args.p_makeup_date, '2026-08-06');
+  await act(async () => pairs[0].resolve({ error: { code: 'XX000', message: 'temporary failure' }, data: null }));
+  assert.match(batchSave().textContent, /일정 저장 \(1\)/, 'failed makeup pair remains queued for retry instead of being dropped');
+  assert.equal(batchSave().disabled, false);
+});
+
+test('normalized PR3: narrowing period range past a dirty session is blocked while widening succeeds', async t => {
+  const page = await normalizedEditor(t);
+  await act(async () => document.querySelector('[data-lesson-calendar-date="2026-08-03"]').click());
+  assert.equal(dirty(), true);
+  // Narrowing start past 2026-08-03 is blocked (value stays 2026-08-01).
+  const trigger = pickerTrigger('8월 시작일');
+  await act(async () => trigger.click());
+  const option = document.querySelector('[data-slot=calendar] button[data-day="2026-08-04"]');
+  assert.ok(option);
+  await act(async () => option.click());
+  await afterPickerClose(trigger);
+  assert.match(page.observed.lessonDesignSaveError, /저장 전 일정 변경이 있는 날짜가 새 범위 밖에 있습니다/);
+  assert.match(pickerTrigger('8월 시작일').getAttribute('aria-label'), /2026\. 08\. 01\./);
+  // Widening start to 2026-07-31 succeeds.
+  await chooseLessonDate('8월 시작일', '2026-07-31');
+  assert.equal(page.observed.lessonDesignSaveError, '');
+  assert.match(pickerTrigger('8월 시작일').getAttribute('aria-label'), /2026\. 07\. 31\./);
+});
+
+test('normalized PR3: transient error on billing period save preserves draft for retry', async t => {
+  const page = await normalizedEditor(t);
+  await chooseLessonDate('8월 시작일', '2026-07-31');
+  await page.normalized({ status: 'ready', value: { source: 'normalized', data: { scheduleRevision: 1, contentHash: 'wide', sessions: [
+    { id: id(600), session_key: 'session-one', session_date: '2026-08-03', session_number: 1, revision: 1, schedule_state: 'active' },
+  ] } } });
+  const batchSave = () => document.querySelector('[data-testid="normalized-batch-save-button"]');
+  await act(async () => batchSave().click());
+  const billing = page.requests.filter(r => r.name === 'save_class_billing_period_v1');
+  assert.equal(billing.length, 1);
+  await act(async () => billing[0].resolve({ data: null, error: { message: 'Failed to fetch' } }));
+  assert.match(batchSave().textContent, /일정 저장 \(1\)/, 'transient network failure keeps period draft for retry');
+  assert.equal(batchSave().disabled, false);
+  assert.match(pickerTrigger('8월 시작일').getAttribute('aria-label'), /2026\. 07\. 31\./);
+});
+
+test('normalized PR3: dirty linked makeup row commits before save_class_lesson_makeup_pair_v1', async t => {
+  const page = await editor(t);
+  await page.normalized({ status: 'ready', value: { source: 'normalized', data: { scheduleRevision: 1, contentHash: 'safe-hash', sessions: [
+    { id: id(600), session_key: 'session-one', session_date: '2026-08-03', revision: 2, schedule_state: 'active',
+      start_time: '17:00:00', end_time: '19:00:00', teacher_catalog_id: id(101), classroom_catalog_id: id(201), memo: 'SOURCE' },
+    { id: id(601), session_key: 'makeup-one', session_date: '2026-08-06', revision: 4, schedule_state: 'makeup',
+      makeup_of_session_id: id(600), start_time: '15:00:00', end_time: '16:30:00',
+      teacher_catalog_id: id(102), classroom_catalog_id: id(202), memo: 'OLD MAKEUP' },
+  ] } } });
+  // Edit linked makeup memo via selection + draft update.
+  await act(async () => page.observed.setSelectedLessonSessionId(id(601)));
+  await openNormalizedSidebarSession(id(601));
+  await act(async () => page.observed.updateNormalizedLessonSessionDraft({ memo: 'EDITED MAKEUP' }));
+  // Drag source session onto 2026-08-08.
+  const source = document.querySelector('[data-lesson-calendar-date="2026-08-03"]');
+  const target = document.querySelector('[data-lesson-calendar-date="2026-08-08"]');
+  await act(async () => {
+    const startEvent = new window.Event('dragstart', { bubbles: true, cancelable: true });
+    startEvent.dataTransfer = { effectAllowed: '', setData() {} };
+    source.dispatchEvent(startEvent);
+  });
+  await act(async () => {
+    const dropEvent = new window.Event('drop', { bubbles: true, cancelable: true });
+    dropEvent.dataTransfer = { getData: () => '2026-08-03' };
+    target.dispatchEvent(dropEvent);
+  });
+  await act(async () => document.querySelector('[data-testid="normalized-batch-save-button"]').click());
+  const sessionSaves = page.requests.filter(r => r.name === 'save_class_lesson_session_v1');
+  const pairSaves = page.requests.filter(r => r.name === 'save_class_lesson_makeup_pair_v1');
+  assert.equal(sessionSaves.length, 1, 'linked makeup edit saves FIRST before pair RPC');
+  assert.equal(sessionSaves[0].args.p_session_id, id(601));
+  assert.equal(sessionSaves[0].args.p_memo, 'EDITED MAKEUP');
+  assert.equal(pairSaves.length, 0);
+  await act(async () => sessionSaves[0].resolve({ error: null, data: { revision: 5 } }));
+  assert.equal(page.requests.filter(r => r.name === 'save_class_lesson_makeup_pair_v1').length, 1,
+    'pair RPC runs cleanly right after the linked makeup edit commits');
+});
+
+test('normalized PR3: dragging then toggling source with out-of-range saved makeup still queues unlink', async t => {
+  const page = await editor(t);
+  const withOutOfRangeMakeup = detail();
+  withOutOfRangeMakeup.classItem.scheduleStorageMode = 'normalized';
+  withOutOfRangeMakeup.classItem.schedulePlan.sessions = [
+    { id: 'session-one', sessionKey: 'session-one', date: '2026-08-03', state: 'exception', makeupDate: '2026-09-05' },
+  ];
+  await refreshDetail(page, withOutOfRangeMakeup);
+  await page.normalized({ status: 'ready', value: { source: 'normalized', data: { scheduleRevision: 1, contentHash: 'safe-hash', sessions: [
+    { id: id(600), session_key: 'session-one', session_date: '2026-08-03', revision: 2, schedule_state: 'exception',
+      start_time: '17:00:00', end_time: '19:00:00', teacher_catalog_id: id(101), classroom_catalog_id: id(201), memo: 'SOURCE' },
+  ] } } });
+  const source = document.querySelector('[data-lesson-calendar-date="2026-08-03"]');
+  const target = document.querySelector('[data-lesson-calendar-date="2026-08-08"]');
+  await act(async () => {
+    const startEvent = new window.Event('dragstart', { bubbles: true, cancelable: true });
+    startEvent.dataTransfer = { effectAllowed: '', setData() {} };
+    source.dispatchEvent(startEvent);
+  });
+  await act(async () => {
+    const dropEvent = new window.Event('drop', { bubbles: true, cancelable: true });
+    dropEvent.dataTransfer = { getData: () => '2026-08-03' };
+    target.dispatchEvent(dropEvent);
+  });
+  // Now toggle the exception source back to active.
+  await act(async () => document.querySelector('[data-lesson-calendar-date="2026-08-03"]').click());
+  assert.equal(document.querySelector('[data-lesson-calendar-date="2026-08-03"]').getAttribute('data-lesson-calendar-state'), 'active');
+  await act(async () => document.querySelector('[data-testid="normalized-batch-save-button"]').click());
+  const pairs = page.requests.filter(r => r.name === 'save_class_lesson_makeup_pair_v1');
+  assert.equal(pairs.length, 1, 'out-of-range saved linked makeup must still be unlinked on save');
+  assert.equal(pairs[0].args.p_makeup_date, null);
+});

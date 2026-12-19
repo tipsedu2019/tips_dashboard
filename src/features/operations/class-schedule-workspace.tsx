@@ -2234,6 +2234,7 @@ export function ClassScheduleWorkspace() {
   type NormalizedPendingMakeupPairDraft = {
     sourceSessionId: string;
     makeupDate: string | null;
+    hadSavedLinkedMakeup?: boolean;
   };
   type NormalizedPendingPeriodDraft = {
     monthKey: string;
@@ -3861,7 +3862,49 @@ export function ClassScheduleWorkspace() {
       mutate: async () => {
         const updatedSourceRevisions = new Map<string, number>();
         const persistedPairExceptionOnly = new Set<string>();
-        // 1. Pending makeup pairs first (preserving saved linked details with revision CAS).
+        const pairSourceIdSet = new Set(pendingPairs.map((pair) => pair.sourceSessionId));
+        const nonSourceInputs = inputs.filter((item) => !pairSourceIdSet.has(item.sessionId));
+        const sourceInputs = inputs.filter((item) => pairSourceIdSet.has(item.sessionId));
+        const commitSessionItem = async (item: { sessionId: string; input: SaveClassLessonSessionInput; submitted: SaveClassLessonSessionInput }) => {
+          if (!lessonMutationLifecycleRef.current?.isCurrent(mutationToken)) return;
+          if (persistedPairExceptionOnly.has(item.sessionId)) return;
+          const nextInput = updatedSourceRevisions.has(item.sessionId)
+            ? { ...item.input, expectedRevision: updatedSourceRevisions.get(item.sessionId)! }
+            : item.input;
+          const requestBody = JSON.stringify({ operation: "session", input: nextInput });
+          if (!normalizedScheduleRequestKeys.current.has(requestBody)) {
+            normalizedScheduleRequestKeys.current.set(requestBody, crypto.randomUUID());
+          }
+          const action = createContinuousScheduleMutationAction({
+            createRequestKey: () => normalizedScheduleRequestKeys.current.get(requestBody)!,
+            rpc: async (name, parameters) => await invokeContinuousScheduleRpc(client, name, parameters),
+          });
+          const result = await action.saveSession(nextInput);
+          normalizedScheduleRequestKeys.current.delete(requestBody);
+          savedCount += 1;
+          if (lessonMutationLifecycleRef.current?.isCurrent(mutationToken)) {
+            const revision = Number((result as Record<string, unknown>)?.revision);
+            const accepted = { ...nextInput, ...(Number.isFinite(revision) ? { expectedRevision: revision } : {}) };
+            setNormalizedLessonSessionBaselines((current) => ({ ...current, [item.sessionId]: accepted }));
+            const current = normalizedLessonSessionDraftsRef.current;
+            const latest = current[item.sessionId];
+            const next = {
+              ...current,
+              [item.sessionId]: {
+                ...(latest && !lessonDraftEqual(latest, item.submitted) ? latest : accepted),
+                ...(Number.isFinite(revision) ? { expectedRevision: revision } : {}),
+              },
+            };
+            normalizedLessonSessionDraftsRef.current = next;
+            setNormalizedLessonSessionDrafts(next);
+          }
+        };
+        // 1. Non-source dirty saved sessions first (including edited linked makeup rows)
+        //    so step 2 reads fresh linked details and revisions.
+        for (const item of nonSourceInputs) {
+          await commitSessionItem(item);
+        }
+        // 2. Pending makeup pairs (preserving saved linked details with revision CAS).
         for (const pair of pendingPairs) {
           if (!lessonMutationLifecycleRef.current?.isCurrent(mutationToken)) break;
           const savedSourceRow = rawSessions.find((session) => text(session.id) === pair.sourceSessionId)!;
@@ -3880,9 +3923,6 @@ export function ClassScheduleWorkspace() {
             throw new Error("연결된 보강 정보를 확인하지 못해 저장을 중단했습니다. 다시 시도해 주세요.");
           }
           const linkedMakeups = linkedData as Record<string, unknown>[];
-          if (linkedMakeups.some((row) => dirtyLessonSessions.has(text(row.id)))) {
-            throw new Error("보강 회차에 저장 전 변경이 있습니다. 보강 회차 변경을 먼저 저장해 주세요.");
-          }
           const existingMakeup = latestLinkedMakeupSession(linkedMakeups, pair.sourceSessionId);
           const existingInput = pair.makeupDate && existingMakeup
             ? buildNormalizedLessonSessionSaveInput(existingMakeup) as SaveClassLessonSessionInput
@@ -3949,42 +3989,12 @@ export function ClassScheduleWorkspace() {
             }
           }
         }
-        // 2. Remaining dirty saved session edits (using fresh source revisions from step 1).
-        for (const item of inputs) {
-          if (!lessonMutationLifecycleRef.current?.isCurrent(mutationToken)) break;
-          if (persistedPairExceptionOnly.has(item.sessionId)) continue;
-          const nextInput = updatedSourceRevisions.has(item.sessionId)
-            ? { ...item.input, expectedRevision: updatedSourceRevisions.get(item.sessionId)! }
-            : item.input;
-          const requestBody = JSON.stringify({ operation: "session", input: nextInput });
-          if (!normalizedScheduleRequestKeys.current.has(requestBody)) {
-            normalizedScheduleRequestKeys.current.set(requestBody, crypto.randomUUID());
-          }
-          const action = createContinuousScheduleMutationAction({
-            createRequestKey: () => normalizedScheduleRequestKeys.current.get(requestBody)!,
-            rpc: async (name, parameters) => await invokeContinuousScheduleRpc(client, name, parameters),
-          });
-          const result = await action.saveSession(nextInput);
-          normalizedScheduleRequestKeys.current.delete(requestBody);
-          savedCount += 1;
-          if (lessonMutationLifecycleRef.current?.isCurrent(mutationToken)) {
-            const revision = Number((result as Record<string, unknown>)?.revision);
-            const accepted = { ...nextInput, ...(Number.isFinite(revision) ? { expectedRevision: revision } : {}) };
-            setNormalizedLessonSessionBaselines((current) => ({ ...current, [item.sessionId]: accepted }));
-            const current = normalizedLessonSessionDraftsRef.current;
-            const latest = current[item.sessionId];
-            const next = {
-              ...current,
-              [item.sessionId]: {
-                ...(latest && !lessonDraftEqual(latest, item.submitted) ? latest : accepted),
-                ...(Number.isFinite(revision) ? { expectedRevision: revision } : {}),
-              },
-            };
-            normalizedLessonSessionDraftsRef.current = next;
-            setNormalizedLessonSessionDrafts(next);
-          }
+        // 3. Remaining dirty edits on pair-source sessions (using fresh source revisions from step 2).
+        for (const item of sourceInputs) {
+          await commitSessionItem(item);
         }
-        // 3. Pending manual creates (+ optional dragged makeup pair).
+        // 4. Pending manual creates (+ optional dragged makeup pair, transitioned to
+        //    pendingPairs before pair RPC runs so partial failure preserves the makeupDate).
         for (const create of pendingCreates) {
           if (!lessonMutationLifecycleRef.current?.isCurrent(mutationToken)) break;
           const createInput = {
@@ -4013,17 +4023,25 @@ export function ClassScheduleWorkspace() {
           normalizedScheduleRequestKeys.current.delete(createBody);
           savedCount += 1;
           generationPreviewEpochRef.current += 1;
+          const createdRow = created as Record<string, unknown> | null;
+          const createdId = text(createdRow?.id);
+          const createdRev = Number(createdRow?.revision ?? 0);
           if (lessonMutationLifecycleRef.current?.isCurrent(mutationToken)) {
             setGenerationPreview(null);
             const nextCreates = { ...normalizedPendingCreatesRef.current };
             delete nextCreates[create.sessionDate];
             normalizedPendingCreatesRef.current = nextCreates;
             setNormalizedPendingCreates(nextCreates);
+            if (create.makeupDate && createdId) {
+              const nextPairs = {
+                ...normalizedPendingMakeupPairsRef.current,
+                [createdId]: { sourceSessionId: createdId, makeupDate: create.makeupDate, hadSavedLinkedMakeup: false },
+              };
+              normalizedPendingMakeupPairsRef.current = nextPairs;
+              setNormalizedPendingMakeupPairs(nextPairs);
+            }
           }
-          if (create.makeupDate && lessonMutationLifecycleRef.current?.isCurrent(mutationToken)) {
-            const createdRow = created as Record<string, unknown> | null;
-            const createdId = text(createdRow?.id);
-            const createdRev = Number(createdRow?.revision ?? 0);
+          if (create.makeupDate && createdId && lessonMutationLifecycleRef.current?.isCurrent(mutationToken)) {
             const pairInput = {
               sourceSessionId: createdId,
               expectedSourceRevision: createdRev,
@@ -4048,9 +4066,15 @@ export function ClassScheduleWorkspace() {
             });
             await pairAction.saveMakeupPair(pairInput);
             normalizedScheduleRequestKeys.current.delete(pairBody);
+            if (lessonMutationLifecycleRef.current?.isCurrent(mutationToken)) {
+              const nextPairs = { ...normalizedPendingMakeupPairsRef.current };
+              delete nextPairs[createdId];
+              normalizedPendingMakeupPairsRef.current = nextPairs;
+              setNormalizedPendingMakeupPairs(nextPairs);
+            }
           }
         }
-        // 4. Pending billing period drafts LAST so session retagging revision bumps cannot collide with step 1–2.
+        // 5. Pending billing period drafts LAST so session retagging revision bumps cannot collide with steps 1–3.
         for (const period of pendingPeriods) {
           if (!lessonMutationLifecycleRef.current?.isCurrent(mutationToken)) break;
           const periodKey = `${classId}:${period.monthKey}`;
@@ -4116,7 +4140,17 @@ export function ClassScheduleWorkspace() {
           setNormalizedScheduleRefreshNonce((current) => current + 1);
         }
         let refreshed = true;
-        if (failedPeriodKey && lessonMutationLifecycleRef.current?.isCurrent(mutationToken)) {
+        const errObj = error as { code?: string; message?: string } | null;
+        const errMsg = text(errObj?.message);
+        const shouldDropPeriodDraft = Boolean(
+          failedPeriodKey && (
+            errMsg === "class_schedule_stale"
+            || errMsg === "class_schedule_not_found"
+            || errMsg === "class_schedule_billing_period_overlap"
+            || errObj?.code === "P0002"
+          ),
+        );
+        if (shouldDropPeriodDraft && lessonMutationLifecycleRef.current?.isCurrent(mutationToken)) {
           const nextPeriods = { ...normalizedPendingPeriodDraftsRef.current };
           delete nextPeriods[failedPeriodKey];
           normalizedPendingPeriodDraftsRef.current = nextPeriods;
@@ -4131,7 +4165,7 @@ export function ClassScheduleWorkspace() {
           if (!lessonMutationLifecycleRef.current?.isCurrent(mutationToken)) return;
           if (!refreshed) setLessonReadRetryNeeded(true);
         }
-        const fallback = failedPeriodKey
+        const fallback = shouldDropPeriodDraft
           ? (refreshed
             ? "회차 기간을 저장하지 못했습니다. 최신 기간을 다시 불러왔으니 확인 후 다시 시도해 주세요."
             : "회차 기간을 저장하지 못했습니다. 다시 불러오기를 눌러 최신 기간을 확인해 주세요.")
@@ -4262,6 +4296,21 @@ export function ClassScheduleWorkspace() {
       ? (normalizedScheduleRead.value.data.sessions as Record<string, unknown>[] || [])
       : []
   ), [normalizedScheduleRead]);
+  const hasDirtyNormalizedSessionOutsideRange = useCallback((nextStart: string, nextEnd: string) => {
+    const rawRows = normalizedRawSessions();
+    const ids = new Set<string>([
+      ...dirtyLessonSessions,
+      ...Object.keys(normalizedPendingMakeupPairsRef.current),
+    ]);
+    for (const id of ids) {
+      const row = rawRows.find((candidate) => text(candidate.id) === id);
+      const savedDate = text(row?.session_date);
+      const draftDate = text(normalizedLessonSessionDraftsRef.current[id]?.sessionDate);
+      const effectiveDate = savedDate || draftDate;
+      if (effectiveDate && (effectiveDate < nextStart || effectiveDate > nextEnd)) return true;
+    }
+    return false;
+  }, [dirtyLessonSessions, normalizedRawSessions]);
   const handleNormalizedMonthRangeChange = useCallback(
     (field: "startDate" | "endDate", value: string) => {
       const classId = text(selectedRow?.id);
@@ -4277,6 +4326,10 @@ export function ClassScheduleWorkspace() {
       const validationError = normalizedBillingPeriodError(normalizedReadMonthKey, nextStart, nextEnd);
       if (validationError) {
         setLessonDesignSaveError(validationError);
+        return;
+      }
+      if (hasDirtyNormalizedSessionOutsideRange(nextStart, nextEnd)) {
+        setLessonDesignSaveError("저장 전 일정 변경이 있는 날짜가 새 범위 밖에 있습니다. 먼저 일정 저장을 눌러 주세요.");
         return;
       }
       const savedRange = resolveNormalizedMonthRange(normalizedReadMonthKey, normalizedPeriodSources)
@@ -4308,12 +4361,16 @@ export function ClassScheduleWorkspace() {
       setLessonDesignSaveError("");
       setLessonDesignSaveNotice("");
     },
-    [activeLessonMonthRange, canEditLessonPlan, isNormalizedLessonSchedule, normalizedPeriodSources, normalizedReadMonthKey, selectedRow?.id, setLessonDesignSaveError],
+    [activeLessonMonthRange, canEditLessonPlan, hasDirtyNormalizedSessionOutsideRange, isNormalizedLessonSchedule, normalizedPeriodSources, normalizedReadMonthKey, selectedRow?.id, setLessonDesignSaveError],
   );
   const handleResetNormalizedMonthRange = useCallback(() => {
     const classId = text(selectedRow?.id);
     const calendarRange = getLessonMonthRange(normalizedReadMonthKey);
     if (!canEditLessonPlan || !isNormalizedLessonSchedule || !classId || !calendarRange || !activeLessonMonthRange || lessonSessionSaveRef.current) return;
+    if (hasDirtyNormalizedSessionOutsideRange(calendarRange.dateFrom, calendarRange.dateTo)) {
+      setLessonDesignSaveError("저장 전 일정 변경이 있는 날짜가 기본 월 범위 밖에 있습니다. 먼저 일정 저장을 눌러 주세요.");
+      return;
+    }
     const savedRange = resolveNormalizedMonthRange(normalizedReadMonthKey, normalizedPeriodSources)
       || calendarRange;
     const key = `${classId}:${normalizedReadMonthKey}`;
@@ -4342,7 +4399,7 @@ export function ClassScheduleWorkspace() {
     setGenerationPreview(null);
     setLessonDesignSaveError("");
     setLessonDesignSaveNotice("");
-  }, [activeLessonMonthRange, canEditLessonPlan, isNormalizedLessonSchedule, normalizedPeriodSources, normalizedReadMonthKey, selectedRow?.id, setLessonDesignSaveError]);
+  }, [activeLessonMonthRange, canEditLessonPlan, hasDirtyNormalizedSessionOutsideRange, isNormalizedLessonSchedule, normalizedPeriodSources, normalizedReadMonthKey, selectedRow?.id, setLessonDesignSaveError]);
   const saveNormalizedMakeupPair = useCallback(async (makeupDate: string | null) => {
     if (!canEditLessonPlan || !supabase || !normalizedLessonSessionDraft || lessonSessionSaveRef.current) return;
     const draft = normalizedLessonSessionDraft;
@@ -4591,12 +4648,13 @@ export function ClassScheduleWorkspace() {
         const hasSubstitution = Boolean(pendingPair ? pendingPair.makeupDate : session.makeupDate);
         const nextState = getNextRegularScheduleState(session.scheduleState, hasSubstitution);
         if (session.scheduleState === "exception" && hasSubstitution) {
-          const hasSavedLinkedMakeup = findLinkedMakeupSessions(normalizedRawSessions(), session.id)
-            .some((row) => text(row.schedule_state) === "makeup")
+          const hasSavedLinkedMakeup = Boolean(pendingPair?.hadSavedLinkedMakeup)
+            || findLinkedMakeupSessions(normalizedRawSessions(), session.id)
+              .some((row) => text(row.schedule_state) === "makeup")
             || Boolean(session.makeupDate && !pendingPair);
           const nextPairs = { ...normalizedPendingMakeupPairsRef.current };
           if (hasSavedLinkedMakeup) {
-            nextPairs[session.id] = { sourceSessionId: session.id, makeupDate: null };
+            nextPairs[session.id] = { sourceSessionId: session.id, makeupDate: null, hadSavedLinkedMakeup: true };
           } else {
             delete nextPairs[session.id];
           }
@@ -4676,9 +4734,14 @@ export function ClassScheduleWorkspace() {
           normalizedPendingCreatesRef.current = nextCreates;
           setNormalizedPendingCreates(nextCreates);
         } else {
+          const existingPair = normalizedPendingMakeupPairsRef.current[sourceSession.id];
+          const hadSavedLinkedMakeup = Boolean(existingPair?.hadSavedLinkedMakeup)
+            || findLinkedMakeupSessions(normalizedRawSessions(), sourceSession.id)
+              .some((row) => text(row.schedule_state) === "makeup")
+            || Boolean(sourceSession.makeupDate && !existingPair);
           const nextPairs = {
             ...normalizedPendingMakeupPairsRef.current,
-            [sourceSession.id]: { sourceSessionId: sourceSession.id, makeupDate: targetDate },
+            [sourceSession.id]: { sourceSessionId: sourceSession.id, makeupDate: targetDate, hadSavedLinkedMakeup },
           };
           normalizedPendingMakeupPairsRef.current = nextPairs;
           setNormalizedPendingMakeupPairs(nextPairs);
