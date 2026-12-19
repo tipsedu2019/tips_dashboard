@@ -113,6 +113,7 @@ async function setup(t, domain, initial = {}) {
         gte(column, value) { request.filters[column + '>='] = value; return chain; },
         lte(column, value) { request.filters[column + '<='] = value; return chain; },
         neq(column, value) { request.filters[column + '!='] = value; return chain; },
+        in(column, values) { request.filters[column + ' in'] = values; return chain; },
         order() { return chain; }, limit() { return chain; }, abortSignal() { return chain; },
         retry() {
           if (selectFailure) return Promise.resolve({ data: null, error: { message: 'synthetic select failure' } });
@@ -122,6 +123,8 @@ async function setup(t, domain, initial = {}) {
             // after this editor's bounded snapshot was loaded.
             const rows = (authoritativeSessions || []).filter(row =>
               (!request.filters.origin || row.origin === request.filters.origin)
+              && (!request.filters['schedule_state!='] || row.schedule_state !== request.filters['schedule_state!='])
+              && (!request.filters['session_date in'] || request.filters['session_date in'].includes(row.session_date))
               && (!request.filters['session_date>='] || row.session_date >= request.filters['session_date>='])
               && (!request.filters['session_date<='] || row.session_date <= request.filters['session_date<=']));
             return Promise.resolve({ data: rows, error: null });
@@ -3541,6 +3544,18 @@ test('normalized PR3: confirm aborts when authoritative manual recheck fails', a
   assert.equal(page.requests.filter(r => r.name === 'generate_class_lesson_sessions_v1').length, 0,
     'generation must not confirm when manual conflicts cannot be rechecked');
   assert.match(page.observed.lessonDesignSaveError, /수동 회차 정보를 확인하지 못해 생성 확정을 중단했습니다/);
+});
+
+test('normalized PR3: manual add form rejects occupied dates', async t => {
+  const page = await normalizedEditor(t, { start_time: '17:00:00', end_time: '19:00:00',
+    teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
+  await chooseLessonDate('회차 추가 날짜', '2026-08-03');
+  const addButton = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '회차 추가');
+  assert.ok(addButton);
+  await act(async () => addButton.click());
+  assert.equal(page.requests.filter(r => r.name === 'create_class_lesson_session_v1').length, 0,
+    'manual creation must not submit an occupied date');
+  assert.match(page.observed.lessonDesignSaveError, /이미 회차가 있는 날짜입니다/);
 });
 
 test('normalized PR3: pair save keeps unsaved source fields dirty', async t => {

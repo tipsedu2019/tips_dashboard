@@ -3936,6 +3936,16 @@ export function ClassScheduleWorkspace() {
       setLessonDesignSaveError("생성 미리보기에 포함된 날짜입니다. 생성 확정하거나 미리보기를 닫은 뒤 수동으로 추가해 주세요.");
       return;
     }
+    // The calendar only offers manual creation on empty dates; the date
+    // form must apply the same rule. create_class_lesson_session_v1 does
+    // not check occupancy, so submitting an occupied date would insert a
+    // second lesson that day.
+    const occupiedDate = normalizedRawSessions().some((row) =>
+      text(row.session_date) === dateKey && text(row.schedule_state) !== "skipped");
+    if (occupiedDate) {
+      setLessonDesignSaveError("이미 회차가 있는 날짜입니다. 빈 날짜를 선택해 주세요.");
+      return;
+    }
     const client = supabase;
     const mutationToken = lessonMutationLifecycleRef.current?.capture(classId) || null;
     if (!mutationToken) return;
@@ -4564,22 +4574,36 @@ export function ClassScheduleWorkspace() {
     // rows as existing). Re-read authoritative manual rows for the
     // generation range at confirmation time and abort on any new
     // conflict; if the re-read fails, abort rather than risk a duplicate.
+    const creatableDates = [...new Set(
+      (Array.isArray(generationPreview.candidates) ? generationPreview.candidates as Record<string, unknown>[] : [])
+        .filter((candidate) => text(candidate.status) === "creatable")
+        .map((candidate) => text(candidate.sessionDate))
+        .filter(Boolean),
+    )];
     let authoritativeManualRows: Record<string, unknown>[] = [];
     let manualRecheckFailed = false;
-    try {
-      const { data, error } = await client
-        .from("class_lesson_sessions")
-        .select("id,session_date,origin,schedule_state")
-        .eq("class_id", normalizedGenerationContext.classId)
-        .eq("origin", "manual")
-        .gte("session_date", normalizedGenerationContext.dateFrom)
-        .lte("session_date", normalizedGenerationContext.dateTo)
-        .limit(1000)
-        .abortSignal(AbortSignal.timeout(8_000))
-        .retry(false);
-      if (error || !Array.isArray(data)) manualRecheckFailed = true;
-      else authoritativeManualRows = data as Record<string, unknown>[];
-    } catch { manualRecheckFailed = true; }
+    if (creatableDates.length > 0) {
+      try {
+        // Filtered to creatable candidate dates, so every returned row is
+        // a conflict; the bounded limit only caps how many conflicts are
+        // marked, never whether confirmation is blocked.
+        const { data, error } = await client
+          .from("class_lesson_sessions")
+          .select("id,session_date,origin,schedule_state")
+          .eq("class_id", normalizedGenerationContext.classId)
+          .eq("origin", "manual")
+          .neq("schedule_state", "skipped")
+          .in("session_date", creatableDates)
+          .order("session_date", { ascending: true })
+          .order("id", { ascending: true })
+          .order("id", { ascending: true })
+          .limit(30)
+          .abortSignal(AbortSignal.timeout(8_000))
+          .retry(false);
+        if (error || !Array.isArray(data)) manualRecheckFailed = true;
+        else authoritativeManualRows = data as Record<string, unknown>[];
+      } catch { manualRecheckFailed = true; }
+    }
     if (generationScopeRef.current !== submittedScope
       || !lessonMutationLifecycleRef.current?.isCurrent(mutationToken)) {
       if (lessonGenerationRequestRef.current === submission) {

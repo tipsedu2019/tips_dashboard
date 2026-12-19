@@ -32,3 +32,21 @@ test("generation treats an existing backfilled session date as occupied", async 
   assert.match(candidates, /x\.origin\s*=\s*'legacy'/);
   assert.match(candidates, /session_key\s*=\s*'default:'\s*\|\|\s*s\.id::text/);
 });
+
+test("generation treats a manual session date as occupied atomically", async () => {
+  const files = (await readdir(migrationsDirectory))
+    .filter((name) => name.endsWith("_generation_manual_conflict_atomic.sql"));
+
+  assert.equal(files.length, 1, "one manual conflict atomicity migration is required");
+
+  const migration = await readFile(new URL(`../supabase/migrations/${files[0]}`, import.meta.url), "utf8");
+  const candidates = functionBlock(
+    migration,
+    "dashboard_private.continuous_class_schedule_generation_candidates_v1",
+  );
+
+  assert.match(candidates, /x\.origin\s*=\s*'manual'/);
+  assert.match(candidates, /x\.source_schedule_slot_id is null/);
+  assert.match(candidates, /x\.schedule_state\s*<>\s*'skipped'/);
+  assert.match(migration, /generation_candidates_drift/);
+});
