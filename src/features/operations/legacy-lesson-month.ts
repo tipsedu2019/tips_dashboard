@@ -90,7 +90,24 @@ export function prepareLegacyLessonMonth(plan: Plan, monthKey: string, id = '') 
   if (!uncovered.length) {
     return { error: `${monthKey.replace('-', '년 ')}월 일정이 이미 있습니다. 기존 구간을 확인해 주세요.`, period: null };
   }
-  return { error: '', period: { id, month: range.month, label: range.label, startDate: uncovered[0], endDate: uncovered[uncovered.length - 1] } };
+  // Pick the longest contiguous uncovered run so a mid-month existing period
+  // never produces a draft range that overlaps it.
+  let bestRun: string[] = [];
+  let currentRun: string[] = [];
+  for (const date of uncovered) {
+    const prev = currentRun[currentRun.length - 1];
+    const overlapsExisting = prev
+      ? periods.some(period => rangesOverlap(prev, date, dateKey(period.startDate), dateKey(period.endDate)))
+      : false;
+    if (prev && overlapsExisting) currentRun = [date];
+    else currentRun.push(date);
+    if (currentRun.length > bestRun.length) bestRun = currentRun;
+  }
+  const startDate = bestRun[0], endDate = bestRun[bestRun.length - 1];
+  if (!startDate || !endDate || periods.some(period => rangesOverlap(startDate, endDate, dateKey(period.startDate), dateKey(period.endDate)))) {
+    return { error: `${monthKey.replace('-', '년 ')}월 일정이 이미 있습니다. 기존 구간을 확인해 주세요.`, period: null };
+  }
+  return { error: '', period: { id, month: range.month, label: range.label, startDate, endDate } };
 }
 
 // Apply only to newly added periods. Allow cross-month start/end inside

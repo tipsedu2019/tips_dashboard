@@ -121,3 +121,14 @@ test('year-crossing December cycle ending in early January allows adding January
   const tuesdayOnly = { selectedDays: [2], billingPeriods: [period('cycle', 6, '2026-05-05', '2026-06-02')] };
   assert.match(prepareLegacyLessonMonth(tuesdayOnly, '2026-05').error, /이미 있습니다/);
 });
+
+test('mid-month existing period selects longest contiguous uncovered run without overlap', () => {
+  const baseline = { selectedDays: [2, 4], billingPeriods: [period('mid', 9, '2026-10-08', '2026-10-15')] };
+  const result = prepareLegacyLessonMonth(baseline, '2026-10', 'oct');
+  assert.equal(result.error, '');
+  assert.deepEqual(result.period, period('oct', 10, '2026-10-20', '2026-10-29'));
+  assert.equal(
+    newLegacyLessonMonthError({ billingPeriods: [...baseline.billingPeriods, result.period] }, baseline, new Map([['oct', '2026-10']])),
+    '',
+  );
+});

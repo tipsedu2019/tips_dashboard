@@ -81,7 +81,7 @@ function periodOwnedMonthKey(period: Row): string {
   const explicitId = text(period.id);
   const idMatch = explicitId.match(/^period:([1-9]\d{3}-(0[1-9]|1[0-2]))$/);
   if (idMatch) return idMatch[1];
-  const start = text(period.startDate), end = text(period.endDate);
+  const start = text(period.startDate || period.start_date), end = text(period.endDate || period.end_date);
   if (!validDate(start) || !validDate(end) || start > end) return "";
   const labelMatch = text(period.label).match(/^([1-9]|1[0-2])\s*월$/);
   const monthNum = Number(period.month || (labelMatch ? labelMatch[1] : 0));
@@ -126,7 +126,7 @@ export function resolveNormalizedMonthRange(
     return periodOwnedMonthKey(period) === monthKey;
   });
   if (matched) {
-    const startDate = text(matched.startDate), endDate = text(matched.endDate);
+    const startDate = text(matched.startDate || matched.start_date), endDate = text(matched.endDate || matched.end_date);
     if (isWithinDayBudget(startDate, endDate)) {
       const periodId = text(matched.id);
       return {

@@ -459,6 +459,9 @@ test('month picker distinguishes years, blocks duplicate months and retains the 
   await act(async () => start.click());
   const adjacentPrev = document.querySelector('[data-slot=calendar] button[data-day="2026-09-30"]');
   assert.ok(adjacentPrev && !adjacentPrev.disabled, 'adjacent previous month date is selectable for cross-month billing cycles');
+  await act(async () => document.querySelector('[data-slot=calendar] button[aria-label="이전 달로 이동"]').click());
+  const outOfBounds = document.querySelector('[data-slot=calendar] button[data-day="2026-08-31"]');
+  assert.ok(outOfBounds?.disabled, 'dates before the adjacent previous month stay disabled');
   await act(async () => start.click());
   await afterPickerClose(start);
   // A stale UI event outside adjacent months must still be rejected independently of the calendar restriction.
@@ -1162,9 +1165,10 @@ test('normalized month display separates loading, error, retry and confirmed emp
   assert.equal(saveRequests(page).length,0);
 });
 
-test('normalized month display uses calendar months across legacy period and year boundaries without changing stored metadata',async t=>{
+test('normalized month display resolves saved cross-month billing ranges across year boundaries without changing stored metadata',async t=>{
   const page=await normalizedEditor(t);
   const next=detail();
+  next.classItem.scheduleStorageMode='normalized';
   next.classItem.schedulePlan.billingPeriods=[{id:'legacy-july',label:'7월',startDate:'2026-06-29',endDate:'2026-07-31'},{id:'legacy-year',label:'1월',startDate:'2026-12-28',endDate:'2027-01-29'}];
   await refreshDetail(page,next);
   const storedBefore=structuredClone(page.observed.lessonPlanForSave.billingPeriods);
@@ -1415,11 +1419,16 @@ test('normalized schedule: calendar supports 1-click toggle, drag move, release,
   const add = [...document.querySelectorAll('button')].find(b => b.textContent === '월 추가');
   assert.ok(!add || add.disabled, 'normalized schedule must not offer a legacy-only month write');
   const cell = document.querySelector('[data-lesson-calendar-date="2026-08-03"]');assert.ok(cell);
+  assert.equal(document.querySelector('[data-lesson-calendar-date="2026-08-04"]').tagName, 'DIV', 'an uncreated normalized day has no pretend creation action');
   assert.equal(cell.draggable, true);
   await act(async () => cell.click());
   assert.equal(dirty(), true, '1-click toggle drafts normalized schedule state');
   assert.equal(page.observed.normalizedLessonSessionDraft.scheduleState, 'exception');
   assert.deepEqual(page.observed.lessonPlanDraft.sessionStates, {}, 'normalized toggle does not mutate legacy sessionStates');
+  // Switching month or narrowing range while dirty is blocked until saved.
+  await act(async () => monthRow('2026-09').querySelector('button').click());
+  assert.match(page.observed.lessonDesignSaveError, /저장 전 일정 변경/);
+  assert.equal(page.observed.focusedLessonMonthKey, '2026-08');
   const batchSave = document.querySelector('[data-testid="normalized-batch-save-button"]');
   assert.ok(batchSave, 'batch save button appears for dirty normalized drafts');
   await act(async () => batchSave.click());
@@ -1429,7 +1438,23 @@ test('normalized schedule: calendar supports 1-click toggle, drag move, release,
   assert.equal(saveRequests(page)[0].args.p_schedule_state, 'exception');
   await act(async () => saveRequests(page)[0].resolve({ data: { revision: 2 }, error: null }));
 
-  // Dragging moves the normalized session date.
+  // Dropping onto an out-of-range calendar cell is rejected without clearing ordinals.
+  const outOfRangeTarget = document.querySelector('[data-lesson-calendar-date="2026-07-31"]');
+  assert.ok(outOfRangeTarget);
+  await act(async () => {
+    const startEvent = new window.Event('dragstart', { bubbles: true, cancelable: true });
+    startEvent.dataTransfer = { effectAllowed: '', setData() {} };
+    document.querySelector('[data-lesson-calendar-date="2026-08-03"]').dispatchEvent(startEvent);
+  });
+  await act(async () => {
+    const dropEvent = new window.Event('drop', { bubbles: true, cancelable: true });
+    dropEvent.dataTransfer = { getData: () => '2026-08-03' };
+    outOfRangeTarget.dispatchEvent(dropEvent);
+  });
+  assert.match(page.observed.lessonDesignSaveError, /선택한 월 범위 안/);
+  assert.equal(page.observed.normalizedLessonSessionDraft.sessionDate, '2026-08-03');
+
+  // Dragging moves the normalized session date inside the loaded range.
   const source = document.querySelector('[data-lesson-calendar-date="2026-08-03"]');
   const target = document.querySelector('[data-lesson-calendar-date="2026-08-05"]');
   assert.ok(source && target);
@@ -2784,7 +2809,7 @@ test('lesson UX: normalized month shows its selected range and pending edits rem
     {id:id(601), session_key:'session-two',session_date:'2026-08-04',revision:1,schedule_state:'active'},
   ]);
   assert.equal(monthRow('2026-08').querySelector('button')?.getAttribute('aria-pressed'), 'true');
-  assert.match(document.querySelector('[data-lesson-loaded-range]').textContent, /2026.08.03.*2026.08.31/);
+  assert.match(document.querySelector('[data-lesson-loaded-range]').textContent, /2026.08.01.*2026.08.31/);
   await openNormalizedSidebarSession(id(600), { openDetails: true });
   const first = document.querySelector('[data-lesson-selected-editor="true"]');
   assert.match(first.querySelector('[data-lesson-duration]').textContent, /90분/);

@@ -2722,11 +2722,21 @@ export function ClassScheduleWorkspace() {
     }
     return scoped;
   }, [normalizedCustomMonthRanges, selectedRow?.id]);
+  const isNormalizedStorageHint = useMemo(() => {
+    const classItem = ((selectedRow?.raw || null) as Record<string, unknown> | null)?.classItem as Record<string, unknown> | null;
+    return text(classItem?.scheduleStorageMode || classItem?.schedule_storage_mode) === "normalized";
+  }, [selectedRow]);
+  const normalizedPeriodSources = useMemo(
+    () => (isNormalizedStorageHint ? rawSavedBillingPeriods : []),
+    [isNormalizedStorageHint, rawSavedBillingPeriods],
+  );
   const normalizedReadMonthKey = focusedLessonMonthKey || todayInSeoul().slice(0, 7);
   const activeLessonMonthRange = useMemo(
-    () => resolveNormalizedMonthRange(normalizedReadMonthKey, rawSavedBillingPeriods, normalizedCustomRangesForClass)
-      || (getLessonMonthRange(normalizedReadMonthKey) ? { ...getLessonMonthRange(normalizedReadMonthKey)!, isCustomRange: false } : null),
-    [normalizedCustomRangesForClass, normalizedReadMonthKey, rawSavedBillingPeriods],
+    () => (isNormalizedStorageHint || Boolean(normalizedCustomRangesForClass[normalizedReadMonthKey]))
+      ? (resolveNormalizedMonthRange(normalizedReadMonthKey, normalizedPeriodSources, normalizedCustomRangesForClass)
+        || (getLessonMonthRange(normalizedReadMonthKey) ? { ...getLessonMonthRange(normalizedReadMonthKey)!, isCustomRange: false } : null))
+      : (getLessonMonthRange(normalizedReadMonthKey) ? { ...getLessonMonthRange(normalizedReadMonthKey)!, isCustomRange: false } : null),
+    [isNormalizedStorageHint, normalizedCustomRangesForClass, normalizedPeriodSources, normalizedReadMonthKey],
   );
   const normalizedScheduleRead = useContinuousClassSchedule(
     normalizedScheduleReader,
@@ -3125,7 +3135,7 @@ export function ClassScheduleWorkspace() {
   const lessonSidebarPeriods = useMemo(() => isNormalizedLessonSchedule
     ? classScheduleYearMonths(normalizedReadYear)
       .map((period) => {
-        const resolved = resolveNormalizedMonthRange(period.month, rawSavedBillingPeriods, normalizedCustomRangesForClass);
+        const resolved = resolveNormalizedMonthRange(period.month, normalizedPeriodSources, normalizedCustomRangesForClass);
         const startDate = resolved?.dateFrom || period.startDate;
         const endDate = resolved?.dateTo || period.endDate;
         return {
@@ -3139,7 +3149,7 @@ export function ClassScheduleWorkspace() {
         };
       })
     : lessonDesignSnapshot?.billingPeriods || [],
-  [isNormalizedLessonSchedule, lessonDesignSnapshot, normalizedCustomRangesForClass, normalizedReadYear, rawSavedBillingPeriods]);
+  [isNormalizedLessonSchedule, lessonDesignSnapshot, normalizedCustomRangesForClass, normalizedPeriodSources, normalizedReadYear]);
   const authoredPeriods = Array.isArray(lessonPlanDraft?.billingPeriods) ? lessonPlanDraft.billingPeriods : lessonSidebarPeriods;
   const lockedPeriodIds = useMemo(() => isNormalizedLessonSchedule ? new Set<string>() : lockedLegacyPeriodIds(authoredPeriods),
     [authoredPeriods, isNormalizedLessonSchedule]);
@@ -3284,6 +3294,10 @@ export function ClassScheduleWorkspace() {
 
   const focusLessonMonthKey = (monthKey: string) => {
     if (isNormalizedLessonSchedule && lessonSidebarPeriods.some((period) => ("monthKey" in period ? period.monthKey : buildLessonMonthKey(period.startDate)) === monthKey)) {
+      if (monthKey !== normalizedReadMonthKey && dirtyLessonSessions.size > 0) {
+        setLessonDesignSaveError(`저장 전 일정 변경 ${dirtyLessonSessions.size}건이 있습니다. 먼저 일정 저장을 눌러 주세요.`);
+        return;
+      }
       setFocusedLessonMonthKey(monthKey);
       setSelectedLessonPeriodId("all"); setSelectedLessonScheduleState("all");
       setGenerationPreview(null);
@@ -3524,7 +3538,7 @@ export function ClassScheduleWorkspace() {
   );
   const updateNormalizedLessonSessionDraftById = useCallback(
     (sessionId: string, patch: Partial<SaveClassLessonSessionInput>) => {
-      if (!canEditLessonPlan || !sessionId) return;
+      if (!canEditLessonPlan || !sessionId || normalizedMonthPending) return;
       const source = normalizedScheduleRead.status === "ready" && normalizedScheduleRead.value.source === "normalized"
         ? (normalizedScheduleRead.value.data.sessions as Record<string, unknown>[] || []).find((session) => text(session.id) === sessionId)
         : null;
@@ -3540,7 +3554,7 @@ export function ClassScheduleWorkspace() {
       setNormalizedLessonSessionDrafts(next);
       setLessonDesignSaveError(""); setLessonDesignSaveNotice("");
     },
-    [canEditLessonPlan, normalizedScheduleRead, setLessonDesignSaveError],
+    [canEditLessonPlan, normalizedMonthPending, normalizedScheduleRead, setLessonDesignSaveError],
   );
   const updateNormalizedLessonSessionDraft = useCallback(
     (patch: Partial<SaveClassLessonSessionInput>) => {
@@ -3551,15 +3565,19 @@ export function ClassScheduleWorkspace() {
     [normalizedLessonSessionDraft, updateNormalizedLessonSessionDraftById],
   );
   const saveAllNormalizedLessonSessions = useCallback(async () => {
-    if (!canEditLessonPlan || !supabase || lessonSessionSaveRef.current) return;
+    if (!canEditLessonPlan || !supabase || lessonSessionSaveRef.current || normalizedMonthPending) return;
     if (normalizedScheduleRead.status !== "ready" || normalizedScheduleRead.value.source !== "normalized") return;
     const rawSessions = (normalizedScheduleRead.value.data.sessions as Record<string, unknown>[] || []);
     const pendingIds = [...dirtyLessonSessions];
     if (!pendingIds.length) return;
+    const missingIds = pendingIds.filter((sessionId) => !rawSessions.some((session) => text(session.id) === sessionId));
+    if (missingIds.length > 0) {
+      setLessonDesignSaveError("변경한 일정 중 현재 조회 범위 밖의 항목이 있습니다. 범위를 다시 확인한 뒤 저장해 주세요.");
+      return;
+    }
     const inputs: Array<{ sessionId: string; input: SaveClassLessonSessionInput; submitted: SaveClassLessonSessionInput }> = [];
     for (const sessionId of pendingIds) {
-      const source = rawSessions.find((session) => text(session.id) === sessionId);
-      if (!source) continue;
+      const source = rawSessions.find((session) => text(session.id) === sessionId)!;
       const base = buildNormalizedLessonSessionSaveInput(source) as SaveClassLessonSessionInput;
       const merged = { ...base, ...(normalizedLessonSessionDraftsRef.current[sessionId] || {}) };
       const input = buildNormalizedLessonSessionSaveInput({ ...merged, id: sessionId }) as SaveClassLessonSessionInput;
@@ -3588,6 +3606,7 @@ export function ClassScheduleWorkspace() {
       isCurrent: (token: { revision: number; classId: string }) => lessonMutationLifecycleRef.current?.isCurrent(token) === true,
       mutate: async () => {
         for (const item of inputs) {
+          if (!lessonMutationLifecycleRef.current?.isCurrent(mutationToken)) break;
           const requestBody = JSON.stringify({ operation: "session", input: item.input });
           if (!normalizedScheduleRequestKeys.current.has(requestBody)) {
             normalizedScheduleRequestKeys.current.set(requestBody, crypto.randomUUID());
@@ -3640,7 +3659,7 @@ export function ClassScheduleWorkspace() {
         setIsNormalizedLessonSessionSaving(false);
       },
     });
-  }, [canEditLessonPlan, dirtyLessonSessions, markPendingLessonSessionSelection, normalizedScheduleRead, refreshSelectedLessonDetail, selectedRow?.id, setLessonDesignSaveError, setLessonDesignSaveFailure]);
+  }, [canEditLessonPlan, dirtyLessonSessions, markPendingLessonSessionSelection, normalizedMonthPending, normalizedScheduleRead, refreshSelectedLessonDetail, selectedRow?.id, setLessonDesignSaveError, setLessonDesignSaveFailure]);
   const saveNormalizedLessonSession = useCallback(async () => {
     if (!canEditLessonPlan) return;
     if (!supabase || !normalizedLessonSessionDraft || lessonSessionSaveRef.current) return;
@@ -3728,7 +3747,7 @@ export function ClassScheduleWorkspace() {
   );
   const handleLessonSessionRelease = useCallback(
     (session: (typeof selectedLessonSession)) => {
-      if (!session || requestOwnedLessonSessionIds.has(session.id)) return;
+      if (!canEditLessonPlan || !session || requestOwnedLessonSessionIds.has(session.id)) return;
       if (isNormalizedLessonSchedule) {
         updateNormalizedLessonSessionDraftById(session.id, { scheduleState: "skipped" });
         setSelectedLessonCalendarDate(session.dateValue);
@@ -3737,12 +3756,16 @@ export function ClassScheduleWorkspace() {
       }
       handleLessonSessionStateChange(session, "skipped");
       setSelectedLessonCalendarDate(session.dateValue);
-    }, [handleLessonSessionStateChange, isNormalizedLessonSchedule, requestOwnedLessonSessionIds, updateNormalizedLessonSessionDraftById],
+    }, [canEditLessonPlan, handleLessonSessionStateChange, isNormalizedLessonSchedule, requestOwnedLessonSessionIds, updateNormalizedLessonSessionDraftById],
   );
   const handleNormalizedMonthRangeChange = useCallback(
     (field: "startDate" | "endDate", value: string) => {
       const classId = text(selectedRow?.id);
       if (!canEditLessonPlan || !isNormalizedLessonSchedule || !classId || !activeLessonMonthRange || lessonSessionSaveRef.current) return;
+      if (dirtyLessonSessions.size > 0) {
+        setLessonDesignSaveError(`저장 전 일정 변경 ${dirtyLessonSessions.size}건이 있습니다. 먼저 일정 저장을 눌러 주세요.`);
+        return;
+      }
       if (!/^[1-9]\d{3}-(0[1-9]|1[0-2])-\d{2}$/.test(value)) return;
       const parsed = new Date(`${value}T00:00:00Z`);
       if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) return;
@@ -3765,15 +3788,19 @@ export function ClassScheduleWorkspace() {
       setLessonDesignSaveError("");
       setLessonDesignSaveNotice("");
     },
-    [activeLessonMonthRange, canEditLessonPlan, isNormalizedLessonSchedule, normalizedReadMonthKey, selectedRow?.id, setLessonDesignSaveError],
+    [activeLessonMonthRange, canEditLessonPlan, dirtyLessonSessions.size, isNormalizedLessonSchedule, normalizedReadMonthKey, selectedRow?.id, setLessonDesignSaveError],
   );
   const handleResetNormalizedMonthRange = useCallback(() => {
     const classId = text(selectedRow?.id);
     const calendarRange = getLessonMonthRange(normalizedReadMonthKey);
-    if (!canEditLessonPlan || !isNormalizedLessonSchedule || !classId || !calendarRange) return;
+    if (!canEditLessonPlan || !isNormalizedLessonSchedule || !classId || !calendarRange || lessonSessionSaveRef.current) return;
+    if (dirtyLessonSessions.size > 0) {
+      setLessonDesignSaveError(`저장 전 일정 변경 ${dirtyLessonSessions.size}건이 있습니다. 먼저 일정 저장을 눌러 주세요.`);
+      return;
+    }
     setNormalizedCustomMonthRanges((current) => {
       const next = { ...current };
-      const savedRange = resolveNormalizedMonthRange(normalizedReadMonthKey, rawSavedBillingPeriods);
+      const savedRange = resolveNormalizedMonthRange(normalizedReadMonthKey, normalizedPeriodSources);
       if (savedRange?.isCustomRange) {
         next[`${classId}:${normalizedReadMonthKey}`] = { startDate: calendarRange.dateFrom, endDate: calendarRange.dateTo };
       } else {
@@ -3783,7 +3810,7 @@ export function ClassScheduleWorkspace() {
     });
     setGenerationPreview(null);
     setLessonDesignSaveError("");
-  }, [canEditLessonPlan, isNormalizedLessonSchedule, normalizedReadMonthKey, rawSavedBillingPeriods, selectedRow?.id, setLessonDesignSaveError]);
+  }, [canEditLessonPlan, dirtyLessonSessions.size, isNormalizedLessonSchedule, normalizedPeriodSources, normalizedReadMonthKey, selectedRow?.id, setLessonDesignSaveError]);
   const handleLessonCalendarToggle = useCallback(
     (dateKey: string, meta: { hasSession: boolean; hasBaseSession: boolean; isMakeup: boolean }) => {
       if (!canEditLessonPlan || !lessonScheduleReadReady || !dateKey || isReadOnlyLessonDate(dateKey) || meta.isMakeup) {
@@ -3860,6 +3887,14 @@ export function ClassScheduleWorkspace() {
 
       const sourceDate = lessonCalendarDragSource;
       if (isNormalizedLessonSchedule) {
+        if (normalizedScheduleRange && (targetDate < normalizedScheduleRange.dateFrom || targetDate > normalizedScheduleRange.dateTo)) {
+          const message = "선택한 월 범위 안의 날짜로만 이동할 수 있습니다. 시작일·종료일을 먼저 넓혀 주세요.";
+          setLessonDesignSaveError(message);
+          setCalendarLiveAnnouncement(message);
+          setLessonCalendarDragSource("");
+          setLessonCalendarDropTarget("");
+          return;
+        }
         const sourceSessions = (lessonDesignSnapshot?.sessions || []).filter((row) => row.dateValue === sourceDate);
         if (sourceSessions.length !== 1 || sourceSessions[0].scheduleState === "makeup") {
           setLessonCalendarDragSource("");
@@ -3890,7 +3925,7 @@ export function ClassScheduleWorkspace() {
         preferScheduleState: "makeup",
       });
     },
-    [canEditLessonPlan, lessonDesignSnapshot, isReadOnlyLessonDate, buildNextLessonPlanDraft, isNormalizedLessonSchedule, lessonCalendarDragSource, lessonScheduleReadReady, markPendingLessonSessionSelection, syncLessonDesignDraftSnapshot, updateNormalizedLessonSessionDraftById],
+    [canEditLessonPlan, lessonDesignSnapshot, isReadOnlyLessonDate, buildNextLessonPlanDraft, isNormalizedLessonSchedule, lessonCalendarDragSource, lessonScheduleReadReady, markPendingLessonSessionSelection, normalizedScheduleRange, setLessonDesignSaveError, syncLessonDesignDraftSnapshot, updateNormalizedLessonSessionDraftById],
   );
   const handleLessonCalendarDateClick = useCallback(
     (
@@ -5261,6 +5296,10 @@ export function ClassScheduleWorkspace() {
                   <div className="flex min-w-0 items-center gap-2 text-sm max-sm:w-full">
                     <span className="shrink-0">조회·생성 월</span>
                     <LessonMonthPicker ariaLabel="일정 조회·생성 월" value={normalizedReadMonthKey} onChange={(month) => {
+                      if (month !== normalizedReadMonthKey && dirtyLessonSessions.size > 0) {
+                        setLessonDesignSaveError(`저장 전 일정 변경 ${dirtyLessonSessions.size}건이 있습니다. 먼저 일정 저장을 눌러 주세요.`);
+                        return;
+                      }
                       setFocusedLessonMonthKey(month); setGenerationPreview(null);
                     }} />
                   </div>
@@ -5324,6 +5363,10 @@ export function ClassScheduleWorkspace() {
                           onClick={() => {
                             if (failed) setNormalizedScheduleRefreshNonce(value => value + 1);
                             else if (!selected || !loaded) {
+                              if (!selected && dirtyLessonSessions.size > 0) {
+                                setLessonDesignSaveError(`저장 전 일정 변경 ${dirtyLessonSessions.size}건이 있습니다. 먼저 일정 저장을 눌러 주세요.`);
+                                return;
+                              }
                               setFocusedLessonMonthKey(key);
                               setGenerationPreview(null);
                             }
@@ -5724,9 +5767,11 @@ export function ClassScheduleWorkspace() {
                                        }}
                                        onDragOver={(event) => {
                                          if (
+                                           !canEditLessonPlan ||
                                            dateReadOnly ||
                                            !lessonCalendarDragSource ||
-                                           lessonCalendarDragSource === dateKey
+                                           lessonCalendarDragSource === dateKey ||
+                                           (isNormalizedLessonSchedule && normalizedScheduleRange && (dateKey < normalizedScheduleRange.dateFrom || dateKey > normalizedScheduleRange.dateTo))
                                          ) {
                                            return;
                                          }
@@ -5741,6 +5786,7 @@ export function ClassScheduleWorkspace() {
                                        }}
                                        onDrop={(event) => {
                                          if (
+                                           !canEditLessonPlan ||
                                            dateReadOnly ||
                                            !lessonCalendarDragSource ||
                                            lessonCalendarDragSource === dateKey
