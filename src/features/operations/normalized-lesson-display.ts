@@ -37,17 +37,28 @@ export function normalizedLessonMonths(periods: Row[], requestedMonth: string, l
   });
 }
 
-// Normalized lessons have stable UUIDs, not stored ordinals. The schedule read
-// covers a complete calendar month. Derive labels from its actual rows only;
-// never feed these numbers back into a schedule, booking, or content payload.
-export function normalizedLessonDisplayOrdinals(sessions: Row[], range: Range | null) {
+// Normalized lessons have stable UUIDs, not stored ordinals. By default only
+// complete calendar months receive ordinals; callers displaying an explicit
+// cross-month billing cycle may opt in via allowCustomPeriodRange.
+// Never feed these numbers back into a schedule, booking, or content payload.
+export function normalizedLessonDisplayOrdinals(
+  sessions: Row[],
+  range: Range | null,
+  options?: { allowCustomPeriodRange?: boolean },
+) {
   const ordinals = new Map<string, number | null>();
   for (const row of sessions) if (text(row.id)) ordinals.set(text(row.id), null);
-  if (!range || !validDate(range.dateFrom) || !validDate(range.dateTo)
-    || range.dateFrom.slice(0, 7) !== range.dateTo.slice(0, 7) || !range.dateFrom.endsWith("-01")) return ordinals;
-  const end = new Date(`${range.dateTo}T00:00:00Z`);
-  end.setUTCDate(end.getUTCDate() + 1);
-  if (!end.toISOString().slice(0, 10).endsWith("-01")) return ordinals;
+  if (!range || !validDate(range.dateFrom) || !validDate(range.dateTo) || range.dateFrom > range.dateTo) return ordinals;
+  if (options?.allowCustomPeriodRange) {
+    const startMs = new Date(`${range.dateFrom}T00:00:00Z`).getTime();
+    const endMs = new Date(`${range.dateTo}T00:00:00Z`).getTime();
+    if ((endMs - startMs) / 86_400_000 > 366) return ordinals;
+  } else {
+    if (range.dateFrom.slice(0, 7) !== range.dateTo.slice(0, 7) || !range.dateFrom.endsWith("-01")) return ordinals;
+    const end = new Date(`${range.dateTo}T00:00:00Z`);
+    end.setUTCDate(end.getUTCDate() + 1);
+    if (!end.toISOString().slice(0, 10).endsWith("-01")) return ordinals;
+  }
 
   const ids = new Set<string>(), keys = new Set<string>();
   const rows = [];
@@ -64,4 +75,68 @@ export function normalizedLessonDisplayOrdinals(sessions: Row[], range: Range | 
   let number = 0;
   for (const row of rows) ordinals.set(row.id, countedStates.has(row.state) ? ++number : null);
   return ordinals;
+}
+
+function periodOwnedMonthKey(period: Row): string {
+  const explicitId = text(period.id);
+  const idMatch = explicitId.match(/^period:([1-9]\d{3}-(0[1-9]|1[0-2]))$/);
+  if (idMatch) return idMatch[1];
+  const start = text(period.startDate || period.start_date), end = text(period.endDate || period.end_date);
+  if (!validDate(start) || !validDate(end) || start > end) return "";
+  const labelMatch = text(period.label).match(/^([1-9]|1[0-2])\s*월$/);
+  const monthNum = Number(period.month || (labelMatch ? labelMatch[1] : 0));
+  if (!Number.isInteger(monthNum) || monthNum < 1 || monthNum > 12) return "";
+  let billingYear = end.slice(0, 4);
+  if (start.slice(0, 4) !== end.slice(0, 4)) {
+    const year = Number(start.slice(0, 4)) + (monthNum < Number(start.slice(5, 7)) ? 1 : 0);
+    const occurrence = `${year}-${String(monthNum).padStart(2, "0")}`;
+    if (occurrence >= start.slice(0, 7) && occurrence <= end.slice(0, 7)) billingYear = String(year);
+  }
+  return `${billingYear}-${String(monthNum).padStart(2, "0")}`;
+}
+
+export function resolveNormalizedMonthRange(
+  monthKey: string,
+  savedPeriods: Row[],
+  customRanges?: Record<string, { startDate: string; endDate: string }>,
+): { dateFrom: string; dateTo: string; isCustomRange: boolean; periodId?: string } | null {
+  if (!/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(monthKey) || !validDate(`${monthKey}-01`)) return null;
+  const end = new Date(`${monthKey}-01T00:00:00Z`);
+  end.setUTCMonth(end.getUTCMonth() + 1, 0);
+  const calStart = `${monthKey}-01`;
+  const calEnd = end.toISOString().slice(0, 10);
+
+  const isWithinDayBudget = (dateFrom: string, dateTo: string) => {
+    if (!validDate(dateFrom) || !validDate(dateTo) || dateFrom > dateTo) return false;
+    return (new Date(`${dateTo}T00:00:00Z`).getTime() - new Date(`${dateFrom}T00:00:00Z`).getTime()) / 86_400_000 <= 366;
+  };
+
+  const custom = customRanges?.[monthKey];
+  if (custom && isWithinDayBudget(custom.startDate, custom.endDate)) {
+    return {
+      dateFrom: custom.startDate,
+      dateTo: custom.endDate,
+      isCustomRange: custom.startDate !== calStart || custom.endDate !== calEnd,
+    };
+  }
+
+  const matched = savedPeriods.find((period) => {
+    const id = text(period.id);
+    if (id === `period:${monthKey}`) return true;
+    return periodOwnedMonthKey(period) === monthKey;
+  });
+  if (matched) {
+    const startDate = text(matched.startDate || matched.start_date), endDate = text(matched.endDate || matched.end_date);
+    if (isWithinDayBudget(startDate, endDate)) {
+      const periodId = text(matched.id);
+      return {
+        dateFrom: startDate,
+        dateTo: endDate,
+        isCustomRange: startDate !== calStart || endDate !== calEnd,
+        ...(periodId ? { periodId } : {}),
+      };
+    }
+  }
+
+  return { dateFrom: calStart, dateTo: calEnd, isCustomRange: false };
 }

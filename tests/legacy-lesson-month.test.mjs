@@ -52,11 +52,13 @@ test('cross-year billing months belong to their occurrence in the existing date 
     assert.equal(addition.error, '', `the ${month}월 cycle must not own ${nextKey}`);
     assert.ok(addition.period);
     assert.equal(newLegacyLessonMonthError({ ...baseline, billingPeriods: [...baseline.billingPeriods, addition.period] }, baseline, new Map([['new-year', nextKey]])), '');
-    for (const occupied of ['2026-12', '2027-01']) {
-      assert.match(prepareLegacyLessonMonth(baseline, occupied).error, /이미 있습니다/);
-      const overlapping = prepareLegacyLessonMonth({ selectedDays: [2, 4] }, occupied, 'overlap').period;
-      assert.match(newLegacyLessonMonthError({ billingPeriods: [...baseline.billingPeriods, overlapping] }, baseline), /이미 있습니다/);
-    }
+    const authoredKey = month === 12 ? '2026-12' : '2027-01';
+    const otherKey = month === 12 ? '2027-01' : '2026-12';
+    assert.match(prepareLegacyLessonMonth(baseline, authoredKey).error, /이미 있습니다/);
+    const nonOverlapping = prepareLegacyLessonMonth(baseline, otherKey, 'non-overlap');
+    assert.equal(nonOverlapping.error, '', `${otherKey} should start on the remaining uncovered dates`);
+    const overlapping = prepareLegacyLessonMonth({ selectedDays: [2, 4] }, otherKey, 'overlap').period;
+    assert.match(newLegacyLessonMonthError({ billingPeriods: [...baseline.billingPeriods, overlapping] }, baseline), /이미 있습니다/);
     assert.deepEqual(baseline, original);
   }
   const sameYear = { selectedDays: [2, 4], billingPeriods: [period('authored-october', 10, '2026-09-01', '2026-09-29')] };
@@ -68,7 +70,7 @@ test('new period validation rejects mismatched month, dates and duplicate billin
   const valid = prepareLegacyLessonMonth(stored, '2026-10', 'oct').period;
   for (const patch of [
     { month: 1, label: '1월' }, { label: '2026년 10월' }, { endDate: '2027-10-29' },
-    { startDate: '2026-09-30' }, { startDate: '' }, { endDate: '2026-10-00' },
+    { startDate: '2026-08-31' }, { endDate: '2026-12-01' }, { startDate: '' }, { endDate: '2026-10-00' },
     { startDate: '2026-10-20', endDate: '2026-10-01' },
   ]) assert.match(newLegacyLessonMonthError({ billingPeriods: [...stored.billingPeriods, { ...valid, ...patch }] }, stored), /일치해야/);
   assert.match(newLegacyLessonMonthError({ billingPeriods: [...stored.billingPeriods, valid, { ...valid, id: 'second' }] }, stored), /이미 있습니다/);
@@ -86,4 +88,47 @@ test('empty or malformed month and missing weekly days cannot create a draft per
     assert.match(result.error, /연월/);
   }
   assert.match(prepareLegacyLessonMonth({ selectedDays: [], billingPeriods: [] }, '2026-10').error, /요일/);
+});
+
+test('newly added legacy period allows cross-month start and end dates within adjacent months', () => {
+  const baseline = { selectedDays: [1, 3, 5], billingPeriods: [period('nov', 11, '2026-11-02', '2026-11-27')] };
+  const added = prepareLegacyLessonMonth(baseline, '2026-12', 'dec');
+  assert.equal(added.error, '');
+  const crossMonth = { ...added.period, startDate: '2026-11-30', endDate: '2027-01-04' };
+  const next = { ...baseline, billingPeriods: [...baseline.billingPeriods, crossMonth] };
+  assert.equal(newLegacyLessonMonthError(next, baseline, new Map([['dec', '2026-12']])), '');
+
+  // Overlap with existing November period is still rejected.
+  const overlapping = { ...added.period, startDate: '2026-11-27', endDate: '2026-12-28' };
+  assert.match(newLegacyLessonMonthError({ ...baseline, billingPeriods: [...baseline.billingPeriods, overlapping] }, baseline, new Map([['dec', '2026-12']])), /이미 있습니다/);
+
+  // Wrong year outside adjacent month bounds is still rejected.
+  const wrongYear = { ...added.period, startDate: '2027-12-01', endDate: '2027-12-28' };
+  assert.match(newLegacyLessonMonthError({ ...baseline, billingPeriods: [...baseline.billingPeriods, wrongYear] }, baseline, new Map([['dec', '2026-12']])), /일치해야/);
+});
+
+test('year-crossing December cycle ending in early January allows adding January starting after it', () => {
+  const baseline = { selectedDays: [2, 4], billingPeriods: [period('dec', 12, '2026-12-08', '2027-01-05')] };
+  const jan = prepareLegacyLessonMonth(baseline, '2027-01', 'jan');
+  assert.equal(jan.error, '');
+  assert.deepEqual(jan.period, period('jan', 1, '2027-01-07', '2027-01-28'));
+  assert.equal(newLegacyLessonMonthError({ ...baseline, billingPeriods: [...baseline.billingPeriods, jan.period] }, baseline, new Map([['jan', '2027-01']])), '');
+
+  // Duplicate authored month remains blocked.
+  assert.match(prepareLegacyLessonMonth(baseline, '2026-12').error, /이미 있습니다/);
+
+  // Completely covered month (all class weekdays occupied) remains blocked.
+  const tuesdayOnly = { selectedDays: [2], billingPeriods: [period('cycle', 6, '2026-05-05', '2026-06-02')] };
+  assert.match(prepareLegacyLessonMonth(tuesdayOnly, '2026-05').error, /이미 있습니다/);
+});
+
+test('mid-month existing period selects longest contiguous uncovered run without overlap', () => {
+  const baseline = { selectedDays: [2, 4], billingPeriods: [period('mid', 9, '2026-10-08', '2026-10-15')] };
+  const result = prepareLegacyLessonMonth(baseline, '2026-10', 'oct');
+  assert.equal(result.error, '');
+  assert.deepEqual(result.period, period('oct', 10, '2026-10-20', '2026-10-29'));
+  assert.equal(
+    newLegacyLessonMonthError({ billingPeriods: [...baseline.billingPeriods, result.period] }, baseline, new Map([['oct', '2026-10']])),
+    '',
+  );
 });
