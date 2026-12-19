@@ -106,7 +106,18 @@ async function setup(t, domain, initial = {}) {
     dom.window.close();
   });
   let auth = { user: { id: id(800), app_metadata: { role: 'teacher' } }, role: 'admin', loading: false, session: null, ...initial.auth };
-  const requests = [], supabase = { from(table) { return { update(payload) { const pending = Promise.withResolvers(), request = { name: 'update:' + table, args: payload, ...pending }; requests.push(request); const chain = { select() { return chain; }, eq() { return chain; }, order() { return chain; }, limit() { return chain; }, abortSignal() { return chain; }, retry() { return pending.promise; } }; return chain; } }; }, rpc(name, args) {
+  const requests = []; let selectFailure = false;
+  const supabase = { from(table) { return { update(payload) { const pending = Promise.withResolvers(), request = { name: 'update:' + table, args: payload, ...pending }; requests.push(request); const chain = { select() { return chain; }, eq() { return chain; }, order() { return chain; }, limit() { return chain; }, abortSignal() { return chain; }, retry() { return pending.promise; } }; return chain; },
+    select(columns) { const request = { name: 'select:' + table, args: columns, filters: {} }; requests.push(request);
+      const chain = { eq(column, value) { request.filters[column] = value; return chain; }, order() { return chain; }, limit() { return chain; }, abortSignal() { return chain; },
+        retry() {
+          if (selectFailure) return Promise.resolve({ data: null, error: { message: 'synthetic select failure' } });
+          if (table !== 'class_lesson_sessions') return Promise.resolve({ data: null, error: null });
+          const sessions = normalized?.value?.data?.sessions || [];
+          const rows = sessions.filter(row => row.makeup_of_session_id === request.filters.makeup_of_session_id);
+          return Promise.resolve({ data: rows, error: null });
+        } };
+      return chain; } }; }, rpc(name, args) {
     const pending = Promise.withResolvers(), request = { name, args, ...pending }; requests.push(request);
     return { then: pending.promise.then.bind(pending.promise), abortSignal(signal) { request.signal = signal; return this; }, retry(enabled) { request.retryEnabled = enabled; return pending.promise; } };
   } };
@@ -151,6 +162,7 @@ async function setup(t, domain, initial = {}) {
     numbered: () => requests.filter((request) => request.name.includes('numbered_page')),
     finish: (request, total = 260, patch = {}) => request.resolve({ error: null, data: response(domain, request, total, patch) }),
     auth: async (patch) => { auth = { ...auth, ...patch }; await render(); }, remount: async () => { mountKey++; await render(); },
+    setSelectFailure: (value) => { selectFailure = value; },
   };
 }
 
@@ -3390,4 +3402,48 @@ test('normalized PR3: re-pairing after unlink preserves the skipped makeup detai
   assert.equal(pairs[0].args.p_makeup_start_time, '15:00:00');
   assert.equal(pairs[0].args.p_teacher_catalog_id, id(102));
   assert.equal(pairs[0].args.p_memo, 'OLD MAKEUP');
+});
+
+test('normalized PR3: makeup pair aborts when linked makeup lookup fails', async t => {
+  const page = await normalizedEditor(t, { schedule_state: 'exception', start_time: '17:00:00', end_time: '19:00:00',
+    teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
+  await openNormalizedSidebarSession(id(600));
+  const makeupPicker = document.querySelector('button[aria-haspopup="dialog"][aria-label*="보강일"]');
+  assert.ok(makeupPicker, 'makeup date picker');
+  await chooseLessonDate(makeupPicker.getAttribute('aria-label').replace(/: .*$/, ''), '2026-08-06');
+  page.setSelectFailure(true);
+  const savePair = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '휴강+보강 저장');
+  assert.ok(savePair && !savePair.disabled);
+  await act(async () => savePair.click());
+  assert.equal(page.requests.filter(r => r.name === 'select:class_lesson_sessions').length, 1);
+  assert.equal(page.requests.filter(r => r.name === 'save_class_lesson_makeup_pair_v1').length, 0,
+    'pair RPC must not run when linked details could not be read');
+  assert.match(page.observed.lessonDesignSaveError, /연결된 보강 정보를 확인하지 못해 저장을 중단했습니다/);
+  assert.equal(savePair.disabled, false, 'saving state is released after the aborted lookup');
+});
+
+test('normalized PR3: pending generation candidate cannot be manually created', async t => {
+  const page = await normalizedEditor(t, { start_time: '17:00:00', end_time: '19:00:00',
+    teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
+  assert.equal(document.querySelector('[data-lesson-calendar-date="2026-08-04"]').tagName, 'BUTTON',
+    'empty day offers manual creation before preview');
+  await act(async () => { void page.observed.previewLessonSessionGeneration(); });
+  const preview = page.requests.filter(r => r.name === 'preview_class_lesson_session_generation_v1').at(-1);
+  assert.ok(preview);
+  await act(async () => preview.resolve({ error: null, data: { creatableCount: 1, existingCount: 1,
+    candidates: [
+      { sessionKey: 'existing-key', sessionDate: '2026-08-03', status: 'existing' },
+      { sessionKey: 'pending-key', sessionDate: '2026-08-04', status: 'creatable' },
+    ] } }));
+  const pendingCell = document.querySelector('[data-lesson-calendar-date="2026-08-04"]');
+  assert.ok(pendingCell);
+  assert.equal(pendingCell.tagName, 'DIV', 'pending generation date is not a manual-create button');
+  assert.match(pendingCell.textContent, /생성 예정/);
+  assert.doesNotMatch(pendingCell.textContent, /회차 추가/);
+  await chooseLessonDate('회차 추가 날짜', '2026-08-04');
+  const addButton = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '회차 추가');
+  assert.ok(addButton);
+  assert.equal(addButton.disabled, true, 'manual add form is disabled for a pending generation date');
+  assert.match(document.body.textContent, /생성 미리보기에 포함된 날짜라 수동 추가를 막았습니다/);
+  assert.equal(page.requests.filter(r => r.name === 'create_class_lesson_session_v1').length, 0);
 });

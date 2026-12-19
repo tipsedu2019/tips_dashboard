@@ -3913,6 +3913,14 @@ export function ClassScheduleWorkspace() {
       setLessonDesignSaveError("추가할 날짜를 선택해 주세요.");
       return;
     }
+    const pendingGenerationCandidate = generationPreview && Array.isArray(generationPreview.candidates)
+      ? (generationPreview.candidates as Record<string, unknown>[]).some(candidate =>
+        text(candidate.sessionDate) === dateKey && text(candidate.status) === "creatable")
+      : false;
+    if (pendingGenerationCandidate) {
+      setLessonDesignSaveError("생성 미리보기에 포함된 날짜입니다. 생성 확정하거나 미리보기를 닫은 뒤 수동으로 추가해 주세요.");
+      return;
+    }
     const client = supabase;
     const mutationToken = lessonMutationLifecycleRef.current?.capture(classId) || null;
     if (!mutationToken) return;
@@ -3973,7 +3981,7 @@ export function ClassScheduleWorkspace() {
         setIsNormalizedLessonSessionSaving(false);
       },
     });
-  }, [canEditLessonPlan, isNormalizedLessonSchedule, markPendingLessonSessionSelection, normalizedMonthPending, normalizedRawSessions, normalizedScheduleData, refreshSelectedLessonDetail, selectedRow?.id, setLessonDesignSaveError]);
+  }, [canEditLessonPlan, generationPreview, isNormalizedLessonSchedule, markPendingLessonSessionSelection, normalizedMonthPending, normalizedRawSessions, normalizedScheduleData, refreshSelectedLessonDetail, selectedRow?.id, setLessonDesignSaveError]);
   const saveNormalizedMakeupPair = useCallback(async (makeupDate: string | null) => {
     if (!canEditLessonPlan || !supabase || !normalizedLessonSessionDraft || lessonSessionSaveRef.current) return;
     const draft = normalizedLessonSessionDraft;
@@ -4001,8 +4009,10 @@ export function ClassScheduleWorkspace() {
     // The linked makeup can sit outside the loaded month range. Read the
     // linked rows directly (authenticated select) so moving or re-pairing
     // preserves that row's saved details instead of resetting them to the
-    // source draft; fall back to the loaded range if the read is unavailable.
-    let linkedMakeups = findLinkedMakeupSessions(normalizedRawSessions(), draft.sessionId);
+    // source draft. If that read fails, abort rather than risk the RPC
+    // reusing an unseen linked row and overwriting its saved details.
+    let linkedMakeups: Record<string, unknown>[] = [];
+    let linkedMakeupLookupFailed = false;
     try {
       const { data, error } = await client
         .from("class_lesson_sessions")
@@ -4013,11 +4023,18 @@ export function ClassScheduleWorkspace() {
         .limit(5)
         .abortSignal(AbortSignal.timeout(8_000))
         .retry(false);
-      if (!error && Array.isArray(data)) linkedMakeups = data as Record<string, unknown>[];
-    } catch { /* keep the loaded-range rows */ }
+      if (error || !Array.isArray(data)) linkedMakeupLookupFailed = true;
+      else linkedMakeups = data as Record<string, unknown>[];
+    } catch { linkedMakeupLookupFailed = true; }
     if (!lessonMutationLifecycleRef.current?.isCurrent(mutationToken)) {
       if (lessonSessionSaveRef.current === submission) lessonSessionSaveRef.current = null;
       setIsNormalizedLessonSessionSaving(false);
+      return;
+    }
+    if (linkedMakeupLookupFailed) {
+      if (lessonSessionSaveRef.current === submission) lessonSessionSaveRef.current = null;
+      setIsNormalizedLessonSessionSaving(false);
+      setLessonDesignSaveError("연결된 보강 정보를 확인하지 못해 저장을 중단했습니다. 다시 시도해 주세요.");
       return;
     }
     if (linkedMakeups.some((row) => dirtyLessonSessions.has(text(row.id)))) {
@@ -5507,6 +5524,12 @@ export function ClassScheduleWorkspace() {
 
   const generationCandidates = generationPreview && Array.isArray(generationPreview.candidates)
     ? (generationPreview.candidates as Record<string, unknown>[]).filter(candidate => candidate.sessionDate && ["existing", "creatable"].includes(text(candidate.status))) : [];
+  const normalizedManualDateValue = activeLessonMonthRange
+    && normalizedManualDate >= activeLessonMonthRange.dateFrom
+    && normalizedManualDate <= activeLessonMonthRange.dateTo
+    ? normalizedManualDate : activeLessonMonthRange?.dateFrom || "";
+  const normalizedManualDatePendingGeneration = generationCandidates.some(candidate =>
+    text(candidate.sessionDate) === normalizedManualDateValue && text(candidate.status) === "creatable");
   const generationPreviewList = generationPreview ? (
     <div aria-label="일정 생성 미리보기" className="border-t pt-2">
       <div className="mb-2 flex items-center justify-between gap-2">
@@ -5790,20 +5813,21 @@ export function ClassScheduleWorkspace() {
                             disabled={isNormalizedLessonSessionSaving || normalizedMonthPending}
                             ariaLabel="회차 추가 날짜"
                             clearable={false}
-                            value={normalizedManualDate >= activeLessonMonthRange.dateFrom && normalizedManualDate <= activeLessonMonthRange.dateTo
-                              ? normalizedManualDate : activeLessonMonthRange.dateFrom}
+                            value={normalizedManualDateValue}
                             fallbackDate={activeLessonMonthRange.dateFrom}
                             onChange={(value) => setNormalizedManualDate(value)}
                           />
                         </div>
                         <Button type="button" size="sm" variant="outline"
-                          disabled={isNormalizedLessonSessionSaving || normalizedMonthPending}
-                          onClick={() => void createNormalizedManualSession(
-                            normalizedManualDate >= activeLessonMonthRange.dateFrom && normalizedManualDate <= activeLessonMonthRange.dateTo
-                              ? normalizedManualDate : activeLessonMonthRange.dateFrom,
-                          )}>
+                          disabled={isNormalizedLessonSessionSaving || normalizedMonthPending || normalizedManualDatePendingGeneration}
+                          onClick={() => void createNormalizedManualSession(normalizedManualDateValue)}>
                           {isNormalizedLessonSessionSaving ? "추가 중" : "회차 추가"}
                         </Button>
+                        {normalizedManualDatePendingGeneration ? (
+                          <p role="status" className="text-xs text-muted-foreground @[24rem]:col-span-2">
+                            생성 미리보기에 포함된 날짜라 수동 추가를 막았습니다. 생성 확정하거나 미리보기를 닫아 주세요.
+                          </p>
+                        ) : null}
                       </div>
                     ) : null}
                     {lessonMonthDetailsOpen && loadedPeriodSessions.length > 0
@@ -6101,6 +6125,7 @@ export function ClassScheduleWorkspace() {
                                      : lessonSidebarPeriods.some((period) => isDateWithinRange(dateKey, period.startDate, period.endDate));
                                    const canCreateManualSession = isNormalizedLessonSchedule && canEditLessonPlan && !dateReadOnly
                                      && !primarySession && cellInAnyBillingPeriod && !normalizedMonthPending
+                                     && !previewCandidates.some(candidate => text(candidate.status) === "creatable")
                                      && Boolean(normalizedScheduleRange) && dateKey >= (normalizedScheduleRange?.dateFrom || "")
                                      && dateKey <= (normalizedScheduleRange?.dateTo || "");
                                    const canToggleCalendarDate = lessonScheduleReadReady && (
