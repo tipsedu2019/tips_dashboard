@@ -457,13 +457,11 @@ test('month picker distinguishes years, blocks duplicate months and retains the 
   const start = pickerTrigger('10월 시작일', document.getElementById('lesson-design-period-detail-2026-10'));
   const originalDate = start.getAttribute('aria-label');
   await act(async () => start.click());
-  const outside = document.querySelector('[data-slot=calendar] button[data-day="2026-09-30"]');
-  assert.ok(outside?.disabled, 'only the chosen month is selectable in a new period');
-  await act(async () => outside.click());
-  assert.equal(start.getAttribute('aria-label'), originalDate);
+  const adjacentPrev = document.querySelector('[data-slot=calendar] button[data-day="2026-09-30"]');
+  assert.ok(adjacentPrev && !adjacentPrev.disabled, 'adjacent previous month date is selectable for cross-month billing cycles');
   await act(async () => start.click());
   await afterPickerClose(start);
-  // A stale UI event must still be rejected independently of the calendar restriction.
+  // A stale UI event outside adjacent months must still be rejected independently of the calendar restriction.
   const addedId = page.observed.lessonPlanForSave.billingPeriods.find(period => period.startDate === '2026-10-01').id;
   await act(async () => page.observed.handleLessonPeriodChange(addedId, 'startDate', '2027-10-01'));
   assert.equal(start.getAttribute('aria-label'), originalDate);
@@ -1176,7 +1174,7 @@ test('normalized month display uses calendar months across legacy period and yea
   assert.equal(Boolean(monthRow('2026-12')),false);
   assert.equal(document.querySelectorAll('[data-lesson-month]').length,12);
   assert.match(monthRow('2027-01').textContent,/1회/);
-  assert.match(monthRow('2027-01').textContent,/2027.01.01.*2027.01.31/);
+  assert.match(monthRow('2027-01').textContent,/2026.12.28.*2027.01.29/);
   assert.deepEqual(page.observed.lessonPlanForSave.billingPeriods,storedBefore);
   assert.equal(saveRequests(page).length,0);
 });
@@ -1254,10 +1252,25 @@ test('normalized session: real save reaches the service once and preserves edits
   assert.equal(page.observed.normalizedLessonSessionDrafts[id(600)]?.memo, 'ADDITIONAL INPUT');
 });
 
+async function openNormalizedSidebarSession(sessionId, { openDetails = false } = {}) {
+  const detailToggle = [...document.querySelectorAll('[data-lesson-period-sidebar] button')]
+    .find(button => /상세 보기$/.test(button.getAttribute('aria-label') || ''));
+  if (detailToggle) await act(async () => detailToggle.click());
+  const rowButton = document.querySelector(`[data-lesson-period-session-id="${sessionId}"] button[aria-pressed]`);
+  assert.ok(rowButton, `sidebar row for ${sessionId}`);
+  await act(async () => rowButton.click());
+  if (openDetails) {
+    const detailsToggle = document.querySelector('[data-testid="normalized-lesson-session-details-toggle"]');
+    if (detailsToggle?.getAttribute('aria-expanded') === 'false') {
+      await act(async () => detailsToggle.click());
+    }
+  }
+}
+
 test('normalized session: rendered memo edit preserves spaces and newlines and leaves both other notes unchanged', async t => {
   const notes = { memo: '  stored\n memo  ', public_note: '\n  public note\n', teacher_note: '  teacher note\n  ' };
   const page = await normalizedEditor(t, notes);
-  await act(async () => document.querySelector('[data-lesson-calendar-date="2026-08-03"]').click());
+  await openNormalizedSidebarSession(id(600));
   const textarea = document.querySelector('textarea[aria-label="1회차 메모"]');
   assert.equal(textarea?.value, notes.memo, 'the controlled input presents the exact saved note');
   const view = page.observed.lessonDesignSnapshot.sessions.find(row => row.id === id(600));
@@ -1396,19 +1409,68 @@ test('normalized session: accepted raw input becomes clean and later authoritati
   assert.equal(page.observed.normalizedLessonSessionDraft.memo, 'FRESH READ');
   assert.equal(dirty(), false);
 });
-test('normalized schedule: calendar opens authoritative session editing without creating a legacy draft', async t => {
+test('normalized schedule: calendar supports 1-click toggle, drag move, release, and read-only teacher boundary', async t => {
   const page = await normalizedEditor(t);
   window.history.replaceState(null, '', `?lessonDesign=1&classId=${id(999)}&section=lesson-design-periods&sessionId=${id(600)}`);await page.render();
   const add = [...document.querySelectorAll('button')].find(b => b.textContent === '월 추가');
   assert.ok(!add || add.disabled, 'normalized schedule must not offer a legacy-only month write');
   const cell = document.querySelector('[data-lesson-calendar-date="2026-08-03"]');assert.ok(cell);
+  assert.equal(cell.draggable, true);
   await act(async () => cell.click());
-  assert.equal(dirty(), false, 'selecting a normalized calendar day does not toggle legacy sessionStates');
-  assert.ok(document.querySelector('[data-testid="normalized-lesson-session-details"]'), 'calendar click opens the real session editor directly');
-  assert.equal(document.querySelector('[data-lesson-calendar-date="2026-08-04"]').tagName, 'DIV', 'an uncreated day has no pretend creation action');
-  assert.equal(cell.draggable, false);
-  assert.deepEqual(page.observed.lessonDesignSnapshot.sessions.map(s=>s.id), [id(600)], 'only authoritative sessions are presented');
+  assert.equal(dirty(), true, '1-click toggle drafts normalized schedule state');
+  assert.equal(page.observed.normalizedLessonSessionDraft.scheduleState, 'exception');
+  assert.deepEqual(page.observed.lessonPlanDraft.sessionStates, {}, 'normalized toggle does not mutate legacy sessionStates');
+  const batchSave = document.querySelector('[data-testid="normalized-batch-save-button"]');
+  assert.ok(batchSave, 'batch save button appears for dirty normalized drafts');
+  await act(async () => batchSave.click());
+  assert.equal(saveRequests(page).length, 1);
+  assert.equal(saveRequests(page)[0].name, 'save_class_lesson_session_v1');
+  assert.equal(saveRequests(page)[0].args.p_session_id, id(600));
+  assert.equal(saveRequests(page)[0].args.p_schedule_state, 'exception');
+  await act(async () => saveRequests(page)[0].resolve({ data: { revision: 2 }, error: null }));
+
+  // Dragging moves the normalized session date.
+  const source = document.querySelector('[data-lesson-calendar-date="2026-08-03"]');
+  const target = document.querySelector('[data-lesson-calendar-date="2026-08-05"]');
+  assert.ok(source && target);
+  await act(async () => {
+    const startEvent = new window.Event('dragstart', { bubbles: true, cancelable: true });
+    startEvent.dataTransfer = { effectAllowed: '', setData() {} };
+    source.dispatchEvent(startEvent);
+  });
+  await act(async () => {
+    const overEvent = new window.Event('dragover', { bubbles: true, cancelable: true });
+    overEvent.dataTransfer = { dropEffect: '' };
+    target.dispatchEvent(overEvent);
+  });
+  await act(async () => {
+    const dropEvent = new window.Event('drop', { bubbles: true, cancelable: true });
+    dropEvent.dataTransfer = { getData: () => '2026-08-03' };
+    target.dispatchEvent(dropEvent);
+  });
+  assert.equal(page.observed.normalizedLessonSessionDraft.sessionDate, '2026-08-05');
+  assert.ok(document.querySelector('[data-lesson-calendar-date="2026-08-05"] [data-slot="badge"]'));
+
+  // Release button sets skipped cleanly without removing the drafted row from view.
+  const releaseBtn = document.querySelector('button[aria-label$="일정 해제"]');
+  assert.ok(releaseBtn);
+  await act(async () => releaseBtn.click());
+  assert.equal(page.observed.normalizedLessonSessionDraft.scheduleState, 'skipped');
+  assert.ok(document.querySelector('[data-lesson-calendar-date="2026-08-05"]'));
   assert.ok(pickerTrigger('일정 조회·생성 월'));
+
+  // Read-only teacher cannot drag or toggle.
+  await page.auth({ role: 'teacher' });
+  const teacherPage = await setup(t, 'operations', { workspace: true, auth: { role: 'teacher' }, route: 'curriculum',
+    search: `?lessonDesign=1&classId=${id(999)}&section=lesson-design-periods` });
+  await act(async () => teacherPage.requests.find(r => r.name === 'get_operations_class_lesson_design_detail_v1').resolve({ error: null, data: detail() }));
+  await teacherPage.normalized({ status: 'ready', value: { source: 'normalized', data: { scheduleRevision: 1, contentHash: 'safe', sessions: [
+    { id: id(600), session_key: 'session-one', session_date: '2026-08-03', revision: 1, schedule_state: 'active' },
+  ] } } });
+  const teacherCell = document.querySelector('[data-lesson-calendar-date="2026-08-03"]');
+  assert.equal(teacherCell.draggable, false);
+  await act(async () => teacherCell.click());
+  assert.equal(dirty(), false);
 });
 
 test('normalized generation: a late preview from another month cannot authorize current-month creation', async t => {
@@ -2631,7 +2693,7 @@ test('curriculum pickers: a makeup date edits the selected legacy lesson and can
 
 test('curriculum pickers: normalized date and time changes use the session draft and keep the revision', async t => {
   const page = await normalizedEditor(t, { start_time: '00:03:00', end_time: '01:17:00' });
-  await act(async () => document.querySelector('[data-lesson-calendar-date="2026-08-03"]').click());
+  await openNormalizedSidebarSession(id(600), { openDetails: true });
   const panel = document.querySelector('[data-testid="normalized-lesson-session-details"]');
   assert.ok(panel);
   assert.equal(panel.querySelectorAll('input:is([type=date],[type=time],[type=month])').length, 0);
@@ -2665,7 +2727,7 @@ test('curriculum pickers: normalized date and time changes use the session draft
 
 test('curriculum pickers: changing only the date preserves exact normalized seconds', async t => {
   const page = await normalizedEditor(t, { start_time: '08:07:01.125', end_time: '08:07:59' });
-  await act(async () => document.querySelector('[data-lesson-calendar-date="2026-08-03"]').click());
+  await openNormalizedSidebarSession(id(600), { openDetails: true });
   await chooseLessonDate('수업일', '');
   const date = pickerTrigger('수업일');
   assert.ok(document.getElementById(date.getAttribute('aria-describedby'))?.textContent.includes('수업일'));
@@ -2681,7 +2743,7 @@ test('curriculum pickers: changing only the date preserves exact normalized seco
 
 test('curriculum pickers: a normalized time pair can be cleared without inferring midnight', async t => {
   const page = await normalizedEditor(t, { start_time: '07:12:00', end_time: '08:47:00' });
-  await act(async () => document.querySelector('[data-lesson-calendar-date="2026-08-03"]').click());
+  await openNormalizedSidebarSession(id(600), { openDetails: true });
   await changeInput('2026-08-03 시작', '');
   await changeInput('2026-08-03 종료', '');
   assert.equal(document.querySelector('[data-lesson-duration]').textContent, '');
@@ -2722,12 +2784,13 @@ test('lesson UX: normalized month shows its selected range and pending edits rem
     {id:id(601), session_key:'session-two',session_date:'2026-08-04',revision:1,schedule_state:'active'},
   ]);
   assert.equal(monthRow('2026-08').querySelector('button')?.getAttribute('aria-pressed'), 'true');
-  assert.match(document.querySelector('[data-lesson-loaded-range]').textContent, /2026.08.01.*2026.08.31/);
-  await act(async () => document.querySelector('[data-lesson-calendar-date="2026-08-03"]').click());
+  assert.match(document.querySelector('[data-lesson-loaded-range]').textContent, /2026.08.03.*2026.08.31/);
+  await openNormalizedSidebarSession(id(600), { openDetails: true });
   const first = document.querySelector('[data-lesson-selected-editor="true"]');
   assert.match(first.querySelector('[data-lesson-duration]').textContent, /90분/);
   await changeTextarea(first.querySelector('textarea'), '회차별 메모');
-  await act(async () => document.querySelector('[data-lesson-calendar-date="2026-08-04"]').click());
+  const secondRow = document.querySelector(`[data-lesson-period-session-id="${id(601)}"] button[aria-pressed]`);
+  await act(async () => secondRow.click());
   assert.equal(document.querySelector('[data-lesson-selected-editor="true"]').getAttribute('data-lesson-period-session-id'), id(601));
   assert.match(first.textContent, /저장 전/);
   assert.doesNotMatch(document.querySelector('[data-lesson-selected-editor="true"]').textContent, /저장 전/);
@@ -2756,7 +2819,7 @@ test('lesson UX: deleting a month requires confirmation and cancellation leaves 
 
 test('lesson UX: a normalized lesson rejects missing dates and incomplete or reversed time pairs before any write', async t => {
   const page = await normalizedEditor(t, { start_time: '17:00:00', end_time: '18:30:00' });
-  await act(async () => document.querySelector('[data-lesson-calendar-date="2026-08-03"]').click());
+  await openNormalizedSidebarSession(id(600), { openDetails: true });
   const save = async () => act(async () => { void page.observed.saveNormalizedLessonSession(); });
   const change = async patch => act(async () => page.observed.updateNormalizedLessonSessionDraft(patch));
   await change({ sessionDate: '', memo: '유지할 메모' });
@@ -2824,7 +2887,9 @@ test('lesson UX: a new class without periods offers a first month instead of ine
 });
 
 test('lesson UX: a date on a non-sticky tablet opens the matching session above the calendar', async t => {
-  const page = await editor(t, 'curriculum/lesson-design', 1024);
+  const page = await setup(t, 'operations', { workspace: true, width: 1024, auth: { role: 'teacher' },
+    route: 'curriculum/lesson-design', search: `?lessonDesign=1&classId=${id(999)}&section=lesson-design-board` });
+  await act(async () => page.requests.find(r => r.name === 'get_operations_class_lesson_design_detail_v1').resolve({ error: null, data: detail() }));
   await normalizedMonth(page, '2026-08', [{ id:id(600), session_key:'session-one', session_date:'2026-08-03', revision:1, schedule_state:'active' }]);
   const scrolled = [];
   window.HTMLElement.prototype.scrollIntoView = function () { scrolled.push(this.getAttribute('data-lesson-period-session-id')); };
@@ -2835,6 +2900,54 @@ test('lesson UX: a date on a non-sticky tablet opens the matching session above 
   assert.ok(scrolled.includes(id(600)));
   assert.equal(dirty(), false);
   assert.equal(saveRequests(page).length, 0);
+});
+
+test('normalized cross-month period pickers read, number, display, and preview outside-month dates without false mismatch', async t => {
+  const page = await setup(t, 'operations', { workspace: true, realSchedule: true, route: 'curriculum',
+    auth: { role: 'admin' }, search: `?lessonDesign=1&classId=${id(999)}&section=lesson-design-periods` });
+  const payload = detail();
+  payload.classItem.scheduleStorageMode = 'normalized';
+  payload.classItem.schedulePlan = { selectedDays: [1, 3, 5], billingPeriods: [], sessions: [] };
+  await act(async () => page.requests.find(r => r.name === 'get_operations_class_lesson_design_detail_v1').resolve({ error: null, data: payload }));
+  const firstRead = authoritativeReads(page)[0];
+  await acceptAuthoritativeMonth(firstRead, []);
+  await act(async () => page.observed.setFocusedLessonMonthKey('2026-12'));
+  const decRead = authoritativeReads(page).at(-1);
+  assert.equal(decRead.args.p_date_from, '2026-12-01');
+  assert.equal(decRead.args.p_date_to, '2026-12-31');
+  await acceptAuthoritativeMonth(decRead, [
+    { id: id(701), session_key: 'dec-2', session_date: '2026-12-02', schedule_state: 'active', revision: 1 },
+  ]);
+  await acceptAnnual(annualReads(page).at(-1), annualPayload(2026, { 12: 1 }));
+
+  // Change 12월 start date to 2026-11-30 (cross-month billing start!).
+  await chooseLessonDate('12월 시작일', '2026-11-30');
+  const crossRead = authoritativeReads(page).at(-1);
+  assert.equal(crossRead.args.p_date_from, '2026-11-30');
+  assert.equal(crossRead.args.p_date_to, '2026-12-31');
+  await acceptAuthoritativeMonth(crossRead, [
+    { id: id(700), session_key: 'nov-30', session_date: '2026-11-30', schedule_state: 'active', revision: 1 },
+    { id: id(701), session_key: 'dec-2', session_date: '2026-12-02', schedule_state: 'active', revision: 1 },
+  ]);
+
+  // Must NOT remain stuck loading and must NOT show annual summary mismatch alert.
+  assert.equal(document.querySelector('[data-lesson-month-feedback]'), null);
+  assert.equal(document.querySelector('button[aria-label="월별 회차 집계 다시 조회"]'), null);
+  assert.match(document.querySelector('[data-lesson-loaded-range]').textContent, /2026\.11\.30.*2026\.12\.31/);
+
+  // 2026-11-30 appears as 1회차 directly inside December's calendar card!
+  const decCard = document.querySelector('[data-lesson-calendar-month="2026-12"]');
+  assert.ok(decCard);
+  const nov30Cell = decCard.querySelector('[data-lesson-calendar-date="2026-11-30"]');
+  assert.ok(nov30Cell && nov30Cell.tagName === 'BUTTON');
+  assert.match(nov30Cell.textContent, /11\/30/);
+  assert.match(nov30Cell.textContent, /1회차/);
+
+  // Preview generation uses the exact cross-month range.
+  await act(async () => { void page.observed.previewLessonSessionGeneration(); });
+  const preview = page.requests.filter(r => r.name === 'preview_class_lesson_session_generation_v1').at(-1);
+  assert.equal(preview.args.p_date_from, '2026-11-30');
+  assert.equal(preview.args.p_date_to, '2026-12-31');
 });
 
 test('lesson UX: editing a full-year plan only evaluates date ranges for missing totals', () => {

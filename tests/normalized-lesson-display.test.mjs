@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizedLessonDisplayOrdinals, normalizedLessonMonths } from '../src/features/operations/normalized-lesson-display.ts';
+import { normalizedLessonDisplayOrdinals, normalizedLessonMonths, resolveNormalizedMonthRange } from '../src/features/operations/normalized-lesson-display.ts';
 
 const range = {dateFrom:'2026-10-01',dateTo:'2026-10-31'};
 const row = (id,date='2026-10-02',patch={}) => ({id,sessionKey:`stable-${id}`,date,startTime:'19:30',scheduleState:'active',revision:4,sessionNumber:null,...patch});
@@ -62,4 +62,43 @@ test('month navigation ignores invalid hints and handles empty and leap ranges',
  assert.deepEqual(normalizedLessonMonths([{startDate:'2026-02-30',endDate:'2026-03-31'},{startDate:'2026-08-01',endDate:'2026-07-31'}],'invalid',null),[]);
  assert.deepEqual(normalizedLessonMonths([],'2028-02','2028-02'),[{id:'read-month-2028-02',month:'2028-02',startDate:'2028-02-01',endDate:'2028-02-29'}]);
  assert.equal(normalizedLessonMonths([{startDate:'9999-12-01',endDate:'9999-12-31'}],'9999-12',null).length,1);
+});
+
+test('normalized display ordinals support custom cross-month billing ranges only when opted in', () => {
+  const crossRange = { dateFrom: '2026-11-30', dateTo: '2026-12-28' };
+  const rows = [
+    row('nov-30', '2026-11-30'),
+    row('dec-02', '2026-12-02'),
+    row('dec-04', '2026-12-04', { scheduleState: 'exception' }),
+    row('dec-07', '2026-12-07', { scheduleState: 'makeup' }),
+  ];
+  assert.ok([...normalizedLessonDisplayOrdinals(rows, crossRange).values()].every(value => value === null));
+  assert.deepEqual(
+    [...normalizedLessonDisplayOrdinals(rows, crossRange, { allowCustomPeriodRange: true }).values()],
+    [1, 2, null, 3],
+  );
+  assert.equal(
+    normalizedLessonDisplayOrdinals([row('out', '2026-12-29')], crossRange, { allowCustomPeriodRange: true }).get('out'),
+    null,
+  );
+});
+
+test('resolveNormalizedMonthRange prioritizes custom range, then saved billingPeriod, then calendar month', () => {
+  const saved = [
+    { id: 'legacy-july', month: 7, label: '7월', startDate: '2026-06-29', endDate: '2026-07-31' },
+    { id: 'period:2026-12', month: 12, label: '12월', startDate: '2026-11-30', endDate: '2026-12-28' },
+    { id: 'legacy-jan', month: 1, label: '1월', startDate: '2026-12-28', endDate: '2027-01-29' },
+  ];
+  assert.deepEqual(resolveNormalizedMonthRange('2026-07', saved), {
+    dateFrom: '2026-06-29', dateTo: '2026-07-31', isCustomRange: true, periodId: 'legacy-july',
+  });
+  assert.deepEqual(resolveNormalizedMonthRange('2027-01', saved), {
+    dateFrom: '2026-12-28', dateTo: '2027-01-29', isCustomRange: true, periodId: 'legacy-jan',
+  });
+  assert.deepEqual(resolveNormalizedMonthRange('2026-12', saved, { '2026-12': { startDate: '2026-12-02', endDate: '2026-12-30' } }), {
+    dateFrom: '2026-12-02', dateTo: '2026-12-30', isCustomRange: true,
+  });
+  assert.deepEqual(resolveNormalizedMonthRange('2026-10', saved), {
+    dateFrom: '2026-10-01', dateTo: '2026-10-31', isCustomRange: false,
+  });
 });

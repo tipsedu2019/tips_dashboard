@@ -34,10 +34,18 @@ export function LessonDatePicker({
   const date = [value, fallbackDate].find(key => key && /^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(key));
   const anchor = (date || todayInSeoul()).slice(0, 7);
   const [year, month] = anchor.split("-").map(Number);
-  const linkedDates = addedMonthRange ? Array.from(
-    { length: Number(addedMonthRange.endDate.slice(-2)) },
-    (_, index) => ({ value: addedMonthRange.startDate.slice(0, 8) + String(index + 1).padStart(2, "0") }),
-  ) : undefined;
+  const linkedDates = (() => {
+    if (!addedMonthRange) return undefined;
+    const dates: Array<{ value: string }> = [];
+    const cursor = new Date(`${addedMonthRange.startDate}T00:00:00Z`);
+    const end = new Date(`${addedMonthRange.endDate}T00:00:00Z`);
+    if (!Number.isFinite(cursor.getTime()) || !Number.isFinite(end.getTime()) || cursor > end) return undefined;
+    for (let step = 0; step < 120 && cursor <= end; step += 1) {
+      dates.push({ value: cursor.toISOString().slice(0, 10) });
+      cursor.setUTCDate(cursor.getUTCDate() + 1);
+    }
+    return dates;
+  })();
 
   function selectDate(date: string) {
     setNavigation(null);
