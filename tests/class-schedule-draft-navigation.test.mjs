@@ -1419,7 +1419,9 @@ test('normalized schedule: calendar supports 1-click toggle, drag move, release,
   const add = [...document.querySelectorAll('button')].find(b => b.textContent === '월 추가');
   assert.ok(!add || add.disabled, 'normalized schedule must not offer a legacy-only month write');
   const cell = document.querySelector('[data-lesson-calendar-date="2026-08-03"]');assert.ok(cell);
-  assert.equal(document.querySelector('[data-lesson-calendar-date="2026-08-04"]').tagName, 'DIV', 'an uncreated normalized day has no pretend creation action');
+  const emptyCell = document.querySelector('[data-lesson-calendar-date="2026-08-04"]');
+  assert.equal(emptyCell.tagName, 'BUTTON', 'an empty normalized day offers manual session creation (#413)');
+  assert.match(emptyCell.getAttribute('aria-label'), /회차 추가/);
   assert.equal(cell.draggable, true);
   await act(async () => cell.click());
   assert.equal(dirty(), true, '1-click toggle drafts normalized schedule state');
@@ -3240,4 +3242,100 @@ for (const route of ['curriculum', 'curriculum/lesson-design']) test(
   const args = saveRequests(page)[0].args;
   assert.deepEqual(args.p_expected_schedule_plan, before);
   assert.deepEqual(args.p_patch.schedule_plan.sessions, before.sessions.map(row => row.id === first.id ? { ...row, memo } : row));
+});
+
+test('normalized PR3: month range change persists via save_class_billing_period_v1 and overlap reverts', async t => {
+  const page = await normalizedEditor(t);
+  await chooseLessonDate('8월 시작일', '2026-07-31');
+  const billing = () => page.requests.filter(r => r.name === 'save_class_billing_period_v1');
+  assert.equal(billing().length, 1);
+  assert.equal(billing()[0].args.p_class_id, id(999));
+  assert.equal(billing()[0].args.p_expected_schedule_revision, 1);
+  assert.equal(billing()[0].args.p_year, 2026);
+  assert.equal(billing()[0].args.p_month, 8);
+  assert.equal(billing()[0].args.p_start_date, '2026-07-31');
+  assert.equal(billing()[0].args.p_end_date, '2026-08-31');
+  await act(async () => billing()[0].resolve({ data: null, error: { code: '22023', message: 'class_schedule_billing_period_overlap' } }));
+  assert.match(page.observed.lessonDesignSaveError, /겹칩니다/);
+  assert.match(pickerTrigger('8월 시작일').getAttribute('aria-label'), /2026\. 08\. 01\./, 'failed period save reverts the displayed range');
+  await chooseLessonDate('8월 시작일', '2026-07-31');
+  assert.equal(billing().length, 2);
+  await act(async () => billing()[1].resolve({ error: null, data: { classId: id(999), scheduleRevision: 1, retaggedCount: 1,
+    billingPeriod: { id: 'period:2026-08', month: 8, label: '8월', color: '#3182f6', startDate: '2026-07-31', endDate: '2026-08-31' } } }));
+  const read = page.requests.filter(r => r.name === 'get_operations_class_lesson_design_detail_v1').at(-1);
+  await act(async () => read.resolve({ error: null, data: detail() }));
+  assert.match(page.observed.lessonDesignSaveNotice, /8월 회차 기간을 저장했습니다/);
+});
+
+test('normalized PR3: empty calendar date and add form create manual sessions with inherited defaults', async t => {
+  const page = await normalizedEditor(t, { start_time: '17:00:00', end_time: '19:00:00',
+    teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
+  const creates = () => page.requests.filter(r => r.name === 'create_class_lesson_session_v1');
+  const emptyCell = document.querySelector('[data-lesson-calendar-date="2026-08-04"]');
+  assert.equal(emptyCell.tagName, 'BUTTON');
+  await act(async () => emptyCell.click());
+  assert.equal(creates().length, 1);
+  assert.equal(creates()[0].args.p_class_id, id(999));
+  assert.equal(creates()[0].args.p_expected_schedule_revision, 1);
+  assert.equal(creates()[0].args.p_session_date, '2026-08-04');
+  assert.equal(creates()[0].args.p_schedule_state, 'active');
+  assert.equal(creates()[0].args.p_start_time, '17:00');
+  assert.equal(creates()[0].args.p_end_time, '19:00');
+  assert.equal(creates()[0].args.p_teacher_catalog_id, id(101));
+  assert.equal(creates()[0].args.p_classroom_catalog_id, id(201));
+  await act(async () => creates()[0].resolve({ error: null, data: { id: id(601), session_date: '2026-08-04', revision: 0 } }));
+  let read = page.requests.filter(r => r.name === 'get_operations_class_lesson_design_detail_v1').at(-1);
+  await act(async () => read.resolve({ error: null, data: detail() }));
+  assert.match(page.observed.lessonDesignSaveNotice, /2026-08-04 회차를 추가했습니다/);
+  await chooseLessonDate('회차 추가 날짜', '2026-08-05');
+  const addButton = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '회차 추가');
+  assert.ok(addButton, 'manual add form button');
+  await act(async () => addButton.click());
+  assert.equal(creates().length, 2);
+  assert.equal(creates()[1].args.p_session_date, '2026-08-05');
+  await act(async () => creates()[1].resolve({ error: null, data: { id: id(602), session_date: '2026-08-05', revision: 0 } }));
+  read = page.requests.filter(r => r.name === 'get_operations_class_lesson_design_detail_v1').at(-1);
+  await act(async () => read.resolve({ error: null, data: detail() }));
+  assert.match(page.observed.lessonDesignSaveNotice, /2026-08-05 회차를 추가했습니다/);
+});
+
+test('normalized PR3: makeup pair save and unlink go through save_class_lesson_makeup_pair_v1', async t => {
+  const page = await normalizedEditor(t, { start_time: '17:00:00', end_time: '19:00:00',
+    teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
+  await openNormalizedSidebarSession(id(600));
+  const pairs = () => page.requests.filter(r => r.name === 'save_class_lesson_makeup_pair_v1');
+  await chooseLessonDate('1회차 보강일', '2026-08-06');
+  const savePair = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '휴강+보강 저장');
+  assert.ok(savePair, 'makeup pair save button');
+  assert.equal(savePair.disabled, false);
+  await act(async () => savePair.click());
+  assert.equal(pairs().length, 1);
+  assert.equal(pairs()[0].args.p_source_session_id, id(600));
+  assert.equal(pairs()[0].args.p_expected_source_revision, 1);
+  assert.equal(pairs()[0].args.p_makeup_date, '2026-08-06');
+  assert.equal(pairs()[0].args.p_makeup_start_time, '17:00:00');
+  assert.equal(pairs()[0].args.p_makeup_end_time, '19:00:00');
+  assert.equal(pairs()[0].args.p_teacher_catalog_id, id(101));
+  assert.equal(pairs()[0].args.p_classroom_catalog_id, id(201));
+  await act(async () => pairs()[0].resolve({ error: null, data: {
+    sourceSession: { id: id(600), revision: 2, schedule_state: 'exception' },
+    makeupSession: { id: id(601), revision: 0, schedule_state: 'makeup', session_date: '2026-08-06' } } }));
+  let read = page.requests.filter(r => r.name === 'get_operations_class_lesson_design_detail_v1').at(-1);
+  await act(async () => read.resolve({ error: null, data: detail() }));
+  assert.match(page.observed.lessonDesignSaveNotice, /휴강 후 2026-08-06 보강으로 저장했습니다/);
+  assert.equal(page.observed.normalizedLessonSessionDraft.scheduleState, 'exception');
+  assert.equal(page.observed.normalizedLessonSessionDraft.expectedRevision, 2);
+  assert.equal(dirty(), false, 'accepted pair becomes the clean baseline');
+  const unlink = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '보강 해제');
+  assert.ok(unlink && !unlink.disabled, 'unlink enabled for an exception source');
+  await act(async () => unlink.click());
+  assert.equal(pairs().length, 2);
+  assert.equal(pairs()[1].args.p_makeup_date, null);
+  assert.equal(pairs()[1].args.p_expected_source_revision, 2);
+  await act(async () => pairs()[1].resolve({ error: null, data: {
+    sourceSession: { id: id(600), revision: 3, schedule_state: 'exception' }, makeupSession: null } }));
+  read = page.requests.filter(r => r.name === 'get_operations_class_lesson_design_detail_v1').at(-1);
+  await act(async () => read.resolve({ error: null, data: detail() }));
+  assert.match(page.observed.lessonDesignSaveNotice, /보강을 해제했습니다/);
+  assert.equal(page.observed.normalizedLessonSessionDraft.expectedRevision, 3);
 });

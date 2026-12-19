@@ -7,6 +7,9 @@ export const CONTINUOUS_CLASS_SCHEDULE_RPC = {
   generateSessions: "generate_class_lesson_sessions_v1",
   saveSession: "save_class_lesson_session_v1",
   saveContent: "save_class_lesson_content_v1",
+  saveBillingPeriod: "save_class_billing_period_v1",
+  createSession: "create_class_lesson_session_v1",
+  saveMakeupPair: "save_class_lesson_makeup_pair_v1",
   backfillShadow: "backfill_class_schedule_shadow_v1",
   verifyShadow: "verify_class_schedule_shadow_v1",
   activateStorage: "activate_class_schedule_storage_v1",
@@ -74,6 +77,56 @@ export type SaveClassLessonSessionInput = {
   correctionReason: string | null;
 };
 
+// 20261219140000: persists one month's billing period (cross-month allowed)
+// and re-tags affected sessions. Returns { classId, scheduleRevision,
+// billingPeriod, retaggedCount }; scheduleRevision does not advance.
+export type SaveClassBillingPeriodInput = {
+  classId: string;
+  expectedScheduleRevision: number;
+  year: number;
+  month: number;
+  startDate: string;
+  endDate: string;
+  label: string | null;
+  color: string | null;
+  reason: string | null;
+};
+
+// 20261219140000: creates one manual session on any date, including a date
+// with no generated lesson. Returns the inserted session row.
+export type CreateClassLessonSessionInput = {
+  classId: string;
+  expectedScheduleRevision: number;
+  sessionDate: string;
+  scheduleState: ContinuousScheduleState;
+  startTime: string | null;
+  endTime: string | null;
+  teacherCatalogId: string | null;
+  classroomCatalogId: string | null;
+  memo: string;
+  publicNote: string;
+  teacherNote: string;
+  reason: string | null;
+};
+
+// 20261219140000: atomically marks the source session exception and
+// creates/moves its linked makeup session, or unlinks it when makeupDate is
+// null (the existing makeup becomes skipped). Returns
+// { sourceSession, makeupSession } with makeupSession null after unlink.
+export type SaveClassLessonMakeupPairInput = {
+  sourceSessionId: string;
+  expectedSourceRevision: number;
+  makeupDate: string | null;
+  makeupStartTime: string | null;
+  makeupEndTime: string | null;
+  teacherCatalogId: string | null;
+  classroomCatalogId: string | null;
+  memo: string;
+  publicNote: string;
+  teacherNote: string;
+  reason: string | null;
+};
+
 export type SaveClassLessonContentInput = {
   classId: string;
   expectedContentHash: string;
@@ -99,6 +152,9 @@ export type ContinuousScheduleRpcInputMap = {
   generateSessions: GenerateClassLessonSessionsInput;
   saveSession: SaveClassLessonSessionInput;
   saveContent: SaveClassLessonContentInput;
+  saveBillingPeriod: SaveClassBillingPeriodInput;
+  createSession: CreateClassLessonSessionInput;
+  saveMakeupPair: SaveClassLessonMakeupPairInput;
   backfillShadow: {
     classId: string;
     expectedSourceHash: string;
