@@ -73,6 +73,10 @@ test("RPC errors are mapped to safe schedule action states", () => {
     [{ code: "P0001", message: "continuous_class_schedule_runtime_not_ready" }, "not_ready"],
     [{ code: "22023", message: "idempotency_key_reused" }, "idempotency"],
     [{ code: "23514", message: "slot_invalid" }, "validation"],
+    [{ code: "22023", message: "class_schedule_billing_period_overlap" }, "validation"],
+    [{ code: "22023", message: "class_schedule_catalog_invalid" }, "validation"],
+    [{ message: "class_schedule_date_occupied" }, "validation"],
+    [{ code: "P0002", message: "class_schedule_not_found" }, "not_found"],
   ]) {
     assert.equal(mapContinuousScheduleRpcError(error).kind, expected);
   }
@@ -174,4 +178,57 @@ test("bounded legacy read carries server inheritance context without changing ra
     source: "legacy", classId: CLASS_ID, sessions: raw, effectiveScheduleContext: context,
   });
   assert.deepEqual(raw, [{ id: "ordinary", date: "2026-10-02" }]);
+});
+
+test("billing period, manual creation and makeup pair send the exact #413 RPC payloads", async () => {
+  const calls = [];
+  const action = createContinuousScheduleMutationAction({
+    createRequestKey: () => REQUEST_KEY,
+    async rpc(name, parameters) { calls.push({ name, parameters }); return { data: { ok: true }, error: null }; },
+  });
+  await action.saveBillingPeriod({
+    classId: CLASS_ID, expectedScheduleRevision: 4, year: 2026, month: 12,
+    startDate: "2026-11-30", endDate: "2026-12-31", label: "12월", color: "#3182f6", reason: null,
+    expectedPeriod: { exists: true, startDate: "2026-12-01", endDate: "2026-12-31" },
+  });
+  await action.createSession({
+    classId: CLASS_ID, expectedScheduleRevision: 4, sessionDate: "2026-12-05", scheduleState: "active",
+    startTime: "17:00", endTime: "19:00", teacherCatalogId: null, classroomCatalogId: null,
+    memo: "", publicNote: "", teacherNote: "", reason: null,
+  });
+  await action.saveMakeupPair({
+    sourceSessionId: "20000000-0000-4000-8000-000000000001", expectedSourceRevision: 2,
+    makeupDate: "2026-12-07", makeupStartTime: "17:00", makeupEndTime: "19:00",
+    teacherCatalogId: null, classroomCatalogId: null, memo: "", publicNote: "", teacherNote: "", reason: null,
+    expectedMakeup: { exists: true, id: "20000000-0000-4000-8000-000000000002", revision: 1 },
+  });
+  await action.saveMakeupPair({
+    sourceSessionId: "20000000-0000-4000-8000-000000000001", expectedSourceRevision: 3,
+    makeupDate: null, makeupStartTime: null, makeupEndTime: null,
+    teacherCatalogId: null, classroomCatalogId: null, memo: "", publicNote: "", teacherNote: "", reason: null,
+  });
+  assert.deepEqual(calls, [
+    { name: "save_class_billing_period_v1", parameters: {
+      p_class_id: CLASS_ID, p_expected_schedule_revision: 4, p_year: 2026, p_month: 12,
+      p_start_date: "2026-11-30", p_end_date: "2026-12-31", p_request_key: REQUEST_KEY,
+      p_label: "12월", p_color: "#3182f6", p_reason: null,
+      p_expected_period: { exists: true, startDate: "2026-12-01", endDate: "2026-12-31" } } },
+    { name: "create_class_lesson_session_v1", parameters: {
+      p_class_id: CLASS_ID, p_expected_schedule_revision: 4, p_session_date: "2026-12-05",
+      p_schedule_state: "active", p_start_time: "17:00", p_end_time: "19:00",
+      p_teacher_catalog_id: null, p_classroom_catalog_id: null, p_memo: "", p_public_note: "",
+      p_teacher_note: "", p_request_key: REQUEST_KEY, p_reason: null } },
+    { name: "save_class_lesson_makeup_pair_v1", parameters: {
+      p_source_session_id: "20000000-0000-4000-8000-000000000001", p_expected_source_revision: 2,
+      p_makeup_date: "2026-12-07", p_makeup_start_time: "17:00", p_makeup_end_time: "19:00",
+      p_teacher_catalog_id: null, p_classroom_catalog_id: null, p_memo: "", p_public_note: "",
+      p_teacher_note: "", p_request_key: REQUEST_KEY, p_reason: null,
+      p_expected_makeup: { exists: true, id: "20000000-0000-4000-8000-000000000002", revision: 1 } } },
+    { name: "save_class_lesson_makeup_pair_v1", parameters: {
+      p_source_session_id: "20000000-0000-4000-8000-000000000001", p_expected_source_revision: 3,
+      p_makeup_date: null, p_makeup_start_time: null, p_makeup_end_time: null,
+      p_teacher_catalog_id: null, p_classroom_catalog_id: null, p_memo: "", p_public_note: "",
+      p_teacher_note: "", p_request_key: REQUEST_KEY, p_reason: null,
+      p_expected_makeup: null } },
+  ]);
 });

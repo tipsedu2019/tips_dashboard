@@ -133,6 +133,12 @@ const EXACT_CONTINUOUS_SCHEDULE_OPERATION_RPC_NAMES = new Set([
   "generate_class_lesson_sessions_v1",
   "save_class_lesson_session_v1",
   "save_class_lesson_content_v1",
+  // 20261219140000: one month's billing-period receipt, one created session
+  // row, or one source+makeup pair receipt. No pageable result; the 8s
+  // deadline and retry(false) remain mandatory.
+  "save_class_billing_period_v1",
+  "create_class_lesson_session_v1",
+  "save_class_lesson_makeup_pair_v1",
   // Final 20261002114145 + agent_past_lesson_state_correction_test.sql:
   // one authorized selected-lesson review or idempotent correction receipt.
   // Only pagination is inapplicable; finite response budgets and retry(false) stay mandatory.

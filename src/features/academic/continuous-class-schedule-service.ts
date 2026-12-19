@@ -2,8 +2,11 @@ import { supabase } from "../../lib/supabase.ts";
 
 import {
   CONTINUOUS_CLASS_SCHEDULE_RPC,
+  type CreateClassLessonSessionInput,
   type GenerateClassLessonSessionsInput,
+  type SaveClassBillingPeriodInput,
   type SaveClassLessonContentInput,
+  type SaveClassLessonMakeupPairInput,
   type SaveClassLessonSessionInput,
   type SaveClassScheduleDefaultsInput,
 } from "./continuous-class-schedule-contract.ts";
@@ -54,6 +57,7 @@ export type ContinuousScheduleRpcErrorKind =
   | "stale"
   | "forbidden"
   | "not_ready"
+  | "not_found"
   | "idempotency"
   | "validation"
   | "unknown";
@@ -77,6 +81,9 @@ export type ContinuousScheduleMutationAction = {
   generateSessions: (input: GenerateClassLessonSessionsInput) => Promise<unknown>;
   saveSession: (input: SaveClassLessonSessionInput) => Promise<unknown>;
   saveContent: (input: SaveClassLessonContentInput) => Promise<unknown>;
+  saveBillingPeriod: (input: SaveClassBillingPeriodInput) => Promise<unknown>;
+  createSession: (input: CreateClassLessonSessionInput) => Promise<unknown>;
+  saveMakeupPair: (input: SaveClassLessonMakeupPairInput) => Promise<unknown>;
 };
 
 export type ContinuousScheduleBoundedReadInput = {
@@ -159,7 +166,14 @@ export function mapContinuousScheduleRpcError(error: unknown): ContinuousSchedul
   if (message.includes("idempotency_key_reused")) {
     return { kind: "idempotency", code };
   }
-  if (["22023", "22007", "23514", "23505"].includes(code) || message.includes("class_schedule_validation")) {
+  if (code === "P0002" || message.includes("class_schedule_not_found")) {
+    return { kind: "not_found", code };
+  }
+  if (["22023", "22007", "23514", "23505"].includes(code)
+    || message.includes("class_schedule_validation")
+    || message.includes("class_schedule_billing_period_overlap")
+    || message.includes("class_schedule_catalog_invalid")
+    || message.includes("class_schedule_date_occupied")) {
     return { kind: "validation", code };
   }
   return { kind: "unknown", code };
@@ -313,6 +327,55 @@ export function createContinuousScheduleMutationAction(input: {
         p_expected_content_hash: value.expectedContentHash,
         p_content_patch: value.contentPatch,
         p_request_key: requestKey,
+      });
+    },
+    saveBillingPeriod(value) {
+      return invokeContinuousScheduleRpc(client, CONTINUOUS_CLASS_SCHEDULE_RPC.saveBillingPeriod, {
+        p_class_id: value.classId,
+        p_expected_schedule_revision: value.expectedScheduleRevision,
+        p_year: value.year,
+        p_month: value.month,
+        p_start_date: value.startDate,
+        p_end_date: value.endDate,
+        p_request_key: requestKey,
+        p_label: value.label,
+        p_color: value.color,
+        p_reason: value.reason,
+        p_expected_period: value.expectedPeriod ?? null,
+      });
+    },
+    createSession(value) {
+      return invokeContinuousScheduleRpc(client, CONTINUOUS_CLASS_SCHEDULE_RPC.createSession, {
+        p_class_id: value.classId,
+        p_expected_schedule_revision: value.expectedScheduleRevision,
+        p_session_date: value.sessionDate,
+        p_schedule_state: value.scheduleState,
+        p_start_time: value.startTime,
+        p_end_time: value.endTime,
+        p_teacher_catalog_id: value.teacherCatalogId,
+        p_classroom_catalog_id: value.classroomCatalogId,
+        p_memo: value.memo,
+        p_public_note: value.publicNote,
+        p_teacher_note: value.teacherNote,
+        p_request_key: requestKey,
+        p_reason: value.reason,
+      });
+    },
+    saveMakeupPair(value) {
+      return invokeContinuousScheduleRpc(client, CONTINUOUS_CLASS_SCHEDULE_RPC.saveMakeupPair, {
+        p_source_session_id: value.sourceSessionId,
+        p_expected_source_revision: value.expectedSourceRevision,
+        p_makeup_date: value.makeupDate,
+        p_makeup_start_time: value.makeupStartTime,
+        p_makeup_end_time: value.makeupEndTime,
+        p_teacher_catalog_id: value.teacherCatalogId,
+        p_classroom_catalog_id: value.classroomCatalogId,
+        p_memo: value.memo,
+        p_public_note: value.publicNote,
+        p_teacher_note: value.teacherNote,
+        p_request_key: requestKey,
+        p_reason: value.reason,
+        p_expected_makeup: value.expectedMakeup ?? null,
       });
     },
   };
