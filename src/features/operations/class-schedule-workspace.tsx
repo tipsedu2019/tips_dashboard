@@ -4476,7 +4476,33 @@ export function ClassScheduleWorkspace() {
       isCurrent: (token: { revision: number; classId: string }) => lessonMutationLifecycleRef.current?.isCurrent(token) === true,
       mutate: async () => await action.previewGeneration(normalizedGenerationContext),
       onSuccess: async (preview: unknown) => {
-        if (generationScopeRef.current === submittedScope) setGenerationPreview((preview || {}) as Record<string, unknown>);
+        if (generationScopeRef.current !== submittedScope) return;
+        // Generation deduplication does not treat manual rows as existing,
+        // so a later preview can mark a manual lesson's date creatable.
+        // Reconcile against loaded sessions and block confirmation for
+        // those dates instead of creating a duplicate lesson.
+        const rawPreview = (preview || {}) as Record<string, unknown>;
+        const occupiedDates = new Set(normalizedRawSessions()
+          .filter((row) => text(row.schedule_state) !== "skipped")
+          .map((row) => text(row.session_date))
+          .filter(Boolean));
+        let manualConflictCount = 0;
+        const candidates = Array.isArray(rawPreview.candidates)
+          ? (rawPreview.candidates as Record<string, unknown>[]).map((candidate) => {
+            if (text(candidate.status) === "creatable" && occupiedDates.has(text(candidate.sessionDate))) {
+              manualConflictCount += 1;
+              return { ...candidate, status: "manual-conflict" };
+            }
+            return candidate;
+          })
+          : rawPreview.candidates;
+        setGenerationPreview({
+          ...rawPreview,
+          candidates,
+          manualConflictCount,
+          creatableCount: Math.max(0, Number(rawPreview.creatableCount || 0) - manualConflictCount),
+          existingCount: Number(rawPreview.existingCount || 0) + manualConflictCount,
+        });
       },
       onError: async () => {
         if (generationScopeRef.current === submittedScope) setLessonDesignSaveError("일정 미리보기를 불러오지 못했습니다. 다시 시도해 주세요.");
@@ -4485,11 +4511,15 @@ export function ClassScheduleWorkspace() {
         if (lessonGenerationRequestRef.current === submission) { lessonGenerationRequestRef.current = null; setGenerationSaving(false); }
       },
     });
-  }, [canEditLessonPlan, normalizedGenerationContext, setLessonDesignSaveError]);
+  }, [canEditLessonPlan, normalizedGenerationContext, normalizedRawSessions, setLessonDesignSaveError]);
 
   const confirmLessonSessionGeneration = useCallback(async () => {
     if (!canEditLessonPlan) return;
     if (!supabase || !normalizedGenerationContext || !generationPreview || lessonGenerationRequestRef.current) return;
+    if (Number(generationPreview.manualConflictCount || 0) > 0) {
+      setLessonDesignSaveError("수동 회차가 있는 날짜가 생성 대상에 포함돼 있어 생성 확정을 막았습니다. 수동 회차를 옮기거나 해제한 뒤 미리보기를 다시 확인해 주세요.");
+      return;
+    }
     const client = supabase;
     const mutationToken = lessonMutationLifecycleRef.current?.capture(selectedRow?.id) || null;
     if (!mutationToken) return;
@@ -5538,7 +5568,7 @@ export function ClassScheduleWorkspace() {
   };
 
   const generationCandidates = generationPreview && Array.isArray(generationPreview.candidates)
-    ? (generationPreview.candidates as Record<string, unknown>[]).filter(candidate => candidate.sessionDate && ["existing", "creatable"].includes(text(candidate.status))) : [];
+    ? (generationPreview.candidates as Record<string, unknown>[]).filter(candidate => candidate.sessionDate && ["existing", "creatable", "manual-conflict"].includes(text(candidate.status))) : [];
   const normalizedManualDateValue = activeLessonMonthRange
     && normalizedManualDate >= activeLessonMonthRange.dateFrom
     && normalizedManualDate <= activeLessonMonthRange.dateTo
@@ -5561,7 +5591,7 @@ export function ClassScheduleWorkspace() {
           {generationCandidates.map(candidate => (
             <li key={text(candidate.sessionKey)}>
               <time>{text(candidate.sessionDate)}</time>{" "}
-              <span className="text-muted-foreground">{candidate.status === "existing" ? "기존" : "신규"}</span>
+              <span className="text-muted-foreground">{candidate.status === "existing" ? "기존" : candidate.status === "manual-conflict" ? "수동 회차 있음" : "신규"}</span>
             </li>
           ))}
         </ul>
@@ -5609,8 +5639,8 @@ export function ClassScheduleWorkspace() {
             ) : null}
             {canEditLessonPlan && normalizedGenerationContext ? (
               generationPreview ? (
-                <Button type="button" size="form" onClick={() => void confirmLessonSessionGeneration()} disabled={generationSaving || isNormalizedLessonSessionSaving || Number(generationPreview.creatableCount || 0) === 0}>
-                  {generationSaving ? "생성 중" : Number(generationPreview.creatableCount || 0) === 0 ? "추가할 일정 없음" : `생성 확정 · 추가 ${Number(generationPreview.creatableCount || 0)}`}
+                <Button type="button" size="form" onClick={() => void confirmLessonSessionGeneration()} disabled={generationSaving || isNormalizedLessonSessionSaving || Number(generationPreview.manualConflictCount || 0) > 0 || Number(generationPreview.creatableCount || 0) === 0}>
+                  {generationSaving ? "생성 중" : Number(generationPreview.manualConflictCount || 0) > 0 ? "수동 회차 충돌" : Number(generationPreview.creatableCount || 0) === 0 ? "추가할 일정 없음" : `생성 확정 · 추가 ${Number(generationPreview.creatableCount || 0)}`}
                 </Button>
               ) : (
                 <Button type="button" variant="outline" size="form" onClick={() => void previewLessonSessionGeneration()} disabled={generationSaving}>
@@ -6250,7 +6280,7 @@ export function ClassScheduleWorkspace() {
                                          {!cell.isCurrentMonth && (primarySession || cellInAnyBillingPeriod) ? `${cell.date.getMonth() + 1}/${cell.date.getDate()}` : cell.date.getDate()}
                                          {daySessions.some(row => dirtyLessonSessions.has(row.id)) ? <span className="text-primary">저장 전</span> : null}
                                        </span>
-                                      {previewCandidates.map(candidate => <span key={text(candidate.sessionKey)} className="text-xs text-muted-foreground">{candidate.status === "creatable" ? "생성 예정" : "기존 일정"}</span>)}
+                                      {previewCandidates.map(candidate => <span key={text(candidate.sessionKey)} className="text-xs text-muted-foreground">{candidate.status === "creatable" ? "생성 예정" : candidate.status === "manual-conflict" ? "수동 회차" : "기존 일정"}</span>)}
                                       {canCreateManualSession && !previewCandidates.length ? <span className="text-xs text-muted-foreground">+ 회차 추가</span> : null}
                                       {primarySession ? (
                                         <div className="flex w-full min-w-0 flex-1 flex-col items-center justify-center gap-1 text-center">

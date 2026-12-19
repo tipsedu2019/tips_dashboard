@@ -3458,3 +3458,29 @@ test('normalized PR3: pending generation candidate cannot be manually created', 
   assert.match(document.body.textContent, /생성 미리보기에 포함된 날짜라 수동 추가를 막았습니다/);
   assert.equal(page.requests.filter(r => r.name === 'create_class_lesson_session_v1').length, 0);
 });
+
+test('normalized PR3: later generation preview reconciles manual dates and blocks confirmation', async t => {
+  const page = await normalizedEditor(t, { origin: 'manual', start_time: '17:00:00', end_time: '19:00:00',
+    teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
+  await act(async () => { void page.observed.previewLessonSessionGeneration(); });
+  const preview = page.requests.filter(r => r.name === 'preview_class_lesson_session_generation_v1').at(-1);
+  assert.ok(preview);
+  await act(async () => preview.resolve({ error: null, data: { creatableCount: 2, existingCount: 0,
+    candidates: [
+      { sessionKey: 'manual-date-key', sessionDate: '2026-08-03', status: 'creatable' },
+      { sessionKey: 'new-key', sessionDate: '2026-08-05', status: 'creatable' },
+    ] } }));
+  assert.equal(page.observed.generationPreview.manualConflictCount, 1);
+  assert.equal(page.observed.generationPreview.creatableCount, 1);
+  assert.equal(page.observed.generationPreview.candidates[0].status, 'manual-conflict');
+  const list = document.querySelector('[aria-label="일정 생성 미리보기"]');
+  assert.ok(list?.textContent.includes('2026-08-03'));
+  assert.ok(list.textContent.includes('수동 회차 있음'));
+  const confirm = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '수동 회차 충돌');
+  assert.ok(confirm, 'confirm button shows the manual conflict');
+  assert.equal(confirm.disabled, true);
+  await act(async () => { void page.observed.confirmLessonSessionGeneration(); });
+  assert.equal(page.requests.filter(r => r.name === 'generate_class_lesson_sessions_v1').length, 0,
+    'generation must not confirm while a manual date is in the candidate set');
+  assert.match(page.observed.lessonDesignSaveError, /수동 회차가 있는 날짜/);
+});
