@@ -4556,6 +4556,68 @@ export function ClassScheduleWorkspace() {
     const submittedScope = generationScopeRef.current;
     setGenerationSaving(true);
     setLessonDesignSaveError("");
+    // The preview conflict set was reconciled against the bounded snapshot
+    // loaded earlier. Another editor can commit a manual lesson on a
+    // preview date after that, and manual creation does not advance the
+    // schedule revision, so the generator would accept the stale revision
+    // and insert a duplicate (its candidate check does not treat manual
+    // rows as existing). Re-read authoritative manual rows for the
+    // generation range at confirmation time and abort on any new
+    // conflict; if the re-read fails, abort rather than risk a duplicate.
+    let authoritativeManualRows: Record<string, unknown>[] = [];
+    let manualRecheckFailed = false;
+    try {
+      const { data, error } = await client
+        .from("class_lesson_sessions")
+        .select("id,session_date,origin,schedule_state")
+        .eq("class_id", normalizedGenerationContext.classId)
+        .eq("origin", "manual")
+        .gte("session_date", normalizedGenerationContext.dateFrom)
+        .lte("session_date", normalizedGenerationContext.dateTo)
+        .limit(1000)
+        .abortSignal(AbortSignal.timeout(8_000))
+        .retry(false);
+      if (error || !Array.isArray(data)) manualRecheckFailed = true;
+      else authoritativeManualRows = data as Record<string, unknown>[];
+    } catch { manualRecheckFailed = true; }
+    if (generationScopeRef.current !== submittedScope
+      || !lessonMutationLifecycleRef.current?.isCurrent(mutationToken)) {
+      if (lessonGenerationRequestRef.current === submission) {
+        lessonGenerationRequestRef.current = null; setGenerationSaving(false);
+      }
+      return;
+    }
+    if (manualRecheckFailed) {
+      lessonGenerationRequestRef.current = null; setGenerationSaving(false);
+      setLessonDesignSaveError("수동 회차 정보를 확인하지 못해 생성 확정을 중단했습니다. 다시 시도해 주세요.");
+      return;
+    }
+    const authoritativeManualDates = new Set(authoritativeManualRows
+      .filter((row) => text(row.schedule_state) !== "skipped")
+      .map((row) => text(row.session_date))
+      .filter(Boolean));
+    const previewCandidates = Array.isArray(generationPreview.candidates)
+      ? generationPreview.candidates as Record<string, unknown>[] : [];
+    let newManualConflictCount = 0;
+    const reconciledCandidates = previewCandidates.map((candidate) => {
+      if (text(candidate.status) === "creatable" && authoritativeManualDates.has(text(candidate.sessionDate))) {
+        newManualConflictCount += 1;
+        return { ...candidate, status: "manual-conflict" };
+      }
+      return candidate;
+    });
+    if (newManualConflictCount > 0) {
+      lessonGenerationRequestRef.current = null; setGenerationSaving(false);
+      setGenerationPreview({
+        ...generationPreview,
+        candidates: reconciledCandidates,
+        manualConflictCount: Number(generationPreview.manualConflictCount || 0) + newManualConflictCount,
+        creatableCount: Math.max(0, Number(generationPreview.creatableCount || 0) - newManualConflictCount),
+        existingCount: Number(generationPreview.existingCount || 0) + newManualConflictCount,
+      });
+      setLessonDesignSaveError("수동 회차가 있는 날짜가 생성 대상에 포함돼 있어 생성 확정을 막았습니다. 수동 회차를 옮기거나 해제한 뒤 미리보기를 다시 확인해 주세요.");
+      return;
+    }
     const requestBody = JSON.stringify({ operation: "generate", input: normalizedGenerationContext });
     if (!normalizedScheduleRequestKeys.current.has(requestBody)) normalizedScheduleRequestKeys.current.set(requestBody, crypto.randomUUID());
     const action = createContinuousScheduleMutationAction({ createRequestKey: () => normalizedScheduleRequestKeys.current.get(requestBody)!, rpc: async (name, parameters) => await invokeContinuousScheduleRpc(client, name, parameters) });

@@ -106,13 +106,26 @@ async function setup(t, domain, initial = {}) {
     dom.window.close();
   });
   let auth = { user: { id: id(800), app_metadata: { role: 'teacher' } }, role: 'admin', loading: false, session: null, ...initial.auth };
-  const requests = []; let selectFailure = false;
+  const requests = []; let selectFailure = false; let authoritativeSessions = null;
   const supabase = { from(table) { return { update(payload) { const pending = Promise.withResolvers(), request = { name: 'update:' + table, args: payload, ...pending }; requests.push(request); const chain = { select() { return chain; }, eq() { return chain; }, order() { return chain; }, limit() { return chain; }, abortSignal() { return chain; }, retry() { return pending.promise; } }; return chain; },
     select(columns) { const request = { name: 'select:' + table, args: columns, filters: {} }; requests.push(request);
-      const chain = { eq(column, value) { request.filters[column] = value; return chain; }, order() { return chain; }, limit() { return chain; }, abortSignal() { return chain; },
+      const chain = { eq(column, value) { request.filters[column] = value; return chain; },
+        gte(column, value) { request.filters[column + '>='] = value; return chain; },
+        lte(column, value) { request.filters[column + '<='] = value; return chain; },
+        neq(column, value) { request.filters[column + '!='] = value; return chain; },
+        order() { return chain; }, limit() { return chain; }, abortSignal() { return chain; },
         retry() {
           if (selectFailure) return Promise.resolve({ data: null, error: { message: 'synthetic select failure' } });
           if (table !== 'class_lesson_sessions') return Promise.resolve({ data: null, error: null });
+          if ('class_id' in request.filters) {
+            // Authoritative re-read: rows another editor may have committed
+            // after this editor's bounded snapshot was loaded.
+            const rows = (authoritativeSessions || []).filter(row =>
+              (!request.filters.origin || row.origin === request.filters.origin)
+              && (!request.filters['session_date>='] || row.session_date >= request.filters['session_date>='])
+              && (!request.filters['session_date<='] || row.session_date <= request.filters['session_date<=']));
+            return Promise.resolve({ data: rows, error: null });
+          }
           const sessions = normalized?.value?.data?.sessions || [];
           const rows = sessions.filter(row => row.makeup_of_session_id === request.filters.makeup_of_session_id);
           return Promise.resolve({ data: rows, error: null });
@@ -163,6 +176,7 @@ async function setup(t, domain, initial = {}) {
     finish: (request, total = 260, patch = {}) => request.resolve({ error: null, data: response(domain, request, total, patch) }),
     auth: async (patch) => { auth = { ...auth, ...patch }; await render(); }, remount: async () => { mountKey++; await render(); },
     setSelectFailure: (value) => { selectFailure = value; },
+    setAuthoritativeSessions: (rows) => { authoritativeSessions = rows; },
   };
 }
 
@@ -3483,6 +3497,50 @@ test('normalized PR3: later generation preview reconciles manual dates and block
   assert.equal(page.requests.filter(r => r.name === 'generate_class_lesson_sessions_v1').length, 0,
     'generation must not confirm while a manual date is in the candidate set');
   assert.match(page.observed.lessonDesignSaveError, /수동 회차가 있는 날짜/);
+});
+
+test('normalized PR3: confirm rechecks authoritative manual rows and blocks duplicates', async t => {
+  const page = await normalizedEditor(t, { start_time: '17:00:00', end_time: '19:00:00',
+    teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
+  await act(async () => { void page.observed.previewLessonSessionGeneration(); });
+  const preview = page.requests.filter(r => r.name === 'preview_class_lesson_session_generation_v1').at(-1);
+  assert.ok(preview);
+  await act(async () => preview.resolve({ error: null, data: { creatableCount: 1, existingCount: 1,
+    candidates: [
+      { sessionKey: 'existing-key', sessionDate: '2026-08-03', status: 'existing' },
+      { sessionKey: 'new-key', sessionDate: '2026-08-05', status: 'creatable' },
+    ] } }));
+  assert.equal(page.observed.generationPreview.manualConflictCount, 0);
+  // Another editor commits a manual lesson on the preview date after this
+  // preview was reconciled against the bounded snapshot.
+  page.setAuthoritativeSessions([
+    { id: id(610), session_date: '2026-08-05', origin: 'manual', schedule_state: 'active' },
+  ]);
+  await act(async () => { void page.observed.confirmLessonSessionGeneration(); });
+  assert.equal(page.requests.filter(r => r.name === 'select:class_lesson_sessions').length, 1,
+    'confirmation re-reads authoritative manual rows');
+  assert.equal(page.requests.filter(r => r.name === 'generate_class_lesson_sessions_v1').length, 0,
+    'generation must not confirm over a manual row created after the preview');
+  assert.equal(page.observed.generationPreview.manualConflictCount, 1);
+  assert.equal(page.observed.generationPreview.candidates[1].status, 'manual-conflict');
+  assert.match(page.observed.lessonDesignSaveError, /수동 회차가 있는 날짜/);
+});
+
+test('normalized PR3: confirm aborts when authoritative manual recheck fails', async t => {
+  const page = await normalizedEditor(t, { start_time: '17:00:00', end_time: '19:00:00',
+    teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
+  await act(async () => { void page.observed.previewLessonSessionGeneration(); });
+  const preview = page.requests.filter(r => r.name === 'preview_class_lesson_session_generation_v1').at(-1);
+  assert.ok(preview);
+  await act(async () => preview.resolve({ error: null, data: { creatableCount: 1, existingCount: 0,
+    candidates: [
+      { sessionKey: 'new-key', sessionDate: '2026-08-05', status: 'creatable' },
+    ] } }));
+  page.setSelectFailure(true);
+  await act(async () => { void page.observed.confirmLessonSessionGeneration(); });
+  assert.equal(page.requests.filter(r => r.name === 'generate_class_lesson_sessions_v1').length, 0,
+    'generation must not confirm when manual conflicts cannot be rechecked');
+  assert.match(page.observed.lessonDesignSaveError, /수동 회차 정보를 확인하지 못해 생성 확정을 중단했습니다/);
 });
 
 test('normalized PR3: pair save keeps unsaved source fields dirty', async t => {
