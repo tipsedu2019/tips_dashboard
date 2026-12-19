@@ -2341,7 +2341,7 @@ export function ClassScheduleWorkspace() {
     !lessonDraftEqual(normalizedLessonSessionDrafts[id], normalizedLessonSessionBaselines[id]))),
     [normalizedLessonSessionDrafts, normalizedLessonSessionBaselines]);
   const pendingNormalizedPeriodDraftForClass = useMemo(() => {
-    const classId = text(requestedClassId || selectedClassId);
+    const classId = text(isLessonDesignRouteActive ? requestedClassId : selectedClassId);
     const prefix = classId ? `${classId}:` : "";
     const scoped: Record<string, NormalizedPendingPeriodDraft> = {};
     if (!prefix) return scoped;
@@ -2349,7 +2349,7 @@ export function ClassScheduleWorkspace() {
       if (key.startsWith(prefix)) scoped[value.monthKey] = value;
     }
     return scoped;
-  }, [normalizedPendingPeriodDrafts, requestedClassId, selectedClassId]);
+  }, [isLessonDesignRouteActive, normalizedPendingPeriodDrafts, requestedClassId, selectedClassId]);
   const effectiveDirtySavedSessionCount = useMemo(() => {
     let count = 0;
     for (const id of dirtyLessonSessions) {
