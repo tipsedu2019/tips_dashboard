@@ -3997,3 +3997,61 @@ test('normalized PR3: narrowing range past an edited sessionDate draft is blocke
   assert.match(page.observed.lessonDesignSaveError, /저장 전 일정 변경이 있는 날짜가 새 범위 밖에 있습니다/);
   assert.match(pickerTrigger('8월 시작일').getAttribute('aria-label'), /2026\. 08\. 01\./);
 });
+
+test('normalized PR3: leaving exception via inline status editor unlinks linked makeup on both batch save and inline save', async t => {
+  // 1) Batch save path
+  const page = await editor(t);
+  await page.normalized({ status: 'ready', value: { source: 'normalized', data: { scheduleRevision: 1, contentHash: 'safe-hash', sessions: [
+    { id: id(600), session_key: 'session-one', session_date: '2026-08-03', revision: 2, schedule_state: 'exception',
+      start_time: '17:00:00', end_time: '19:00:00', teacher_catalog_id: id(101), classroom_catalog_id: id(201), memo: 'SOURCE' },
+    { id: id(601), session_key: 'makeup-one', session_date: '2026-08-06', revision: 1, schedule_state: 'makeup',
+      makeup_of_session_id: id(600), start_time: '15:00:00', end_time: '16:30:00',
+      teacher_catalog_id: id(102), classroom_catalog_id: id(202), memo: 'LINKED' },
+  ] } } });
+  await act(async () => page.observed.setSelectedLessonSessionId(id(600)));
+  await openNormalizedSidebarSession(id(600));
+  const stateGroup = document.querySelector('[role="group"][aria-label="회차 상태"]');
+  const activeBtn = [...stateGroup.querySelectorAll('button')].find(b => b.textContent.trim() === '정상');
+  await act(async () => activeBtn.click());
+  await act(async () => document.querySelector('[data-testid="normalized-batch-save-button"]').click());
+  const pairs = () => page.requests.filter(r => r.name === 'save_class_lesson_makeup_pair_v1');
+  const sessions = () => page.requests.filter(r => r.name === 'save_class_lesson_session_v1');
+  assert.equal(pairs().length, 1, 'batch save unlinks linked makeup first');
+  assert.equal(pairs()[0].args.p_makeup_date, null);
+  assert.deepEqual(pairs()[0].args.p_expected_makeup, { exists: true, id: id(601), revision: 1 });
+  assert.equal(sessions().length, 0);
+  await act(async () => pairs()[0].resolve({ error: null, data: {
+    sourceSession: { id: id(600), revision: 3, schedule_state: 'exception' }, makeupSession: null } }));
+  assert.equal(sessions().length, 1);
+  assert.equal(sessions()[0].args.p_schedule_state, 'active');
+  assert.equal(sessions()[0].args.p_expected_revision, 3);
+  await act(async () => sessions()[0].resolve({ error: null, data: { revision: 4 } }));
+
+  // 2) Inline single-session save path
+  const page2 = await editor(t);
+  await page2.normalized({ status: 'ready', value: { source: 'normalized', data: { scheduleRevision: 1, contentHash: 'safe-hash-2', sessions: [
+    { id: id(600), session_key: 'session-one', session_date: '2026-08-03', revision: 2, schedule_state: 'exception',
+      start_time: '17:00:00', end_time: '19:00:00', teacher_catalog_id: id(101), classroom_catalog_id: id(201), memo: 'SOURCE' },
+    { id: id(601), session_key: 'makeup-one', session_date: '2026-08-06', revision: 1, schedule_state: 'makeup',
+      makeup_of_session_id: id(600), start_time: '15:00:00', end_time: '16:30:00',
+      teacher_catalog_id: id(102), classroom_catalog_id: id(202), memo: 'LINKED' },
+  ] } } });
+  await act(async () => page2.observed.setSelectedLessonSessionId(id(600)));
+  await openNormalizedSidebarSession(id(600));
+  const stateGroup2 = document.querySelector('[role="group"][aria-label="회차 상태"]');
+  const activeBtn2 = [...stateGroup2.querySelectorAll('button')].find(b => b.textContent.trim() === '정상');
+  await act(async () => activeBtn2.click());
+  await act(async () => { void page2.observed.saveNormalizedLessonSession(); });
+  const pairs2 = () => page2.requests.filter(r => r.name === 'save_class_lesson_makeup_pair_v1');
+  const sessions2 = () => page2.requests.filter(r => r.name === 'save_class_lesson_session_v1');
+  assert.equal(pairs2().length, 1, 'inline save unlinks linked makeup first');
+  assert.equal(pairs2()[0].args.p_makeup_date, null);
+  assert.deepEqual(pairs2()[0].args.p_expected_makeup, { exists: true, id: id(601), revision: 1 });
+  assert.equal(sessions2().length, 0);
+  await act(async () => pairs2()[0].resolve({ error: null, data: {
+    sourceSession: { id: id(600), revision: 3, schedule_state: 'exception' }, makeupSession: null } }));
+  assert.equal(sessions2().length, 1);
+  assert.equal(sessions2()[0].args.p_schedule_state, 'active');
+  assert.equal(sessions2()[0].args.p_expected_revision, 3);
+  await act(async () => sessions2()[0].resolve({ error: null, data: { revision: 4 } }));
+});
