@@ -70,6 +70,9 @@ test("forward guard excludes linked makeups and enforces server-side occupied-da
   assert.match(candidates, /x\.schedule_state\s*<>\s*'skipped'/);
   assert.match(migration, /generation_candidates_drift/);
   assert.match(migration, /create_class_lesson_session_drift/);
+  assert.match(migration, /save_class_billing_period_drift/);
+  assert.match(migration, /p_expected_period\s+jsonb\s+default\s+null/);
+  assert.match(migration, /errcode\s*=\s*'P0001',\s*message\s*=\s*'class_schedule_stale'/);
   assert.match(migration, /errcode\s*=\s*'22023',\s*message\s*=\s*'class_schedule_date_occupied'/);
   assert.doesNotMatch(migration, /errcode\s*=\s*'40001'/i);
 });

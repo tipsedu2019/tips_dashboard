@@ -341,6 +341,7 @@ export function createContinuousScheduleMutationAction(input: {
         p_label: value.label,
         p_color: value.color,
         p_reason: value.reason,
+        p_expected_period: value.expectedPeriod ?? null,
       });
     },
     createSession(value) {

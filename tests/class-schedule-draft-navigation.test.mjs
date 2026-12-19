@@ -3294,6 +3294,7 @@ test('normalized PR3: month range change persists via save_class_billing_period_
   assert.equal(billing()[0].args.p_month, 8);
   assert.equal(billing()[0].args.p_start_date, '2026-07-31');
   assert.equal(billing()[0].args.p_end_date, '2026-08-31');
+  assert.deepEqual(billing()[0].args.p_expected_period, { exists: false });
   const detailReadsBefore = page.requests.filter(r => r.name === 'get_operations_class_lesson_design_detail_v1').length;
   await act(async () => billing()[0].resolve({ data: null, error: { code: '22023', message: 'class_schedule_billing_period_overlap' } }));
   const reload = page.requests.filter(r => r.name === 'get_operations_class_lesson_design_detail_v1').at(-1);
@@ -3711,4 +3712,36 @@ test('normalized PR3: confirm pushes standalone manual filters before limit(30)'
     '35 linked makeup rows must not crowd out a standalone manual-* conflict before limit(30)');
   assert.equal(page.observed.generationPreview.manualConflictCount, 1);
   assert.equal(page.observed.generationPreview.candidates[0].status, 'manual-conflict');
+});
+
+test('normalized PR3: billing period save sends expectedPeriod CAS and recovers from stale rejection', async t => {
+  const page = await normalizedEditor(t);
+  const initial = detail();
+  initial.classItem.scheduleStorageMode = 'normalized';
+  initial.classItem.schedulePlan.billingPeriods = [
+    { id: 'period:2026-08', month: 8, label: '8월', color: '#3182f6', startDate: '2026-08-03', endDate: '2026-08-31' },
+  ];
+  await refreshDetail(page, initial);
+  await chooseLessonDate('8월 시작일', '2026-07-31');
+  const billing = () => page.requests.filter(r => r.name === 'save_class_billing_period_v1');
+  assert.equal(billing().length, 1);
+  assert.deepEqual(billing()[0].args.p_expected_period, {
+    exists: true,
+    startDate: '2026-08-03',
+    endDate: '2026-08-31',
+  });
+  await act(async () => billing()[0].resolve({
+    data: null,
+    error: { code: 'P0001', message: 'class_schedule_stale' },
+  }));
+  const fresh = detail();
+  fresh.classItem.scheduleStorageMode = 'normalized';
+  fresh.classItem.schedulePlan.billingPeriods = [
+    { id: 'period:2026-08', month: 8, label: '8월', color: '#3182f6', startDate: '2026-08-03', endDate: '2026-08-29' },
+  ];
+  const reload = page.requests.filter(r => r.name === 'get_operations_class_lesson_design_detail_v1').at(-1);
+  await act(async () => reload.resolve({ error: null, data: fresh }));
+  assert.match(page.observed.lessonDesignSaveError, /다른 곳에서 일정이 변경되어 저장하지 않았습니다/);
+  assert.match(pickerTrigger('8월 시작일').getAttribute('aria-label'), /2026\. 08\. 03\./);
+  assert.match(pickerTrigger('8월 종료일').getAttribute('aria-label'), /2026\. 08\. 29\./);
 });

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  expectedNormalizedBillingPeriod,
   findLinkedMakeupSession,
   findLinkedMakeupSessions,
   isStandaloneManualSessionRow,
@@ -70,6 +71,29 @@ test('linked makeup lookup requires the makeup state and picks the latest row', 
     { id: 'm2', schedule_state: 'skipped', makeup_of_session_id: 's1', created_at: '2026-08-02T00:00:00Z' },
   ], 's1').id, 'm2');
   assert.equal(latestLinkedMakeupSession(sessions, 'missing'), null);
+});
+
+test('expectedNormalizedBillingPeriod mirrors per-month CAS lookup', () => {
+  assert.deepEqual(expectedNormalizedBillingPeriod('2026-12', []), { exists: false });
+  assert.deepEqual(
+    expectedNormalizedBillingPeriod('2026-12', [
+      { id: 'period:2026-11', month: 11, label: '11월', startDate: '2026-11-01', endDate: '2026-11-29' },
+      { id: 'period:2026-12', month: 12, label: '12월', startDate: '2026-11-30', endDate: '2026-12-28' },
+    ]),
+    { exists: true, startDate: '2026-11-30', endDate: '2026-12-28' },
+  );
+  assert.deepEqual(
+    expectedNormalizedBillingPeriod('2027-01', [
+      { id: 'legacy-jan', label: '1월', start_date: '2026-12-30', end_date: '2027-01-29' },
+    ]),
+    { exists: true, startDate: '2026-12-30', endDate: '2027-01-29' },
+  );
+  assert.deepEqual(
+    expectedNormalizedBillingPeriod('2026-12', [
+      { id: 'period:2026-12', month: 12, startDate: '', endDate: '' },
+    ]),
+    { exists: false },
+  );
 });
 
 test('isStandaloneManualSessionRow matches only standalone non-skipped manual-* rows', () => {

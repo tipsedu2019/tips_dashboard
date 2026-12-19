@@ -1,3 +1,5 @@
+import { periodOwnedMonthKey } from "./normalized-lesson-display.ts";
+
 // Pure client-side mirrors of the normalized lesson RPC contracts added in
 // supabase/migrations/20261219140000_normalized_lesson_schedule_domain_parity.sql.
 // The server stays authoritative; these helpers only fail fast with a specific
@@ -128,6 +130,30 @@ export function findLinkedMakeupSession(sessions: Row[], sourceSessionId: string
     return byDate || text(right.id).localeCompare(text(left.id));
   });
   return linked[0] || null;
+}
+
+export type ExpectedNormalizedBillingPeriod =
+  | { exists: false }
+  | { exists: true; startDate: string; endDate: string };
+
+// Mirrors the per-month compare-and-set lookup inside
+// save_class_billing_period_v1 (first object entry owned by monthKey).
+export function expectedNormalizedBillingPeriod(
+  monthKey: string,
+  savedPeriods: Row[],
+): ExpectedNormalizedBillingPeriod {
+  if (!/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(monthKey) || !Array.isArray(savedPeriods)) {
+    return { exists: false };
+  }
+  const match = savedPeriods.find((period) => (
+    Boolean(period) && typeof period === "object" && !Array.isArray(period)
+    && periodOwnedMonthKey(period) === monthKey
+  ));
+  if (!match) return { exists: false };
+  const startDate = text(match.startDate) || text(match.start_date);
+  const endDate = text(match.endDate) || text(match.end_date);
+  if (!startDate || !endDate) return { exists: false };
+  return { exists: true, startDate, endDate };
 }
 
 // Matches the standalone manual-create predicate in

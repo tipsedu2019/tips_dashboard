@@ -189,6 +189,7 @@ test("billing period, manual creation and makeup pair send the exact #413 RPC pa
   await action.saveBillingPeriod({
     classId: CLASS_ID, expectedScheduleRevision: 4, year: 2026, month: 12,
     startDate: "2026-11-30", endDate: "2026-12-31", label: "12월", color: "#3182f6", reason: null,
+    expectedPeriod: { exists: true, startDate: "2026-12-01", endDate: "2026-12-31" },
   });
   await action.createSession({
     classId: CLASS_ID, expectedScheduleRevision: 4, sessionDate: "2026-12-05", scheduleState: "active",
@@ -209,7 +210,8 @@ test("billing period, manual creation and makeup pair send the exact #413 RPC pa
     { name: "save_class_billing_period_v1", parameters: {
       p_class_id: CLASS_ID, p_expected_schedule_revision: 4, p_year: 2026, p_month: 12,
       p_start_date: "2026-11-30", p_end_date: "2026-12-31", p_request_key: REQUEST_KEY,
-      p_label: "12월", p_color: "#3182f6", p_reason: null } },
+      p_label: "12월", p_color: "#3182f6", p_reason: null,
+      p_expected_period: { exists: true, startDate: "2026-12-01", endDate: "2026-12-31" } } },
     { name: "create_class_lesson_session_v1", parameters: {
       p_class_id: CLASS_ID, p_expected_schedule_revision: 4, p_session_date: "2026-12-05",
       p_schedule_state: "active", p_start_time: "17:00", p_end_time: "19:00",

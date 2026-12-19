@@ -47,9 +47,10 @@ insert into public.class_schedule_slots(
 select set_config('app.class_schedule_mutation', '', true);
 
 -- ACL assertions
-select ok(not has_function_privilege('anon', 'public.save_class_billing_period_v1(uuid,bigint,integer,integer,date,date,uuid,text,text,text)', 'execute'), 'anon cannot save billing period');
-select ok(not has_function_privilege('service_role', 'public.save_class_billing_period_v1(uuid,bigint,integer,integer,date,date,uuid,text,text,text)', 'execute'), 'service_role cannot save billing period');
-select ok(has_function_privilege('authenticated', 'public.save_class_billing_period_v1(uuid,bigint,integer,integer,date,date,uuid,text,text,text)', 'execute'), 'authenticated can invoke billing period RPC');
+select ok(to_regprocedure('public.save_class_billing_period_v1(uuid,bigint,integer,integer,date,date,uuid,text,text,text)') is null, 'old 10-arg save_class_billing_period_v1 overload removed');
+select ok(not has_function_privilege('anon', 'public.save_class_billing_period_v1(uuid,bigint,integer,integer,date,date,uuid,text,text,text,jsonb)', 'execute'), 'anon cannot save billing period');
+select ok(not has_function_privilege('service_role', 'public.save_class_billing_period_v1(uuid,bigint,integer,integer,date,date,uuid,text,text,text,jsonb)', 'execute'), 'service_role cannot save billing period');
+select ok(has_function_privilege('authenticated', 'public.save_class_billing_period_v1(uuid,bigint,integer,integer,date,date,uuid,text,text,text,jsonb)', 'execute'), 'authenticated can invoke billing period RPC');
 
 select ok(not has_function_privilege('anon', 'public.create_class_lesson_session_v1(uuid,bigint,date,text,time,time,uuid,uuid,text,text,text,uuid,text)', 'execute'), 'anon cannot create manual session');
 select ok(not has_function_privilege('service_role', 'public.create_class_lesson_session_v1(uuid,bigint,date,text,time,time,uuid,uuid,text,text,text,uuid,text)', 'execute'), 'service_role cannot create manual session');
@@ -386,11 +387,43 @@ select is(
   'default weekly session is generated on 2027-01-11 despite linked makeup'
 );
 
+-- Atomic per-month CAS on save_class_billing_period_v1 (Codex P2 4987790788).
+-- At this point 2026-12 is saved as 2026-12-01..2026-12-28.
+select throws_ok(
+  $$select public.save_class_billing_period_v1(pg_temp.pid(301), 0, 2026, 12, '2026-12-01', '2026-12-29', pg_temp.pid(580), '12월', '#4f8e87', null, '{"exists":false}'::jsonb)$$,
+  'P0001', 'class_schedule_stale', 'billing period CAS rejects exists=false when month is already saved'
+);
+select throws_ok(
+  $$select public.save_class_billing_period_v1(pg_temp.pid(301), 0, 2026, 12, '2026-12-01', '2026-12-29', pg_temp.pid(581), '12월', '#4f8e87', null, '{"exists":true,"startDate":"2026-11-30","endDate":"2026-12-28"}'::jsonb)$$,
+  'P0001', 'class_schedule_stale', 'billing period CAS rejects stale expected range'
+);
+select throws_ok(
+  $$select public.save_class_billing_period_v1(pg_temp.pid(301), 0, 2026, 12, '2026-12-01', '2026-12-29', pg_temp.pid(582), '12월', '#4f8e87', null, '{"exists":"yes"}'::jsonb)$$,
+  '22023', 'class_schedule_validation', 'billing period CAS rejects malformed expectedPeriod object'
+);
+select lives_ok(
+  $$insert into parity_state values ('bp-dec-cas', public.save_class_billing_period_v1(pg_temp.pid(301), 0, 2026, 12, '2026-12-01', '2026-12-29', pg_temp.pid(583), '12월', '#4f8e87', null, '{"exists":true,"startDate":"2026-12-01","endDate":"2026-12-28"}'::jsonb))$$,
+  'billing period CAS accepts matching expected range'
+);
+select is(
+  public.save_class_billing_period_v1(pg_temp.pid(301), 0, 2026, 12, '2026-12-01', '2026-12-29', pg_temp.pid(583), '12월', '#4f8e87', null, '{"exists":true,"startDate":"2026-12-01","endDate":"2026-12-28"}'::jsonb),
+  (select payload from parity_state where name = 'bp-dec-cas'),
+  'billing period CAS replays idempotently after server period changed'
+);
+select lives_ok(
+  $$select public.save_class_billing_period_v1(pg_temp.pid(301), 0, 2027, 2, '2027-02-01', '2027-02-28', pg_temp.pid(584), '2월', '#3182f6', null, '{"exists":false}'::jsonb)$$,
+  'billing period CAS accepts exists=false for unsaved month 2027-02'
+);
+select throws_ok(
+  $$select public.save_class_billing_period_v1(pg_temp.pid(301), 0, 2027, 2, '2027-02-01', '2027-02-27', pg_temp.pid(585), '2월', '#3182f6', null, '{"exists":false}'::jsonb)$$,
+  'P0001', 'class_schedule_stale', 'billing period CAS rejects second exists=false write after month was created'
+);
+
 reset role;
 select is(
-  (select count(*) from dashboard_private.class_schedule_mutation_receipts where request_key = any(array[pg_temp.pid(570), pg_temp.pid(571)])),
+  (select count(*) from dashboard_private.class_schedule_mutation_receipts where request_key = any(array[pg_temp.pid(570), pg_temp.pid(571), pg_temp.pid(580), pg_temp.pid(581), pg_temp.pid(582), pg_temp.pid(585)])),
   0::bigint,
-  'rejected occupied-date manual creates leave no receipt'
+  'rejected occupied-date manual creates and stale billing period CAS leave no receipt'
 );
 select is(
   (select count(*) from dashboard_private.class_lesson_input_scopes where transaction_id = txid_current()),

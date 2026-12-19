@@ -9,7 +9,7 @@ import { authoredLegacyLessonDraft, applyAuthoredLegacyLessonEdit, createLegacyP
   setAuthoredLegacyLessonFields, setAuthoredLegacyMakeupDate, authoredLegacyMakeupSource, authoredLegacyLessonValidationError } from "./legacy-authored-lesson-plan";
 import { projectMaterializedLessonOrdinals } from "@/lib/materialized-lesson-ordinals";
 import { normalizedLessonDisplayOrdinals, resolveNormalizedMonthRange } from "./normalized-lesson-display";
-import { findLinkedMakeupSession, findLinkedMakeupSessions, isStandaloneManualSessionRow, isValidLessonDate, latestLinkedMakeupSession, normalizedBillingPeriodError, normalizedManualSessionDefaults, normalizedMutationErrorMessage } from "./normalized-lesson-mutations";
+import { expectedNormalizedBillingPeriod, findLinkedMakeupSession, findLinkedMakeupSessions, isStandaloneManualSessionRow, isValidLessonDate, latestLinkedMakeupSession, normalizedBillingPeriodError, normalizedManualSessionDefaults, normalizedMutationErrorMessage } from "./normalized-lesson-mutations";
 import { resolveLegacyPastStateCorrectionTarget, resolveLegacyPastStateCorrectionDraft,
   type LegacyPastStateCorrectionInput, type LegacyPastStateCorrectionTarget } from "./legacy-past-state-correction";
 import { LegacyPastStateCorrectionDialog } from "./legacy-past-state-correction-dialog";
@@ -3812,6 +3812,7 @@ export function ClassScheduleWorkspace() {
       label: text(savedPeriod?.label) || null,
       color: text(savedPeriod?.color) || null,
       reason: null,
+      expectedPeriod: expectedNormalizedBillingPeriod(monthKey, normalizedPeriodSources),
     };
     const submission = Symbol(); lessonSessionSaveRef.current = submission;
     setIsNormalizedLessonSessionSaving(true); setLessonDesignSaveError(""); setLessonDesignSaveNotice("");

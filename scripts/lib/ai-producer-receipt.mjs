@@ -351,8 +351,8 @@ export const REGISTRATION_LIST_FACETS_ROLLBACK_SHA256='564629460cb0b44859479b45e
 export const GENERATION_MANUAL_CONFLICT_MIGRATION=Object.freeze({fileName:'20261219102546_generation_manual_conflict_atomic.sql',status:'final',sha256:'bf69c30dc321e9d5bd9421347c0a1931cce976ec7ee0aa3a56158e5bf4012612'});
 export const NORMALIZED_LESSON_PARITY_MIGRATION=Object.freeze({fileName:'20261219140000_normalized_lesson_schedule_domain_parity.sql',status:'final',sha256:'547eee175541e6873e5719126ba4458c97b678b09e8d88dc30330f56f6f15ccb'});
 export const NORMALIZED_LESSON_PARITY_ROLLBACK_SHA256='d4aed9c029f5683aa7b644a7219bf715aa3752c82df366099d69c03ba65fc1e1';
-export const MANUAL_SESSION_OCCUPANCY_GUARD_MIGRATION=Object.freeze({fileName:'20261219213000_manual_session_occupancy_and_makeup_candidate_guard.sql',status:'final',sha256:'a9e46003b79b87f974141eedc4079b325942e80b8a000dba82f7982dd336deee'});
-export const MANUAL_SESSION_OCCUPANCY_GUARD_ROLLBACK_SHA256='8f2fcafa3f5a23993b642293a74fd90d424a762f9bae3a4e5f80754257cebdca';
+export const MANUAL_SESSION_OCCUPANCY_GUARD_MIGRATION=Object.freeze({fileName:'20261219213000_manual_session_occupancy_and_makeup_candidate_guard.sql',status:'final',sha256:'2d9672ed72b17273eff0ebb8f69591f79315d714de26dd5a8e1ea80aca188e76'});
+export const MANUAL_SESSION_OCCUPANCY_GUARD_ROLLBACK_SHA256='31c8bf9bf0186174c2d8eb0418ba88f1bbee76e6ba8b032308c07ca29a1efdd4';
 export const OPS_STATS_REUSE_MIGRATION=Object.freeze({"fileName":"20261207160000_ops_transfer_withdrawal_stats_reuse.sql","status":"final","sha256":"9669ad1dd382e257e381232c0afcd4e42effda1a3ef40693eecc085a49a4f369"});
 export const TEXTBOOK_API_RELEASE_MIGRATIONS=Object.freeze([
  Object.freeze({"fileName":"20261203180200_agent_business_non_expiring.sql","status":"final","sha256":"00df813ede24676db0f26e62ab4b88c4d4818758f05b2416a996371b8383876b"}),

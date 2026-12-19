@@ -77,9 +77,13 @@ export type SaveClassLessonSessionInput = {
   correctionReason: string | null;
 };
 
-// 20261219140000: persists one month's billing period (cross-month allowed)
-// and re-tags affected sessions. Returns { classId, scheduleRevision,
-// billingPeriod, retaggedCount }; scheduleRevision does not advance.
+export type ExpectedClassBillingPeriod =
+  | { exists: false }
+  | { exists: true; startDate: string; endDate: string };
+
+// 20261219140000 (+ CAS 20261219213000): persists one month's billing period
+// (cross-month allowed) and re-tags affected sessions. Returns { classId,
+// scheduleRevision, billingPeriod, retaggedCount }; scheduleRevision does not advance.
 export type SaveClassBillingPeriodInput = {
   classId: string;
   expectedScheduleRevision: number;
@@ -90,6 +94,7 @@ export type SaveClassBillingPeriodInput = {
   label: string | null;
   color: string | null;
   reason: string | null;
+  expectedPeriod?: ExpectedClassBillingPeriod | null;
 };
 
 // 20261219140000: creates one manual session on any date, including a date
