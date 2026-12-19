@@ -3832,7 +3832,18 @@ export function ClassScheduleWorkspace() {
       onSuccess: async (_result: unknown, refreshReceipt: { status?: string } | undefined) => {
         const saved = `${input.month}월 회차 기간을 저장했습니다.`;
         setLessonDesignSaveNotice(refreshReceipt?.status === "pending" ? `${saved} 공개 수업 캐시 갱신 대기 중입니다.` : saved);
-        try { await refreshSelectedLessonDetail(mutationToken); }
+        try {
+          await refreshSelectedLessonDetail(mutationToken);
+          // The saved billing period now drives the range; drop the local
+          // override so later authoritative changes are not masked by it.
+          if (lessonMutationLifecycleRef.current?.isCurrent(mutationToken)) {
+            setNormalizedCustomMonthRanges((current) => {
+              const next = { ...current };
+              delete next[`${classId}:${monthKey}`];
+              return next;
+            });
+          }
+        }
         catch {
           if (!lessonMutationLifecycleRef.current?.isCurrent(mutationToken)) return;
           setLessonReadRetryNeeded(true); setLessonDesignSaveError("저장한 기간을 다시 불러오지 못했습니다. 다시 불러오기를 눌러 주세요.");
@@ -3990,17 +4001,23 @@ export function ClassScheduleWorkspace() {
     const client = supabase;
     const mutationToken = lessonMutationLifecycleRef.current?.capture(selectedRow?.id) || null;
     if (!mutationToken) return;
+    // Moving an existing linked makeup preserves its own saved time, teacher,
+    // classroom and notes; only a newly created pair inherits the source draft.
+    const existingMakeup = makeupDate ? findLinkedMakeupSession(normalizedRawSessions(), draft.sessionId) : null;
+    const existingInput = existingMakeup
+      ? buildNormalizedLessonSessionSaveInput(existingMakeup) as SaveClassLessonSessionInput
+      : null;
     const input = {
       sourceSessionId: draft.sessionId,
       expectedSourceRevision: draft.expectedRevision,
       makeupDate,
-      makeupStartTime: makeupDate ? draft.startTime : null,
-      makeupEndTime: makeupDate ? draft.endTime : null,
-      teacherCatalogId: makeupDate ? draft.teacherCatalogId : null,
-      classroomCatalogId: makeupDate ? draft.classroomCatalogId : null,
-      memo: makeupDate ? draft.memo : "",
-      publicNote: makeupDate ? draft.publicNote : "",
-      teacherNote: makeupDate ? draft.teacherNote : "",
+      makeupStartTime: makeupDate ? (existingInput ? existingInput.startTime : draft.startTime) : null,
+      makeupEndTime: makeupDate ? (existingInput ? existingInput.endTime : draft.endTime) : null,
+      teacherCatalogId: makeupDate ? (existingInput ? existingInput.teacherCatalogId : draft.teacherCatalogId) : null,
+      classroomCatalogId: makeupDate ? (existingInput ? existingInput.classroomCatalogId : draft.classroomCatalogId) : null,
+      memo: makeupDate ? (existingInput ? existingInput.memo : draft.memo) : "",
+      publicNote: makeupDate ? (existingInput ? existingInput.publicNote : draft.publicNote) : "",
+      teacherNote: makeupDate ? (existingInput ? existingInput.teacherNote : draft.teacherNote) : "",
       reason: draft.correctionReason,
     };
     const submission = Symbol(); lessonSessionSaveRef.current = submission;

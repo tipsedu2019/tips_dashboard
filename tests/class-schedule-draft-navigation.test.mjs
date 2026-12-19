@@ -3339,3 +3339,30 @@ test('normalized PR3: makeup pair save and unlink go through save_class_lesson_m
   assert.match(page.observed.lessonDesignSaveNotice, /보강을 해제했습니다/);
   assert.equal(page.observed.normalizedLessonSessionDraft.expectedRevision, 3);
 });
+
+test('normalized PR3: moving an existing linked makeup preserves its saved details', async t => {
+  const page = await editor(t);
+  await page.normalized({ status: 'ready', value: { source: 'normalized', data: { scheduleRevision: 1, contentHash: 'safe-hash', sessions: [
+    { id: id(600), session_key: 'session-one', session_date: '2026-08-03', revision: 2, schedule_state: 'exception',
+      start_time: '17:00:00', end_time: '19:00:00', teacher_catalog_id: id(101), classroom_catalog_id: id(201), memo: 'SOURCE' },
+    { id: id(601), session_key: 'makeup-one', session_date: '2026-08-06', revision: 1, schedule_state: 'makeup',
+      makeup_of_session_id: id(600), start_time: '15:00:00', end_time: '16:30:00',
+      teacher_catalog_id: id(102), classroom_catalog_id: id(202), memo: 'MAKEUP MEMO' },
+  ] } } });
+  await act(async () => page.observed.setSelectedLessonSessionId(id(600)));
+  await openNormalizedSidebarSession(id(600));
+  const makeupPicker = document.querySelector('button[aria-haspopup="dialog"][aria-label*="보강일"]');
+  assert.ok(makeupPicker, 'makeup date picker for the exception source');
+  await chooseLessonDate(makeupPicker.getAttribute('aria-label').replace(/: .*$/, ''), '2026-08-07');
+  const savePair = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '휴강+보강 저장');
+  assert.ok(savePair && !savePair.disabled);
+  await act(async () => savePair.click());
+  const pairs = page.requests.filter(r => r.name === 'save_class_lesson_makeup_pair_v1');
+  assert.equal(pairs.length, 1);
+  assert.equal(pairs[0].args.p_makeup_date, '2026-08-07');
+  assert.equal(pairs[0].args.p_makeup_start_time, '15:00:00', 'existing makeup time is preserved, not reset to the source');
+  assert.equal(pairs[0].args.p_makeup_end_time, '16:30:00');
+  assert.equal(pairs[0].args.p_teacher_catalog_id, id(102));
+  assert.equal(pairs[0].args.p_classroom_catalog_id, id(202));
+  assert.equal(pairs[0].args.p_memo, 'MAKEUP MEMO');
+});
