@@ -139,7 +139,7 @@ async function setup(t, domain, initial = {}) {
               && (!request.filters['session_date<='] || row.session_date <= request.filters['session_date<=']));
             return Promise.resolve({ data: rows.slice(0, 30), error: null });
           }
-          const sessions = normalized?.value?.data?.sessions || [];
+          const sessions = [...(normalized?.value?.data?.sessions || []), ...(authoritativeSessions || [])];
           const rows = sessions.filter(row => row.makeup_of_session_id === request.filters.makeup_of_session_id);
           return Promise.resolve({ data: rows, error: null });
         } };
@@ -4054,4 +4054,34 @@ test('normalized PR3: leaving exception via inline status editor unlinks linked 
   assert.equal(sessions2()[0].args.p_schedule_state, 'active');
   assert.equal(sessions2()[0].args.p_expected_revision, 3);
   await act(async () => sessions2()[0].resolve({ error: null, data: { revision: 4 } }));
+});
+
+test('normalized PR3: batch save unlinks cross-month linked makeup absent from bounded read when source leaves exception', async t => {
+  const page = await editor(t);
+  await page.normalized({ status: 'ready', value: { source: 'normalized', data: { scheduleRevision: 1, contentHash: 'cross-month', sessions: [
+    { id: id(600), session_key: 'session-one', session_date: '2026-08-03', revision: 2, schedule_state: 'exception',
+      start_time: '17:00:00', end_time: '19:00:00', teacher_catalog_id: id(101), classroom_catalog_id: id(201), memo: 'SOURCE' },
+  ] } } });
+  page.setAuthoritativeSessions([
+    { id: id(601), session_date: '2026-09-05', revision: 2, schedule_state: 'makeup',
+      makeup_of_session_id: id(600), created_at: '2026-08-03T00:00:00Z' },
+  ]);
+  await act(async () => page.observed.setSelectedLessonSessionId(id(600)));
+  await openNormalizedSidebarSession(id(600));
+  const stateGroup = document.querySelector('[role="group"][aria-label="회차 상태"]');
+  const activeBtn = [...stateGroup.querySelectorAll('button')].find(b => b.textContent.trim() === '정상');
+  await act(async () => activeBtn.click());
+  await act(async () => document.querySelector('[data-testid="normalized-batch-save-button"]').click());
+  const pairs = () => page.requests.filter(r => r.name === 'save_class_lesson_makeup_pair_v1');
+  const sessions = () => page.requests.filter(r => r.name === 'save_class_lesson_session_v1');
+  assert.equal(pairs().length, 1, 'cross-month linked makeup must be unlinked before saving non-exception source');
+  assert.equal(pairs()[0].args.p_makeup_date, null);
+  assert.deepEqual(pairs()[0].args.p_expected_makeup, { exists: true, id: id(601), revision: 2 });
+  assert.equal(sessions().length, 0);
+  await act(async () => pairs()[0].resolve({ error: null, data: {
+    sourceSession: { id: id(600), revision: 3, schedule_state: 'exception' }, makeupSession: null } }));
+  assert.equal(sessions().length, 1);
+  assert.equal(sessions()[0].args.p_schedule_state, 'active');
+  assert.equal(sessions()[0].args.p_expected_revision, 3);
+  await act(async () => sessions()[0].resolve({ error: null, data: { revision: 4 } }));
 });

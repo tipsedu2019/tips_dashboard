@@ -3868,6 +3868,73 @@ export function ClassScheduleWorkspace() {
         const commitSessionItem = async (item: { sessionId: string; input: SaveClassLessonSessionInput; submitted: SaveClassLessonSessionInput }) => {
           if (!lessonMutationLifecycleRef.current?.isCurrent(mutationToken)) return;
           if (persistedPairExceptionOnly.has(item.sessionId)) return;
+          const savedRow = rawSessions.find((session) => text(session.id) === item.sessionId);
+          const needsAuthoritativeUnlink = !updatedSourceRevisions.has(item.sessionId)
+            && text(savedRow?.schedule_state) === "exception"
+            && item.input.scheduleState !== "exception";
+          if (needsAuthoritativeUnlink) {
+            const { data: linkedData, error: linkedError } = await client
+              .from("class_lesson_sessions")
+              .select("id,session_date,schedule_state,start_time,end_time,teacher_catalog_id,classroom_catalog_id,memo,public_note,teacher_note,revision,created_at,makeup_of_session_id")
+              .eq("makeup_of_session_id", item.sessionId)
+              .order("created_at", { ascending: false })
+              .order("id", { ascending: false })
+              .limit(5)
+              .abortSignal(AbortSignal.timeout(8_000))
+              .retry(false);
+            if (linkedError || !Array.isArray(linkedData)) {
+              throw new Error("연결된 보강 정보를 확인하지 못해 저장을 중단했습니다. 다시 시도해 주세요.");
+            }
+            const existingMakeup = latestLinkedMakeupSession(linkedData as Record<string, unknown>[], item.sessionId);
+            if (existingMakeup && text(existingMakeup.schedule_state) === "makeup") {
+              const pairInput = {
+                sourceSessionId: item.sessionId,
+                expectedSourceRevision: item.input.expectedRevision,
+                makeupDate: null,
+                makeupStartTime: null,
+                makeupEndTime: null,
+                teacherCatalogId: null,
+                classroomCatalogId: null,
+                memo: "",
+                publicNote: "",
+                teacherNote: "",
+                reason: item.input.correctionReason,
+                expectedMakeup: expectedLinkedMakeupSession(existingMakeup),
+              };
+              const pairBody = JSON.stringify({ operation: "makeup-pair", input: pairInput });
+              if (!normalizedScheduleRequestKeys.current.has(pairBody)) {
+                normalizedScheduleRequestKeys.current.set(pairBody, crypto.randomUUID());
+              }
+              const pairAction = createContinuousScheduleMutationAction({
+                createRequestKey: () => normalizedScheduleRequestKeys.current.get(pairBody)!,
+                rpc: async (name, parameters) => await invokeContinuousScheduleRpc(client, name, parameters),
+              });
+              const pairResult = await pairAction.saveMakeupPair(pairInput);
+              normalizedScheduleRequestKeys.current.delete(pairBody);
+              savedCount += 1;
+              const sourceResult = (pairResult as Record<string, unknown>)?.sourceSession as Record<string, unknown> | undefined;
+              const newRev = Number(sourceResult?.revision);
+              if (Number.isFinite(newRev)) {
+                updatedSourceRevisions.set(item.sessionId, newRev);
+                if (lessonMutationLifecycleRef.current?.isCurrent(mutationToken)) {
+                  setNormalizedLessonSessionBaselines((current) => (
+                    current[item.sessionId]
+                      ? { ...current, [item.sessionId]: { ...current[item.sessionId], expectedRevision: newRev } }
+                      : current
+                  ));
+                  const currentDrafts = normalizedLessonSessionDraftsRef.current;
+                  if (currentDrafts[item.sessionId]) {
+                    const nextDrafts = {
+                      ...currentDrafts,
+                      [item.sessionId]: { ...currentDrafts[item.sessionId], expectedRevision: newRev },
+                    };
+                    normalizedLessonSessionDraftsRef.current = nextDrafts;
+                    setNormalizedLessonSessionDrafts(nextDrafts);
+                  }
+                }
+              }
+            }
+          }
           const nextInput = updatedSourceRevisions.has(item.sessionId)
             ? { ...item.input, expectedRevision: updatedSourceRevisions.get(item.sessionId)! }
             : item.input;
@@ -4290,6 +4357,22 @@ export function ClassScheduleWorkspace() {
             if (lessonSessionSaveRef.current === submission) lessonSessionSaveRef.current = null;
             setIsNormalizedLessonSessionSaving(false);
             return;
+          }
+          if (Number.isFinite(newRev)) {
+            setNormalizedLessonSessionBaselines((current) => (
+              current[input.sessionId]
+                ? { ...current, [input.sessionId]: { ...current[input.sessionId], expectedRevision: newRev } }
+                : current
+            ));
+            const currentDrafts = normalizedLessonSessionDraftsRef.current;
+            if (currentDrafts[input.sessionId]) {
+              const nextDrafts = {
+                ...currentDrafts,
+                [input.sessionId]: { ...currentDrafts[input.sessionId], expectedRevision: newRev },
+              };
+              normalizedLessonSessionDraftsRef.current = nextDrafts;
+              setNormalizedLessonSessionDrafts(nextDrafts);
+            }
           }
           const nextPairs = { ...normalizedPendingMakeupPairsRef.current };
           delete nextPairs[input.sessionId];
