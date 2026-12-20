@@ -106,7 +106,44 @@ async function setup(t, domain, initial = {}) {
     dom.window.close();
   });
   let auth = { user: { id: id(800), app_metadata: { role: 'teacher' } }, role: 'admin', loading: false, session: null, ...initial.auth };
-  const requests = [], supabase = { from(table) { return { update(payload) { const pending = Promise.withResolvers(), request = { name: 'update:' + table, args: payload, ...pending }; requests.push(request); const chain = { select() { return chain; }, eq() { return chain; }, order() { return chain; }, limit() { return chain; }, abortSignal() { return chain; }, retry() { return pending.promise; } }; return chain; } }; }, rpc(name, args) {
+  const requests = []; let selectFailure = false; let authoritativeSessions = null;
+  const supabase = { from(table) { return { update(payload) { const pending = Promise.withResolvers(), request = { name: 'update:' + table, args: payload, ...pending }; requests.push(request); const chain = { select() { return chain; }, eq() { return chain; }, order() { return chain; }, limit() { return chain; }, abortSignal() { return chain; }, retry() { return pending.promise; } }; return chain; },
+    select(columns) { const request = { name: 'select:' + table, args: columns, filters: {} }; requests.push(request);
+      const chain = { eq(column, value) { request.filters[column] = value; return chain; },
+        gte(column, value) { request.filters[column + '>='] = value; return chain; },
+        lte(column, value) { request.filters[column + '<='] = value; return chain; },
+        is(column, value) { request.filters[column + ' is'] = value; return chain; },
+        like(column, pattern) { request.filters[column + ' like'] = pattern; return chain; },
+        neq(column, value) { request.filters[column + '!='] = value; return chain; },
+        in(column, values) { request.filters[column + ' in'] = values; return chain; },
+        order() { return chain; }, limit() { return chain; }, abortSignal() { return chain; },
+        retry() {
+          if (selectFailure) return Promise.resolve({ data: null, error: { message: 'synthetic select failure' } });
+          if (table !== 'class_lesson_sessions') return Promise.resolve({ data: null, error: null });
+          if ('class_id' in request.filters) {
+            // Authoritative re-read: rows another editor may have committed
+            // after this editor's bounded snapshot was loaded.
+            const rows = (authoritativeSessions || []).filter(row =>
+              (!request.filters.origin || row.origin === request.filters.origin)
+              && (!('source_schedule_slot_id is' in request.filters)
+                || (request.filters['source_schedule_slot_id is'] === null ? row.source_schedule_slot_id == null : row.source_schedule_slot_id === request.filters['source_schedule_slot_id is']))
+              && (!('makeup_of_session_id is' in request.filters)
+                || (request.filters['makeup_of_session_id is'] === null ? row.makeup_of_session_id == null : row.makeup_of_session_id === request.filters['makeup_of_session_id is']))
+              && (!request.filters['session_key like']
+                || (request.filters['session_key like'].endsWith('%')
+                  ? String(row.session_key || '').startsWith(request.filters['session_key like'].slice(0, -1))
+                  : row.session_key === request.filters['session_key like']))
+              && (!request.filters['schedule_state!='] || row.schedule_state !== request.filters['schedule_state!='])
+              && (!request.filters['session_date in'] || request.filters['session_date in'].includes(row.session_date))
+              && (!request.filters['session_date>='] || row.session_date >= request.filters['session_date>='])
+              && (!request.filters['session_date<='] || row.session_date <= request.filters['session_date<=']));
+            return Promise.resolve({ data: rows.slice(0, 30), error: null });
+          }
+          const sessions = [...(normalized?.value?.data?.sessions || []), ...(authoritativeSessions || [])];
+          const rows = sessions.filter(row => row.makeup_of_session_id === request.filters.makeup_of_session_id);
+          return Promise.resolve({ data: rows, error: null });
+        } };
+      return chain; } }; }, rpc(name, args) {
     const pending = Promise.withResolvers(), request = { name, args, ...pending }; requests.push(request);
     return { then: pending.promise.then.bind(pending.promise), abortSignal(signal) { request.signal = signal; return this; }, retry(enabled) { request.retryEnabled = enabled; return pending.promise; } };
   } };
@@ -151,6 +188,8 @@ async function setup(t, domain, initial = {}) {
     numbered: () => requests.filter((request) => request.name.includes('numbered_page')),
     finish: (request, total = 260, patch = {}) => request.resolve({ error: null, data: response(domain, request, total, patch) }),
     auth: async (patch) => { auth = { ...auth, ...patch }; await render(); }, remount: async () => { mountKey++; await render(); },
+    setSelectFailure: (value) => { selectFailure = value; },
+    setAuthoritativeSessions: (rows) => { authoritativeSessions = rows; },
   };
 }
 
@@ -1418,45 +1457,44 @@ test('normalized schedule: calendar supports 1-click toggle, drag move, release,
   window.history.replaceState(null, '', `?lessonDesign=1&classId=${id(999)}&section=lesson-design-periods&sessionId=${id(600)}`);await page.render();
   const add = [...document.querySelectorAll('button')].find(b => b.textContent === '월 추가');
   assert.ok(!add || add.disabled, 'normalized schedule must not offer a legacy-only month write');
+  assert.equal([...document.querySelectorAll('button')].find(b => b.textContent.trim() === '일정 미리보기'), undefined,
+    'normalized header must not show the legacy-divergent 일정 미리보기 button');
+  assert.equal([...document.querySelectorAll('button')].find(b => b.textContent.trim() === '회차 추가'), undefined,
+    'normalized sidebar must not show the standalone 회차 추가 form');
+  const batchSave = document.querySelector('[data-testid="normalized-batch-save-button"]');
+  assert.ok(batchSave, 'batch save button is always visible in the header');
+  assert.equal(batchSave.disabled, true, 'batch save button is disabled when clean');
+  assert.equal(batchSave.textContent.trim(), '일정 저장');
   const cell = document.querySelector('[data-lesson-calendar-date="2026-08-03"]');assert.ok(cell);
-  assert.equal(document.querySelector('[data-lesson-calendar-date="2026-08-04"]').tagName, 'DIV', 'an uncreated normalized day has no pretend creation action');
+  const emptyCell = document.querySelector('[data-lesson-calendar-date="2026-08-04"]');
+  assert.equal(emptyCell.tagName, 'BUTTON', 'an empty normalized day matches legacy toggle button');
+  assert.equal(emptyCell.getAttribute('aria-label'), '2026-08-04 일정 없음');
   assert.equal(cell.draggable, true);
   await act(async () => cell.click());
   assert.equal(dirty(), true, '1-click toggle drafts normalized schedule state');
   assert.equal(page.observed.normalizedLessonSessionDraft.scheduleState, 'exception');
   assert.deepEqual(page.observed.lessonPlanDraft.sessionStates, {}, 'normalized toggle does not mutate legacy sessionStates');
-  // Switching month or narrowing range while dirty is blocked until saved.
+  // Switching month while dirty is blocked until saved.
   await act(async () => monthRow('2026-09').querySelector('button').click());
   assert.match(page.observed.lessonDesignSaveError, /저장 전 일정 변경/);
   assert.equal(page.observed.focusedLessonMonthKey, '2026-08');
-  const batchSave = document.querySelector('[data-testid="normalized-batch-save-button"]');
-  assert.ok(batchSave, 'batch save button appears for dirty normalized drafts');
+  assert.equal(batchSave.disabled, false);
   await act(async () => batchSave.click());
   assert.equal(saveRequests(page).length, 1);
   assert.equal(saveRequests(page)[0].name, 'save_class_lesson_session_v1');
   assert.equal(saveRequests(page)[0].args.p_session_id, id(600));
   assert.equal(saveRequests(page)[0].args.p_schedule_state, 'exception');
   await act(async () => saveRequests(page)[0].resolve({ data: { revision: 2 }, error: null }));
+  const afterSaveRead = page.requests.filter(r => r.name === 'get_operations_class_lesson_design_detail_v1').at(-1);
+  await act(async () => afterSaveRead.resolve({ error: null, data: detail() }));
+  await page.normalized({ status: 'ready', value: { source: 'normalized', data: { scheduleRevision: 1, contentHash: 'rev2', sessions: [
+    { id: id(600), session_key: 'session-one', session_date: '2026-08-03', session_number: 1, revision: 2, schedule_state: 'exception' },
+  ] } } });
 
-  // Dropping onto an out-of-range calendar cell is rejected without clearing ordinals.
-  const outOfRangeTarget = document.querySelector('[data-lesson-calendar-date="2026-07-31"]');
-  assert.ok(outOfRangeTarget);
-  await act(async () => {
-    const startEvent = new window.Event('dragstart', { bubbles: true, cancelable: true });
-    startEvent.dataTransfer = { effectAllowed: '', setData() {} };
-    document.querySelector('[data-lesson-calendar-date="2026-08-03"]').dispatchEvent(startEvent);
-  });
-  await act(async () => {
-    const dropEvent = new window.Event('drop', { bubbles: true, cancelable: true });
-    dropEvent.dataTransfer = { getData: () => '2026-08-03' };
-    outOfRangeTarget.dispatchEvent(dropEvent);
-  });
-  assert.match(page.observed.lessonDesignSaveError, /선택한 월 범위 안/);
-  assert.equal(page.observed.normalizedLessonSessionDraft.sessionDate, '2026-08-03');
-
-  // Dragging moves the normalized session date inside the loaded range.
+  // Dragging a session onto another visible date (including outside the month)
+  // sets source = 휴강 and target = 보강 in draft with zero immediate RPCs.
   const source = document.querySelector('[data-lesson-calendar-date="2026-08-03"]');
-  const target = document.querySelector('[data-lesson-calendar-date="2026-08-05"]');
+  const target = document.querySelector('[data-lesson-calendar-date="2026-07-31"]');
   assert.ok(source && target);
   await act(async () => {
     const startEvent = new window.Event('dragstart', { bubbles: true, cancelable: true });
@@ -1473,15 +1511,18 @@ test('normalized schedule: calendar supports 1-click toggle, drag move, release,
     dropEvent.dataTransfer = { getData: () => '2026-08-03' };
     target.dispatchEvent(dropEvent);
   });
-  assert.equal(page.observed.normalizedLessonSessionDraft.sessionDate, '2026-08-05');
-  assert.ok(document.querySelector('[data-lesson-calendar-date="2026-08-05"] [data-slot="badge"]'));
+  assert.equal(page.requests.filter(r => r.name === 'save_class_lesson_makeup_pair_v1').length, 0,
+    'drag draft must not call makeup pair RPC immediately');
+  assert.equal(document.querySelector('[data-lesson-calendar-date="2026-08-03"]').getAttribute('data-lesson-calendar-state'), 'exception');
+  assert.equal(document.querySelector('[data-lesson-calendar-date="2026-07-31"]').getAttribute('data-lesson-calendar-state'), 'makeup');
+  assert.ok(document.querySelector('[data-lesson-calendar-date="2026-07-31"] [data-slot="badge"]'));
 
-  // Release button sets skipped cleanly without removing the drafted row from view.
+  // Release button sets skipped cleanly without removing the row from view.
   const releaseBtn = document.querySelector('button[aria-label$="일정 해제"]');
   assert.ok(releaseBtn);
   await act(async () => releaseBtn.click());
   assert.equal(page.observed.normalizedLessonSessionDraft.scheduleState, 'skipped');
-  assert.ok(document.querySelector('[data-lesson-calendar-date="2026-08-05"]'));
+  assert.ok(document.querySelector('[data-lesson-calendar-date="2026-08-03"]'));
   assert.ok(pickerTrigger('일정 조회·생성 월'));
 
   // Read-only teacher cannot drag or toggle.
@@ -3240,4 +3281,807 @@ for (const route of ['curriculum', 'curriculum/lesson-design']) test(
   const args = saveRequests(page)[0].args;
   assert.deepEqual(args.p_expected_schedule_plan, before);
   assert.deepEqual(args.p_patch.schedule_plan.sessions, before.sessions.map(row => row.id === first.id ? { ...row, memo } : row));
+});
+
+test('normalized PR3: month range change is draft-only and batch save persists via save_class_billing_period_v1 LAST', async t => {
+  const page = await normalizedEditor(t);
+  const billing = () => page.requests.filter(r => r.name === 'save_class_billing_period_v1');
+  const sessions = () => page.requests.filter(r => r.name === 'save_class_lesson_session_v1');
+  const batchSave = () => document.querySelector('[data-testid="normalized-batch-save-button"]');
+  // Edit both a session and the billing period before clicking 일정 저장.
+  await act(async () => document.querySelector('[data-lesson-calendar-date="2026-08-03"]').click());
+  await chooseLessonDate('8월 시작일', '2026-07-31');
+  assert.equal(billing().length, 0, 'period change stays draft-only until 일정 저장');
+  assert.equal(sessions().length, 0, 'session toggle stays draft-only until 일정 저장');
+  // Changing range causes a read-only refresh for the wider window; resolve it.
+  await page.normalized({ status: 'ready', value: { source: 'normalized', data: { scheduleRevision: 1, contentHash: 'wide', sessions: [
+    { id: id(600), session_key: 'session-one', session_date: '2026-08-03', session_number: 1, revision: 1, schedule_state: 'active' },
+  ] } } });
+  assert.equal(batchSave().disabled, false);
+  assert.match(batchSave().textContent, /일정 저장 \(2\)/);
+  await act(async () => batchSave().click());
+  assert.equal(sessions().length, 1, 'session edit commits before billing period retagging');
+  assert.equal(billing().length, 0);
+  await act(async () => sessions()[0].resolve({ error: null, data: { revision: 2 } }));
+  assert.equal(billing().length, 1);
+  assert.equal(billing()[0].args.p_class_id, id(999));
+  assert.equal(billing()[0].args.p_expected_schedule_revision, 1);
+  assert.equal(billing()[0].args.p_year, 2026);
+  assert.equal(billing()[0].args.p_month, 8);
+  assert.equal(billing()[0].args.p_start_date, '2026-07-31');
+  assert.equal(billing()[0].args.p_end_date, '2026-08-31');
+  assert.deepEqual(billing()[0].args.p_expected_period, { exists: false });
+  const detailReadsBefore = page.requests.filter(r => r.name === 'get_operations_class_lesson_design_detail_v1').length;
+  await act(async () => billing()[0].resolve({ data: null, error: { code: '22023', message: 'class_schedule_billing_period_overlap' } }));
+  const reload = page.requests.filter(r => r.name === 'get_operations_class_lesson_design_detail_v1').at(-1);
+  assert.equal(page.requests.filter(r => r.name === 'get_operations_class_lesson_design_detail_v1').length, detailReadsBefore + 1,
+    'rejected period save reloads the authoritative range instead of pinning the pre-save override');
+  await act(async () => reload.resolve({ error: null, data: detail() }));
+  assert.match(page.observed.lessonDesignSaveError, /겹칩니다/);
+  assert.match(pickerTrigger('8월 시작일').getAttribute('aria-label'), /2026\. 08\. 01\./, 'failed period save shows the authoritative range, not a stale override');
+  assert.match(pickerTrigger('8월 종료일').getAttribute('aria-label'), /2026\. 08\. 31\./);
+  await chooseLessonDate('8월 시작일', '2026-07-31');
+  await page.normalized({ status: 'ready', value: { source: 'normalized', data: { scheduleRevision: 1, contentHash: 'wide2', sessions: [
+    { id: id(600), session_key: 'session-one', session_date: '2026-08-03', session_number: 1, revision: 2, schedule_state: 'exception' },
+  ] } } });
+  await act(async () => batchSave().click());
+  assert.equal(billing().length, 2);
+  await act(async () => billing()[1].resolve({ error: null, data: { classId: id(999), scheduleRevision: 1, retaggedCount: 1,
+    billingPeriod: { id: 'period:2026-08', month: 8, label: '8월', color: '#3182f6', startDate: '2026-07-31', endDate: '2026-08-31' } } }));
+  const read = page.requests.filter(r => r.name === 'get_operations_class_lesson_design_detail_v1').at(-1);
+  await act(async () => read.resolve({ error: null, data: detail() }));
+  assert.match(page.observed.lessonDesignSaveNotice, /일정 변경/);
+});
+
+test('normalized PR3: empty calendar date cycles 5 states in draft and commits on 일정 저장', async t => {
+  const page = await normalizedEditor(t, { start_time: '17:00:00', end_time: '19:00:00',
+    teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
+  const creates = () => page.requests.filter(r => r.name === 'create_class_lesson_session_v1');
+  const batchSave = () => document.querySelector('[data-testid="normalized-batch-save-button"]');
+  const emptyCell = () => document.querySelector('[data-lesson-calendar-date="2026-08-04"]');
+  assert.equal(emptyCell().tagName, 'BUTTON');
+  // 1st click: active (정상)
+  await act(async () => emptyCell().click());
+  assert.equal(creates().length, 0, 'empty cell click drafts locally with zero immediate RPC');
+  assert.equal(emptyCell().getAttribute('data-lesson-calendar-state'), 'active');
+  assert.match(batchSave().textContent, /일정 저장 \(1\)/);
+  // 2nd click: exception (휴강)
+  await act(async () => emptyCell().click());
+  assert.equal(emptyCell().getAttribute('data-lesson-calendar-state'), 'exception');
+  // 3rd click: makeup (보강)
+  await act(async () => emptyCell().click());
+  assert.equal(emptyCell().getAttribute('data-lesson-calendar-state'), 'makeup');
+  // 4th click: tbd (미정)
+  await act(async () => emptyCell().click());
+  assert.equal(emptyCell().getAttribute('data-lesson-calendar-state'), 'tbd');
+  // 5th click: cleared (해제)
+  await act(async () => emptyCell().click());
+  assert.equal(emptyCell().getAttribute('data-lesson-calendar-state'), '');
+  assert.equal(batchSave().disabled, true);
+  assert.equal(creates().length, 0);
+  // Draft again and commit as active.
+  await act(async () => emptyCell().click());
+  await act(async () => batchSave().click());
+  assert.equal(creates().length, 1);
+  assert.equal(creates()[0].args.p_class_id, id(999));
+  assert.equal(creates()[0].args.p_expected_schedule_revision, 1);
+  assert.equal(creates()[0].args.p_session_date, '2026-08-04');
+  assert.equal(creates()[0].args.p_schedule_state, 'active');
+  assert.equal(creates()[0].args.p_start_time, '17:00');
+  assert.equal(creates()[0].args.p_end_time, '19:00');
+  assert.equal(creates()[0].args.p_teacher_catalog_id, id(101));
+  assert.equal(creates()[0].args.p_classroom_catalog_id, id(201));
+  await act(async () => creates()[0].resolve({ error: null, data: { id: id(601), session_date: '2026-08-04', revision: 0 } }));
+  const read = page.requests.filter(r => r.name === 'get_operations_class_lesson_design_detail_v1').at(-1);
+  await act(async () => read.resolve({ error: null, data: detail() }));
+  assert.match(page.observed.lessonDesignSaveNotice, /일정 변경/);
+  assert.equal(batchSave().disabled, true);
+});
+
+test('normalized PR3: dragging saved session commits makeup pair via batch save with expectedMakeup CAS', async t => {
+  const page = await editor(t);
+  await page.normalized({ status: 'ready', value: { source: 'normalized', data: { scheduleRevision: 1, contentHash: 'safe-hash', sessions: [
+    { id: id(600), session_key: 'session-one', session_date: '2026-08-03', revision: 2, schedule_state: 'active',
+      start_time: '17:00:00', end_time: '19:00:00', teacher_catalog_id: id(101), classroom_catalog_id: id(201), memo: 'SOURCE' },
+    { id: id(601), session_key: 'makeup-one', session_date: '2026-08-06', revision: 4, schedule_state: 'makeup',
+      makeup_of_session_id: id(600), start_time: '15:00:00', end_time: '16:30:00',
+      teacher_catalog_id: id(102), classroom_catalog_id: id(202), memo: 'EXISTING MAKEUP' },
+  ] } } });
+  const source = document.querySelector('[data-lesson-calendar-date="2026-08-03"]');
+  const target = document.querySelector('[data-lesson-calendar-date="2026-08-08"]');
+  await act(async () => {
+    const startEvent = new window.Event('dragstart', { bubbles: true, cancelable: true });
+    startEvent.dataTransfer = { effectAllowed: '', setData() {} };
+    source.dispatchEvent(startEvent);
+  });
+  await act(async () => {
+    const dropEvent = new window.Event('drop', { bubbles: true, cancelable: true });
+    dropEvent.dataTransfer = { getData: () => '2026-08-03' };
+    target.dispatchEvent(dropEvent);
+  });
+  const batchSave = document.querySelector('[data-testid="normalized-batch-save-button"]');
+  assert.match(batchSave.textContent, /일정 저장 \(1\)/, 'dragged source exception + pair count as 1 change');
+  await act(async () => batchSave.click());
+  const pairs = page.requests.filter(r => r.name === 'save_class_lesson_makeup_pair_v1');
+  assert.equal(pairs.length, 1);
+  assert.equal(pairs[0].args.p_source_session_id, id(600));
+  assert.equal(pairs[0].args.p_expected_source_revision, 2);
+  assert.equal(pairs[0].args.p_makeup_date, '2026-08-08');
+  assert.equal(pairs[0].args.p_makeup_start_time, '15:00:00');
+  assert.equal(pairs[0].args.p_memo, 'EXISTING MAKEUP');
+  assert.deepEqual(pairs[0].args.p_expected_makeup, { exists: true, id: id(601), revision: 4 });
+  await act(async () => pairs[0].resolve({ error: null, data: {
+    sourceSession: { id: id(600), revision: 3, schedule_state: 'exception' },
+    makeupSession: { id: id(601), revision: 5, schedule_state: 'makeup', session_date: '2026-08-08' } } }));
+  assert.equal(page.requests.filter(r => r.name === 'save_class_lesson_session_v1').length, 0,
+    'pair save must not double-save the exception-only source draft');
+  const read = page.requests.filter(r => r.name === 'get_operations_class_lesson_design_detail_v1').at(-1);
+  await act(async () => read.resolve({ error: null, data: detail() }));
+  assert.equal(batchSave.disabled, true);
+});
+
+test('normalized PR3: makeup pair save and unlink go through save_class_lesson_makeup_pair_v1', async t => {
+  const page = await normalizedEditor(t, { start_time: '17:00:00', end_time: '19:00:00',
+    teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
+  await openNormalizedSidebarSession(id(600));
+  const pairs = () => page.requests.filter(r => r.name === 'save_class_lesson_makeup_pair_v1');
+  await chooseLessonDate('1회차 보강일', '2026-08-06');
+  const savePair = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '휴강+보강 저장');
+  assert.ok(savePair, 'makeup pair save button');
+  assert.equal(savePair.disabled, false);
+  await act(async () => savePair.click());
+  assert.equal(pairs().length, 1);
+  assert.equal(pairs()[0].args.p_source_session_id, id(600));
+  assert.equal(pairs()[0].args.p_expected_source_revision, 1);
+  assert.equal(pairs()[0].args.p_makeup_date, '2026-08-06');
+  assert.equal(pairs()[0].args.p_makeup_start_time, '17:00:00');
+  assert.equal(pairs()[0].args.p_makeup_end_time, '19:00:00');
+  assert.equal(pairs()[0].args.p_teacher_catalog_id, id(101));
+  assert.equal(pairs()[0].args.p_classroom_catalog_id, id(201));
+  assert.deepEqual(pairs()[0].args.p_expected_makeup, { exists: false });
+  await act(async () => pairs()[0].resolve({ error: null, data: {
+    sourceSession: { id: id(600), revision: 2, schedule_state: 'exception' },
+    makeupSession: { id: id(601), revision: 0, schedule_state: 'makeup', session_date: '2026-08-06' } } }));
+  let read = page.requests.filter(r => r.name === 'get_operations_class_lesson_design_detail_v1').at(-1);
+  await act(async () => read.resolve({ error: null, data: detail() }));
+  assert.match(page.observed.lessonDesignSaveNotice, /휴강 후 2026-08-06 보강으로 저장했습니다/);
+  assert.equal(page.observed.normalizedLessonSessionDraft.scheduleState, 'exception');
+  assert.equal(page.observed.normalizedLessonSessionDraft.expectedRevision, 2);
+  assert.equal(dirty(), false, 'accepted pair becomes the clean baseline');
+  const unlink = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '보강 해제');
+  assert.ok(unlink && !unlink.disabled, 'unlink enabled for an exception source');
+  await act(async () => unlink.click());
+  assert.equal(pairs().length, 2);
+  assert.equal(pairs()[1].args.p_makeup_date, null);
+  assert.equal(pairs()[1].args.p_expected_source_revision, 2);
+  assert.deepEqual(pairs()[1].args.p_expected_makeup, { exists: false });
+  await act(async () => pairs()[1].resolve({ error: null, data: {
+    sourceSession: { id: id(600), revision: 3, schedule_state: 'exception' }, makeupSession: null } }));
+  read = page.requests.filter(r => r.name === 'get_operations_class_lesson_design_detail_v1').at(-1);
+  await act(async () => read.resolve({ error: null, data: detail() }));
+  assert.match(page.observed.lessonDesignSaveNotice, /보강을 해제했습니다/);
+  assert.equal(page.observed.normalizedLessonSessionDraft.expectedRevision, 3);
+});
+
+test('normalized PR3: moving an existing linked makeup preserves its saved details', async t => {
+  const page = await editor(t);
+  await page.normalized({ status: 'ready', value: { source: 'normalized', data: { scheduleRevision: 1, contentHash: 'safe-hash', sessions: [
+    { id: id(600), session_key: 'session-one', session_date: '2026-08-03', revision: 2, schedule_state: 'exception',
+      start_time: '17:00:00', end_time: '19:00:00', teacher_catalog_id: id(101), classroom_catalog_id: id(201), memo: 'SOURCE' },
+    { id: id(601), session_key: 'makeup-one', session_date: '2026-08-06', revision: 1, schedule_state: 'makeup',
+      makeup_of_session_id: id(600), start_time: '15:00:00', end_time: '16:30:00',
+      teacher_catalog_id: id(102), classroom_catalog_id: id(202), memo: 'MAKEUP MEMO' },
+  ] } } });
+  await act(async () => page.observed.setSelectedLessonSessionId(id(600)));
+  await openNormalizedSidebarSession(id(600));
+  const makeupPicker = document.querySelector('button[aria-haspopup="dialog"][aria-label*="보강일"]');
+  assert.ok(makeupPicker, 'makeup date picker for the exception source');
+  await chooseLessonDate(makeupPicker.getAttribute('aria-label').replace(/: .*$/, ''), '2026-08-07');
+  const savePair = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '휴강+보강 저장');
+  assert.ok(savePair && !savePair.disabled);
+  await act(async () => savePair.click());
+  const pairs = page.requests.filter(r => r.name === 'save_class_lesson_makeup_pair_v1');
+  assert.equal(pairs.length, 1);
+  assert.equal(pairs[0].args.p_makeup_date, '2026-08-07');
+  assert.equal(pairs[0].args.p_makeup_start_time, '15:00:00', 'existing makeup time is preserved, not reset to the source');
+  assert.equal(pairs[0].args.p_makeup_end_time, '16:30:00');
+  assert.equal(pairs[0].args.p_teacher_catalog_id, id(102));
+  assert.equal(pairs[0].args.p_classroom_catalog_id, id(202));
+  assert.equal(pairs[0].args.p_memo, 'MAKEUP MEMO');
+  assert.deepEqual(pairs[0].args.p_expected_makeup, { exists: true, id: id(601), revision: 1 });
+});
+
+test('normalized PR3: re-pairing after unlink preserves the skipped makeup details', async t => {
+  const page = await editor(t);
+  await page.normalized({ status: 'ready', value: { source: 'normalized', data: { scheduleRevision: 1, contentHash: 'safe-hash', sessions: [
+    { id: id(600), session_key: 'session-one', session_date: '2026-08-03', revision: 3, schedule_state: 'exception',
+      start_time: '17:00:00', end_time: '19:00:00', teacher_catalog_id: id(101), classroom_catalog_id: id(201), memo: 'SOURCE' },
+    { id: id(601), session_key: 'makeup-one', session_date: '2026-08-06', revision: 2, schedule_state: 'skipped',
+      makeup_of_session_id: id(600), start_time: '15:00:00', end_time: '16:30:00',
+      teacher_catalog_id: id(102), classroom_catalog_id: id(202), memo: 'OLD MAKEUP' },
+  ] } } });
+  await act(async () => page.observed.setSelectedLessonSessionId(id(600)));
+  await openNormalizedSidebarSession(id(600));
+  const makeupPicker = document.querySelector('button[aria-haspopup="dialog"][aria-label*="보강일"]');
+  assert.ok(makeupPicker);
+  await chooseLessonDate(makeupPicker.getAttribute('aria-label').replace(/: .*$/, ''), '2026-08-08');
+  const savePair = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '휴강+보강 저장');
+  assert.ok(savePair && !savePair.disabled);
+  await act(async () => savePair.click());
+  const pairs = page.requests.filter(r => r.name === 'save_class_lesson_makeup_pair_v1');
+  assert.equal(pairs.length, 1);
+  assert.equal(pairs[0].args.p_makeup_date, '2026-08-08');
+  assert.equal(pairs[0].args.p_makeup_start_time, '15:00:00');
+  assert.equal(pairs[0].args.p_teacher_catalog_id, id(102));
+  assert.equal(pairs[0].args.p_memo, 'OLD MAKEUP');
+  assert.deepEqual(pairs[0].args.p_expected_makeup, { exists: true, id: id(601), revision: 2 });
+});
+
+test('normalized PR3: makeup pair aborts when linked makeup lookup fails', async t => {
+  const page = await normalizedEditor(t, { schedule_state: 'exception', start_time: '17:00:00', end_time: '19:00:00',
+    teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
+  await openNormalizedSidebarSession(id(600));
+  const makeupPicker = document.querySelector('button[aria-haspopup="dialog"][aria-label*="보강일"]');
+  assert.ok(makeupPicker, 'makeup date picker');
+  await chooseLessonDate(makeupPicker.getAttribute('aria-label').replace(/: .*$/, ''), '2026-08-06');
+  page.setSelectFailure(true);
+  const savePair = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '휴강+보강 저장');
+  assert.ok(savePair && !savePair.disabled);
+  await act(async () => savePair.click());
+  assert.equal(page.requests.filter(r => r.name === 'select:class_lesson_sessions').length, 1);
+  assert.equal(page.requests.filter(r => r.name === 'save_class_lesson_makeup_pair_v1').length, 0,
+    'pair RPC must not run when linked details could not be read');
+  assert.match(page.observed.lessonDesignSaveError, /연결된 보강 정보를 확인하지 못해 저장을 중단했습니다/);
+  assert.equal(savePair.disabled, false, 'saving state is released after the aborted lookup');
+});
+
+test('normalized PR3: pending generation preview still renders confirm and keeps legacy-parity cells', async t => {
+  const page = await normalizedEditor(t, { start_time: '17:00:00', end_time: '19:00:00',
+    teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
+  await act(async () => { void page.observed.previewLessonSessionGeneration(); });
+  const preview = page.requests.filter(r => r.name === 'preview_class_lesson_session_generation_v1').at(-1);
+  assert.ok(preview);
+  await act(async () => preview.resolve({ error: null, data: { creatableCount: 1, existingCount: 1,
+    candidates: [
+      { sessionKey: 'existing-key', sessionDate: '2026-08-03', status: 'existing' },
+      { sessionKey: 'pending-key', sessionDate: '2026-08-04', status: 'creatable' },
+    ] } }));
+  const pendingCell = document.querySelector('[data-lesson-calendar-date="2026-08-04"]');
+  assert.ok(pendingCell);
+  assert.match(pendingCell.textContent, /생성 예정/);
+  assert.doesNotMatch(pendingCell.textContent, /회차 추가/);
+  assert.equal(page.requests.filter(r => r.name === 'create_class_lesson_session_v1').length, 0);
+});
+
+test('normalized PR3: later generation preview reconciles manual dates and blocks confirmation', async t => {
+  const page = await normalizedEditor(t, { origin: 'manual', session_key: 'manual-one',
+    source_schedule_slot_id: null, makeup_of_session_id: null,
+    start_time: '17:00:00', end_time: '19:00:00',
+    teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
+  await act(async () => { void page.observed.previewLessonSessionGeneration(); });
+  const preview = page.requests.filter(r => r.name === 'preview_class_lesson_session_generation_v1').at(-1);
+  assert.ok(preview);
+  await act(async () => preview.resolve({ error: null, data: { creatableCount: 2, existingCount: 0,
+    candidates: [
+      { sessionKey: 'manual-date-key', sessionDate: '2026-08-03', status: 'creatable' },
+      { sessionKey: 'new-key', sessionDate: '2026-08-05', status: 'creatable' },
+    ] } }));
+  assert.equal(page.observed.generationPreview.manualConflictCount, 1);
+  assert.equal(page.observed.generationPreview.creatableCount, 1);
+  assert.equal(page.observed.generationPreview.candidates[0].status, 'manual-conflict');
+  const list = document.querySelector('[aria-label="일정 생성 미리보기"]');
+  assert.ok(list?.textContent.includes('2026-08-03'));
+  assert.ok(list.textContent.includes('수동 회차 있음'));
+  const confirm = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '수동 회차 충돌');
+  assert.ok(confirm, 'confirm button shows the manual conflict');
+  assert.equal(confirm.disabled, true);
+  await act(async () => { void page.observed.confirmLessonSessionGeneration(); });
+  assert.equal(page.requests.filter(r => r.name === 'generate_class_lesson_sessions_v1').length, 0,
+    'generation must not confirm while a manual date is in the candidate set');
+  assert.match(page.observed.lessonDesignSaveError, /수동 회차가 있는 날짜/);
+});
+
+test('normalized PR3: confirm rechecks authoritative manual rows and blocks duplicates', async t => {
+  const page = await normalizedEditor(t, { start_time: '17:00:00', end_time: '19:00:00',
+    teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
+  await act(async () => { void page.observed.previewLessonSessionGeneration(); });
+  const preview = page.requests.filter(r => r.name === 'preview_class_lesson_session_generation_v1').at(-1);
+  assert.ok(preview);
+  await act(async () => preview.resolve({ error: null, data: { creatableCount: 1, existingCount: 1,
+    candidates: [
+      { sessionKey: 'existing-key', sessionDate: '2026-08-03', status: 'existing' },
+      { sessionKey: 'new-key', sessionDate: '2026-08-05', status: 'creatable' },
+    ] } }));
+  assert.equal(page.observed.generationPreview.manualConflictCount, 0);
+  // Another editor commits a manual lesson on the preview date after this
+  // preview was reconciled against the bounded snapshot.
+  page.setAuthoritativeSessions([
+    { id: id(610), session_key: 'manual-610', source_schedule_slot_id: null, makeup_of_session_id: null,
+      session_date: '2026-08-05', origin: 'manual', schedule_state: 'active' },
+  ]);
+  await act(async () => { void page.observed.confirmLessonSessionGeneration(); });
+  assert.equal(page.requests.filter(r => r.name === 'select:class_lesson_sessions').length, 1,
+    'confirmation re-reads authoritative manual rows');
+  assert.equal(page.requests.filter(r => r.name === 'generate_class_lesson_sessions_v1').length, 0,
+    'generation must not confirm over a manual row created after the preview');
+  assert.equal(page.observed.generationPreview.manualConflictCount, 1);
+  assert.equal(page.observed.generationPreview.candidates[1].status, 'manual-conflict');
+  assert.match(page.observed.lessonDesignSaveError, /수동 회차가 있는 날짜/);
+});
+
+test('normalized PR3: confirm aborts when authoritative manual recheck fails', async t => {
+  const page = await normalizedEditor(t, { start_time: '17:00:00', end_time: '19:00:00',
+    teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
+  await act(async () => { void page.observed.previewLessonSessionGeneration(); });
+  const preview = page.requests.filter(r => r.name === 'preview_class_lesson_session_generation_v1').at(-1);
+  assert.ok(preview);
+  await act(async () => preview.resolve({ error: null, data: { creatableCount: 1, existingCount: 0,
+    candidates: [
+      { sessionKey: 'new-key', sessionDate: '2026-08-05', status: 'creatable' },
+    ] } }));
+  page.setSelectFailure(true);
+  await act(async () => { void page.observed.confirmLessonSessionGeneration(); });
+  assert.equal(page.requests.filter(r => r.name === 'generate_class_lesson_sessions_v1').length, 0,
+    'generation must not confirm when manual conflicts cannot be rechecked');
+  assert.match(page.observed.lessonDesignSaveError, /수동 회차 정보를 확인하지 못해 생성 확정을 중단했습니다/);
+});
+
+test('normalized PR3: drafted cell blocks empty-day save error cleanly on validation', async t => {
+  const page = await normalizedEditor(t, { start_time: '17:00:00', end_time: '19:00:00',
+    teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
+  // Sidebar no longer renders the standalone 회차 추가 form.
+  assert.equal([...document.querySelectorAll('button')].find(b => b.textContent.trim() === '회차 추가'), undefined);
+  assert.equal(document.querySelector('[aria-label*="회차 추가 날짜"]'), null);
+  assert.equal(page.requests.filter(r => r.name === 'create_class_lesson_session_v1').length, 0);
+});
+
+test('normalized PR3: pair save keeps unsaved source fields dirty', async t => {
+  const page = await normalizedEditor(t, { start_time: '17:00:00', end_time: '19:00:00',
+    teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
+  await openNormalizedSidebarSession(id(600));
+  await act(async () => page.observed.updateNormalizedLessonSessionDraft({ memo: 'UNSAVED MEMO' }));
+  assert.equal(dirty(), true, 'memo edit is dirty before pairing');
+  await chooseLessonDate('1회차 보강일', '2026-08-06');
+  const savePair = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '휴강+보강 저장');
+  assert.ok(savePair && !savePair.disabled);
+  await act(async () => savePair.click());
+  const pairs = page.requests.filter(r => r.name === 'save_class_lesson_makeup_pair_v1');
+  assert.equal(pairs.length, 1);
+  await act(async () => pairs[0].resolve({ error: null, data: {
+    sourceSession: { id: id(600), revision: 2, schedule_state: 'exception' },
+    makeupSession: { id: id(601), revision: 0, schedule_state: 'makeup', session_date: '2026-08-06' } } }));
+  const read = page.requests.filter(r => r.name === 'get_operations_class_lesson_design_detail_v1').at(-1);
+  await act(async () => read.resolve({ error: null, data: detail() }));
+  assert.equal(page.observed.normalizedLessonSessionDraft.scheduleState, 'exception');
+  assert.equal(page.observed.normalizedLessonSessionDraft.expectedRevision, 2);
+  assert.equal(page.observed.normalizedLessonSessionDraft.memo, 'UNSAVED MEMO',
+    'unsaved source memo survives the pair save');
+  assert.equal(dirty(), true,
+    'baseline comes from prior saved values, so the unsaved memo stays dirty');
+});
+
+test('normalized PR3: default slot session does not block another slot candidate', async t => {
+  const page = await normalizedEditor(t, { origin: 'default', start_time: '17:00:00', end_time: '19:00:00',
+    teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
+  await act(async () => { void page.observed.previewLessonSessionGeneration(); });
+  const preview = page.requests.filter(r => r.name === 'preview_class_lesson_session_generation_v1').at(-1);
+  assert.ok(preview);
+  await act(async () => preview.resolve({ error: null, data: { creatableCount: 1, existingCount: 0,
+    candidates: [
+      { sessionKey: 'slot-b-key', sessionDate: '2026-08-03', status: 'creatable' },
+    ] } }));
+  assert.equal(page.observed.generationPreview.manualConflictCount, 0,
+    'an existing default-slot session is not a manual conflict');
+  assert.equal(page.observed.generationPreview.candidates[0].status, 'creatable',
+    'another slot on the same date stays creatable');
+  assert.equal(page.observed.generationPreview.creatableCount, 1);
+});
+
+test('normalized PR3: preview cannot start while a manual create is in flight', async t => {
+  const page = await normalizedEditor(t, { start_time: '17:00:00', end_time: '19:00:00',
+    teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
+  const emptyCell = document.querySelector('[data-lesson-calendar-date="2026-08-04"]');
+  assert.equal(emptyCell.tagName, 'BUTTON');
+  await act(async () => emptyCell.click());
+  await act(async () => document.querySelector('[data-testid="normalized-batch-save-button"]').click());
+  const creates = () => page.requests.filter(r => r.name === 'create_class_lesson_session_v1');
+  assert.equal(creates().length, 1, 'manual create is in flight');
+  await act(async () => { void page.observed.previewLessonSessionGeneration(); });
+  assert.equal(page.requests.filter(r => r.name === 'preview_class_lesson_session_generation_v1').length, 0,
+    'preview must not start during manual creation');
+  assert.match(page.observed.lessonDesignSaveError, /회차 저장이 진행 중입니다/);
+  await act(async () => creates()[0].resolve({ error: null, data: { id: id(601), session_date: '2026-08-04', revision: 0 } }));
+  const read = page.requests.filter(r => r.name === 'get_operations_class_lesson_design_detail_v1').at(-1);
+  await act(async () => read.resolve({ error: null, data: detail() }));
+  assert.equal(page.observed.generationPreview, null,
+    'no stale preview is applied after manual creation');
+});
+
+test('normalized PR3: linked makeup row does not trigger manual-conflict in preview or confirm', async t => {
+  const page = await normalizedEditor(t, { origin: 'manual', session_key: 'makeup-one',
+    source_schedule_slot_id: null, makeup_of_session_id: id(599), schedule_state: 'makeup',
+    start_time: '17:00:00', end_time: '19:00:00',
+    teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
+  await act(async () => { void page.observed.previewLessonSessionGeneration(); });
+  const preview = page.requests.filter(r => r.name === 'preview_class_lesson_session_generation_v1').at(-1);
+  assert.ok(preview);
+  await act(async () => preview.resolve({ error: null, data: { creatableCount: 2, existingCount: 0,
+    candidates: [
+      { sessionKey: 'slot-a-key', sessionDate: '2026-08-03', status: 'creatable' },
+      { sessionKey: 'slot-b-key', sessionDate: '2026-08-05', status: 'creatable' },
+    ] } }));
+  assert.equal(page.observed.generationPreview.manualConflictCount, 0,
+    'linked makeup row in snapshot must not block default slot candidate');
+  assert.equal(page.observed.generationPreview.creatableCount, 2);
+  page.setAuthoritativeSessions([
+    { id: id(611), session_key: 'makeup-611', source_schedule_slot_id: null, makeup_of_session_id: id(600),
+      session_date: '2026-08-05', origin: 'manual', schedule_state: 'makeup' },
+  ]);
+  await act(async () => { void page.observed.confirmLessonSessionGeneration(); });
+  assert.equal(page.requests.filter(r => r.name === 'generate_class_lesson_sessions_v1').length, 1,
+    'linked makeup row in authoritative recheck must not block default generation');
+});
+
+test('normalized PR3: create RPC occupied-date error surfaces exact Korean message', async t => {
+  const page = await normalizedEditor(t, { start_time: '17:00:00', end_time: '19:00:00',
+    teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
+  const emptyCell = document.querySelector('[data-lesson-calendar-date="2026-08-04"]');
+  assert.equal(emptyCell.tagName, 'BUTTON');
+  await act(async () => emptyCell.click());
+  await act(async () => document.querySelector('[data-testid="normalized-batch-save-button"]').click());
+  const creates = page.requests.filter(r => r.name === 'create_class_lesson_session_v1');
+  assert.equal(creates.length, 1);
+  await act(async () => creates[0].resolve({
+    error: { code: '22023', message: 'class_schedule_date_occupied' },
+    data: null,
+  }));
+  assert.match(page.observed.lessonDesignSaveError, /이미 회차가 있는 날짜입니다/);
+});
+
+test('normalized PR3: confirm pushes standalone manual filters before limit(30)', async t => {
+  const page = await normalizedEditor(t, { start_time: '17:00:00', end_time: '19:00:00',
+    teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
+  await act(async () => { void page.observed.previewLessonSessionGeneration(); });
+  const preview = page.requests.filter(r => r.name === 'preview_class_lesson_session_generation_v1').at(-1);
+  assert.ok(preview);
+  await act(async () => preview.resolve({ error: null, data: { creatableCount: 1, existingCount: 0,
+    candidates: [
+      { sessionKey: 'new-key', sessionDate: '2026-08-05', status: 'creatable' },
+    ] } }));
+  const linkedMakeups = Array.from({ length: 35 }, (_, i) => ({
+    id: id(700 + i),
+    session_key: `makeup-${i}`,
+    source_schedule_slot_id: null,
+    makeup_of_session_id: id(599),
+    session_date: '2026-08-05',
+    origin: 'manual',
+    schedule_state: 'makeup',
+  }));
+  const realConflict = {
+    id: id(900),
+    session_key: 'manual-900',
+    source_schedule_slot_id: null,
+    makeup_of_session_id: null,
+    session_date: '2026-08-05',
+    origin: 'manual',
+    schedule_state: 'active',
+  };
+  page.setAuthoritativeSessions([...linkedMakeups, realConflict]);
+  await act(async () => { void page.observed.confirmLessonSessionGeneration(); });
+  const selectReq = page.requests.filter(r => r.name === 'select:class_lesson_sessions').at(-1);
+  assert.ok(selectReq);
+  assert.equal(selectReq.filters['source_schedule_slot_id is'], null);
+  assert.equal(selectReq.filters['makeup_of_session_id is'], null);
+  assert.equal(selectReq.filters['session_key like'], 'manual-%');
+  assert.equal(page.requests.filter(r => r.name === 'generate_class_lesson_sessions_v1').length, 0,
+    '35 linked makeup rows must not crowd out a standalone manual-* conflict before limit(30)');
+  assert.equal(page.observed.generationPreview.manualConflictCount, 1);
+  assert.equal(page.observed.generationPreview.candidates[0].status, 'manual-conflict');
+});
+
+test('normalized PR3: billing period save sends expectedPeriod CAS and recovers from stale rejection', async t => {
+  const page = await normalizedEditor(t);
+  const initial = detail();
+  initial.classItem.scheduleStorageMode = 'normalized';
+  initial.classItem.schedulePlan.billingPeriods = [
+    { id: 'period:2026-08', month: 8, label: '8월', color: '#3182f6', startDate: '2026-08-03', endDate: '2026-08-31' },
+  ];
+  await refreshDetail(page, initial);
+  await chooseLessonDate('8월 시작일', '2026-07-31');
+  const billing = () => page.requests.filter(r => r.name === 'save_class_billing_period_v1');
+  assert.equal(billing().length, 0, 'period edit is draft-only before 일정 저장');
+  await page.normalized({ status: 'ready', value: { source: 'normalized', data: { scheduleRevision: 1, contentHash: 'wide', sessions: [
+    { id: id(600), session_key: 'session-one', session_date: '2026-08-03', session_number: 1, revision: 1, schedule_state: 'active' },
+  ] } } });
+  await act(async () => document.querySelector('[data-testid="normalized-batch-save-button"]').click());
+  assert.equal(billing().length, 1);
+  assert.deepEqual(billing()[0].args.p_expected_period, {
+    exists: true,
+    startDate: '2026-08-03',
+    endDate: '2026-08-31',
+  });
+  await act(async () => billing()[0].resolve({
+    data: null,
+    error: { code: 'P0001', message: 'class_schedule_stale' },
+  }));
+  const fresh = detail();
+  fresh.classItem.scheduleStorageMode = 'normalized';
+  fresh.classItem.schedulePlan.billingPeriods = [
+    { id: 'period:2026-08', month: 8, label: '8월', color: '#3182f6', startDate: '2026-08-03', endDate: '2026-08-29' },
+  ];
+  const reload = page.requests.filter(r => r.name === 'get_operations_class_lesson_design_detail_v1').at(-1);
+  await act(async () => reload.resolve({ error: null, data: fresh }));
+  assert.match(page.observed.lessonDesignSaveError, /다른 곳에서 일정이 변경되어 저장하지 않았습니다/);
+  assert.match(pickerTrigger('8월 시작일').getAttribute('aria-label'), /2026\. 08\. 03\./);
+  assert.match(pickerTrigger('8월 종료일').getAttribute('aria-label'), /2026\. 08\. 29\./);
+});
+
+test('normalized PR3: create + dragged makeup partial failure preserves pending pair for retry', async t => {
+  const page = await normalizedEditor(t, { start_time: '17:00:00', end_time: '19:00:00',
+    teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
+  const emptyCell = document.querySelector('[data-lesson-calendar-date="2026-08-04"]');
+  const targetCell = document.querySelector('[data-lesson-calendar-date="2026-08-06"]');
+  await act(async () => emptyCell.click());
+  await act(async () => {
+    const startEvent = new window.Event('dragstart', { bubbles: true, cancelable: true });
+    startEvent.dataTransfer = { effectAllowed: '', setData() {} };
+    document.querySelector('[data-lesson-calendar-date="2026-08-04"]').dispatchEvent(startEvent);
+  });
+  await act(async () => {
+    const dropEvent = new window.Event('drop', { bubbles: true, cancelable: true });
+    dropEvent.dataTransfer = { getData: () => '2026-08-04' };
+    targetCell.dispatchEvent(dropEvent);
+  });
+  const batchSave = () => document.querySelector('[data-testid="normalized-batch-save-button"]');
+  assert.match(batchSave().textContent, /일정 저장 \(1\)/);
+  await act(async () => batchSave().click());
+  const creates = page.requests.filter(r => r.name === 'create_class_lesson_session_v1');
+  assert.equal(creates.length, 1);
+  await act(async () => creates[0].resolve({ error: null, data: { id: id(601), session_date: '2026-08-04', revision: 0, schedule_state: 'exception' } }));
+  const pairs = page.requests.filter(r => r.name === 'save_class_lesson_makeup_pair_v1');
+  assert.equal(pairs.length, 1);
+  assert.equal(pairs[0].args.p_source_session_id, id(601));
+  assert.equal(pairs[0].args.p_makeup_date, '2026-08-06');
+  await act(async () => pairs[0].resolve({ error: { code: 'XX000', message: 'temporary failure' }, data: null }));
+  assert.match(batchSave().textContent, /일정 저장 \(1\)/, 'failed makeup pair remains queued for retry instead of being dropped');
+  assert.equal(batchSave().disabled, false);
+});
+
+test('normalized PR3: narrowing period range past a dirty session is blocked while widening succeeds', async t => {
+  const page = await normalizedEditor(t);
+  await act(async () => document.querySelector('[data-lesson-calendar-date="2026-08-03"]').click());
+  assert.equal(dirty(), true);
+  // Narrowing start past 2026-08-03 is blocked (value stays 2026-08-01).
+  const trigger = pickerTrigger('8월 시작일');
+  await act(async () => trigger.click());
+  const option = document.querySelector('[data-slot=calendar] button[data-day="2026-08-04"]');
+  assert.ok(option);
+  await act(async () => option.click());
+  await afterPickerClose(trigger);
+  assert.match(page.observed.lessonDesignSaveError, /저장 전 일정 변경이 있는 날짜가 새 범위 밖에 있습니다/);
+  assert.match(pickerTrigger('8월 시작일').getAttribute('aria-label'), /2026\. 08\. 01\./);
+  // Widening start to 2026-07-31 succeeds.
+  await chooseLessonDate('8월 시작일', '2026-07-31');
+  assert.equal(page.observed.lessonDesignSaveError, '');
+  assert.match(pickerTrigger('8월 시작일').getAttribute('aria-label'), /2026\. 07\. 31\./);
+});
+
+test('normalized PR3: transient error on billing period save preserves draft for retry', async t => {
+  const page = await normalizedEditor(t);
+  await chooseLessonDate('8월 시작일', '2026-07-31');
+  await page.normalized({ status: 'ready', value: { source: 'normalized', data: { scheduleRevision: 1, contentHash: 'wide', sessions: [
+    { id: id(600), session_key: 'session-one', session_date: '2026-08-03', session_number: 1, revision: 1, schedule_state: 'active' },
+  ] } } });
+  const batchSave = () => document.querySelector('[data-testid="normalized-batch-save-button"]');
+  await act(async () => batchSave().click());
+  const billing = page.requests.filter(r => r.name === 'save_class_billing_period_v1');
+  assert.equal(billing.length, 1);
+  await act(async () => billing[0].resolve({ data: null, error: { message: 'Failed to fetch' } }));
+  assert.match(batchSave().textContent, /일정 저장 \(1\)/, 'transient network failure keeps period draft for retry');
+  assert.equal(batchSave().disabled, false);
+  assert.match(pickerTrigger('8월 시작일').getAttribute('aria-label'), /2026\. 07\. 31\./);
+});
+
+test('normalized PR3: dirty linked makeup row commits before save_class_lesson_makeup_pair_v1', async t => {
+  const page = await editor(t);
+  await page.normalized({ status: 'ready', value: { source: 'normalized', data: { scheduleRevision: 1, contentHash: 'safe-hash', sessions: [
+    { id: id(600), session_key: 'session-one', session_date: '2026-08-03', revision: 2, schedule_state: 'active',
+      start_time: '17:00:00', end_time: '19:00:00', teacher_catalog_id: id(101), classroom_catalog_id: id(201), memo: 'SOURCE' },
+    { id: id(601), session_key: 'makeup-one', session_date: '2026-08-06', revision: 4, schedule_state: 'makeup',
+      makeup_of_session_id: id(600), start_time: '15:00:00', end_time: '16:30:00',
+      teacher_catalog_id: id(102), classroom_catalog_id: id(202), memo: 'OLD MAKEUP' },
+  ] } } });
+  // Edit linked makeup memo via selection + draft update.
+  await act(async () => page.observed.setSelectedLessonSessionId(id(601)));
+  await openNormalizedSidebarSession(id(601));
+  await act(async () => page.observed.updateNormalizedLessonSessionDraft({ memo: 'EDITED MAKEUP' }));
+  // Drag source session onto 2026-08-08.
+  const source = document.querySelector('[data-lesson-calendar-date="2026-08-03"]');
+  const target = document.querySelector('[data-lesson-calendar-date="2026-08-08"]');
+  await act(async () => {
+    const startEvent = new window.Event('dragstart', { bubbles: true, cancelable: true });
+    startEvent.dataTransfer = { effectAllowed: '', setData() {} };
+    source.dispatchEvent(startEvent);
+  });
+  await act(async () => {
+    const dropEvent = new window.Event('drop', { bubbles: true, cancelable: true });
+    dropEvent.dataTransfer = { getData: () => '2026-08-03' };
+    target.dispatchEvent(dropEvent);
+  });
+  await act(async () => document.querySelector('[data-testid="normalized-batch-save-button"]').click());
+  const sessionSaves = page.requests.filter(r => r.name === 'save_class_lesson_session_v1');
+  const pairSaves = page.requests.filter(r => r.name === 'save_class_lesson_makeup_pair_v1');
+  assert.equal(sessionSaves.length, 1, 'linked makeup edit saves FIRST before pair RPC');
+  assert.equal(sessionSaves[0].args.p_session_id, id(601));
+  assert.equal(sessionSaves[0].args.p_memo, 'EDITED MAKEUP');
+  assert.equal(pairSaves.length, 0);
+  await act(async () => sessionSaves[0].resolve({ error: null, data: { revision: 5 } }));
+  assert.equal(page.requests.filter(r => r.name === 'save_class_lesson_makeup_pair_v1').length, 1,
+    'pair RPC runs cleanly right after the linked makeup edit commits');
+});
+
+test('normalized PR3: dragging then toggling source with out-of-range saved makeup still queues unlink', async t => {
+  const page = await editor(t);
+  const withOutOfRangeMakeup = detail();
+  withOutOfRangeMakeup.classItem.scheduleStorageMode = 'normalized';
+  withOutOfRangeMakeup.classItem.schedulePlan.sessions = [
+    { id: 'session-one', sessionKey: 'session-one', date: '2026-08-03', state: 'exception', makeupDate: '2026-09-05' },
+  ];
+  await refreshDetail(page, withOutOfRangeMakeup);
+  await page.normalized({ status: 'ready', value: { source: 'normalized', data: { scheduleRevision: 1, contentHash: 'safe-hash', sessions: [
+    { id: id(600), session_key: 'session-one', session_date: '2026-08-03', revision: 2, schedule_state: 'exception',
+      start_time: '17:00:00', end_time: '19:00:00', teacher_catalog_id: id(101), classroom_catalog_id: id(201), memo: 'SOURCE' },
+  ] } } });
+  const source = document.querySelector('[data-lesson-calendar-date="2026-08-03"]');
+  const target = document.querySelector('[data-lesson-calendar-date="2026-08-08"]');
+  await act(async () => {
+    const startEvent = new window.Event('dragstart', { bubbles: true, cancelable: true });
+    startEvent.dataTransfer = { effectAllowed: '', setData() {} };
+    source.dispatchEvent(startEvent);
+  });
+  await act(async () => {
+    const dropEvent = new window.Event('drop', { bubbles: true, cancelable: true });
+    dropEvent.dataTransfer = { getData: () => '2026-08-03' };
+    target.dispatchEvent(dropEvent);
+  });
+  // Now toggle the exception source back to active.
+  await act(async () => document.querySelector('[data-lesson-calendar-date="2026-08-03"]').click());
+  assert.equal(document.querySelector('[data-lesson-calendar-date="2026-08-03"]').getAttribute('data-lesson-calendar-state'), 'active');
+  await act(async () => document.querySelector('[data-testid="normalized-batch-save-button"]').click());
+  const pairs = page.requests.filter(r => r.name === 'save_class_lesson_makeup_pair_v1');
+  assert.equal(pairs.length, 1, 'out-of-range saved linked makeup must still be unlinked on save');
+  assert.equal(pairs[0].args.p_makeup_date, null);
+});
+
+test('normalized PR3: empty calendar draft is blocked during active/in-flight preview and staged draft marks preview conflict', async t => {
+  const page = await normalizedEditor(t, { start_time: '17:00:00', end_time: '19:00:00',
+    teacher_catalog_id: id(101), classroom_catalog_id: id(201) });
+  // Stage a manual draft on 2026-08-05 before starting preview.
+  await act(async () => document.querySelector('[data-lesson-calendar-date="2026-08-05"]').click());
+  assert.equal(document.querySelector('[data-lesson-calendar-date="2026-08-05"]').getAttribute('data-lesson-calendar-state'), 'active');
+  // Start preview (in flight): clicking 2026-08-04 is blocked.
+  await act(async () => { void page.observed.previewLessonSessionGeneration(); });
+  const preview = page.requests.filter(r => r.name === 'preview_class_lesson_session_generation_v1').at(-1);
+  assert.ok(preview);
+  await act(async () => document.querySelector('[data-lesson-calendar-date="2026-08-04"]').click());
+  assert.match(page.observed.lessonDesignSaveError, /미리보기·확정이 진행 중/);
+  assert.equal(document.querySelector('[data-lesson-calendar-date="2026-08-04"]').getAttribute('data-lesson-calendar-state'), '');
+  // Resolve preview with 2026-08-04 and 2026-08-05 as creatable.
+  await act(async () => preview.resolve({ error: null, data: { creatableCount: 2, existingCount: 0,
+    candidates: [
+      { sessionKey: 'k1', sessionDate: '2026-08-04', status: 'creatable' },
+      { sessionKey: 'k2', sessionDate: '2026-08-05', status: 'creatable' },
+    ] } }));
+  // Staged draft on 2026-08-05 marks it manual-conflict and blocks confirmation.
+  assert.equal(page.observed.generationPreview.manualConflictCount, 1);
+  assert.equal(page.observed.generationPreview.candidates[1].status, 'manual-conflict');
+  await act(async () => { void page.observed.confirmLessonSessionGeneration(); });
+  assert.equal(page.requests.filter(r => r.name === 'generate_class_lesson_sessions_v1').length, 0);
+  // Active creatable candidate on 2026-08-04 blocks staging a manual draft there.
+  await act(async () => document.querySelector('[data-lesson-calendar-date="2026-08-04"]').click());
+  assert.match(page.observed.lessonDesignSaveError, /생성 미리보기에 포함된 날짜/);
+  assert.equal(document.querySelector('[data-lesson-calendar-date="2026-08-04"]').getAttribute('data-lesson-calendar-state'), '');
+});
+
+test('normalized PR3: narrowing range past an edited sessionDate draft is blocked even if saved date stays inside', async t => {
+  const page = await normalizedEditor(t);
+  await openNormalizedSidebarSession(id(600));
+  await act(async () => page.observed.updateNormalizedLessonSessionDraft({ sessionDate: '2026-08-01' }));
+  // Saved date 2026-08-03 is still inside [2026-08-02, 2026-08-31], but draft date 2026-08-01 is outside!
+  const trigger = pickerTrigger('8월 시작일');
+  await act(async () => trigger.click());
+  const option = document.querySelector('[data-slot=calendar] button[data-day="2026-08-02"]');
+  assert.ok(option);
+  await act(async () => option.click());
+  await afterPickerClose(trigger);
+  assert.match(page.observed.lessonDesignSaveError, /저장 전 일정 변경이 있는 날짜가 새 범위 밖에 있습니다/);
+  assert.match(pickerTrigger('8월 시작일').getAttribute('aria-label'), /2026\. 08\. 01\./);
+});
+
+test('normalized PR3: leaving exception via inline status editor unlinks linked makeup on both batch save and inline save', async t => {
+  // 1) Batch save path
+  const page = await editor(t);
+  await page.normalized({ status: 'ready', value: { source: 'normalized', data: { scheduleRevision: 1, contentHash: 'safe-hash', sessions: [
+    { id: id(600), session_key: 'session-one', session_date: '2026-08-03', revision: 2, schedule_state: 'exception',
+      start_time: '17:00:00', end_time: '19:00:00', teacher_catalog_id: id(101), classroom_catalog_id: id(201), memo: 'SOURCE' },
+    { id: id(601), session_key: 'makeup-one', session_date: '2026-08-06', revision: 1, schedule_state: 'makeup',
+      makeup_of_session_id: id(600), start_time: '15:00:00', end_time: '16:30:00',
+      teacher_catalog_id: id(102), classroom_catalog_id: id(202), memo: 'LINKED' },
+  ] } } });
+  await act(async () => page.observed.setSelectedLessonSessionId(id(600)));
+  await openNormalizedSidebarSession(id(600));
+  const stateGroup = document.querySelector('[role="group"][aria-label="회차 상태"]');
+  const activeBtn = [...stateGroup.querySelectorAll('button')].find(b => b.textContent.trim() === '정상');
+  await act(async () => activeBtn.click());
+  await act(async () => document.querySelector('[data-testid="normalized-batch-save-button"]').click());
+  const pairs = () => page.requests.filter(r => r.name === 'save_class_lesson_makeup_pair_v1');
+  const sessions = () => page.requests.filter(r => r.name === 'save_class_lesson_session_v1');
+  assert.equal(pairs().length, 1, 'batch save unlinks linked makeup first');
+  assert.equal(pairs()[0].args.p_makeup_date, null);
+  assert.deepEqual(pairs()[0].args.p_expected_makeup, { exists: true, id: id(601), revision: 1 });
+  assert.equal(sessions().length, 0);
+  await act(async () => pairs()[0].resolve({ error: null, data: {
+    sourceSession: { id: id(600), revision: 3, schedule_state: 'exception' }, makeupSession: null } }));
+  assert.equal(sessions().length, 1);
+  assert.equal(sessions()[0].args.p_schedule_state, 'active');
+  assert.equal(sessions()[0].args.p_expected_revision, 3);
+  await act(async () => sessions()[0].resolve({ error: null, data: { revision: 4 } }));
+
+  // 2) Inline single-session save path
+  const page2 = await editor(t);
+  await page2.normalized({ status: 'ready', value: { source: 'normalized', data: { scheduleRevision: 1, contentHash: 'safe-hash-2', sessions: [
+    { id: id(600), session_key: 'session-one', session_date: '2026-08-03', revision: 2, schedule_state: 'exception',
+      start_time: '17:00:00', end_time: '19:00:00', teacher_catalog_id: id(101), classroom_catalog_id: id(201), memo: 'SOURCE' },
+    { id: id(601), session_key: 'makeup-one', session_date: '2026-08-06', revision: 1, schedule_state: 'makeup',
+      makeup_of_session_id: id(600), start_time: '15:00:00', end_time: '16:30:00',
+      teacher_catalog_id: id(102), classroom_catalog_id: id(202), memo: 'LINKED' },
+  ] } } });
+  await act(async () => page2.observed.setSelectedLessonSessionId(id(600)));
+  await openNormalizedSidebarSession(id(600));
+  const stateGroup2 = document.querySelector('[role="group"][aria-label="회차 상태"]');
+  const activeBtn2 = [...stateGroup2.querySelectorAll('button')].find(b => b.textContent.trim() === '정상');
+  await act(async () => activeBtn2.click());
+  await act(async () => { void page2.observed.saveNormalizedLessonSession(); });
+  const pairs2 = () => page2.requests.filter(r => r.name === 'save_class_lesson_makeup_pair_v1');
+  const sessions2 = () => page2.requests.filter(r => r.name === 'save_class_lesson_session_v1');
+  assert.equal(pairs2().length, 1, 'inline save unlinks linked makeup first');
+  assert.equal(pairs2()[0].args.p_makeup_date, null);
+  assert.deepEqual(pairs2()[0].args.p_expected_makeup, { exists: true, id: id(601), revision: 1 });
+  assert.equal(sessions2().length, 0);
+  await act(async () => pairs2()[0].resolve({ error: null, data: {
+    sourceSession: { id: id(600), revision: 3, schedule_state: 'exception' }, makeupSession: null } }));
+  assert.equal(sessions2().length, 1);
+  assert.equal(sessions2()[0].args.p_schedule_state, 'active');
+  assert.equal(sessions2()[0].args.p_expected_revision, 3);
+  await act(async () => sessions2()[0].resolve({ error: null, data: { revision: 4 } }));
+});
+
+test('normalized PR3: batch save unlinks cross-month linked makeup absent from bounded read when source leaves exception', async t => {
+  const page = await editor(t);
+  await page.normalized({ status: 'ready', value: { source: 'normalized', data: { scheduleRevision: 1, contentHash: 'cross-month', sessions: [
+    { id: id(600), session_key: 'session-one', session_date: '2026-08-03', revision: 2, schedule_state: 'exception',
+      start_time: '17:00:00', end_time: '19:00:00', teacher_catalog_id: id(101), classroom_catalog_id: id(201), memo: 'SOURCE' },
+  ] } } });
+  page.setAuthoritativeSessions([
+    { id: id(601), session_date: '2026-09-05', revision: 2, schedule_state: 'makeup',
+      makeup_of_session_id: id(600), created_at: '2026-08-03T00:00:00Z' },
+  ]);
+  await act(async () => page.observed.setSelectedLessonSessionId(id(600)));
+  await openNormalizedSidebarSession(id(600));
+  const stateGroup = document.querySelector('[role="group"][aria-label="회차 상태"]');
+  const activeBtn = [...stateGroup.querySelectorAll('button')].find(b => b.textContent.trim() === '정상');
+  await act(async () => activeBtn.click());
+  await act(async () => document.querySelector('[data-testid="normalized-batch-save-button"]').click());
+  const pairs = () => page.requests.filter(r => r.name === 'save_class_lesson_makeup_pair_v1');
+  const sessions = () => page.requests.filter(r => r.name === 'save_class_lesson_session_v1');
+  assert.equal(pairs().length, 1, 'cross-month linked makeup must be unlinked before saving non-exception source');
+  assert.equal(pairs()[0].args.p_makeup_date, null);
+  assert.deepEqual(pairs()[0].args.p_expected_makeup, { exists: true, id: id(601), revision: 2 });
+  assert.equal(sessions().length, 0);
+  await act(async () => pairs()[0].resolve({ error: null, data: {
+    sourceSession: { id: id(600), revision: 3, schedule_state: 'exception' }, makeupSession: null } }));
+  assert.equal(sessions().length, 1);
+  assert.equal(sessions()[0].args.p_schedule_state, 'active');
+  assert.equal(sessions()[0].args.p_expected_revision, 3);
+  await act(async () => sessions()[0].resolve({ error: null, data: { revision: 4 } }));
 });

@@ -77,7 +77,7 @@ export function normalizedLessonDisplayOrdinals(
   return ordinals;
 }
 
-function periodOwnedMonthKey(period: Row): string {
+export function periodOwnedMonthKey(period: Row): string {
   const explicitId = text(period.id);
   const idMatch = explicitId.match(/^period:([1-9]\d{3}-(0[1-9]|1[0-2]))$/);
   if (idMatch) return idMatch[1];
