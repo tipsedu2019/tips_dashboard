@@ -244,3 +244,85 @@ test('late old-account director subject response cannot expose the inbox to a ne
  await h.auth({...teacherAuth,user:{id:id(1805)}});const next=latest(h,'get_my_makeup_director_subjects_v1');
  assert.equal(old.signal.aborted,true);await h.resolve(next,[]);await h.resolve(old,['과학']);assert.equal(button('변경·취소 요청'),undefined);
 });
+
+const changeRead = "get_teacher_request_changes_v1";
+const changeNav = () => document.querySelector('[aria-label="변경 요청 페이지"]');
+const changeList = () => document.querySelector('[aria-label="변경 요청 목록"]');
+async function openChangeInbox(t, domain = 'makeup') {
+  const h = await mount(t, domain, { ...teacherAuth, role: 'staff', isTeacher: false, isStaff: true });
+  await click(h, '변경·취소 요청');
+  return h;
+}
+
+for (const domain of ['makeup', 'transfer', 'withdrawal', 'textbook']) {
+  test(`${domain} inbox distinguishes empty, pending, failed and populated responses`, async t => {
+    const h = await openChangeInbox(t, domain);
+    assert.match(changeList().textContent, /불러오는 중/);
+    assert.equal(Boolean(changeNav()), false, 'no count or navigation until the first accepted page');
+    await h.reject(latest(h, changeRead), { code: '57014' });
+    assert.match(changeList().textContent, /불러오지 못했습니다/);
+    assert.doesNotMatch(changeList().textContent, /요청이 없습니다|건수 확인 중/);
+    assert.equal(Boolean(changeNav()), false);
+    await click(h, '최신 요청 다시 조회');
+    await h.resolve(latest(h, changeRead), page([]));
+    assert.equal(changeList().textContent.trim(), '확인할 변경·취소 요청이 없습니다.');
+    assert.equal(Boolean(changeNav()), false);
+    await click(h, '닫기');
+    await click(h, '변경·취소 요청');
+    await h.resolve(latest(h, changeRead), page([changeRow(domain)]));
+    assert.match(changeList().textContent, /1건 · 1–1번째/);
+    assert.ok(changeNav());
+    assert.equal(calls(h, changeRead).length, 3);
+    assert.equal(calls(h, 'resolve_teacher_request_change_v1').length, 0);
+  });
+}
+
+test('inbox cannot open an old change during a new visit or while switching pages', async t => {
+  const h = await openChangeInbox(t);
+  const ten = Array.from({ length: 10 }, (_, i) => changeRow('makeup', { id: id(801 + i), title: '요청 ' + (1 + i) }));
+  const first = { ...page(ten), totalCount: 11 };
+  await h.resolve(latest(h, changeRead), first);
+  await click(h, '닫기');
+  await click(h, '변경·취소 요청');
+  assert.equal(changeList().querySelectorAll('[data-change-id]').length, 0, 'closed requests cannot flash on the next visit');
+  await h.resolve(latest(h, changeRead), first);
+  const nextPage = () => changeNav().querySelector('button[aria-label="다음 페이지"]');
+  assert.equal(nextPage().disabled, false);
+  await h.act(() => nextPage().click());
+  assert.equal(latest(h, changeRead).args.p_page, 2);
+  assert.match(changeList().textContent, /불러오는 중/);
+  assert.equal(changeList().querySelectorAll('[data-change-id]').length, 0, 'page one is not page two');
+  assert.ok([...changeNav().querySelectorAll('button')].every(node => node.disabled));
+  await h.resolve(latest(h, changeRead), { ...page([changeRow()]), page: 2, totalCount: 11 });
+  assert.equal(changeNav().querySelector('[aria-current="page"]').textContent, '2');
+  assert.match(changeList().textContent, /11건 · 11–11번째/);
+  await click(h, '가상 변경 대상 · 취소 요청');
+  await click(h, '목록으로');
+  const waiting = changeList().querySelector('[data-change-id]');
+  if (waiting) await h.act(() => waiting.click());
+  assert.ok(changeList(), 'no stale detail while the original list refreshes');
+  await h.resolve(latest(h, changeRead), { ...page([]), page: 2 });
+  assert.equal(latest(h, changeRead).args.p_page, 1, 'a disappearing last page returns to the first page');
+  await h.resolve(latest(h, changeRead), page([]));
+  assert.equal(changeList().textContent.trim(), '확인할 변경·취소 요청이 없습니다.');
+  assert.equal(Boolean(changeNav()), false);
+  assert.equal(calls(h, changeRead).length, 5);
+  assert.equal(calls(h, 'resolve_teacher_request_change_v1').length, 0);
+});
+
+test('late responses from a dismissed inbox cannot replace the current page or undo loss of access', async t => {
+  const h = await openChangeInbox(t);
+  const first = latest(h, changeRead);
+  await click(h, '닫기');
+  assert.equal(first.signal.aborted, true);
+  await click(h, '변경·취소 요청');
+  const next = latest(h, changeRead);
+  await h.resolve(first, page([changeRow()]));
+  assert.equal(changeList().querySelectorAll('[data-change-id]').length, 0);
+  assert.equal(Boolean(changeNav()), false);
+  await h.reject(next, { code: '42501' });
+  assert.equal(changeList(), null);
+  assert.equal(button('변경·취소 요청').disabled, true);
+  assert.equal(calls(h, changeRead).length, 2);
+  assert.equal(calls(h, 'resolve_teacher_request_change_v1').length, 0);
+});
