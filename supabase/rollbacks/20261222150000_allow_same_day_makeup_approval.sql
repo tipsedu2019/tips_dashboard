@@ -215,4 +215,84 @@ ALTER FUNCTION dashboard_private.makeup_approval_lesson_plan_v1(public.makeup_re
 REVOKE ALL ON FUNCTION dashboard_private.makeup_approval_lesson_plan_v1(public.makeup_requests,public.classes,jsonb)
     FROM PUBLIC,anon,authenticated,service_role;
 
+DO $restore_same_day_readers$
+DECLARE
+    target record;
+    p pg_catalog.pg_proc;
+    before_metadata jsonb;
+    body text;
+    definition text;
+    old_anchor text := $old$    and coalesce((date_counts->>(v->>'date'))::bigint,0)=1 then$old$;
+    new_branch text := $new$    and (
+      coalesce((date_counts->>(v->>'date'))::bigint,0)=1
+      or (
+        state='exception'
+        and v->>'makeupRequestRole'='cancel'
+        and coalesce(v->>'makeupRequestId','')~*'^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+        and exists (
+          select 1 from public.makeup_requests m
+          where m.id=case when coalesce(v->>'makeupRequestId','')~*'^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+                          then (v->>'makeupRequestId')::uuid end
+            and m.class_id=c.id
+            and m.request_kind='cancel_makeup'
+            and m.status in('completed','makeup_pending')
+            and m.cancel_date=dt
+        )
+        and not exists (
+          select 1 from jsonb_array_elements(coalesce(c.schedule_plan->'sessions','[]')) other
+          where other->>'date'=v->>'date'
+            and coalesce(nullif(other->>'id',''),nullif(other->>'sessionKey',''))
+                is distinct from coalesce(nullif(v->>'id',''),nullif(v->>'sessionKey',''))
+            and not (
+              jsonb_typeof(other)='object'
+              and coalesce(nullif(other->>'scheduleState',''),nullif(other->>'state',''))='makeup'
+              and other->>'makeupRequestId'=v->>'makeupRequestId'
+              and other->>'originalDate'=v->>'date'
+              and nullif(other->>'id','') is not null
+              and other->>'id'=other->>'sessionKey'
+              and left(other->>'id',length('makeup-request:'||(v->>'makeupRequestId')||':'))='makeup-request:'||(v->>'makeupRequestId')||':'
+              and substr(other->>'id',length('makeup-request:'||(v->>'makeupRequestId')||':')+1)~'^[0-9]+$'
+            )
+        )
+      )
+    ) then$new$;
+BEGIN
+    FOR target IN SELECT * FROM (VALUES
+        ('dashboard_private.read_makeup_operating_reference_v1(date,date)'::regprocedure,
+         '4f7117d81c6ef857087f8eb44fa68e63'),
+        ('dashboard_private.current_warning_reference_v1(date[])'::regprocedure,
+         '598cb5a3a570964f001dbad692136f43')
+    ) AS targets(fn_oid, restored_md5) LOOP
+        SELECT * INTO p FROM pg_catalog.pg_proc WHERE oid = target.fn_oid;
+        IF NOT FOUND OR p.prosqlbody IS NOT NULL THEN
+            RAISE EXCEPTION 'same_day_makeup_reader_rollback_missing' USING ERRCODE = '55000';
+        END IF;
+        before_metadata := to_jsonb(p) - 'prosrc';
+        body := p.prosrc;
+        IF length(body) - length(replace(body, new_branch, '')) <> length(new_branch) THEN
+            RAISE EXCEPTION 'same_day_makeup_reader_rollback_anchor_drift' USING ERRCODE = '55000';
+        END IF;
+        body := replace(body, new_branch, old_anchor);
+        IF md5(body) IS DISTINCT FROM target.restored_md5 THEN
+            RAISE EXCEPTION 'same_day_makeup_reader_rollback_hash_drift' USING ERRCODE = '55000';
+        END IF;
+        definition := pg_get_functiondef(p.oid);
+        IF length(definition) - length(replace(definition, p.prosrc, '')) <> length(p.prosrc) THEN
+            RAISE EXCEPTION 'same_day_makeup_reader_rollback_definition_drift' USING ERRCODE = '55000';
+        END IF;
+        EXECUTE replace(definition, p.prosrc, body);
+        SELECT q.* INTO p FROM pg_catalog.pg_proc q WHERE q.oid = p.oid;
+        IF md5(p.prosrc) IS DISTINCT FROM target.restored_md5 OR (to_jsonb(p) - 'prosrc') IS DISTINCT FROM before_metadata THEN
+            RAISE EXCEPTION 'same_day_makeup_reader_rollback_metadata_changed' USING ERRCODE = '55000';
+        END IF;
+    END LOOP;
+END $restore_same_day_readers$;
+
+ALTER FUNCTION dashboard_private.read_makeup_operating_reference_v1(date,date) OWNER TO postgres;
+REVOKE ALL ON FUNCTION dashboard_private.read_makeup_operating_reference_v1(date,date)
+    FROM PUBLIC,anon,authenticated,service_role;
+ALTER FUNCTION dashboard_private.current_warning_reference_v1(date[]) OWNER TO postgres;
+REVOKE ALL ON FUNCTION dashboard_private.current_warning_reference_v1(date[])
+    FROM PUBLIC,anon,authenticated,service_role;
+
 commit;

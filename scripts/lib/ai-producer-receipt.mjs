@@ -360,8 +360,8 @@ export const MANUAL_SESSION_OCCUPANCY_GUARD_MIGRATION=Object.freeze({fileName:'2
 export const MANUAL_SESSION_OCCUPANCY_GUARD_ROLLBACK_SHA256='3a03197a610b3baa1642fe103f1417a527da18b0861432009903f38be3e56c4e';
 export const ALLOW_SCHEDULE_OVERLAP_MIGRATION=Object.freeze({fileName:'20261222120000_allow_schedule_overlap_writes.sql',status:'final',sha256:'58e21f48cda46d29198f3a26fada2f57439ebf6233a00cec82460b4da94eae14'});
 export const ALLOW_SCHEDULE_OVERLAP_ROLLBACK_SHA256='116b620acf0fb480412f7c579ee6e98062998259a2f2ccb7b6fe42fd2d437e4f';
-export const ALLOW_SAME_DAY_MAKEUP_APPROVAL_MIGRATION=Object.freeze({fileName:'20261222150000_allow_same_day_makeup_approval.sql',status:'final',sha256:'44801f7017eacb8ed4045597d828bec4f1f687dfbbd56bc38c2fff74c7b601aa'});
-export const ALLOW_SAME_DAY_MAKEUP_APPROVAL_ROLLBACK_SHA256='1ed91393da1a5d104c25650b41838e70e057c7a70278056c742cf732536cba83';
+export const ALLOW_SAME_DAY_MAKEUP_APPROVAL_MIGRATION=Object.freeze({fileName:'20261222150000_allow_same_day_makeup_approval.sql',status:'final',sha256:'5c963268ce28df2f2e0374a951ac4643b5340500722bf879a709d06aa3eb1a27'});
+export const ALLOW_SAME_DAY_MAKEUP_APPROVAL_ROLLBACK_SHA256='45b7afd32ed5fc3f11a31769589aae21222bdcfd6dca2efda914a4b416ca3cda';
 export const OPS_STATS_REUSE_MIGRATION=Object.freeze({"fileName":"20261207160000_ops_transfer_withdrawal_stats_reuse.sql","status":"final","sha256":"9669ad1dd382e257e381232c0afcd4e42effda1a3ef40693eecc085a49a4f369"});
 export const TEXTBOOK_API_RELEASE_MIGRATIONS=Object.freeze([
  Object.freeze({"fileName":"20261203180200_agent_business_non_expiring.sql","status":"final","sha256":"00df813ede24676db0f26e62ab4b88c4d4818758f05b2416a996371b8383876b"}),
