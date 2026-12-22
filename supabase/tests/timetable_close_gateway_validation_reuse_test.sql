@@ -747,7 +747,7 @@ set local role authenticated;
 select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(303),'{"status":"종강"}',pg_temp.gid(803))$q$,
  'save-first outer assertion skips private-context conflict block');
 set local role postgres;
-select is(pg_temp.gateway_counts()->>'assertions','0','save-first status-only close takes remove-only path with no assertion');
+select is(pg_temp.gateway_counts()-'updates','{"reads":0,"validations":0,"assertions":2}'::jsonb,'save-first status-only close with pending baseline skips full reads and validations');
 rollback to savepoint sp_context_revoke;
 release savepoint sp_context_revoke;
 select pg_temp.gateway_reset('changed historical authorization');
