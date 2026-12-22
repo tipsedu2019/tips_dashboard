@@ -74,8 +74,41 @@ for (const [label, mutation, context] of [
   ['seconds',{makeup_start_at:'2050-10-06T06:00:01Z'},resources],
   ['submillisecond precision',{makeup_start_at:'2050-10-06T06:00:00.000001Z'},resources],
   ['cross-day non-midnight',{makeup_end_at:'2050-10-07T08:00:00Z'},resources],
-  ['same cancellation date',{makeup_start_at:'2050-10-07T06:00:00Z',makeup_end_at:'2050-10-07T08:00:00Z'},resources],
 ]) test(`fails closed for ${label}`,()=>assert.throws(()=>build(plan,{...request,...mutation},context),/makeup_approval_schedule_incomplete/));
+
+test('same-day cancel_makeup keeps canceled original and appends same-day makeup slot through normalize and save', () => {
+  const sameDay = {
+    ...request,
+    makeup_start_at: '2050-10-07T10:00:00Z',
+    makeup_end_at: '2050-10-07T12:00:00Z',
+    makeup_slots: [{ startAt: '2050-10-07T10:00:00.000Z', endAt: '2050-10-07T21:00:00+09:00', classroom: room.name }],
+  };
+  const next = build(plan, sameDay, resources);
+  const owned = next.sessions.filter(s => s.makeupRequestId === sameDay.id);
+  assert.equal(owned.length, 2);
+  assert.equal(owned[0].id, original.id);
+  assert.equal(owned[0].date, '2050-10-07');
+  assert.equal(owned[0].scheduleState, 'exception');
+  assert.equal(owned[0].makeupRequestRole, 'cancel');
+  assert.equal(owned[1].id, `makeup-request:${sameDay.id}:0`);
+  assert.equal(owned[1].date, '2050-10-07');
+  assert.equal(owned[1].originalDate, '2050-10-07');
+  assert.equal(owned[1].startTime, '19:00');
+  assert.equal(owned[1].endTime, '21:00');
+  assert.equal(owned[1].scheduleState, 'makeup');
+  assert.equal(owned[1].billingId, original.billingId);
+  const normalized = normalizeSchedulePlan(next);
+  normalized.sessionStates['2050-10-14'] = { state: 'skipped', memo: 'another edit' };
+  const saved = buildSchedulePlanForSave(normalized);
+  assert.deepEqual(
+    saved.sessions.filter(s => s.makeupRequestId === sameDay.id).sort((a, b) => a.id.localeCompare(b.id)),
+    [...owned].sort((a, b) => a.id.localeCompare(b.id)),
+  );
+  assert.equal(
+    saved.billingPeriods[0].totalSessions,
+    saved.sessions.filter(s => s.billingId === 'oct' && ['active', 'makeup'].includes(s.scheduleState)).length,
+  );
+});
 
 test('ambiguous cancellation identity is rejected without changing either session',()=>{
   const input={...plan,sessions:[...plan.sessions,{...original,id:'second',sessionKey:'second'}]};

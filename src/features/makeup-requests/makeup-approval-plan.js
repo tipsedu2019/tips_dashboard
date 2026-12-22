@@ -50,10 +50,9 @@ export function buildLegacyMakeupApprovalPlan(rawPlan, request, { teacher = null
   if (hasMakeup && (!slots.length
     || (request.makeup_slots !== undefined && !Array.isArray(request.makeup_slots))
     || (request.makeup_slots?.length && request.makeup_slots.length !== slots.length))) invalid();
-  // A date-level legacy cancellation cannot identify one of several same-date
-  // lessons. Do not reopen weekly defaults by guessing this exceptional case.
+  // A date-level legacy cancellation cancels the single source session on
+  // cancelDate; same-day time-change makeups append their own request-owned row.
   const occupancies = slots.map(slot => slotOccupancy(slot, teacher, classrooms));
-  if (hasCancel && occupancies.some(slot => slot.date === cancelDate)) invalid();
   if (canceled.some(row => !['active', ''].includes(text(row.scheduleState || row.state)))) {
     const binding = matchingLegacyMakeupBinding(request, slots, legacyBinding ? [legacyBinding] : []);
     const pair = occupancies.length === 1 ? findLegacyMakeupPair(rawPlan, cancelDate, occupancies[0].date) : null;
