@@ -357,5 +357,153 @@ select throws_ok(
   '10b. updating another class inside scope throws 42501'
 );
 
+create function pg_temp.forbidden_class_insert_in_scope() returns void language plpgsql as $$
+begin
+  insert into dashboard_private.timetable_defaults_write_scopes(transaction_id, actor_id, api_role, class_id, request_key)
+  values (txid_current(), pg_temp.def_id(901), 'none', pg_temp.def_id(301), pg_temp.def_id(612));
+  insert into public.classes(id, name, subject, status, schedule_storage_mode, schedule_plan)
+  values (pg_temp.def_id(399), 'Forbidden Insert', '영어', '개강 준비', 'normalized', '{}');
+end $$;
+select throws_ok(
+  'select pg_temp.forbidden_class_insert_in_scope()',
+  '42501',
+  'timetable_defaults_write_scope_invalid',
+  '10c. inserting into public.classes inside scope throws 42501 (not 55000)'
+);
+
+create function pg_temp.forbidden_other_slot_write_in_scope() returns void language plpgsql as $$
+begin
+  insert into dashboard_private.timetable_defaults_write_scopes(transaction_id, actor_id, api_role, class_id, request_key)
+  values (txid_current(), pg_temp.def_id(901), 'none', pg_temp.def_id(301), pg_temp.def_id(613));
+  update public.class_schedule_slots set weekday = 4 where id = pg_temp.def_id(404);
+end $$;
+select throws_ok(
+  'select pg_temp.forbidden_other_slot_write_in_scope()',
+  '42501',
+  'timetable_defaults_write_scope_invalid',
+  '10d. mutating another class slot inside scope throws 42501'
+);
+
+create function pg_temp.forbidden_session_memo_write_in_scope() returns void language plpgsql as $$
+begin
+  insert into dashboard_private.timetable_defaults_write_scopes(transaction_id, actor_id, api_role, class_id, request_key)
+  values (txid_current(), pg_temp.def_id(901), 'none', pg_temp.def_id(301), pg_temp.def_id(614));
+  update public.class_lesson_sessions set memo = 'nope' where id = pg_temp.def_id(501);
+end $$;
+select throws_ok(
+  'select pg_temp.forbidden_session_memo_write_in_scope()',
+  '42501',
+  'timetable_defaults_write_scope_invalid',
+  '10e. mutating non-FK session column inside scope throws 42501'
+);
+
+create function pg_temp.forbidden_role_mismatch_in_scope() returns void language plpgsql as $$
+begin
+  insert into dashboard_private.timetable_defaults_write_scopes(transaction_id, actor_id, api_role, class_id, request_key)
+  values (txid_current(), pg_temp.def_id(901), 'authenticated', pg_temp.def_id(301), pg_temp.def_id(615));
+  update public.classes set schedule_revision = schedule_revision + 1 where id = pg_temp.def_id(301);
+end $$;
+select throws_ok(
+  'select pg_temp.forbidden_role_mismatch_in_scope()',
+  '42501',
+  'timetable_defaults_write_scope_invalid',
+  '10f. api_role mismatch inside scope throws 42501'
+);
+
+-- 11. Invalid calendar date / dateless / scalar legacy sessions still block with 23P01 (exact parity).
+savepoint bad_legacy_entry;
+insert into public.classes(id, name, subject, status, schedule_storage_mode, schedule_plan)
+values (pg_temp.def_id(307), 'Legacy Bad Date', '수학', '개강 준비', 'legacy', '{"sessions":[{"id":"bad-cal","date":"2026-02-30"}]}');
+update dashboard_private.timetable_operating_write_baselines
+set reference = dashboard_private.read_timetable_operating_reference_v1()
+where transaction_id = txid_current();
+set constraints all immediate;
+set constraints all deferred;
+delete from dashboard_private.timetable_operating_write_baselines where transaction_id = txid_current();
+delete from dashboard_private.timetable_close_validation_proofs where transaction_id = txid_current();
+set local role authenticated;
+select throws_ok(
+  $$select public.save_class_schedule_defaults_v1(
+    pg_temp.def_id(302),
+    1,
+    jsonb_build_array(
+      jsonb_build_object('id', pg_temp.def_id(403), 'weekday', 5, 'startTime', '18:00', 'endTime', '19:00',
+        'teacherCatalogId', pg_temp.def_id(101), 'classroomCatalogId', pg_temp.def_id(201), 'sortOrder', 0)
+    ),
+    pg_temp.def_id(616),
+    null
+  )$$,
+  '23P01',
+  'timetable_resource_conflict',
+  '11a. invalid calendar date legacy entry blocks operating weekly save with 23P01'
+);
+reset role;
+rollback to savepoint bad_legacy_entry;
+release savepoint bad_legacy_entry;
+
+savepoint scalar_legacy_entry;
+insert into public.classes(id, name, subject, status, schedule_storage_mode, schedule_plan)
+values (pg_temp.def_id(308), 'Legacy Scalar', '수학', '개강 준비', 'legacy', '{"sessions":["corrupt-scalar"]}');
+update dashboard_private.timetable_operating_write_baselines
+set reference = dashboard_private.read_timetable_operating_reference_v1()
+where transaction_id = txid_current();
+set constraints all immediate;
+set constraints all deferred;
+delete from dashboard_private.timetable_operating_write_baselines where transaction_id = txid_current();
+delete from dashboard_private.timetable_close_validation_proofs where transaction_id = txid_current();
+set local role authenticated;
+select throws_ok(
+  $$select public.save_class_schedule_defaults_v1(
+    pg_temp.def_id(302),
+    1,
+    jsonb_build_array(
+      jsonb_build_object('id', pg_temp.def_id(403), 'weekday', 5, 'startTime', '18:00', 'endTime', '19:00',
+        'teacherCatalogId', pg_temp.def_id(101), 'classroomCatalogId', pg_temp.def_id(201), 'sortOrder', 0)
+    ),
+    pg_temp.def_id(617),
+    null
+  )$$,
+  '23P01',
+  'timetable_resource_conflict',
+  '11b. scalar legacy entry blocks operating weekly save with 23P01'
+);
+reset role;
+rollback to savepoint scalar_legacy_entry;
+release savepoint scalar_legacy_entry;
+
+-- 12. Non-admin (staff) 23P01 suppresses DETAIL JSON.
+insert into auth.users(id, instance_id, aud, role, email)
+values (pg_temp.def_id(903), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'defaults-scoped-staff@test.invalid');
+insert into public.profiles(id, role, name)
+values (pg_temp.def_id(903), 'staff', 'Synthetic Defaults Staff')
+on conflict (id) do update set role = excluded.role;
+select set_config('request.jwt.claim.sub', pg_temp.def_id(903)::text, true);
+select set_config('request.jwt.claims', jsonb_build_object('sub', pg_temp.def_id(903), 'role', 'authenticated')::text, true);
+set local role authenticated;
+do $$
+declare
+  v_sqlstate text;
+  v_detail text;
+begin
+  perform public.save_class_schedule_defaults_v1(
+    pg_temp.def_id(302),
+    1,
+    jsonb_build_array(
+      jsonb_build_object('id', pg_temp.def_id(403), 'weekday', 1, 'startTime', '09:30', 'endTime', '10:30',
+        'teacherCatalogId', pg_temp.def_id(101), 'classroomCatalogId', pg_temp.def_id(202), 'sortOrder', 0)
+    ),
+    pg_temp.def_id(618),
+    null
+  );
+  raise exception 'expected timetable_resource_conflict';
+exception when exclusion_violation then
+  get stacked diagnostics v_sqlstate = RETURNED_SQLSTATE, v_detail = PG_EXCEPTION_DETAIL;
+  if v_sqlstate <> '23P01' or coalesce(v_detail, '') <> '' then
+    raise exception 'expected suppressed detail for staff, got sqlstate=% detail=%', v_sqlstate, v_detail;
+  end if;
+end $$;
+reset role;
+select pass('12. non-admin (staff) 23P01 suppresses diagnostic DETAIL JSON');
+
 select * from finish();
 rollback;

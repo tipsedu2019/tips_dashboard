@@ -223,7 +223,9 @@ begin
     end loop;
   end loop;
 
-  -- Check 3b: future legacy dated sessions on changed weekdays (never scans past sessions).
+  -- Check 3b: future legacy dated sessions on changed weekdays, plus scalar/dateless/
+  -- invalid-calendar-date legacy entries which produce date:null blockers (exact parity
+  -- with read_timetable_operating_reference_v1 / project_class_close_occupancy_v1).
   for c in
     select * from public.classes cl
     where cl.schedule_storage_mode <> 'normalized'
@@ -235,9 +237,10 @@ begin
             case when jsonb_typeof(cl.schedule_plan->'sessions') = 'array'
                  then cl.schedule_plan->'sessions' else '[]'::jsonb end
           ) lv
-          where jsonb_typeof(lv) = 'object'
-            and lv->>'date' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
-            and (lv->>'date') >= to_char(comparison_cutoff, 'YYYY-MM-DD')
+          where jsonb_typeof(lv) <> 'object'
+             or lv->>'date' is null
+             or lv->>'date' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+             or (lv->>'date') >= to_char(comparison_cutoff, 'YYYY-MM-DD')
         )
       )
     order by cl.id
@@ -269,22 +272,37 @@ begin
       continue;
     end if;
 
-    -- Collect valid future sessions on new_weekdays safely (no throwing to_date in SQL).
+    -- Collect valid future sessions on new_weekdays plus scalar/dateless/malformed/
+    -- invalid-calendar-date entries safely (no throwing to_date in SQL).
     future_rows := '{}'::jsonb[];
     for v in
       select value from jsonb_array_elements(c.schedule_plan->'sessions')
-      where jsonb_typeof(value) = 'object'
-        and value->>'date' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
-        and (value->>'date') >= to_char(comparison_cutoff, 'YYYY-MM-DD')
+      where jsonb_typeof(value) <> 'object'
+         or value->>'date' is null
+         or value->>'date' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+         or (value->>'date') >= to_char(comparison_cutoff, 'YYYY-MM-DD')
     loop
+      if jsonb_typeof(v) <> 'object'
+         or v->>'date' is null
+         or v->>'date' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then
+        future_rows := array_append(future_rows, v);
+        continue;
+      end if;
+
+      dt := null;
       begin
         dt := (v->>'date')::date;
         if dt::text is distinct from v->>'date' then
-          continue;
+          dt := null;
         end if;
       exception when invalid_datetime_format or datetime_field_overflow then
-        continue;
+        dt := null;
       end;
+
+      if dt is null then
+        future_rows := array_append(future_rows, v);
+        continue;
+      end if;
 
       if dt < comparison_cutoff
          or not (extract(dow from dt)::int = any(new_weekdays))
@@ -354,13 +372,49 @@ begin
     ) counts;
 
     foreach v in array future_rows loop
-      dt := (v->>'date')::date;
+      dt := null;
+      if jsonb_typeof(v) = 'object' and v->>'date' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then
+        begin
+          dt := (v->>'date')::date;
+          if dt::text is distinct from v->>'date' then
+            dt := null;
+          end if;
+        exception when invalid_datetime_format or datetime_field_overflow then
+          dt := null;
+        end;
+      end if;
+
+      if jsonb_typeof(v) <> 'object' then
+        blocker := jsonb_build_object(
+          'classId', c.id,
+          'label', c.name,
+          'scope', 'all',
+          'resourceId', null,
+          'reason', 'incomplete_read',
+          'date', null,
+          'startMinute', null,
+          'endMinute', null,
+          'teacherId', null,
+          'classroomId', null,
+          'occupancyFingerprint', md5(jsonb_build_array(v)::text)
+        );
+        foreach x in array new_weekly_slots loop
+          if dashboard_private.timetable_blocker_intersects_v2(x, blocker) then
+            d := null;
+            dated_unresolved := jsonb_build_array(blocker);
+            diagnostic_mode := 'dated';
+            raise exception using errcode = '23P01', message = 'timetable_resource_conflict';
+          end if;
+        end loop;
+        continue;
+      end if;
 
       state := coalesce(nullif(v->>'scheduleState', ''), nullif(v->>'state', ''), 'active');
       ident := coalesce(nullif(v->>'id', ''), nullif(v->>'sessionKey', ''));
 
       -- Valid unique cancellation suppresses weekly defaults without occupying resources.
-      if state in ('exception', 'skipped', 'tbd')
+      if dt is not null
+         and state in ('exception', 'skipped', 'tbd')
          and ident is not null
          and coalesce((identity_counts->>ident)::bigint, 0) = 1
          and coalesce((date_counts->>(v->>'date'))::bigint, 0) = 1 then
@@ -368,7 +422,8 @@ begin
       end if;
 
       -- Inherited active weekly row on an operating class is already checked by Check 2.
-      if c_is_operating_weekly
+      if dt is not null
+         and c_is_operating_weekly
          and state = 'active'
          and coalesce(v->'isForced', 'false'::jsonb) = 'false'::jsonb
          and coalesce(v->>'originalDate', '') = ''
@@ -408,7 +463,7 @@ begin
       tid := (effective#>>'{values,teacherCatalogId}')::uuid;
       rid := (effective#>>'{values,classroomCatalogId}')::uuid;
 
-      if effective->>'kind' = 'resolved' then
+      if effective->>'kind' = 'resolved' and dt is not null then
         session_obj := jsonb_build_object(
           'id', 'legacy-session:' || c.id::text || ':' || coalesce(ident, ''),
           'classId', c.id,
@@ -449,10 +504,13 @@ begin
           'occupancyFingerprint', md5(jsonb_build_array(occupancy, effective_input->'dateOverride', effective->'values', effective->'errors')::text)
         );
         foreach x in array new_weekly_slots loop
-          if (x->>'weekday')::int <> extract(dow from dt)::int then
+          if dt is not null and (x->>'weekday')::int <> extract(dow from dt)::int then
             continue;
           end if;
-          if dashboard_private.timetable_blocker_intersects_v2(x || jsonb_build_object('date', dt), blocker) then
+          if dashboard_private.timetable_blocker_intersects_v2(
+               case when dt is not null then x || jsonb_build_object('date', dt) else x end,
+               blocker
+             ) then
             d := dt;
             dated_unresolved := jsonb_build_array(blocker);
             diagnostic_mode := 'dated';
@@ -710,9 +768,10 @@ begin
       end if;
       return null;
     elsif tg_relid = 'public.classes'::regclass then
-      if pg_trigger_depth() <> 1
-         or tg_op <> 'UPDATE'
-         or old.id <> d_scope.class_id
+      if pg_trigger_depth() <> 1 or tg_op <> 'UPDATE' then
+        raise exception using errcode = '42501', message = 'timetable_defaults_write_scope_invalid';
+      end if;
+      if old.id <> d_scope.class_id
          or new.id <> d_scope.class_id
          or (to_jsonb(new) - array['schedule_revision', 'schedule', 'teacher', 'room', 'updated_at'])
             is distinct from (to_jsonb(old) - array['schedule_revision', 'schedule', 'teacher', 'room', 'updated_at']) then
@@ -720,8 +779,10 @@ begin
       end if;
       return null;
     elsif tg_relid = 'public.class_lesson_sessions'::regclass then
-      if tg_op <> 'UPDATE'
-         or old.class_id <> d_scope.class_id
+      if tg_op <> 'UPDATE' then
+        raise exception using errcode = '42501', message = 'timetable_defaults_write_scope_invalid';
+      end if;
+      if old.class_id <> d_scope.class_id
          or new.class_id <> d_scope.class_id
          or old.source_schedule_slot_id is null
          or new.source_schedule_slot_id is not null
