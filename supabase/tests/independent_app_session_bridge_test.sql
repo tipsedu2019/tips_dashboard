@@ -1,6 +1,6 @@
 begin;
 set local search_path=extensions,public;
-select plan(26);
+select plan(32);
 create function pg_temp.sid(n int) returns uuid language sql immutable as $$
  select ('a1140000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid
 $$;
@@ -58,8 +58,8 @@ select throws_ok($$select public.issue_independent_app_code_v1('vocab',pg_temp.c
 select ok(public.redeem_independent_app_code_v1('vocab',(select code from bridge_proof),repeat('w',43),repeat('k',43)) is null,'wrong verifier denied');
 select ok(public.redeem_independent_app_code_v1('vocab',(select code from bridge_proof),repeat('v',43),repeat('l',43)) is null,'wrong caller credential denied');
 update bridge_proof set receipt=public.redeem_independent_app_code_v1('vocab',code,repeat('v',43),repeat('k',43));
-select is((select receipt->>'role' from bridge_proof),'teacher','hidden English catalog and Dashboard admin still enter as teacher');
-select is((select receipt->'teacherCatalogIds' from bridge_proof),(select expected_catalogs from bridge_proof),'current teacher relation returned');
+select is((select receipt->>'role' from bridge_proof),'admin','hidden English catalog and Dashboard admin enter as admin');
+select is((select receipt->'teacherCatalogIds' from bridge_proof),'[]'::jsonb,'admin does not carry teacher catalog links');
 select isnt((select receipt->>'sessionId' from bridge_proof),pg_temp.sid(101)::text,'backend grant does not expose the Auth session ID');
 select ok(public.redeem_independent_app_code_v1('vocab',(select code from bridge_proof),repeat('v',43),repeat('k',43)) is null,'code can be redeemed only once');
 select is(public.inspect_independent_app_session_v1('vocab',(select (receipt->>'sessionId')::uuid from bridge_proof),repeat('k',43)),(select receipt from bridge_proof),'live grant can be inspected only through the backend');
@@ -83,6 +83,42 @@ update public.profiles set role='assistant' where id=pg_temp.sid(1);
 set local role authenticated;
 select throws_ok($$select public.issue_independent_app_code_v1('vocab',pg_temp.challenge(),pg_temp.sid(1))$$,
  '42501','independent_app_access_denied','assistant role in an explicitly different team is denied');
+reset role;
+update public.profiles set role='admin' where id=pg_temp.sid(1);
+update public.teacher_catalogs set subjects=array['조교'] where profile_id=pg_temp.sid(1);
+set local role authenticated;
+select set_config('request.jwt.claims',jsonb_build_object('sub',pg_temp.sid(1),'session_id',pg_temp.sid(101),'role','authenticated')::text,true);
+select throws_ok($$select public.issue_independent_app_code_v1('vocab',pg_temp.challenge(),pg_temp.sid(1))$$,
+ '42501','independent_app_access_denied','Dashboard admin with assistant catalog tag is denied');
+reset role;
+update public.profiles set teacher_catalog_id=null, role='admin' where id=pg_temp.sid(2);
+delete from public.teacher_catalogs where profile_id=pg_temp.sid(2);
+set local role authenticated;
+select set_config('request.jwt.claims',jsonb_build_object('sub',pg_temp.sid(2),'session_id',pg_temp.sid(102),'role','authenticated')::text,true);
+select throws_ok($$select public.issue_independent_app_code_v1('vocab',pg_temp.challenge(),pg_temp.sid(2))$$,
+ '42501','independent_app_access_denied','teamless Dashboard admin is denied');
+reset role;
+update public.profiles set role='viewer' where id=pg_temp.sid(2);
+update public.profiles set role='admin' where id=pg_temp.sid(1);
+update public.teacher_catalogs set subjects=array['관리팀'] where profile_id=pg_temp.sid(1);
+set local role authenticated;
+select set_config('request.jwt.claims',jsonb_build_object('sub',pg_temp.sid(1),'session_id',pg_temp.sid(101),'role','authenticated')::text,true);
+update bridge_proof set code=public.issue_independent_app_code_v1('vocab',pg_temp.challenge(),pg_temp.sid(1));
+reset role;
+set local role anon;
+update bridge_proof set receipt=public.redeem_independent_app_code_v1('vocab',code,repeat('v',43),repeat('k',43));
+select is((select receipt->>'role' from bridge_proof),'admin','management team admin enters as admin');
+select is((select receipt->'teacherCatalogIds' from bridge_proof),'[]'::jsonb,'management team admin does not carry teacher catalog links');
+reset role;
+update public.profiles set role='teacher' where id=pg_temp.sid(1);
+update public.teacher_catalogs set subjects=array['영어'] where profile_id=pg_temp.sid(1);
+set local role authenticated;
+update bridge_proof set code=public.issue_independent_app_code_v1('vocab',pg_temp.challenge(),pg_temp.sid(1));
+reset role;
+set local role anon;
+update bridge_proof set receipt=public.redeem_independent_app_code_v1('vocab',code,repeat('v',43),repeat('k',43));
+select is((select receipt->>'role' from bridge_proof),'teacher','hidden English catalog teacher still enters as teacher');
+select is((select receipt->'teacherCatalogIds' from bridge_proof),(select expected_catalogs from bridge_proof),'teacher keeps linked English catalog IDs');
 reset role;
 update public.profiles set role='staff' where id=pg_temp.sid(1);
 update public.teacher_catalogs set subjects=array['관리팀'] where profile_id=pg_temp.sid(1);
