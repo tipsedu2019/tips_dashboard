@@ -407,7 +407,7 @@ begin
   return null;
  end if;
  delete from dashboard_private.timetable_close_validation_proofs where transaction_id=txid_current();
- update dashboard_private.timetable_operating_write_baselines set dirty=true where transaction_id=txid_current();
+ update dashboard_private.timetable_operating_write_baselines set ready=true where transaction_id=txid_current();
  update public.timetable_invalidation_signals
  set change_sequence=change_sequence+1,
      updated_at=clock_timestamp()
