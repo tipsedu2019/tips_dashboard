@@ -299,16 +299,17 @@ insert into saved select 'keep',pg_temp.command(pg_temp.req(1,2,'copy',4,'keep_p
 update saved set response=public.commit_timetable_plan_transfer_v1(command) where k='keep';
 select is((select pending_slots from public.timetable_plan_items where plan_id=pg_temp.tid(2) and name='fixture-transfer-1-4'),(select pending_slots from public.timetable_plan_items where id=pg_temp.tid(104)),'keep_pending preserves complete unresolved original');
 select is((select count(*)::int from public.timetable_plan_items where plan_id=pg_temp.tid(2)),4,'keep_pending copies zero slot item too');
-select is(jsonb_array_length(public.preview_timetable_plan_transfer_v1(pg_temp.req(1,2))->'blockers'),1,'destination existing draft conflicts');
+select is(jsonb_array_length(public.preview_timetable_plan_transfer_v1(pg_temp.req(1,2))->'blockers'),0,'save-first allows transfer overlapping destination existing draft');
 insert into saved select 'conflict-copy',pg_temp.command(pg_temp.req(1,2,'copy',1,'keep_pending'),'conflict-copy'),null;
 update saved set response=public.commit_timetable_plan_transfer_v1(command) where k='conflict-copy';
-select is(jsonb_array_length((select response#>'{createdItems,0,pendingSlots}' from saved where k='conflict-copy')),1,'conflicting confirmed slot becomes pending');
-select is((select response#>>'{createdItems,0,pendingSlots,0,startMinute}' from saved where k='conflict-copy'),'60','pending retains original exact minutes');
-select is(jsonb_array_length((select response->'createdSlots' from saved where k='conflict-copy')),0,'conflict copy never inserts occupied confirmed slot');
--- Converting conflicts cannot exceed the existing per-item pending save limit.
+select is(jsonb_array_length((select response#>'{createdItems,0,pendingSlots}' from saved where k='conflict-copy')),0,'save-first keeps overlapping confirmed slot confirmed instead of pending');
+select is((select response#>>'{createdSlots,0,startMinute}' from saved where k='conflict-copy'),'60','copied overlapping slot retains original exact minutes');
+select is(jsonb_array_length((select response->'createdSlots' from saved where k='conflict-copy')),1,'save-first copies overlapping confirmed slot into destination plan');
+-- Converting missing-resource slots to pending still respects the per-item pending save limit.
 savepoint pending_capacity;
-update public.timetable_plan_items set pending_slots=(select jsonb_agg(jsonb_build_object('id',gen_random_uuid(),'sourceText','unresolved','reason','conflict','weekday',null,'startMinute',null,'endMinute',null,'teacherId',null,'classroomId',null)) from generate_series(1,2000)) where id=pg_temp.tid(101);
-select throws_ok($$select public.preview_timetable_plan_transfer_v1(pg_temp.req(1,2,'copy',1,'keep_pending'))$$,'22023','timetable_capacity','conflict conversion respects per-item pending capacity');
+update public.teacher_catalogs set is_visible=false where id=pg_temp.tid(101);
+update public.timetable_plan_items set pending_slots=(select jsonb_agg(jsonb_build_object('id',gen_random_uuid(),'sourceText','unresolved','reason','missing_resource','weekday',null,'startMinute',null,'endMinute',null,'teacherId',null,'classroomId',null)) from generate_series(1,2000)) where id=pg_temp.tid(101);
+select throws_ok($$select public.preview_timetable_plan_transfer_v1(pg_temp.req(1,2,'copy',1,'keep_pending'))$$,'22023','timetable_capacity','missing-resource conversion respects per-item pending capacity');
 rollback to pending_capacity;
 -- Catalog, destination revisions and sharing invalidate preview.
 insert into saved select 'stale',pg_temp.command(pg_temp.req(1,0),'stale'),null;
@@ -341,7 +342,7 @@ insert into public.classes(id,name,subject,grade,status,schedule_storage_mode) v
 select set_config('app.class_schedule_mutation','release2-rpc',true);
 insert into public.class_lesson_sessions(id,class_id,session_date,start_time,end_time,teacher_catalog_id,teacher_name_snapshot,classroom_catalog_id,classroom_name_snapshot,schedule_state,session_key,origin)
  values(pg_temp.tid(801),pg_temp.tid(800),(current_date+14-extract(dow from current_date)::int),'01:00','01:30',pg_temp.tid(101),'transfer teacher',pg_temp.tid(201),'transfer room','active','transfer-session','manual');
-select is(public.preview_timetable_plan_transfer_v1(pg_temp.req(1,0))#>>'{blockers,0,code}','conflict','future actual session blocks operating promotion');
+select is(jsonb_array_length(public.preview_timetable_plan_transfer_v1(pg_temp.req(1,0))->'blockers'),0,'save-first allows operating promotion overlapping future actual session');
 update public.class_lesson_sessions set schedule_state='skipped' where id=pg_temp.tid(801);
 select is(jsonb_array_length(public.preview_timetable_plan_transfer_v1(pg_temp.req(1,0))->'blockers'),0,'skipped actual session has no occupancy');
 insert into saved select 'session-change',pg_temp.command(pg_temp.req(1,0),'session-change'),null;
@@ -374,7 +375,7 @@ select is(public.get_timetable_plan_v1(pg_temp.tid(1))#>>'{appliedSnapshots,0,sl
 create temp table operating_before as select to_jsonb(c) body from public.classes c where name='fixture-transfer-1-1';
 update public.timetable_plan_items set source_class_id=(select id from public.classes where name='fixture-transfer-1-1') where id=pg_temp.tid(102);
 update public.timetable_plan_slots set start_minute=60,end_minute=90 where item_id=pg_temp.tid(102);
-select is(public.preview_timetable_plan_transfer_v1(pg_temp.req(1,0)||jsonb_build_object('itemIds',jsonb_build_array(pg_temp.tid(102))))#>>'{blockers,0,code}','conflict','source_class_id never excludes operating shadow');
+select is(jsonb_array_length(public.preview_timetable_plan_transfer_v1(pg_temp.req(1,0)||jsonb_build_object('itemIds',jsonb_build_array(pg_temp.tid(102))))->'blockers'),0,'save-first allows operational promotion regardless of source_class_id overlap');
 select is((select to_jsonb(c) from public.classes c where name='fixture-transfer-1-1'),(select body from operating_before),'existing operating class remains byte equivalent');
 select set_config('app.class_close_mutation','v1',true);
 update public.classes set status='종강' where name='fixture-transfer-1-1';

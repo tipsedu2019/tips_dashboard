@@ -356,8 +356,8 @@ export const NORMALIZED_LESSON_PARITY_MIGRATION=Object.freeze({fileName:'2026121
 export const NORMALIZED_LESSON_PARITY_ROLLBACK_SHA256='d4aed9c029f5683aa7b644a7219bf715aa3752c82df366099d69c03ba65fc1e1';
 export const MANUAL_SESSION_OCCUPANCY_GUARD_MIGRATION=Object.freeze({fileName:'20261219213000_manual_session_occupancy_and_makeup_candidate_guard.sql',status:'final',sha256:'7dc52fb9e6922f621573afd1c6aa653b2e5b2bc4205bed8a901611f665057622'});
 export const MANUAL_SESSION_OCCUPANCY_GUARD_ROLLBACK_SHA256='3a03197a610b3baa1642fe103f1417a527da18b0861432009903f38be3e56c4e';
-export const ALLOW_SCHEDULE_OVERLAP_MIGRATION=Object.freeze({fileName:'20261222120000_allow_schedule_overlap_writes.sql',status:'final',sha256:'1ced6b0070332abc226d3487f8f81b80b6ed5489108e3491102cee763d21fb76'});
-export const ALLOW_SCHEDULE_OVERLAP_ROLLBACK_SHA256='9fb3db87cec1a435c8d6fc7cb16bfb54bc4c2367f3fc3c12ff96a9ad6b1c2f5b';
+export const ALLOW_SCHEDULE_OVERLAP_MIGRATION=Object.freeze({fileName:'20261222120000_allow_schedule_overlap_writes.sql',status:'final',sha256:'3d006613a4424a7433ee10db213251004571a38b927af039f090cc09f44ba5ad'});
+export const ALLOW_SCHEDULE_OVERLAP_ROLLBACK_SHA256='116b620acf0fb480412f7c579ee6e98062998259a2f2ccb7b6fe42fd2d437e4f';
 export const OPS_STATS_REUSE_MIGRATION=Object.freeze({"fileName":"20261207160000_ops_transfer_withdrawal_stats_reuse.sql","status":"final","sha256":"9669ad1dd382e257e381232c0afcd4e42effda1a3ef40693eecc085a49a4f369"});
 export const TEXTBOOK_API_RELEASE_MIGRATIONS=Object.freeze([
  Object.freeze({"fileName":"20261203180200_agent_business_non_expiring.sql","status":"final","sha256":"00df813ede24676db0f26e62ab4b88c4d4818758f05b2416a996371b8383876b"}),

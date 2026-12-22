@@ -767,6 +767,6 @@ exception when invalid_text_representation or numeric_value_out_of_range or chec
 end $function$;
 alter function public.mutate_timetable_plan_item_v1(p_command jsonb) owner to postgres;
 revoke all on function public.mutate_timetable_plan_item_v1(p_command jsonb) from public, anon;
-grant execute on function public.mutate_timetable_plan_item_v1(p_command jsonb) to authenticated, service_role;
+grant execute on function public.mutate_timetable_plan_item_v1(p_command jsonb) to authenticated;
 
 commit;

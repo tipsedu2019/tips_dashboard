@@ -56,9 +56,10 @@ CREATE OR REPLACE FUNCTION dashboard_private.assert_timetable_operational_confli
  SET search_path TO ''
 AS $function$
 begin
- -- Save-first policy: clear any transient proof/baseline without blocking writes.
+ -- Save-first policy: clear any transient completion proof without blocking writes.
+ -- Keep timetable_operating_write_baselines intact until timetable_operating_finalize_v1()
+ -- so transaction-scoped FK children (e.g. past_lesson_state_correction_contexts) persist until commit.
  delete from dashboard_private.timetable_close_validation_proofs where transaction_id=txid_current();
- delete from dashboard_private.timetable_operating_write_baselines where transaction_id=txid_current();
  return;
 end $function$;
 alter function dashboard_private.assert_timetable_operational_conflicts_v1() owner to postgres;
@@ -436,8 +437,9 @@ begin
   update dashboard_private.class_lesson_input_scopes set statement_started=true where transaction_id=txid_current();
   return null;
  end if;
- -- Save-first policy: skip write-time operating reference capture/conflict blocking.
- -- Overlap/conflict monitoring runs read-only after save via warning/conflict RPCs.
+ -- Preserve READ COMMITTED isolation guard (25001) and operating lock serialization
+ -- without reading timetable operating references or blocking overlapping writes.
+ perform dashboard_private.lock_timetable_operating_resources_v1();
  return null;
 end $function$;
 alter function dashboard_private.timetable_operating_before_statement_v1() owner to postgres;
@@ -708,6 +710,6 @@ exception when invalid_text_representation or numeric_value_out_of_range or chec
 end $function$;
 alter function public.mutate_timetable_plan_item_v1(p_command jsonb) owner to postgres;
 revoke all on function public.mutate_timetable_plan_item_v1(p_command jsonb) from public, anon;
-grant execute on function public.mutate_timetable_plan_item_v1(p_command jsonb) to authenticated, service_role;
+grant execute on function public.mutate_timetable_plan_item_v1(p_command jsonb) to authenticated;
 
 commit;

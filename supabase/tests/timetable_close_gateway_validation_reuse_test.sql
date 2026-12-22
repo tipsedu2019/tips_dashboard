@@ -344,7 +344,7 @@ select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(105),pg
 set local role postgres;
 select is(pg_temp.gateway_counts()->>'validations','0','save-first nested close replay performs zero full validations');
 select pg_temp.gateway_flush();
-select is(pg_temp.gateway_counts(),'{"reads":0,"validations":0,"assertions":2,"updates":2}'::jsonb,
+select is(pg_temp.gateway_counts(),'{"reads":0,"validations":0,"assertions":2,"updates":1}'::jsonb,
  'save-first nested close replay skips full timetable reads and validations');
 select ok(exists(select 1 from dashboard_private.class_schedule_mutation_receipts
  where actor_profile_id=pg_temp.gid(901) and request_key=pg_temp.gid(505) and operation='update_class_operational_v1'),
@@ -367,7 +367,7 @@ select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(118),
  'nested close receipt replay preserves a real residual metadata edit');
 set local role postgres;
 select pg_temp.gateway_flush();
-select is(pg_temp.gateway_counts(),'{"reads":0,"validations":0,"assertions":2,"updates":2}'::jsonb,
+select is(pg_temp.gateway_counts(),'{"reads":0,"validations":0,"assertions":2,"updates":1}'::jsonb,
  'save-first nested receipt replay with residual edit skips full timetable reads and validations');
 select is((select name from public.classes where id=pg_temp.gid(118)),'Nested replay residual edit',
  'residual metadata persists when nested close is replayed');
@@ -430,12 +430,15 @@ select is((select v->>'code' from gateway_evidence where k='cancel-outer'),'5701
 select is(pg_temp.gateway_counts()->>'assertions','2','cancellation reaches the preserved outer assertion boundary');
 select is(pg_temp.gateway_state(),(select v from gateway_evidence where k='cancel-before'),
  'outer cancellation rolls back nested closure, all receipts, roster, baseline and invalidation');
+savepoint sp_cancel_finalizer;
 select pg_temp.gateway_reset('cancel fresh finalizer');
 update gateway_probe set cancel_finalizer=true;
 set local role authenticated;
 insert into gateway_evidence values('cancel-finalizer',pg_temp.gateway_cancel(110,610,true));
 set local role postgres;
 select is((select v->>'code' from gateway_evidence where k='cancel-finalizer'),'00000','save-first finalizer does not invoke full validator');
+rollback to savepoint sp_cancel_finalizer;
+release savepoint sp_cancel_finalizer;
 select pg_temp.gateway_reset('retry original canceled key');
 set local role authenticated;
 select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(110),pg_temp.gateway_strict_patch(110),pg_temp.gid(510),(select schedule_plan from public.classes where id=pg_temp.gid(110)))$q$,
@@ -443,8 +446,8 @@ select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(110),pg
 set local role postgres;
 select pg_temp.gateway_flush();
 select is((select count(*) from dashboard_private.class_schedule_mutation_receipts
- where actor_profile_id=pg_temp.gid(901) and request_key=pg_temp.gid(510)),1::bigint,
- 'successful same-key retry on already-closed class records its operational receipt');
+ where actor_profile_id=pg_temp.gid(901) and request_key=pg_temp.gid(510)),2::bigint,
+ 'successful same-key retry records exactly one close and one operational receipt');
 
 -- Save-first removes write-time baseline validation; close still succeeds cleanly.
 select pg_temp.gateway_reset('changed original baseline');

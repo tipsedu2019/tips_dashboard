@@ -331,9 +331,6 @@ select lives_ok($q$select pg_temp.seed_review_sessions('[7]')$q$,'legacy number 
 select is((select schedule_plan->'sessions' from public.classes where id='ad240000-0000-4000-8000-000000000305'),'[7]'::jsonb,'legacy number element remains intact');
 select ok(exists(select 1 from jsonb_array_elements(public.get_timetable_operational_reference_v1()->'datedUnresolvedOccupancies') where value->>'classId'='ad240000-0000-4000-8000-000000000305' and value->>'date' is null and value->>'occupancyFingerprint' is not null),'legacy number has stable unknown-date blocker');
 select is(public.get_timetable_plan_v1('ad240000-0000-4000-8000-000000000701')->>'complete','true','legacy number keeps bounded preset independent of operating uncertainty');
-savepoint overlap_legacy_number;
 select lives_ok($q$select pg_temp.direct_write($w$update public.classes set schedule='금 20:00-21:00' where id='ad240000-0000-4000-8000-000000000303'$w$)$q$,'save-first allows write alongside legacy number session');
-rollback to savepoint overlap_legacy_number;
-release savepoint overlap_legacy_number;
 select * from finish();
 rollback;

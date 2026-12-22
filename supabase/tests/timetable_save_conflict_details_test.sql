@@ -272,6 +272,8 @@ select is((select v#>>'{detail,truncated}' from ev where k='many-confirmed'),'tr
 select ok(not exists(select 1 from ev,jsonb_array_elements(v#>'{detail,confirmed}') z where k='many-confirmed' and z::text~'classId|teacherId|classroomId|occupancyFingerprint|NEVER_RETURN'),
  'confirmed payload exports no IDs, fingerprints or private fields');
 reset role;
+set constraints all immediate;
+set constraints all deferred;
 select is((select schedule_plan from public.classes where id=pg_temp.sid(301)),(select plan from original),'all rejected drafts preserve complete original plan');
 -- Confirm the real write RPC itself allows saving overlaps under save-first policy.
 savepoint save_first_mixed_overlap;

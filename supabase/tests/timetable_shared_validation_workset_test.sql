@@ -302,6 +302,11 @@ begin
  perform set_config('app.class_close_mutation',previous_context,true);
  if n<>1 then raise exception 'test_close_shape_rowcount' using errcode='23514';end if;
 end$$;
+create function pg_temp.seed_validator_baseline() returns void language sql as $$
+ insert into dashboard_private.timetable_operating_write_baselines(transaction_id,reference)
+ values(txid_current(),dashboard_private.read_timetable_operating_reference_v1())
+ on conflict(transaction_id) do update set reference=excluded.reference
+$$;
 create function pg_temp.owner_baseline_pair(old_reference jsonb) returns jsonb language plpgsql as $$begin
  -- Deliberate owner-forged BASELINE metadata, never a client capability or a
  -- production baseline advance. Every such block rolls back to its savepoint.
@@ -336,6 +341,8 @@ select set_config('app.class_schedule_mutation','',true);
 set constraints all immediate;set constraints all deferred;
 savepoint mixed_close;
 create temp table mixed_original as select dashboard_private.read_timetable_operating_reference_v1() value;
+insert into dashboard_private.timetable_operating_write_baselines(transaction_id,reference)
+values(txid_current(),(select value from mixed_original));
 select pg_temp.close_shape(pg_temp.hid(301));
 create temp table mixed_pair as select pg_temp.validation_pair() p;
 select line from mixed_pair cross join lateral pg_temp.assert_validation_pair(p,'historical/current/future mixed close','00000',4,6) as check_line(line);
@@ -354,6 +361,7 @@ insert into public.class_lesson_sessions(id,class_id,session_key,session_date,sc
 select set_config('app.class_schedule_mutation','',true);
 set constraints all immediate;set constraints all deferred;
 savepoint infinite_close;
+select pg_temp.seed_validator_baseline();
 select pg_temp.close_shape(pg_temp.hid(301));
 create temp table infinite_pair as select pg_temp.validation_pair() p;
 select line from infinite_pair cross join lateral pg_temp.assert_validation_pair(p,'real normalized nonfinite dates','00000',8,6) as check_line(line);
@@ -362,6 +370,7 @@ select is((select (p->>'oracleCalls')::bigint from infinite_pair),14::bigint,'or
 rollback to infinite_close;release infinite_close;
 savepoint german_dates;
 set local datestyle='German, DMY';
+select pg_temp.seed_validator_baseline();
 select pg_temp.close_shape(pg_temp.hid(301));
 create temp table german_pair as select pg_temp.validation_pair() p;
 select line from german_pair cross join lateral pg_temp.assert_validation_pair(p,'German DMY normalized full reference','00000',8,6) as check_line(line);
@@ -369,41 +378,36 @@ select is((select (p->>'candidateCalls')::bigint from german_pair),8::bigint,'Ge
 rollback to german_dates;release german_dates;
 set local datestyle='ISO, MDY';
 
--- Separate semantic instrumentation verifies actual RPC boundaries, never a
--- timed benchmark. An earlier strict timetable write makes close retain both
--- assertions and fresh deferred validation, even for a status-only payload.
+-- Under save-first policy, an earlier catalog write captures no operating
+-- baseline, so the subsequent status-only close takes the zero-scan path.
 savepoint real_public_close;
 create temp table rpc_counts_before as select pg_temp.guard_counts() n;
 set local role authenticated;
 update public.teacher_catalogs set id=id where id=pg_temp.hid(101);
 reset role;
 select is((select count(*) from dashboard_private.timetable_operating_write_baselines where transaction_id=txid_current() and ready),
- 1::bigint,'the earlier strict writer captures a baseline before the gateway');
+ 0::bigint,'save-first earlier writer captures no operating baseline before the gateway');
 set local role authenticated;
 create temp table rpc_close as select public.update_class_operational_v1(pg_temp.hid(301),'{"status":"종강"}',pg_temp.hid(701)) value;
 reset role;
 create temp table rpc_counts_return as select pg_temp.guard_counts() n;
--- e43 gateway proof reuse removes only the redundant outer validation. The
--- unchanged inner assertion reads afresh; the outer assertion consumes its
--- private one-use proof. The gateway suite separately rejects invalid proof
--- contexts and checks that real residual edits take the full validation path.
 select is(jsonb_build_object('reads',(select (n->>'reader')::bigint from rpc_counts_return)-(select (n->>'reader')::bigint from rpc_counts_before),
  'unconsumedProofs',(select count(*) from dashboard_private.timetable_close_validation_proofs where transaction_id=txid_current())),
- '{"reads":2,"unconsumedProofs":0}'::jsonb,'actual RPC reads baseline and inner validation and consumes the outer proof');
+ '{"reads":0,"unconsumedProofs":0}'::jsonb,'save-first actual RPC performs zero operating reads and leaves no proofs');
 select is(jsonb_build_object('validations',(select (n->>'validator')::bigint from rpc_counts_return)-(select (n->>'validator')::bigint from rpc_counts_before),
  'pendingBaselines',(select count(*) from dashboard_private.timetable_operating_write_baselines where transaction_id=txid_current() and ready)),
- '{"validations":1,"pendingBaselines":1}'::jsonb,'actual RPC validates inner state and retains its pending fresh finalizer');
-select is((select (n->>'assert')::bigint from rpc_counts_return)-(select (n->>'assert')::bigint from rpc_counts_before),2::bigint,'actual RPC retains both real assertion invocations');
+ '{"validations":0,"pendingBaselines":0}'::jsonb,'save-first actual RPC skips write-time validation and baseline capture');
+select is((select (n->>'assert')::bigint from rpc_counts_return)-(select (n->>'assert')::bigint from rpc_counts_before),0::bigint,'save-first status-only close takes remove-only path with zero assertions');
 select is((select count(*) from dashboard_private.class_schedule_mutation_receipts where actor_profile_id=pg_temp.hid(901) and request_key=pg_temp.hid(701)),2::bigint,'real public close writes both operation receipts');
 set constraints all immediate;set constraints all deferred;
 create temp table rpc_counts_final as select pg_temp.guard_counts() n;
 select is(jsonb_build_object('total',(select (n->>'reader')::bigint from rpc_counts_final)-(select (n->>'reader')::bigint from rpc_counts_before),
  'deferredIncrement',(select (n->>'reader')::bigint from rpc_counts_final)-(select (n->>'reader')::bigint from rpc_counts_return)),
- '{"total":3,"deferredIncrement":1}'::jsonb,'fresh deferred validation adds exactly one complete reader call');
+ '{"total":0,"deferredIncrement":0}'::jsonb,'save-first deferred boundary performs zero full reader calls');
 select is(jsonb_build_object('total',(select (n->>'validator')::bigint from rpc_counts_final)-(select (n->>'validator')::bigint from rpc_counts_before),
  'deferredIncrement',(select (n->>'validator')::bigint from rpc_counts_final)-(select (n->>'validator')::bigint from rpc_counts_return)),
- '{"total":2,"deferredIncrement":1}'::jsonb,'fresh deferred validation adds exactly one complete validator call');
-select is((select (n->>'assert')::bigint from rpc_counts_final)-(select (n->>'assert')::bigint from rpc_counts_before),2::bigint,'deferred finalizer remains direct validator boundary');
+ '{"total":0,"deferredIncrement":0}'::jsonb,'save-first deferred boundary performs zero full validator calls');
+select is((select (n->>'assert')::bigint from rpc_counts_final)-(select (n->>'assert')::bigint from rpc_counts_before),0::bigint,'save-first deferred finalizer performs zero assertions');
 select is((select count(*) from dashboard_private.timetable_operating_write_baselines),0::bigint,'real close finalizer removes original baseline');
 set local role authenticated;
 create temp table rpc_replay as select public.update_class_operational_v1(pg_temp.hid(301),'{"status":"종강"}',pg_temp.hid(701)) value;
@@ -464,6 +468,8 @@ update dashboard_private.timetable_operating_write_baselines set reference=dashb
 set constraints all immediate;set constraints all deferred;
 savepoint inherited_shape;
 create temp table inherited_before as select dashboard_private.read_timetable_operating_reference_v1() value;
+insert into dashboard_private.timetable_operating_write_baselines(transaction_id,reference)
+values(txid_current(),(select value from inherited_before));
 select pg_temp.close_shape(pg_temp.hid(303));
 create temp table inherited_after as select dashboard_private.read_timetable_operating_reference_v1() value;
 select ok(not exists(select 1 from inherited_after,jsonb_array_elements(value->'datedSessions') x
@@ -502,6 +508,8 @@ insert into public.classes(id,name,subject,status,schedule_storage_mode,schedule
 set constraints all immediate;set constraints all deferred;
 savepoint changed_historical_order;
 create temp table order_original as select dashboard_private.read_timetable_operating_reference_v1() value;
+insert into dashboard_private.timetable_operating_write_baselines(transaction_id,reference)
+values(txid_current(),(select value from order_original));
 select pg_temp.close_shape(pg_temp.hid(301));
 update public.classes set schedule_plan=jsonb_set(schedule_plan,'{sessions}',
  jsonb_build_array(schedule_plan#>'{sessions,1}',schedule_plan#>'{sessions,0}')) where id=pg_temp.hid(305);
@@ -536,6 +544,8 @@ update dashboard_private.timetable_operating_write_baselines set reference=dashb
 set constraints all immediate;set constraints all deferred;
 savepoint increased_historical_multiplicity;
 create temp table duplicate_original as select dashboard_private.read_timetable_operating_reference_v1() value;
+insert into dashboard_private.timetable_operating_write_baselines(transaction_id,reference)
+values(txid_current(),(select value from duplicate_original));
 update public.classes set schedule=(select piece||';'||piece||';'||piece from duplicate_schedule) where id=pg_temp.hid(307);
 set local role authenticated;
 create temp table duplicate_pair as select pg_temp.validation_pair() p;
@@ -551,6 +561,7 @@ rollback to increased_historical_multiplicity;release increased_historical_multi
 insert into public.teacher_catalogs(id,name,subjects) values(pg_temp.hid(102),'Different same-class teacher',array['영어']);
 set constraints all immediate;set constraints all deferred;
 savepoint same_class_different_resources;
+select pg_temp.seed_validator_baseline();
 select set_config('app.class_schedule_mutation','release2-rpc',true);
 insert into public.class_lesson_sessions(id,class_id,session_key,session_date,schedule_state,start_time,end_time,teacher_catalog_id,classroom_catalog_id,origin)
  values(pg_temp.hid(609),pg_temp.hid(301),'same-class-other-resources',pg_temp.hday(-1),'active','09:30','10:30',pg_temp.hid(102),pg_temp.hid(202),'manual');
@@ -571,6 +582,7 @@ insert into public.classes(id,name,subject,status,schedule_storage_mode,schedule
 update dashboard_private.timetable_operating_write_baselines set reference=dashboard_private.read_timetable_operating_reference_v1() where transaction_id=txid_current();
 set constraints all immediate;set constraints all deferred;
 savepoint existing_past_wildcard;
+select pg_temp.seed_validator_baseline();
 select set_config('app.class_schedule_mutation','release2-rpc',true);
 insert into public.class_lesson_sessions(id,class_id,session_key,session_date,schedule_state,start_time,end_time,teacher_catalog_id,classroom_catalog_id,origin)
  values(pg_temp.hid(609),pg_temp.hid(301),'past-wildcard-candidate',pg_temp.hday(-6),'active','09:00','10:00',pg_temp.hid(101),pg_temp.hid(201),'manual');
@@ -582,6 +594,7 @@ select line from wildcard_pair cross join lateral pg_temp.assert_validation_pair
 select is((select ((p#>>'{candidate,detail}')::jsonb)#>>'{unresolvedCount}' from wildcard_pair),'1','whole current historical blocker remains visible');
 rollback to existing_past_wildcard;release existing_past_wildcard;
 savepoint introduced_unknown_date;
+select pg_temp.seed_validator_baseline();
 update public.classes set schedule_plan=jsonb_set(schedule_plan,'{sessions}',(schedule_plan->'sessions')||jsonb_build_array(jsonb_build_object(
  'id','introduced-null-date','scheduleState','active','startTime',null,'endTime',null,'teacherCatalogId',null,'classroomCatalogId',null))) where id=pg_temp.hid(306);
 set local role authenticated;
@@ -634,6 +647,7 @@ select set_config('request.jwt.claims',jsonb_build_object('sub',pg_temp.hid(901)
 select ok((select relrowsecurity from pg_class where oid='public.classes'::regclass),'class RLS remains enabled');
 select is(dashboard_private.validate_timetable_operating_reference_v1(),null::jsonb,'no-baseline validator remains NULL');
 savepoint unchanged_reference;
+select pg_temp.seed_validator_baseline();
 update public.classes set room=room where id=pg_temp.hid(301);
 create temp table unchanged_pair as select pg_temp.validation_pair() p;
 select line from unchanged_pair cross join lateral pg_temp.assert_validation_pair(p,'unchanged four occupancy arrays','00000',0) as check_line(line);
@@ -1157,6 +1171,7 @@ begin
  return jsonb_build_object('original',o,'candidate',c);
 end$$;
 savepoint projection_two_real_conflicts;
+select pg_temp.seed_validator_baseline();
 select set_config('app.class_schedule_mutation','release2-rpc',true);
 insert into public.class_lesson_sessions(id,class_id,session_key,session_date,schedule_state,start_time,end_time,teacher_catalog_id,classroom_catalog_id,origin)
  values(pg_temp.hid(609),pg_temp.hid(301),'projection-conflict-first',pg_temp.hday(-2),'active','09:30','10:30',pg_temp.hid(102),pg_temp.hid(202),'manual'),

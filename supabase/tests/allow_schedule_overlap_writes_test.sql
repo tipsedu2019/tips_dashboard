@@ -34,7 +34,8 @@ insert into public.classes(id, name, subject, status, schedule_storage_mode, sch
   (pg_temp.ov_id(301), 'Prep Overlap', '영어', '개강 준비', 'normalized', '월 19:30-21:30', 'Overlap Teacher A', 'Overlap Room 1', '{}'),
   (pg_temp.ov_id(302), 'Active A', '영어', '수강', 'normalized', '화 10:00-11:00', 'Overlap Teacher A', 'Overlap Room 1', '{}'),
   (pg_temp.ov_id(303), 'Active B', '영어', '수강', 'normalized', '월 09:00-10:00', 'Overlap Teacher A', 'Overlap Room 1', '{}'),
-  (pg_temp.ov_id(304), 'Legacy Active', '수학', '수강', 'legacy', '수 14:00-15:00', 'Overlap Teacher A', 'Overlap Room 1',
+  (pg_temp.ov_id(304), 'Legacy Active', '수학', '수강', 'legacy', '수 14:00-15:00', 'Overlap Teacher A', 'Overlap Room 1', '{}'),
+  (pg_temp.ov_id(305), 'Legacy Past Correction', '수학', '수강', 'legacy', '수 16:00-17:00', 'Overlap Teacher A', 'Overlap Room 1',
     jsonb_build_object(
       'sessions', jsonb_build_array(
         jsonb_build_object(
@@ -228,7 +229,7 @@ select throws_ok(
 -- 6. prepare_past_lesson_state_correction_v1 allows overlapping past lesson state correction without 23P01.
 select lives_ok(
   $$select dashboard_private.prepare_past_lesson_state_correction_v1(
-    pg_temp.ov_id(304),
+    pg_temp.ov_id(305),
     jsonb_build_object(
       'kind', 'past_lesson_state_correction',
       'lessonId', 'legacy-past-1',

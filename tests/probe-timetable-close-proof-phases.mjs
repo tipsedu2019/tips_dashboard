@@ -102,11 +102,12 @@ end $prepare$;`);
           assert.equal(before.snapshotMatchesProof, null);
           assert.deepEqual(counters(before), [0, 0, 0]);
         } else {
-          // Save-first policy: mixed close/schedule writes skip baseline/proof/validation entirely.
+          // Save-first policy: mixed close/schedule writes skip baseline/proof/validation entirely
+          // while still reaching the inner + outer assert_timetable_operational_conflicts_v1() boundaries.
           assert.equal(before.proofExists, false);
           assert.equal(before.baselineExists, false);
           assert.equal(before.snapshotMatchesProof, null);
-          assert.deepEqual(counters(before), [0, 0, 0]);
+          assert.deepEqual(counters(before), [0, 0, 2]);
         }
         requireClosed(before, expectedSchedule);
         if (mode === 'committed-drift') {
@@ -120,7 +121,7 @@ end $prepare$;`);
           assert.equal(changed.proofExists, false);
           assert.equal(changed.baselineExists, false);
           assert.equal(changed.snapshotStable, false, 'commit must actually change snapshot');
-          assert.deepEqual(counters(changed), [0, 0, 0], 'observer never runs reader/validator');
+          assert.deepEqual(counters(changed), [0, 0, 2], 'observer never runs reader/validator');
         }
         session.write("set local role authenticated;set constraints all immediate;reset role;select 'FINAL:'||pg_temp.gateway_observation('finalizer')::text;\n");
         const final = await read('FINAL');
@@ -130,7 +131,7 @@ end $prepare$;`);
         const drift = mode === 'committed-drift';
         assert.equal(final.snapshotStable, !drift, 'unexpected snapshot boundary fails the case');
         assert.equal(final.snapshotMatchesProof, null);
-        assert.deepEqual(counters(final), [0, 0, 0]);
+        assert.deepEqual(counters(final), pure ? [0, 0, 0] : [0, 0, 2]);
         session.end('rollback;\n');
         runtime.requireComplete(await session.complete);
         cases.push({ mode, gatewayCounts: counters(before), finalizerCounts: counters(final).map((v, i) => v-counters(before)[i]),
