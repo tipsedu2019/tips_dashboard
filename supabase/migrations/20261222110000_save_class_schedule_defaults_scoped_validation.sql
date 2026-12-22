@@ -237,10 +237,19 @@ begin
             case when jsonb_typeof(cl.schedule_plan->'sessions') = 'array'
                  then cl.schedule_plan->'sessions' else '[]'::jsonb end
           ) lv
-          where jsonb_typeof(lv) <> 'object'
-             or lv->>'date' is null
-             or lv->>'date' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
-             or (lv->>'date') >= to_char(comparison_cutoff, 'YYYY-MM-DD')
+          where case
+            when jsonb_typeof(lv) <> 'object'
+              or lv->>'date' is null
+              or lv->>'date' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+              then true
+            when (lv->>'date') >= to_char(comparison_cutoff, 'YYYY-MM-DD')
+              then true
+            else
+              substring(lv->>'date' from 6 for 2)::int not between 1 and 12
+              or substring(lv->>'date' from 9 for 2)::int not between 1 and 31
+              or (substring(lv->>'date' from 6 for 2)::int = 2 and substring(lv->>'date' from 9 for 2)::int > 28)
+              or (substring(lv->>'date' from 6 for 2)::int in (4, 6, 9, 11) and substring(lv->>'date' from 9 for 2)::int > 30)
+          end
         )
       )
     order by cl.id
@@ -277,10 +286,19 @@ begin
     future_rows := '{}'::jsonb[];
     for v in
       select value from jsonb_array_elements(c.schedule_plan->'sessions')
-      where jsonb_typeof(value) <> 'object'
-         or value->>'date' is null
-         or value->>'date' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
-         or (value->>'date') >= to_char(comparison_cutoff, 'YYYY-MM-DD')
+      where case
+        when jsonb_typeof(value) <> 'object'
+          or value->>'date' is null
+          or value->>'date' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+          then true
+        when (value->>'date') >= to_char(comparison_cutoff, 'YYYY-MM-DD')
+          then true
+        else
+          substring(value->>'date' from 6 for 2)::int not between 1 and 12
+          or substring(value->>'date' from 9 for 2)::int not between 1 and 31
+          or (substring(value->>'date' from 6 for 2)::int = 2 and substring(value->>'date' from 9 for 2)::int > 28)
+          or (substring(value->>'date' from 6 for 2)::int in (4, 6, 9, 11) and substring(value->>'date' from 9 for 2)::int > 30)
+      end
     loop
       if jsonb_typeof(v) <> 'object'
          or v->>'date' is null
