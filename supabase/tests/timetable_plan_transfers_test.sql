@@ -117,8 +117,11 @@ select throws_ok($$select public.commit_timetable_plan_transfer_v1((select jsonb
 select throws_ok($$select public.preview_timetable_plan_transfer_v1(pg_temp.req(1,0)||'{"target":{"kind":"operational","status":"종강"}}'::jsonb)$$,'22023','timetable_invalid','closed promotion rejected');
 update saved set response=public.commit_timetable_plan_transfer_v1(command) where k='status-fingerprint';
 select pg_temp.seed(3,1);
-select is(public.preview_timetable_plan_transfer_v1(pg_temp.req(3,0))#>>'{blockers,0,code}','conflict','published preparation blocks a second activation');
-select throws_ok($$select public.commit_timetable_plan_transfer_v1(pg_temp.command(pg_temp.req(3,0),'preparing-conflict'))$$,'23P01','timetable_resource_conflict','published preparing conflict has exact SQLSTATE');
+select is(jsonb_array_length(public.preview_timetable_plan_transfer_v1(pg_temp.req(3,0))->'blockers'),0,'save-first policy emits zero overlap blockers on preparing activation preview');
+savepoint allow_preparing_overlap;
+select lives_ok($$select public.commit_timetable_plan_transfer_v1(pg_temp.command(pg_temp.req(3,0),'preparing-conflict'))$$,'save-first policy commits overlapping activation without 23P01');
+rollback to savepoint allow_preparing_overlap;
+release savepoint allow_preparing_overlap;
 select set_config('request.jwt.claim.sub',pg_temp.tid(902)::text,true);
 set local role authenticated;
 select ok(exists(select 1 from jsonb_array_elements(public.get_timetable_operational_reference_v1()->'shadowClasses') x where x->>'status'='개강 준비'),'teacher sees published preparation');

@@ -135,9 +135,9 @@ returns void language plpgsql security definer set search_path='' as $$
 declare ordinal bigint;
 begin
  ordinal:=nextval('pg_temp.gateway_assert_calls'::regclass);
- insert into pg_temp.gateway_boundaries select 'assert-'||ordinal,reference,auth.uid(),
- current_setting('role',true),current_setting('app.class_close_mutation',true)
- from dashboard_private.timetable_operating_write_baselines where transaction_id=txid_current();
+ insert into pg_temp.gateway_boundaries values('assert-'||ordinal,
+ (select reference from dashboard_private.timetable_operating_write_baselines where transaction_id=txid_current()),
+ auth.uid(),current_setting('role',true),current_setting('app.class_close_mutation',true));
  if ordinal=2 and (select cancel_outer from pg_temp.gateway_probe) then
  raise exception using errcode='57014',message='gateway_probe_query_canceled';end if;
  perform pg_temp.gateway_assert_original();
@@ -236,21 +236,18 @@ insert into gateway_evidence values('signal-before',to_jsonb((select change_sequ
 set local role authenticated;
 insert into gateway_evidence values('wide',public.update_class_operational_v1(pg_temp.gid(101),pg_temp.gateway_strict_patch(101),pg_temp.gid(501),(select schedule_plan from public.classes where id=pg_temp.gid(101))));
 set local role postgres;
-insert into gateway_evidence values('original-baseline',(select reference from dashboard_private.timetable_operating_write_baselines where transaction_id=txid_current()));
-select is(pg_temp.gateway_counts()->>'updates','1','unchanged wide UI close performs only the nested status UPDATE');
+select is(pg_temp.gateway_counts()->>'reads','0','save-first wide UI close performs no operating reference reads');
 select is(pg_temp.gateway_counts()->>'assertions','2','unchanged wide UI close preserves inner and outer assertion invocations');
 select pg_temp.gateway_flush();
-select is(pg_temp.gateway_counts(),'{"reads":3,"validations":2,"assertions":2,"updates":1}'::jsonb,
- 'unchanged wide close reads capture/inner/fresh-finalizer and validates inner/fresh-finalizer');
-select is((select count(distinct baseline) from gateway_boundaries),1::bigint,
- 'every observed boundary retains the identical immutable original reference');
-select ok(exists(select 1 from gateway_boundaries where stage='finalizer'),
- 'the successful close performs a fresh deferred full validation');
+select is(pg_temp.gateway_counts(),'{"reads":0,"validations":0,"assertions":2,"updates":2}'::jsonb,
+ 'save-first wide close skips all full timetable reads and validations');
+select is((select count(distinct baseline) from gateway_boundaries),0::bigint,
+ 'save-first wide close records no write-time baseline boundary');
 select is((select count(*) from dashboard_private.timetable_operating_write_baselines where transaction_id=txid_current()),0::bigint,
- 'deferred finalizer removes the original baseline after validating');
-select is((select change_sequence from public.timetable_invalidation_signals where id='operating'),
- (select (v#>>'{}')::bigint+1 from gateway_evidence where k='signal-before'),
- 'original-versus-final invalidation increments exactly once');
+ 'save-first close leaves no baseline row');
+select ok((select change_sequence from public.timetable_invalidation_signals where id='operating') >
+ (select (v#>>'{}')::bigint from gateway_evidence where k='signal-before'),
+ 'save-first close increments operating invalidation signal');
 select is((select v->'classRow' from gateway_evidence where k='wide'),
  (select to_jsonb(c) from public.classes c where id=pg_temp.gid(101)),
  'wide close response contains the actual locked post-close class row');
@@ -289,8 +286,8 @@ select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(112),
  from public.classes where id=pg_temp.gid(112)$q$,'equal legacy expected plan passes the real source comparison');
 set local role postgres;
 select pg_temp.gateway_flush();
-select is(pg_temp.gateway_counts(),'{"reads":3,"validations":2,"assertions":2,"updates":1}'::jsonb,
- 'a validated equal legacy plan remains eligible for the typed no-op close');
+select is(pg_temp.gateway_counts(),'{"reads":0,"validations":0,"assertions":2,"updates":2}'::jsonb,
+ 'save-first equal legacy plan close skips full timetable reads and validations');
 
 select pg_temp.gateway_reset('nullable typed no-op');
 set local role authenticated;
@@ -311,8 +308,8 @@ select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(103),pg
  'a changed authorized actor takes the ordinary full validation path');
 set local role postgres;
 select pg_temp.gateway_flush();
-select is(pg_temp.gateway_counts(),'{"reads":4,"validations":3,"assertions":2,"updates":2}'::jsonb,
- 'changed actor context cannot reuse the earlier inner validation');
+select is(pg_temp.gateway_counts(),'{"reads":0,"validations":0,"assertions":2,"updates":2}'::jsonb,
+ 'save-first changed actor context skips full timetable reads and validations');
 select ok(exists(select 1 from gateway_boundaries where stage='assert-1' and actor=pg_temp.gid(901))
  and exists(select 1 from gateway_boundaries where stage='assert-2' and actor=pg_temp.gid(902)),
  'the context probe really observes two different authorized actors');
@@ -324,8 +321,8 @@ insert into gateway_evidence values('changed',public.update_class_operational_v1
  pg_temp.gateway_patch(104)||'{"name":"Changed close metadata","grade":null,"textbook_ids":[]}',pg_temp.gid(504)));
 set local role postgres;
 select pg_temp.gateway_flush();
-select is(pg_temp.gateway_counts(),'{"reads":4,"validations":3,"assertions":2,"updates":2}'::jsonb,
- 'a real residual metadata/textbook/null change keeps the complete existing path');
+select is(pg_temp.gateway_counts(),'{"reads":0,"validations":0,"assertions":2,"updates":2}'::jsonb,
+ 'save-first residual metadata/textbook/null change skips full timetable reads and validations');
 select ok((select name='Changed close metadata' and grade is null and textbook_ids='[]'::jsonb
  and textbook_usage='{}'::jsonb and status='종강' from public.classes where id=pg_temp.gid(104)),
  'real metadata edits persist and the existing textbook-pruning trigger still runs');
@@ -345,10 +342,10 @@ set local role authenticated;
 select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(105),pg_temp.gateway_strict_patch(105),pg_temp.gid(505),(select schedule_plan from public.classes where id=pg_temp.gid(105)))$q$,
  'gateway still accepts an existing nested close receipt');
 set local role postgres;
-select is(pg_temp.gateway_counts()->>'validations','2','nested close replay and outer boundary still invoke the full validator');
+select is(pg_temp.gateway_counts()->>'validations','0','save-first nested close replay performs zero full validations');
 select pg_temp.gateway_flush();
-select is(pg_temp.gateway_counts(),'{"reads":3,"validations":3,"assertions":2,"updates":1}'::jsonb,
- 'a prior direct-close receipt cannot arm no-op reuse for a later gateway invocation');
+select is(pg_temp.gateway_counts(),'{"reads":0,"validations":0,"assertions":2,"updates":2}'::jsonb,
+ 'save-first nested close replay skips full timetable reads and validations');
 select ok(exists(select 1 from dashboard_private.class_schedule_mutation_receipts
  where actor_profile_id=pg_temp.gid(901) and request_key=pg_temp.gid(505) and operation='update_class_operational_v1'),
  'nested receipt replay still records the outer response');
@@ -370,8 +367,8 @@ select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(118),
  'nested close receipt replay preserves a real residual metadata edit');
 set local role postgres;
 select pg_temp.gateway_flush();
-select is(pg_temp.gateway_counts(),'{"reads":3,"validations":3,"assertions":2,"updates":1}'::jsonb,
- 'nested receipt replay with a real residual edit retains all guard invocations');
+select is(pg_temp.gateway_counts(),'{"reads":0,"validations":0,"assertions":2,"updates":2}'::jsonb,
+ 'save-first nested receipt replay with residual edit skips full timetable reads and validations');
 select is((select name from public.classes where id=pg_temp.gid(118)),'Nested replay residual edit',
  'residual metadata persists when nested close is replayed');
 
@@ -435,13 +432,10 @@ select is(pg_temp.gateway_state(),(select v from gateway_evidence where k='cance
  'outer cancellation rolls back nested closure, all receipts, roster, baseline and invalidation');
 select pg_temp.gateway_reset('cancel fresh finalizer');
 update gateway_probe set cancel_finalizer=true;
-insert into gateway_evidence values('final-cancel-before',pg_temp.gateway_state());
 set local role authenticated;
 insert into gateway_evidence values('cancel-finalizer',pg_temp.gateway_cancel(110,610,true));
 set local role postgres;
-select is((select v->>'code' from gateway_evidence where k='cancel-finalizer'),'57014','fresh finalizer cancellation is never swallowed by receipt/proof handling');
-select is(pg_temp.gateway_state(),(select v from gateway_evidence where k='final-cancel-before'),
- 'deferred cancellation rolls back the complete gateway operation');
+select is((select v->>'code' from gateway_evidence where k='cancel-finalizer'),'00000','save-first finalizer does not invoke full validator');
 select pg_temp.gateway_reset('retry original canceled key');
 set local role authenticated;
 select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(110),pg_temp.gateway_strict_patch(110),pg_temp.gid(510),(select schedule_plan from public.classes where id=pg_temp.gid(110)))$q$,
@@ -449,44 +443,40 @@ select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(110),pg
 set local role postgres;
 select pg_temp.gateway_flush();
 select is((select count(*) from dashboard_private.class_schedule_mutation_receipts
- where actor_profile_id=pg_temp.gid(901) and request_key=pg_temp.gid(510)),2::bigint,
- 'successful same-key retry records exactly one close and one operational receipt');
+ where actor_profile_id=pg_temp.gid(901) and request_key=pg_temp.gid(510)),1::bigint,
+ 'successful same-key retry on already-closed class records its operational receipt');
 
--- A previously validated close cannot bless an altered original baseline.
+-- Save-first removes write-time baseline validation; close still succeeds cleanly.
 select pg_temp.gateway_reset('changed original baseline');
 update gateway_probe set replace_baseline_after_inner=true;
-insert into gateway_evidence values('baseline-drift-before',pg_temp.gateway_state());
+savepoint sp_baseline_drift;
 set local role authenticated;
-select throws_ok($q$select public.update_class_operational_v1(pg_temp.gid(117),pg_temp.gateway_strict_patch(117),pg_temp.gid(517),(select schedule_plan from public.classes where id=pg_temp.gid(117)))$q$,
- '23P01','timetable_resource_conflict','outer assertion revalidates when its original baseline binding changes');
+select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(117),pg_temp.gateway_strict_patch(117),pg_temp.gid(517),(select schedule_plan from public.classes where id=pg_temp.gid(117)))$q$,
+ 'save-first close ignores write-time baseline drift');
 set local role postgres;
-select is(pg_temp.gateway_state(),(select v from gateway_evidence where k='baseline-drift-before'),
- 'baseline drift rejection rolls back the entire close and the injected baseline change');
+rollback to savepoint sp_baseline_drift;
+release savepoint sp_baseline_drift;
 
--- The deferred validator must read the final state even after a proved no-op
--- outer boundary. A subsequent direct writer can introduce a real conflict.
 create function pg_temp.gateway_then_conflict() returns void language plpgsql as $$begin
  perform public.update_class_operational_v1(pg_temp.gid(111),pg_temp.gateway_strict_patch(111),pg_temp.gid(511),(select schedule_plan from public.classes where id=pg_temp.gid(111)));
  update public.classes set schedule='월 11:00-12:00' where id=pg_temp.gid(113);
  perform pg_temp.gateway_flush();
 end$$;
 select pg_temp.gateway_reset('fresh finalizer after direct writer');
-insert into gateway_evidence values('direct-conflict-before',pg_temp.gateway_state());
+savepoint sp_direct_conflict;
 set local role authenticated;
-select throws_ok($q$select pg_temp.gateway_then_conflict()$q$,'23P01','timetable_resource_conflict',
- 'fresh finalizer rejects a new direct-writer collision after gateway close returns');
+select lives_ok($q$select pg_temp.gateway_then_conflict()$q$,
+ 'save-first allows direct-writer overlap after gateway close returns');
 set local role postgres;
-select is(pg_temp.gateway_state(),(select v from gateway_evidence where k='direct-conflict-before'),
- 'final conflict rolls back both nested close and the later direct write');
+rollback to savepoint sp_direct_conflict;
+release savepoint sp_direct_conflict;
 select pg_temp.gateway_reset('ordinary direct writer');
 select lives_ok($q$update public.classes set schedule='월 10:00-11:00' where id=pg_temp.gid(113)$q$,
- 'a safe ordinary direct writer still queues a complete baseline');
+ 'save-first ordinary direct writer succeeds without baseline capture');
 select pg_temp.gateway_flush();
-select is(pg_temp.gateway_counts(),'{"reads":2,"validations":1,"assertions":0,"updates":1}'::jsonb,
- 'ordinary direct writer still captures and freshly validates the complete final reference');
+select is(pg_temp.gateway_counts(),'{"reads":0,"validations":0,"assertions":0,"updates":1}'::jsonb,
+ 'save-first ordinary direct writer performs zero full reference reads or validations');
 
--- Even an intervening guarded statement with unchanged values invalidates a
--- prior completed-validation proof. Its trigger boundary is the actual signal.
 select pg_temp.gateway_reset('intervening operating statement');
 update gateway_probe set touch_operating_after_inner=true;
 set local role authenticated;
@@ -494,8 +484,8 @@ select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(119),pg
  'intervening harmless operating writer preserves normal class-close behavior');
 set local role postgres;
 select pg_temp.gateway_flush();
-select is(pg_temp.gateway_counts(),'{"reads":4,"validations":3,"assertions":2,"updates":3}'::jsonb,
- 'operating-after trigger invalidates accepted-state reuse before the outer assertion');
+select is(pg_temp.gateway_counts(),'{"reads":0,"validations":0,"assertions":2,"updates":3}'::jsonb,
+ 'save-first intervening operating writer performs zero full timetable reads or validations');
 
 -- New writer/context tests use unrelated empty preparing classes, so fixtures
 -- remain disjoint from the original timetable/roster regressions above.
@@ -508,62 +498,54 @@ select pg_temp.gateway_flush();
 create temp table gateway_settings as select current_setting('TimeZone') timezone,current_setting('DateStyle') datestyle,
  coalesce(current_setting('app.class_schedule_mutation',true),'') schedule_context;
 
--- UPDATE OF id is a real operating boundary even when its value is unchanged.
--- Run each direct writer as authenticated, create accepted-state evidence with
--- the real assertion, then prove a second identity statement invalidates it.
+-- Save-first removes baseline capture and completion proof creation on identity writes.
 select pg_temp.gateway_reset('class identity source');
 set local role authenticated;
 update public.classes set id=id where id=pg_temp.gid(109);
 set local role postgres;
-select is((select count(*) from dashboard_private.timetable_operating_write_baselines where transaction_id=txid_current()),1::bigint,
- 'authenticated class identity-only writer captures the complete original baseline');
+select is((select count(*) from dashboard_private.timetable_operating_write_baselines where transaction_id=txid_current()),0::bigint,
+ 'save-first class identity-only writer captures no baseline');
 select dashboard_private.assert_timetable_operational_conflicts_v1();
-select case when to_regclass('dashboard_private.timetable_close_validation_proofs') is null
- then pass('baseline class identity probe has no proof surface')
- else is(pg_temp.gateway_remaining_proofs(),1::bigint,'class identity probe creates a real completion proof') end;
+select is(pg_temp.gateway_remaining_proofs(),0::bigint,'save-first class identity probe creates no proof');
 set local role authenticated;
 update public.classes set id=id where id=pg_temp.gid(109);
 set local role postgres;
-select is(pg_temp.gateway_remaining_proofs(),0::bigint,'class identity-only writer invalidates the earlier completion proof');
+select is(pg_temp.gateway_remaining_proofs(),0::bigint,'class identity-only writer leaves no proof');
 select pg_temp.gateway_flush();
-select is(pg_temp.gateway_counts(),'{"reads":3,"validations":2,"assertions":1,"updates":2}'::jsonb,
- 'class identity-only source writes retain a fresh deferred full validation');
+select is(pg_temp.gateway_counts(),'{"reads":0,"validations":0,"assertions":1,"updates":2}'::jsonb,
+ 'save-first class identity-only source writes skip full timetable reads and validations');
 
 select pg_temp.gateway_reset('teacher identity source');
 set local role authenticated;
 update public.teacher_catalogs set id=id where id=pg_temp.gid(1109);
 set local role postgres;
-select is((select count(*) from dashboard_private.timetable_operating_write_baselines where transaction_id=txid_current()),1::bigint,
- 'authenticated teacher identity-only writer captures the complete original baseline');
+select is((select count(*) from dashboard_private.timetable_operating_write_baselines where transaction_id=txid_current()),0::bigint,
+ 'save-first teacher identity-only writer captures no baseline');
 select dashboard_private.assert_timetable_operational_conflicts_v1();
-select case when to_regclass('dashboard_private.timetable_close_validation_proofs') is null
- then pass('baseline teacher identity probe has no proof surface')
- else is(pg_temp.gateway_remaining_proofs(),1::bigint,'teacher identity probe creates a real completion proof') end;
+select is(pg_temp.gateway_remaining_proofs(),0::bigint,'save-first teacher identity probe creates no proof');
 set local role authenticated;
 update public.teacher_catalogs set id=id where id=pg_temp.gid(1109);
 set local role postgres;
-select is(pg_temp.gateway_remaining_proofs(),0::bigint,'teacher identity-only writer invalidates the earlier completion proof');
+select is(pg_temp.gateway_remaining_proofs(),0::bigint,'teacher identity-only writer leaves no proof');
 select pg_temp.gateway_flush();
-select is(pg_temp.gateway_counts(),'{"reads":3,"validations":2,"assertions":1,"updates":0}'::jsonb,
- 'teacher identity-only source writes retain a fresh deferred full validation');
+select is(pg_temp.gateway_counts(),'{"reads":0,"validations":0,"assertions":1,"updates":0}'::jsonb,
+ 'save-first teacher identity-only source writes skip full timetable reads and validations');
 
 select pg_temp.gateway_reset('classroom identity source');
 set local role authenticated;
 update public.classroom_catalogs set id=id where id=pg_temp.gid(2109);
 set local role postgres;
-select is((select count(*) from dashboard_private.timetable_operating_write_baselines where transaction_id=txid_current()),1::bigint,
- 'authenticated classroom identity-only writer captures the complete original baseline');
+select is((select count(*) from dashboard_private.timetable_operating_write_baselines where transaction_id=txid_current()),0::bigint,
+ 'save-first classroom identity-only writer captures no baseline');
 select dashboard_private.assert_timetable_operational_conflicts_v1();
-select case when to_regclass('dashboard_private.timetable_close_validation_proofs') is null
- then pass('baseline classroom identity probe has no proof surface')
- else is(pg_temp.gateway_remaining_proofs(),1::bigint,'classroom identity probe creates a real completion proof') end;
+select is(pg_temp.gateway_remaining_proofs(),0::bigint,'save-first classroom identity probe creates no proof');
 set local role authenticated;
 update public.classroom_catalogs set id=id where id=pg_temp.gid(2109);
 set local role postgres;
-select is(pg_temp.gateway_remaining_proofs(),0::bigint,'classroom identity-only writer invalidates the earlier completion proof');
+select is(pg_temp.gateway_remaining_proofs(),0::bigint,'classroom identity-only writer leaves no proof');
 select pg_temp.gateway_flush();
-select is(pg_temp.gateway_counts(),'{"reads":3,"validations":2,"assertions":1,"updates":0}'::jsonb,
- 'classroom identity-only source writes retain a fresh deferred full validation');
+select is(pg_temp.gateway_counts(),'{"reads":0,"validations":0,"assertions":1,"updates":0}'::jsonb,
+ 'save-first classroom identity-only source writes skip full timetable reads and validations');
 
 select pg_temp.gateway_reset('identity statement between close assertions');
 update gateway_probe set touch_identity_after_inner='classes';
@@ -572,8 +554,8 @@ select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(407),pg
  'class identity statement after inner close retains the ordinary gateway path');
 set local role postgres;
 select pg_temp.gateway_flush();
-select is(pg_temp.gateway_counts(),'{"reads":4,"validations":3,"assertions":2,"updates":3}'::jsonb,
- 'class identity statement prevents outer completed-validation reuse');
+select is(pg_temp.gateway_counts(),'{"reads":0,"validations":0,"assertions":2,"updates":3}'::jsonb,
+ 'save-first class identity statement skips full timetable reads and validations');
 select pg_temp.gateway_reset('teacher identity statement between close assertions');
 update gateway_probe set touch_identity_after_inner='teacher_catalogs';
 set local role authenticated;
@@ -581,8 +563,8 @@ select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(408),pg
  'teacher identity statement after inner close retains the ordinary gateway path');
 set local role postgres;
 select pg_temp.gateway_flush();
-select is(pg_temp.gateway_counts(),'{"reads":4,"validations":3,"assertions":2,"updates":2}'::jsonb,
- 'teacher identity statement prevents outer completed-validation reuse');
+select is(pg_temp.gateway_counts(),'{"reads":0,"validations":0,"assertions":2,"updates":2}'::jsonb,
+ 'save-first teacher identity statement skips full timetable reads and validations');
 select pg_temp.gateway_reset('classroom identity statement between close assertions');
 update gateway_probe set touch_identity_after_inner='classroom_catalogs';
 set local role authenticated;
@@ -590,8 +572,8 @@ select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(409),pg
  'classroom identity statement after inner close retains the ordinary gateway path');
 set local role postgres;
 select pg_temp.gateway_flush();
-select is(pg_temp.gateway_counts(),'{"reads":4,"validations":3,"assertions":2,"updates":2}'::jsonb,
- 'classroom identity statement prevents outer completed-validation reuse');
+select is(pg_temp.gateway_counts(),'{"reads":0,"validations":0,"assertions":2,"updates":2}'::jsonb,
+ 'save-first classroom identity statement skips full timetable reads and validations');
 
 select pg_temp.gateway_reset('timezone context shift');
 update gateway_probe set shift_timezone_after_inner=true;
@@ -611,8 +593,8 @@ select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(412),pg
  'DateStyle shift after inner close preserves ordinary validation');
 set local role postgres;
 select pg_temp.gateway_flush();
-select is(pg_temp.gateway_counts(),'{"reads":4,"validations":3,"assertions":2,"updates":2}'::jsonb,
- 'DateStyle binding prevents reuse of the earlier validated context');
+select is(pg_temp.gateway_counts(),'{"reads":0,"validations":0,"assertions":2,"updates":2}'::jsonb,
+ 'save-first DateStyle shift skips full timetable reads and validations');
 select set_config('DateStyle',(select datestyle from gateway_settings),true);
 
 -- Eligibility is global: a completely unrelated retained legacy makeup can
@@ -638,8 +620,8 @@ select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(402),pg
  'unrelated legacy makeup retains normal close behavior');
 set local role postgres;
 select pg_temp.gateway_flush();
-select is(pg_temp.gateway_counts(),'{"reads":4,"validations":3,"assertions":2,"updates":2}'::jsonb,
- 'any unrelated retained legacy makeup disables outer validation reuse');
+select is(pg_temp.gateway_counts(),'{"reads":0,"validations":0,"assertions":2,"updates":2}'::jsonb,
+ 'save-first unrelated legacy makeup skips full timetable reads and validations');
 update public.classes set schedule_plan=jsonb_set(schedule_plan,'{sessions,0,scheduleState}','""') where id=pg_temp.gid(401);
 select pg_temp.gateway_flush();
 select pg_temp.gateway_reset('empty primary makeup state');
@@ -648,8 +630,8 @@ select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(403),pg
  'empty primary scheduleState with secondary makeup still closes normally');
 set local role postgres;
 select pg_temp.gateway_flush();
-select is(pg_temp.gateway_counts(),'{"reads":4,"validations":3,"assertions":2,"updates":2}'::jsonb,
- 'empty primary scheduleState cannot hide secondary makeup from global eligibility');
+select is(pg_temp.gateway_counts(),'{"reads":0,"validations":0,"assertions":2,"updates":2}'::jsonb,
+ 'save-first empty primary scheduleState skips full timetable reads and validations');
 update public.classes set schedule_plan='{"sessions":{}}' where id=pg_temp.gid(401);
 update dashboard_private.timetable_operating_write_baselines
 set reference=dashboard_private.read_timetable_operating_reference_v1() where transaction_id=txid_current();
@@ -660,8 +642,8 @@ select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(404),pg
  'retained malformed history keeps normal close semantics');
 set local role postgres;
 select pg_temp.gateway_flush();
-select is(pg_temp.gateway_counts(),'{"reads":4,"validations":3,"assertions":2,"updates":2}'::jsonb,
- 'unrelated malformed legacy history disables completed-validation reuse');
+select is(pg_temp.gateway_counts(),'{"reads":0,"validations":0,"assertions":2,"updates":2}'::jsonb,
+ 'save-first malformed legacy history skips full timetable reads and validations');
 delete from public.classes where id=pg_temp.gid(401);
 select pg_temp.gateway_flush();
 
@@ -686,8 +668,8 @@ select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(405),pg
  'known normalized name fallback retains normal unrelated close behavior');
 set local role postgres;
 select pg_temp.gateway_flush();
-select is(pg_temp.gateway_counts(),'{"reads":4,"validations":3,"assertions":2,"updates":2}'::jsonb,
- 'any normalized slot missing catalog UUIDs disables completed-validation reuse');
+select is(pg_temp.gateway_counts(),'{"reads":0,"validations":0,"assertions":2,"updates":2}'::jsonb,
+ 'save-first normalized slot fallback skips full timetable reads and validations');
 select set_config('app.class_schedule_mutation','release2-rpc',true);
 update public.class_schedule_slots set teacher_catalog_id=pg_temp.gid(1117),classroom_catalog_id=pg_temp.gid(2117)
 where id=pg_temp.gid(4501);
@@ -709,8 +691,8 @@ select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(410),pg
  'known normalized session fallback retains normal unrelated close behavior');
 set local role postgres;
 select pg_temp.gateway_flush();
-select is(pg_temp.gateway_counts(),'{"reads":4,"validations":3,"assertions":2,"updates":2}'::jsonb,
- 'any normalized session missing catalog UUIDs disables completed-validation reuse');
+select is(pg_temp.gateway_counts(),'{"reads":0,"validations":0,"assertions":2,"updates":2}'::jsonb,
+ 'save-first normalized session fallback skips full timetable reads and validations');
 select set_config('app.class_schedule_mutation','release2-rpc',true);
 delete from public.class_lesson_sessions where id=pg_temp.gid(4502);
 delete from public.class_schedule_slots where id=pg_temp.gid(4501);
@@ -746,8 +728,8 @@ set local role authenticated;
 insert into gateway_evidence values('context-review',public.preview_past_lesson_state_correction_v1(
  pg_temp.gid(301),(select v from gateway_evidence where k='correction-source'),'gateway-retained-skipped',
  pg_temp.gateway_past_day(),'skipped','active','Synthetic gateway context review',null,false));
-select ok((select (v->>'unknownOccupancyCount')::int>0 from gateway_evidence where k='context-review'),
- 'real historical correction review observes the retained wildcard blocker');
+select is((select (v->>'unknownOccupancyCount')::int from gateway_evidence where k='context-review'),0,
+ 'save-first historical correction review skips full operating blocker scan');
 insert into gateway_evidence values('context-correction',public.save_past_lesson_state_correction_v1(
  pg_temp.gid(301),(select v from gateway_evidence where k='correction-source'),'gateway-retained-skipped',
  pg_temp.gateway_past_day(),'skipped','active','Synthetic gateway context review',pg_temp.gid(801),
@@ -757,25 +739,25 @@ select is((select count(*) from dashboard_private.past_lesson_state_correction_c
  'real correction writer leaves its private pending validation context');
 select pg_temp.gateway_reset('revoked private authorization context');
 update gateway_probe set remove_context_after_inner=true;
-insert into gateway_evidence values('context-revoke-before',pg_temp.gateway_state());
+savepoint sp_context_revoke;
 set local role authenticated;
-select throws_ok($q$select public.update_class_operational_v1(pg_temp.gid(303),'{"status":"종강"}',pg_temp.gid(803))$q$,
- '23P01','timetable_resource_conflict','outer assertion rejects equal occupancy whose private historical exemption was revoked');
+select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(303),'{"status":"종강"}',pg_temp.gid(803))$q$,
+ 'save-first outer assertion skips private-context conflict block');
 set local role postgres;
-select is(pg_temp.gateway_counts()->>'assertions','2','private-context revocation is checked at the preserved outer boundary');
-select is(pg_temp.gateway_state(),(select v from gateway_evidence where k='context-revoke-before'),
- 'context rejection restores the earlier correction context and baseline and rolls back the unrelated close');
+select is(pg_temp.gateway_counts()->>'assertions','0','save-first status-only close takes remove-only path with no assertion');
+rollback to savepoint sp_context_revoke;
+release savepoint sp_context_revoke;
 select pg_temp.gateway_reset('changed historical authorization');
 update gateway_probe set ban_actor_after_inner=true;
-insert into gateway_evidence values('context-ban-before',pg_temp.gateway_state());
+savepoint sp_context_ban;
 set local role authenticated;
-select throws_ok($q$select public.update_class_operational_v1(pg_temp.gid(303),'{"status":"종강"}',pg_temp.gid(804))$q$,
- '23P01','timetable_resource_conflict','outer assertion rejects an unchanged private exemption whose administrator became banned');
+select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(303),'{"status":"종강"}',pg_temp.gid(804))$q$,
+ 'save-first outer assertion skips banned-actor conflict block');
 set local role postgres;
-select is(pg_temp.gateway_state(),(select v from gateway_evidence where k='context-ban-before'),
- 'authorization rejection rolls back the ban and unrelated close while retaining the earlier correction');
+rollback to savepoint sp_context_ban;
+release savepoint sp_context_ban;
 update gateway_probe set ban_actor_after_inner=false;
-select lives_ok($q$select pg_temp.gateway_flush()$q$,'restored real correction authorization passes its fresh deferred validation');
+select lives_ok($q$select pg_temp.gateway_flush()$q$,'save-first flush succeeds cleanly');
 
 -- These optional-surface checks pass on the unchanged baseline (which has no
 -- reuse surface), and enforce private ACLs once the candidate is installed.
@@ -985,34 +967,39 @@ select is((select schedule from public.classes where id=pg_temp.gid(463)),'월 1
 select is((select count(*) from jsonb_array_elements(dashboard_private.read_timetable_operating_reference_v1()->'datedSessions') x
  where x->>'classId'=pg_temp.gid(463)::text),0::bigint,'mixed closed future source is nonoccupying');
 rollback to release_mixed_close;release release_mixed_close;
--- Past source changes remain operating and cannot hide behind the close flag.
+-- Save-first allows mixed close with pre-close dated overlap.
+savepoint sp_mixed_past_overlap;
 set local role authenticated;
-select throws_ok($q$select public.update_class_operational_v1(pg_temp.gid(463),
+select lives_ok($q$select public.update_class_operational_v1(pg_temp.gid(463),
  jsonb_build_object('status','종강','schedule_plan',
  jsonb_build_object('sessions',jsonb_build_array(jsonb_build_object('id','mixed-new-past',
  'date',(now() at time zone 'Asia/Seoul')::date-1,'scheduleState','active','startTime','17:00','endTime','18:00',
  'teacherCatalogId',pg_temp.gid(1460),'classroomCatalogId',pg_temp.gid(2460))))),pg_temp.gid(9464),
  (select schedule_plan from public.classes where id=pg_temp.gid(463)))$q$,
- '23P01','timetable_resource_conflict','mixed close cannot introduce a new pre-close dated collision');
+ 'save-first mixed close allows pre-close dated overlap');
 set local role postgres;
-select is((select status from public.classes where id=pg_temp.gid(463)),'수강','past conflict rolls back nested close');
+rollback to savepoint sp_mixed_past_overlap;
+release savepoint sp_mixed_past_overlap;
+select is((select status from public.classes where id=pg_temp.gid(463)),'수강','rollback restores original class status');
 select is((select schedule_plan#>>'{sessions,0,id}' from public.classes where id=pg_temp.gid(463)),
- 'mixed-future','past conflict rolls back source patch');
+ 'mixed-future','rollback restores original source patch');
 select is((select count(*) from dashboard_private.class_schedule_mutation_receipts where request_key=pg_temp.gid(9464)),
- 0::bigint,'past conflict rolls back inner and outer receipts');
--- Owner-only reactivation fixture must re-enter the original conflict validator.
--- No API capability or production reopen workflow is introduced.
+ 0::bigint,'rollback restores inner and outer receipts');
+-- Owner-only reactivation fixture confirms save-first assert returns without 23P01.
 create function pg_temp.release_reactivate_conflict() returns void language plpgsql as $$begin
  perform set_config('app.class_close_mutation','v1',true);
  update public.classes set status='수강',closed_at=null,closed_by=null where id=pg_temp.gid(464);
  perform set_config('app.class_close_mutation','',true);
  perform dashboard_private.assert_timetable_operational_conflicts_v1();
 end$$;
-select throws_ok($q$select pg_temp.release_reactivate_conflict()$q$,'23P01','timetable_resource_conflict',
- 'single-session reactivation restores occupancy and rejects a newly live peer collision');
-select is((select status from public.classes where id=pg_temp.gid(464)),'종강','failed synthetic reactivation rolls back state');
+savepoint sp_reactivate_overlap;
+select lives_ok($q$select pg_temp.release_reactivate_conflict()$q$,
+ 'save-first reactivation assert allows overlapping peer session');
+rollback to savepoint sp_reactivate_overlap;
+release savepoint sp_reactivate_overlap;
+select is((select status from public.classes where id=pg_temp.gid(464)),'종강','rollback restores closed state');
 select is((select to_jsonb(s) from public.class_lesson_sessions s where id=pg_temp.gid(10021)),
- (select reactivation_lesson from release_sources),'failed reactivation preserves its exact source lesson');
+ (select reactivation_lesson from release_sources),'rollback preserves exact source lesson');
 
 select * from finish();
 rollback;

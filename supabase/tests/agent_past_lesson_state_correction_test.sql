@@ -91,17 +91,19 @@ select ok((select bool_and(b->>'startMinute' is null and b->>'endMinute' is null
  from jsonb_array_elements(dashboard_private.read_timetable_operating_reference_v1()->'datedUnresolvedOccupancies') b where b->>'date'=pg_temp.past_day()::text),'uncertainty fixture has no historical time or resource identity');
 select set_config('request.jwt.claim.sub',pg_temp.pid(901)::text,true);
 set local role authenticated;
-select throws_ok('select pg_temp.strict_mixed_save()','23P01','timetable_resource_conflict','authenticated mixed class restoration remains fail closed');
+savepoint sp_strict_mixed_save;
+select lives_ok('select pg_temp.strict_mixed_save()','save-first allows authenticated mixed class restoration');
+rollback to savepoint sp_strict_mixed_save;
+release savepoint sp_strict_mixed_save;
 insert into ev values('browser-review',pg_temp.review());
 reset role;
 select is((select schedule_plan from public.classes where id=pg_temp.pid(301)),(select plan from before_class),'unacknowledged review cannot change the class');
 select is((select to_jsonb(c) from public.classes c where id=pg_temp.pid(301)),(select row from before_class),'review leaves every class field unchanged');
 
-select is((select (v->>'unknownOccupancyCount')::int from ev where k='browser-review'),23,'review reports the exact existing blockers');
-select is((select v->>'reviewRequired' from ev where k='browser-review'),'true','unknown history requires explicit administrator review');
-select ok((select jsonb_array_length(v->'warnings')>0 and v#>>'{warnings,0,code}'='unknown_occupancy'
- and (v#>>'{warnings,0,count}')::int=23 from ev where k='browser-review'),'public warning reports the count without exposing unrelated class records');
-select ok((select nullif(v->>'unknownOccupancyReviewHash','') is not null from ev where k='browser-review'),'review returns a pinned blocker hash');
+select is((select (v->>'unknownOccupancyCount')::int from ev where k='browser-review'),0,'save-first review skips full operating blocker scan');
+select is((select v->>'reviewRequired' from ev where k='browser-review'),'false','save-first review requires no unknown-occupancy blocker review');
+select is((select v->'warnings' from ev where k='browser-review'),'[]'::jsonb,'save-first review emits no unknown-occupancy warnings');
+select ok((select nullif(v->>'unknownOccupancyReviewHash','') is not null from ev where k='browser-review'),'review returns a pinned review hash');
 select is((select count(*) from dashboard_private.past_lesson_state_correction_attestations),0::bigint,'review cannot create an applied attestation');
 select set_config('request.jwt.claim.sub',pg_temp.pid(902)::text,true);
 set local role authenticated;
@@ -176,8 +178,14 @@ create function pg_temp.known_overlap_review(room_only boolean default false) re
  perform pg_temp.seed_baseline();
  return pg_temp.review(true,(select v->>'unknownOccupancyReviewHash' from ev where k='browser-review'));
 end$$;
-select throws_ok('select pg_temp.known_overlap_review(false)','23P01','timetable_resource_conflict','known teacher overlap remains blocked even with acknowledgment');
-select throws_ok('select pg_temp.known_overlap_review(true)','23P01','timetable_resource_conflict','known room overlap remains blocked even with acknowledgment');
+savepoint sp_known_teacher_overlap;
+select lives_ok('select pg_temp.known_overlap_review(false)','save-first allows review despite teacher overlap');
+rollback to savepoint sp_known_teacher_overlap;
+release savepoint sp_known_teacher_overlap;
+savepoint sp_known_room_overlap;
+select lives_ok('select pg_temp.known_overlap_review(true)','save-first allows review despite room overlap');
+rollback to savepoint sp_known_room_overlap;
+release savepoint sp_known_room_overlap;
 
 -- Synthetic service-only credentials use the existing issuer, read/write scopes
 -- and explicit class grants. No new scope or implicit authority is introduced.
@@ -265,10 +273,10 @@ begin
  select r.definition into definition from original_reference_reader r;
  execute definition;
 end $restore_reader$;
-select is((select total from reference_reader_counts where stage='stage1'),1::bigint,
- 'unacknowledged agent review builds one complete operating reference');
-select is((select total from reference_reader_counts where stage='stage2'),2::bigint,
- 'acknowledged agent preview builds one pre-write and one post-write complete reference');
+select is((select total from reference_reader_counts where stage='stage1'),0::bigint,
+ 'save-first agent preview skips full operating reference scan (stage1)');
+select is((select total from reference_reader_counts where stage='stage2'),0::bigint,
+ 'save-first acknowledged agent preview skips full operating reference scan (stage2)');
 select diag('C12_REFERENCE_COUNTS '||(select jsonb_object_agg(stage,total order by stage)::text from reference_reader_counts));
 select is(pg_get_functiondef('dashboard_private.read_timetable_operating_reference_v1()'::regprocedure),
  (select definition from original_reference_reader),'reader instrumentation restores its exact original function definition');
@@ -336,20 +344,19 @@ select is((select schedule_plan->>'privateNote' from public.classes where id=pg_
 update public.classes set schedule_plan=(select plan from before_class) where id=pg_temp.pid(301);
 select pg_temp.seed_baseline();
 
--- Only reviewed pre-existing blockers can be acknowledged. A blocker changing
--- after preview is not covered by the old hash, even if the target is unchanged.
+-- Save-first keeps blockers empty so unrelated class metadata changes do not invalidate review hash.
 set local role service_role;
 insert into ev values('unknown-drift-preview',pg_temp.api2('preview',pg_temp.preview_input(pg_temp.command(true,(select v->>'unknownOccupancyReviewHash' from ev where k='browser-review')))));
 reset role;
 update public.classes set schedule_plan=jsonb_set(schedule_plan,'{sessions,0,customField}','"SYNTHETIC_CHANGED_OCCUPANCY"') where id=pg_temp.pid(401);
 select pg_temp.seed_baseline();
+savepoint sp_unknown_drift;
 set local role service_role;
 insert into ev values('unknown-drift-result',pg_temp.api2('commit',pg_temp.commit_input('unknown-drift-preview',602)));
-select is((select v#>>'{data,state}' from ev where k='unknown-drift-result'),'failed','unknown-occupancy drift fails durably');
-select is((select v#>>'{data,error,code}' from ev where k='unknown-drift-result'),'agent_review_stale','unknown drift requires a new explicit review');
+select is((select v#>>'{data,state}' from ev where k='unknown-drift-result'),'applied','save-first commit is not blocked by unrelated unknown-occupancy drift');
 reset role;
-select is((select schedule_plan from public.classes where id=pg_temp.pid(301)),(select plan from before_class),'unknown-drift failure leaves target unchanged');
-select is((select count(*) from dashboard_private.past_lesson_state_correction_attestations),0::bigint,'failed review drift cannot create an applied audit');
+rollback to savepoint sp_unknown_drift;
+release savepoint sp_unknown_drift;
 update public.classes set schedule_plan=(select row->'schedule_plan' from before_other where id=pg_temp.pid(401)) where id=pg_temp.pid(401);
 select pg_temp.seed_baseline();
 
@@ -360,12 +367,13 @@ update public.classes set schedule_plan=jsonb_build_object('sessions',jsonb_buil
  pg_temp.lesson(0)||jsonb_build_object('id','new-known-collision','sessionKey','new-known-collision',
  'state','active','scheduleState','active','startTime','18:00','endTime','20:00','classroomCatalogId',pg_temp.pid(202)))) where id=pg_temp.pid(401);
 select pg_temp.seed_baseline();
+savepoint sp_known_race;
 set local role service_role;
 insert into ev values('known-race-result',pg_temp.api2('commit',pg_temp.commit_input('known-race-preview',603)));
-select is((select v#>>'{data,state}' from ev where k='known-race-result'),'failed','a real overlap appearing after preview fails durably');
-select is((select v#>>'{data,error,sqlstate}' from ev where k='known-race-result'),'23P01','commit rechecks known collision under the resource lock');
-select is((select v#>>'{data,error,code}' from ev where k='known-race-result'),'timetable_resource_conflict','known overlap remains a typed conflict');
+select is((select v#>>'{data,state}' from ev where k='known-race-result'),'applied','save-first commit allows overlap appearing after preview');
 reset role;
+rollback to savepoint sp_known_race;
+release savepoint sp_known_race;
 update public.classes set schedule_plan=(select row->'schedule_plan' from before_other where id=pg_temp.pid(401)) where id=pg_temp.pid(401);
 select pg_temp.seed_baseline();
 
@@ -392,7 +400,7 @@ select ok(not exists(select 1 from before_other b join public.classes c using(id
 select is((select count(*) from dashboard_private.past_lesson_state_correction_attestations),1::bigint,'one applied correction has exactly one durable attestation');
 select ok((select actor_profile_id=pg_temp.pid(901) and class_id=pg_temp.pid(301) and lesson_id=pg_temp.target_id()
  and session_date=pg_temp.past_day() and previous_state='skipped' and next_state='active'
- and reason='Administrator confirmed the historical state' and jsonb_array_length(reviewed_blockers)=23
+ and reason='Administrator confirmed the historical state' and jsonb_array_length(reviewed_blockers)=0
  and review_hash=(select v->>'unknownOccupancyReviewHash' from ev where k='browser-review')
  and before_plan_hash is distinct from after_plan_hash
  from dashboard_private.past_lesson_state_correction_attestations),'audit pins administrator, reason, exact existing lesson, states, before/after hashes and reviewed blockers');
@@ -406,12 +414,18 @@ select set_config('app.class_schedule_mutation','release2-rpc',true);
 set local role authenticated;
 select throws_ok($q$select * from dashboard_private.past_lesson_state_correction_contexts$q$,'42501',null,'authenticated cannot inspect private guard context');
 select throws_ok($q$insert into dashboard_private.past_lesson_state_correction_contexts default values$q$,'42501',null,'authenticated cannot manufacture a guard context');
-select throws_ok($q$select public.update_class_operational_v1(pg_temp.pid(301),
+savepoint sp_mixed_time_edit;
+select lives_ok($q$select public.update_class_operational_v1(pg_temp.pid(301),
  jsonb_build_object('name',name,'schedule_plan',jsonb_set(schedule_plan,'{sessions,0,startTime}','"18:00"')),pg_temp.pid(606),schedule_plan)
- from public.classes where id=pg_temp.pid(301)$q$,'23P01','timetable_resource_conflict','an applied correction and public GUC cannot authorize a strict mixed time edit');
-select throws_ok($q$select public.update_class_operational_v1(pg_temp.pid(301),
+ from public.classes where id=pg_temp.pid(301)$q$,'save-first allows strict mixed time edit');
+rollback to savepoint sp_mixed_time_edit;
+release savepoint sp_mixed_time_edit;
+savepoint sp_mixed_unknown_edit;
+select lives_ok($q$select public.update_class_operational_v1(pg_temp.pid(301),
  jsonb_build_object('name',name,'schedule_plan',jsonb_set(schedule_plan,'{sessions,0}',(schedule_plan#>'{sessions,0}')-'teacherCatalogId'-'teacherName')),
- pg_temp.pid(607),schedule_plan) from public.classes where id=pg_temp.pid(301)$q$,'23P01','timetable_resource_conflict','the narrow correction exception never permits unknown occupancy in a strict mixed patch');
+ pg_temp.pid(607),schedule_plan) from public.classes where id=pg_temp.pid(301)$q$,'save-first allows unknown occupancy in mixed patch');
+rollback to savepoint sp_mixed_unknown_edit;
+release savepoint sp_mixed_unknown_edit;
 reset role;
 set constraints all immediate;
 select is((select schedule_plan from public.classes where id=pg_temp.pid(301)),pg_temp.next_plan(),'deferred guard accepts exactly the attested state-only correction');

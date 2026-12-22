@@ -1199,6 +1199,11 @@
       "fileName": "20261219213000_manual_session_occupancy_and_makeup_candidate_guard.sql",
       "status": "final",
       "sha256": "7dc52fb9e6922f621573afd1c6aa653b2e5b2bc4205bed8a901611f665057622"
+    },
+    {
+      "fileName": "20261222120000_allow_schedule_overlap_writes.sql",
+      "status": "final",
+      "sha256": "dac1d251dc48e9c90e0ae052ad798d6ad7dfb190bddec762ec5a3038161d14cc"
     }
   ]
 }

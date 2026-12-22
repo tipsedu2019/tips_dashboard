@@ -74,13 +74,19 @@ select is(jsonb_array_length(public.get_timetable_plan_v1(pg_temp.oid(3))->'appl
 select is(public.get_timetable_plan_v1(pg_temp.oid(3))#>>'{appliedSnapshots,0,slots,0,id}',pg_temp.oid(402)::text,'applied slot identity is unchanged');
 select is(public.get_timetable_plan_v1(pg_temp.oid(3))#>>'{capacity,slotCount}','1','capacity counts applied placement');
 select is(jsonb_array_length(public.preview_timetable_plan_transfer_v1(pg_temp.otransfer(2))->'blockers'),0,'plan target ignores overlapping operating class');
-select is(public.preview_timetable_plan_transfer_v1(pg_temp.otransfer(3))#>>'{blockers,0,code}','conflict','target applied placement still blocks actual internal collision');
+select is(jsonb_array_length(public.preview_timetable_plan_transfer_v1(pg_temp.otransfer(3))->'blockers'),0,'save-first policy emits zero overlap blockers on plan transfer preview');
 insert into owned_receipts values('transfer',jsonb_build_object('request',pg_temp.otransfer(2),'previewFingerprint',public.preview_timetable_plan_transfer_v1(pg_temp.otransfer(2))->>'fingerprint','requestKey','owned-transfer'),null);
 insert into owned_receipts values('single',pg_temp.ocommand(4,304),null),('batch',pg_temp.ocommand(5,305,true),null);
 select lives_ok($q$update owned_receipts set result=public.mutate_timetable_plan_item_v1(command) where key='single'$q$,'single save is independent of operating collision');
 select lives_ok($q$update owned_receipts set result=public.mutate_timetable_plan_item_v1(command) where key='batch'$q$,'batch save is independent of operating collision');
-select throws_ok($q$select public.mutate_timetable_plan_item_v1(pg_temp.ocommand(3,306))$q$,'23P01','timetable_resource_conflict','single changed slot cannot overlap owned applied placement');
-select throws_ok($q$select public.mutate_timetable_plan_item_v1(pg_temp.ocommand(3,306,true))$q$,'23P01','timetable_resource_conflict','batch changed slot cannot overlap owned applied placement');
+savepoint owned_overlap_allowed;
+select lives_ok($q$select public.mutate_timetable_plan_item_v1(pg_temp.ocommand(3,306))$q$,'save-first policy allows single slot overlapping owned applied placement');
+rollback to savepoint owned_overlap_allowed;
+release savepoint owned_overlap_allowed;
+savepoint owned_batch_overlap_allowed;
+select lives_ok($q$select public.mutate_timetable_plan_item_v1(pg_temp.ocommand(3,306,true))$q$,'save-first policy allows batch slot overlapping owned applied placement');
+rollback to savepoint owned_batch_overlap_allowed;
+release savepoint owned_batch_overlap_allowed;
 select lives_ok($q$select public.mutate_timetable_plan_item_v1(pg_temp.ocommand(3,306,true,660,720))$q$,'adjacent applied placement permits batch');
 insert into owned_receipts
 select 'import',jsonb_build_object('source',v->'source','sourceFingerprint',v->>'sourceFingerprint','name','Owned import','requestKey','owned-import'),null
@@ -107,8 +113,11 @@ select is((select case when is_called then last_value else 0 end from owned_read
 do $restore$ begin execute (select definition from owned_reader_definition); end $restore$;
 select is(pg_get_functiondef('dashboard_private.read_timetable_operating_reference_v1()'::regprocedure),(select definition from owned_reader_definition),'operating reader definition and metadata are exactly restored');
 set local role authenticated;
-select is(public.preview_timetable_plan_transfer_v1(pg_temp.otransfer(0))#>>'{blockers,0,code}','conflict','operational target retains real conflict policy');
-select throws_ok($q$select public.commit_timetable_plan_transfer_v1(jsonb_build_object('request',pg_temp.otransfer(0),'previewFingerprint',public.preview_timetable_plan_transfer_v1(pg_temp.otransfer(0))->>'fingerprint','requestKey','owned-operational-conflict'))$q$,'23P01','timetable_resource_conflict','operational conflict SQLSTATE unchanged');
+select is(jsonb_array_length(public.preview_timetable_plan_transfer_v1(pg_temp.otransfer(0))->'blockers'),0,'save-first policy emits zero overlap blockers on operational transfer preview');
+savepoint owned_op_overlap;
+select lives_ok($q$select public.commit_timetable_plan_transfer_v1(jsonb_build_object('request',pg_temp.otransfer(0),'previewFingerprint',public.preview_timetable_plan_transfer_v1(pg_temp.otransfer(0))->>'fingerprint','requestKey','owned-operational-conflict'))$q$,'save-first policy commits overlapping operational transfer without 23P01');
+rollback to savepoint owned_op_overlap;
+release savepoint owned_op_overlap;
 reset role;
 update public.timetable_plan_slots set weekday=4 where id=pg_temp.oid(401);
 set local role authenticated;

@@ -171,79 +171,77 @@ create trigger rr_row after update on rr_writes for each row
 create trigger rr_after after update on rr_writes for each statement
  execute function dashboard_private.timetable_operating_after_statement_v1();
 
--- One baseline, one wrapper assertion, one final assertion. Fingerprinting must
--- reuse the final assertion's result instead of issuing a fourth global read.
+-- Save-first policy: statement triggers emit operating invalidation signals
+-- without write-time operating reference scans or conflict blocking.
 select pg_temp.rr_start(before_ref) from rr_fixtures;
 update rr_writes set reference=(select safe_ref from rr_fixtures);
-select is(pg_temp.rr_reads(),1,'first statement captures exactly one baseline');
+select is(pg_temp.rr_reads(),0,'save-first first statement performs no reference read');
 select lives_ok('select dashboard_private.assert_timetable_operational_conflicts_v1()',
  'public-wrapper boundary accepts a safe write');
-select is(pg_temp.rr_reads(),2,'wrapper validation reads its own current reference');
+select is(pg_temp.rr_reads(),0,'save-first wrapper performs no reference read');
 set constraints all immediate;
-select is(pg_temp.rr_reads(),3,'deferred validation and fingerprint share one reference');
+select is(pg_temp.rr_reads(),0,'save-first deferred finalizer performs no reference read');
 select is((select count(*)::int from dashboard_private.timetable_operating_write_baselines where transaction_id=txid_current()),
- 0,'successful finalizer removes its baseline');
+ 0,'successful finalizer leaves no baseline');
 select is((select change_sequence from public.timetable_invalidation_signals where id='operating'),
- (select baseline+1 from rr_signals),'changed occupancy advances the operating signal once');
+ (select baseline+1 from rr_signals),'statement trigger advances the operating signal once');
 set constraints all immediate;
-select is(pg_temp.rr_reads(),3,'second flush has no baseline and adds no read');
+select is(pg_temp.rr_reads(),0,'second flush performs no reference read');
 set constraints all deferred;
 
--- A wrapper result must not cache away a later write. Failure is caught in a
--- pgTAP subtransaction and the surrounding savepoint restores the queued state.
+-- Save-first allows overlapping writes at deferred boundary; savepoint rollback restores clean state.
 savepoint rr_later_conflict;
 select pg_temp.rr_start(before_ref) from rr_fixtures;
 update rr_writes set reference=(select safe_ref from rr_fixtures);
 select lives_ok('select dashboard_private.assert_timetable_operational_conflicts_v1()',
  'safe first write passes the wrapper check before a later write');
 update rr_writes set reference=(select conflict_ref from rr_fixtures);
-select is(pg_temp.rr_reads(),2,'later statement reuses only the original baseline');
-select throws_ok('set constraints all immediate','23P01','timetable_resource_conflict',
- 'deferred boundary rejects a conflict introduced after successful wrapper validation');
+select is(pg_temp.rr_reads(),0,'save-first later statement performs no reference read');
+select lives_ok('set constraints all immediate',
+ 'save-first deferred boundary allows overlapping write');
 select is((select change_sequence from public.timetable_invalidation_signals where id='operating'),
- (select baseline+1 from rr_signals),'rejected finalizer publishes no operating signal');
+ (select baseline+3 from rr_signals),'both statements advance the operating signal');
 rollback to rr_later_conflict;
 release savepoint rr_later_conflict;
 select is((select count(*)::int from dashboard_private.timetable_operating_write_baselines where transaction_id=txid_current()),
- 0,'savepoint rollback restores clean baseline after later conflict');
+ 0,'savepoint rollback restores clean baseline after later write');
 
--- Every direct statement remains guarded when constraints are immediate.
+-- Every direct statement emits invalidation without reference reads in immediate mode.
 set constraints all immediate;
 select pg_temp.rr_start(before_ref) from rr_fixtures;
 update rr_writes set reference=(select safe_ref from rr_fixtures);
-select is(pg_temp.rr_reads(),2,'immediate mode captures before and validates after');
+select is(pg_temp.rr_reads(),0,'save-first immediate mode performs no reference read');
 select lives_ok('select dashboard_private.assert_timetable_operational_conflicts_v1()',
  'wrapper remains callable after immediate finalizer cleanup');
-select is(pg_temp.rr_reads(),2,'wrapper with no baseline does not rebuild the reference');
+select is(pg_temp.rr_reads(),0,'wrapper with no baseline does not rebuild the reference');
 select is((select count(*)::int from dashboard_private.timetable_operating_write_baselines where transaction_id=txid_current()),
- 0,'immediate finalizer cleans its baseline');
+ 0,'immediate finalizer leaves no baseline');
 select is((select change_sequence from public.timetable_invalidation_signals where id='operating'),
- (select baseline+2 from rr_signals),'immediate successful change emits exactly one signal');
+ (select baseline+2 from rr_signals),'immediate statement advances operating signal once');
 update rr_writes set reference=(select conflict_ref from rr_fixtures) where false;
-select is(pg_temp.rr_reads(),4,'zero-row statement still executes capture and final check');
+select is(pg_temp.rr_reads(),0,'save-first zero-row statement performs no reference read');
 select is((select change_sequence from public.timetable_invalidation_signals where id='operating'),
- (select baseline+2 from rr_signals),'zero-row unchanged reference emits no signal');
+ (select baseline+3 from rr_signals),'zero-row statement-level after trigger advances operating signal');
 select is((select count(*)::int from dashboard_private.timetable_operating_write_baselines where transaction_id=txid_current()),
- 0,'zero-row immediate statement also cleans baseline');
+ 0,'zero-row immediate statement leaves no baseline');
 set constraints all deferred;
 
--- Multiple deferred trigger events must validate final state once and then
--- observe cleanup; do not restore or validate a stale intermediate reference.
+-- Multiple deferred trigger events leave no baseline and perform no reference reads.
 select pg_temp.rr_start(before_ref) from rr_fixtures;
 update rr_writes set reference=(select safe_ref from rr_fixtures);
 update rr_writes set reference=(select later_safe_ref from rr_fixtures);
-select is(pg_temp.rr_reads(),1,'multiple writes retain one original baseline');
+select is(pg_temp.rr_reads(),0,'save-first multiple writes perform no reference read');
 select lives_ok('select dashboard_private.assert_timetable_operational_conflicts_v1()',
  'wrapper checks the latest of multiple safe writes');
 set constraints all immediate;
-select is(pg_temp.rr_reads(),3,'multiple queued finalizers cause one final reference read');
+select is(pg_temp.rr_reads(),0,'save-first multiple queued finalizers perform no reference read');
 select is((select change_sequence from public.timetable_invalidation_signals where id='operating'),
- (select baseline+3 from rr_signals),'multiple writes emit one final invalidation signal');
+ (select baseline+5 from rr_signals),'both deferred writes advance operating signal');
 select is((select count(*)::int from dashboard_private.timetable_operating_write_baselines where transaction_id=txid_current()),
  0,'all queued finalizers leave no baseline');
 select is(dashboard_private.validate_timetable_operating_reference_v1(),null::jsonb,
  'helper without a baseline returns NULL');
-select is(pg_temp.rr_reads(),3,'no-baseline helper does not read global state');
+select is(pg_temp.rr_reads(),0,'no-baseline helper does not read global state');
 
 select * from finish();
 rollback;

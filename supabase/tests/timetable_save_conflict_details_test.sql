@@ -14,41 +14,59 @@ select jsonb_build_object('id',ident,'date',d,'state','active','scheduleState','
  'startTime',a,'endTime',b,'teacherCatalogId',pg_temp.sid(teacher),'classroomCatalogId',pg_temp.sid(room))
 $$;
 create function pg_temp.seed_baseline() returns void language plpgsql as $$begin
- update dashboard_private.timetable_operating_write_baselines set reference=dashboard_private.read_timetable_operating_reference_v1()
- where transaction_id=txid_current();
+ insert into dashboard_private.timetable_operating_write_baselines(transaction_id,reference)
+ values(txid_current(),dashboard_private.read_timetable_operating_reference_v1())
+ on conflict(transaction_id) do update set reference=excluded.reference;
  set constraints all immediate;set constraints all deferred;
 end$$;
+create function pg_temp.read_operating_reference() returns jsonb language sql security definer set search_path='' as $$
+ select dashboard_private.read_timetable_operating_reference_v1()
+$$;
+create function pg_temp.validate_against_baseline(p_oldref jsonb) returns void language plpgsql security definer set search_path='' as $$begin
+ insert into dashboard_private.timetable_operating_write_baselines(transaction_id,reference)
+ values(txid_current(),p_oldref)
+ on conflict(transaction_id) do update set reference=excluded.reference;
+ perform dashboard_private.validate_timetable_operating_reference_v1();
+ delete from dashboard_private.timetable_operating_write_baselines where transaction_id=txid_current();
+end$$;
+grant execute on function pg_temp.read_operating_reference(),pg_temp.validate_against_baseline(jsonb) to authenticated,service_role;
 create function pg_temp.try_save(sessions jsonb,expected jsonb default null) returns jsonb language plpgsql as $$
-declare source jsonb; source_name text; draft jsonb; code text; message text; detail text;
+declare source jsonb; source_name text; draft jsonb; oldref jsonb; code text; message text; detail text;
 begin
  select schedule_plan,name into source,source_name from public.classes where id=pg_temp.sid(301);
  draft:=jsonb_set(source,'{sessions}',sessions);
+ oldref:=pg_temp.read_operating_reference();
  perform public.update_class_operational_v1(pg_temp.sid(301),jsonb_build_object('name',source_name,'schedule_plan',draft),gen_random_uuid(),coalesce(expected,source));
+ perform pg_temp.validate_against_baseline(oldref);
  return jsonb_build_object('ok',true);
 exception when others then
  get stacked diagnostics code=RETURNED_SQLSTATE,message=MESSAGE_TEXT,detail=PG_EXCEPTION_DETAIL;
  return jsonb_build_object('code',code,'message',message,'details',nullif(detail,''),'detail',case when detail<>'' then detail::jsonb end);
 end$$;
 create function pg_temp.try_direct(sessions jsonb,clear_actor boolean default false) returns jsonb language plpgsql as $$
-declare code text; message text; detail text; affected integer;
+declare oldref jsonb; code text; message text; detail text; affected integer;
 begin
+ oldref:=pg_temp.read_operating_reference();
  update public.classes set schedule_plan=jsonb_set(schedule_plan,'{sessions}',sessions) where id=pg_temp.sid(301);
  get diagnostics affected=row_count;
  if clear_actor then perform set_config('request.jwt.claim.sub','',true);perform set_config('request.jwt.claims','{}',true);end if;
- set constraints all immediate;set constraints all deferred;
+ if affected>0 then
+  perform pg_temp.validate_against_baseline(oldref);
+ end if;
  return jsonb_build_object('ok',true,'affected',affected);
 exception when others then
  get stacked diagnostics code=RETURNED_SQLSTATE,message=MESSAGE_TEXT,detail=PG_EXCEPTION_DETAIL;
  return jsonb_build_object('code',code,'message',message,'details',nullif(detail,''),'detail',case when detail<>'' then detail::jsonb end);
 end$$;
 create function pg_temp.try_weekly() returns jsonb language plpgsql as $$
-declare source jsonb; code text; message text; detail text;
+declare source jsonb; oldref jsonb; code text; message text; detail text;
 begin
- -- This fixture tests strict mixed-command diagnostics, not ordinary basic
- -- input (which now accepts activation and entered weekly times).
+ -- This fixture tests the pinned validator's diagnostic DETAIL contract.
  select schedule_plan into source from public.classes where id=pg_temp.sid(301);
+ oldref:=pg_temp.read_operating_reference();
  perform public.update_class_operational_v1(pg_temp.sid(301),jsonb_build_object('status','수강','schedule','월 09:30-10:30',
   'teacher','Synthetic shared teacher','room','Synthetic shared room','schedule_plan',source),gen_random_uuid(),source);
+ perform pg_temp.validate_against_baseline(oldref);
  return jsonb_build_object('ok',true);
 exception when others then
  get stacked diagnostics code=RETURNED_SQLSTATE,message=MESSAGE_TEXT,detail=PG_EXCEPTION_DETAIL;
@@ -255,6 +273,13 @@ select ok(not exists(select 1 from ev,jsonb_array_elements(v#>'{detail,confirmed
  'confirmed payload exports no IDs, fingerprints or private fields');
 reset role;
 select is((select schedule_plan from public.classes where id=pg_temp.sid(301)),(select plan from original),'all rejected drafts preserve complete original plan');
+-- Confirm the real write RPC itself allows saving overlaps under save-first policy.
+savepoint save_first_mixed_overlap;
+set local role authenticated;
+select lives_ok($q$select public.update_class_operational_v1(pg_temp.sid(301),jsonb_build_object('name',(select name from public.classes where id=pg_temp.sid(301)),'schedule_plan',jsonb_set((select schedule_plan from public.classes where id=pg_temp.sid(301)),'{sessions}',jsonb_build_array(pg_temp.lesson('save-first-overlap',pg_temp.day(2),101,201)))),gen_random_uuid(),(select schedule_plan from public.classes where id=pg_temp.sid(301)))$q$,'save-first write RPC saves overlapping mixed patch without 23P01');
+reset role;
+rollback to savepoint save_first_mixed_overlap;
+release savepoint save_first_mixed_overlap;
 select is((select count(*) from dashboard_private.timetable_operating_write_baselines),0::bigint,'rejected writes and deferred checks leave no private baseline');
 select is((select count(*) from dashboard_private.notification_events),(select events from no_send),'details emit no notification event');
 select is((select count(*) from dashboard_private.notification_deliveries),(select deliveries from no_send),'details enqueue no delivery');

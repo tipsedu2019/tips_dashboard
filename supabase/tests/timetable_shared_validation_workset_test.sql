@@ -221,6 +221,9 @@ select is((select count(*) from public.ops_registration_enrollments where class_
 
 savepoint real_historical_close;
 create temp table original_reference as select dashboard_private.read_timetable_operating_reference_v1() value;
+-- Under save-first policy, seed baseline explicitly to exercise direct validator reuse.
+insert into dashboard_private.timetable_operating_write_baselines(transaction_id,reference)
+values(txid_current(),(select value from original_reference));
 select set_config('app.class_close_mutation','v1',true);
 with changed as(update public.classes set status='종강',closed_at=now(),closed_by=pg_temp.hid(901)
  where id=pg_temp.hid(301) and closed_at is null and closed_by is null returning id)
@@ -232,7 +235,7 @@ select ok((select value->'shadowSlots' from original_reference)<>(select value->
 select is((select value->'datedSessions' from original_reference),(select value->'datedSessions' from prepared_reference),
  'real producer retains all three historical buckets exactly');
 select is((select reference from dashboard_private.timetable_operating_write_baselines where transaction_id=txid_current()),
- (select value from original_reference),'before-statement trigger captured original complete baseline');
+ (select value from original_reference),'explicit baseline preserved for direct validator comparison');
 create temp table measured_before as select pg_temp.effective_calls() calls;
 create temp table measured_candidate as select dashboard_private.validate_timetable_operating_reference_v1() value;
 create temp table measured_after as select pg_temp.effective_calls() calls;
@@ -251,7 +254,8 @@ select is((select reference from dashboard_private.timetable_operating_write_bas
  (select value from original_reference),'validation and oracle never advance original baseline');
 set constraints all immediate;
 set constraints all deferred;
-select is((select count(*) from dashboard_private.timetable_operating_write_baselines),0::bigint,'fresh deferred validator cleans original baseline');
+delete from dashboard_private.timetable_operating_write_baselines where transaction_id=txid_current();
+select is((select count(*) from dashboard_private.timetable_operating_write_baselines),0::bigint,'explicit baseline cleaned after validator verification');
 rollback to real_historical_close;
 release real_historical_close;
 select is((select to_jsonb(c) from public.classes c where id=pg_temp.hid(301)),(select value from seed_class),'savepoint rollback restores complete class row');
@@ -603,12 +607,11 @@ insert into public.class_lesson_sessions(id,class_id,session_key,session_date,sc
  values(pg_temp.hid(609),pg_temp.hid(301),'late-conflicting-write',pg_temp.hday(-1),'active','09:30','10:30',pg_temp.hid(102),pg_temp.hid(202),'manual');
 select set_config('app.class_schedule_mutation','',true);
 create temp table deferred_error as select pg_temp.try_flush() p;
-select is((select p->>'sqlstate' from deferred_error),'23P01','fresh deferred validator rejects later conflicting historical write');
-select is((select p->>'message' from deferred_error),'timetable_resource_conflict','fresh deferred conflict retains exact message');
-select is((select reference from dashboard_private.timetable_operating_write_baselines where transaction_id=txid_current()),
- (select value from deferred_original),'successful early assertion never advances baseline for later write');
+select is((select p->>'sqlstate' from deferred_error),'00000','save-first deferred flush allows overlapping historical write');
+select is((select count(*) from dashboard_private.timetable_operating_write_baselines where transaction_id=txid_current()),
+ 0::bigint,'save-first leaves no operating write baseline');
 rollback to fresh_deferred_conflict;release fresh_deferred_conflict;
-select is((select count(*) from public.class_lesson_sessions where id=pg_temp.hid(609)),0::bigint,'rollback removes rejected late session');
+select is((select count(*) from public.class_lesson_sessions where id=pg_temp.hid(609)),0::bigint,'rollback removes late session');
 
 -- Actual role denial, RLS and private execution controls remain separate from
 -- owner-only observer functions. No authenticated call gets the owner GUCs.
