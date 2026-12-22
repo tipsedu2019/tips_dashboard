@@ -1,6 +1,5 @@
 import type { DropTarget, GridTarget, PendingSlot, PlanItemDraft, PlanSnapshot, PlanSlot, TimetableView } from './timetable-plan-contract.ts';
 import { assertInterval, moveSlot, type TimetableItemEdit } from './timetable-plan-model.ts';
-import { findConflicts } from './timetable-conflicts.ts';
 import { planDisplayTeachers, planPlacements } from './timetable-plan-placements.ts';
 import { projectTimetableSlot, resolveGridTarget, resolveMovedGridTarget } from './timetable-placement-adapter.ts';
 export const PLAN_DAYS = ['일', '월', '화', '수', '목', '금', '토'];

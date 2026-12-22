@@ -206,7 +206,7 @@ end $function$;
 alter function dashboard_private.evaluate_timetable_transfer_v1(r jsonb) owner to postgres;
 revoke all on function dashboard_private.evaluate_timetable_transfer_v1(r jsonb) from public, anon, authenticated, service_role;
 
-CREATE OR REPLACE FUNCTION dashboard_private.makeup_assert_legacy_adoption_v1(p_request makeup_requests, p_patch jsonb)
+CREATE OR REPLACE FUNCTION dashboard_private.makeup_assert_legacy_adoption_v1(p_request public.makeup_requests, p_patch jsonb)
  RETURNS void
  LANGUAGE plpgsql
  SET search_path TO ''
@@ -245,8 +245,8 @@ begin
    raise exception using errcode='23P01',message='timetable_resource_conflict';end if;
  end loop;
 end $function$;
-alter function dashboard_private.makeup_assert_legacy_adoption_v1(p_request makeup_requests, p_patch jsonb) owner to postgres;
-revoke all on function dashboard_private.makeup_assert_legacy_adoption_v1(p_request makeup_requests, p_patch jsonb) from public, anon, authenticated, service_role;
+alter function dashboard_private.makeup_assert_legacy_adoption_v1(p_request public.makeup_requests, p_patch jsonb) owner to postgres;
+revoke all on function dashboard_private.makeup_assert_legacy_adoption_v1(p_request public.makeup_requests, p_patch jsonb) from public, anon, authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION dashboard_private.notification_assert_makeup_room_available_v1(p_request_id uuid)
  RETURNS void
