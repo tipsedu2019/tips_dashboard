@@ -1209,6 +1209,11 @@
       "fileName": "20261222150000_allow_same_day_makeup_approval.sql",
       "status": "final",
       "sha256": "5c963268ce28df2f2e0374a951ac4643b5340500722bf879a709d06aa3eb1a27"
+    },
+    {
+      "fileName": "20261223010000_retest_admin_director_cohort.sql",
+      "status": "final",
+      "sha256": "fdafe952914e1d47ee3dd9ab3ee46b98542a634e917beb042d888622bfe955bb"
     }
   ]
 }
