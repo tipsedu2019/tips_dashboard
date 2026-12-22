@@ -373,6 +373,7 @@ select throws_ok(
 
 create function pg_temp.forbidden_other_slot_write_in_scope() returns void language plpgsql as $$
 begin
+  perform set_config('app.class_schedule_mutation', 'release2-rpc', true);
   insert into dashboard_private.timetable_defaults_write_scopes(transaction_id, actor_id, api_role, class_id, request_key)
   values (txid_current(), pg_temp.def_id(901), 'none', pg_temp.def_id(301), pg_temp.def_id(613));
   update public.class_schedule_slots set weekday = 4 where id = pg_temp.def_id(404);
@@ -386,6 +387,7 @@ select throws_ok(
 
 create function pg_temp.forbidden_session_memo_write_in_scope() returns void language plpgsql as $$
 begin
+  perform set_config('app.class_schedule_mutation', 'release2-rpc', true);
   insert into dashboard_private.timetable_defaults_write_scopes(transaction_id, actor_id, api_role, class_id, request_key)
   values (txid_current(), pg_temp.def_id(901), 'none', pg_temp.def_id(301), pg_temp.def_id(614));
   update public.class_lesson_sessions set memo = 'nope' where id = pg_temp.def_id(501);
