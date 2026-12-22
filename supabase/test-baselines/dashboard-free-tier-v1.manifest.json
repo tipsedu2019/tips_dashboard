@@ -1204,6 +1204,11 @@
       "fileName": "20261222120000_allow_schedule_overlap_writes.sql",
       "status": "final",
       "sha256": "58e21f48cda46d29198f3a26fada2f57439ebf6233a00cec82460b4da94eae14"
+    },
+    {
+      "fileName": "20261222150000_allow_same_day_makeup_approval.sql",
+      "status": "final",
+      "sha256": "5c963268ce28df2f2e0374a951ac4643b5340500722bf879a709d06aa3eb1a27"
     }
   ]
 }

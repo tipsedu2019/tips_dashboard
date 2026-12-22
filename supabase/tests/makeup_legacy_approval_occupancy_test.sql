@@ -765,5 +765,193 @@ select is(jsonb_array_length(public.get_makeup_effective_occupancy_v1('[{"startA
 select is(jsonb_array_length(public.get_makeup_effective_occupancy_v1('[{"startAt":"2050-10-10T03:00:00.000Z","endAt":"2050-10-10T04:00:00.000Z"}]')->'occupancies'),0,'nonoverlapping candidates do not consume response capacity');
 do $test$begin execute (select ddl from bounded_original_functions where identity='dashboard_private.read_makeup_operating_reference_v1(date,date)');end $test$;
 
+-- Same-day cancel_makeup approval (moving a class to another time on the same day)
+-- must succeed, persist both the canceled original and the new makeup slot, suppress
+-- the canceled weekly default without incomplete_read blockers or self-conflicts in
+-- the live makeup/conflict readers, revert byte-for-byte on approval_canceled, fail
+-- closed on forged same-day cancel pairs, and preserve private function ACLs.
+insert into public.makeup_requests(
+  id,status,request_kind,subject,approval_group,requester_id,class_id,class_name,
+  teacher_catalog_id,teacher_profile_id,approver_teacher_catalog_id,approver_profile_id,
+  cancel_date,makeup_start_at,makeup_end_at,makeup_classroom,makeup_slots
+) values (
+  pg_temp.sid(33),'approval_pending','cancel_makeup','영어','english',pg_temp.sid(901),
+  pg_temp.sid(4),'Synthetic approval',pg_temp.sid(1),pg_temp.sid(901),pg_temp.sid(1),pg_temp.sid(901),
+  '2050-10-07','2050-10-07T10:00:00Z','2050-10-07T12:00:00Z','Synthetic requested room',
+  '[{"startAt":"2050-10-07T10:00:00.000Z","endAt":"2050-10-07T21:00:00+09:00","classroom":"Synthetic requested room"}]'::jsonb
+);
+create temp table same_day_plans on commit drop as
+select
+  c.schedule_plan as before_plan,
+  jsonb_set(
+    c.schedule_plan || jsonb_build_object(
+      'sessionStates',
+      coalesce(c.schedule_plan->'sessionStates','{}') || jsonb_build_object(
+        '2050-10-07',
+        coalesce(c.schedule_plan#>'{sessionStates,2050-10-07}','{}') || '{"state":"exception","memo":"휴강","makeupDate":""}'::jsonb
+      )
+    ),
+    '{sessions}',
+    jsonb_build_array(
+      c.schedule_plan#>'{sessions,0}',
+      (c.schedule_plan#>'{sessions,1}') || jsonb_build_object(
+        'makeupRequestId',pg_temp.sid(33),'makeupRequestRole','cancel',
+        'scheduleState','exception','state','exception','memo','휴강','makeupDate',''
+      ),
+      jsonb_build_object(
+        'billingId','oct','billingLabel','10월',
+        'id','makeup-request:'||pg_temp.sid(33)::text||':0',
+        'sessionKey','makeup-request:'||pg_temp.sid(33)::text||':0',
+        'makeupRequestId',pg_temp.sid(33),
+        'date','2050-10-07','startTime','19:00','endTime','21:00',
+        'teacherCatalogId',pg_temp.sid(1),'teacherName','Synthetic requested teacher',
+        'classroomCatalogId',pg_temp.sid(2),'classroomName','Synthetic requested room',
+        'scheduleState','makeup','state','makeup','originalDate','2050-10-07',
+        'makeupDate','','isForced',false,'sessionNumber',null,'memo','보강',
+        'publicNote','','teacherNote','','progressStatus','pending','textbookEntries','[]'::jsonb
+      )
+    )
+  ) as after_plan
+from public.classes c where c.id=pg_temp.sid(4);
+grant select on same_day_plans to service_role;
+select set_config('request.jwt.claim.sub',pg_temp.sid(901)::text,true);
+select set_config('request.jwt.claim.role','service_role',true);
+set local role service_role;
+select lives_ok($q$
+  select public.transition_makeup_request_v2(
+    pg_temp.sid(33),'approve',
+    jsonb_build_object(
+      'actor_profile_id',pg_temp.sid(901),
+      'final_note','Same-day reschedule approval',
+      'schedule_plan_before',(select before_plan from same_day_plans),
+      'schedule_plan_after',(select after_plan from same_day_plans),
+      'cancel_academic_event_id',pg_temp.sid(330),
+      'makeup_academic_event_id',pg_temp.sid(331),
+      'makeup_academic_event_ids',jsonb_build_array(pg_temp.sid(331)),
+      'calendar_events',jsonb_build_array(
+        jsonb_build_object('id',pg_temp.sid(330),'title','[휴강] Synthetic approval','date','2050-10-07','type','팁스','grade','all','note','[[TIPS_MAKEUP]] {"kind":"cancel","requestId":"'||pg_temp.sid(33)::text||'"}'),
+        jsonb_build_object('id',pg_temp.sid(331),'title','[보강] Synthetic approval · Synthetic requested room','date','2050-10-07','type','팁스','grade','all','note','[[TIPS_MAKEUP]] {"kind":"makeup","requestId":"'||pg_temp.sid(33)::text||'"}')
+      )
+    ),
+    'approval_pending',pg_temp.sid(533)
+  )
+$q$,'same-day cancel_makeup approval succeeds through transition_makeup_request_v2');
+reset role;
+set constraints all immediate;set constraints all deferred;
+select is((select status from public.makeup_requests where id=pg_temp.sid(33)),'completed','same-day cancel_makeup advances status to completed');
+select is((select schedule_plan from public.classes where id=pg_temp.sid(4)),(select after_plan from same_day_plans),'same-day cancel_makeup persists both canceled original and same-day makeup slot');
+
+create temp table same_day_approved_ref on commit drop as
+select dashboard_private.read_makeup_operating_reference_v1('2050-10-07','2050-10-07') as ref;
+select ok(
+  not exists (
+    select 1 from same_day_approved_ref r, jsonb_array_elements(r.ref->'datedUnresolvedOccupancies') x
+    where x->>'classId'=pg_temp.sid(4)::text and x->>'date'='2050-10-07'
+  ),
+  'approved same-day cancel_makeup emits no incomplete_read blocker in makeup reference'
+);
+select is(
+  (select jsonb_agg(jsonb_build_object('state',x->>'state','start',(x->>'startMinute')::int,'end',(x->>'endMinute')::int) order by x->>'id')
+   from same_day_approved_ref r, dashboard_private.timetable_effective_date_v1(r.ref,'2050-10-07') x
+   where x->>'classId'=pg_temp.sid(4)::text),
+  '[{"state":"makeup","start":1140,"end":1260}]'::jsonb,
+  'approved same-day cancel_makeup suppresses canceled weekly default and exposes only rescheduled makeup slot'
+);
+select is(
+  (select count(*)
+   from jsonb_array_elements(public.get_makeup_effective_occupancy_v1('[{"startAt":"2050-10-07T09:00:00.000Z","endAt":"2050-10-07T10:00:00.000Z"}]')->'occupancies') x
+   where x->>'classId'=pg_temp.sid(4)::text),
+  0::bigint,
+  'get_makeup_effective_occupancy_v1 leaves canceled original hour free with no uncertain all-rooms blocker'
+);
+select is(
+  (select jsonb_agg(jsonb_build_object('start',(x->>'startMinute')::int,'end',(x->>'endMinute')::int,'uncertain',x->'uncertain','allRooms',x->'allRooms'))
+   from jsonb_array_elements(public.get_makeup_effective_occupancy_v1('[{"startAt":"2050-10-07T10:00:00.000Z","endAt":"2050-10-07T12:00:00.000Z"}]')->'occupancies') x
+   where x->>'classId'=pg_temp.sid(4)::text),
+  '[{"start":1140,"end":1260,"uncertain":false,"allRooms":false}]'::jsonb,
+  'get_makeup_effective_occupancy_v1 reports exact non-uncertain occupancy for same-day makeup slot'
+);
+
+select set_config('request.jwt.claim.role','service_role',true);
+set local role service_role;
+create temp table same_day_conflicts on commit drop as
+select public.get_current_dated_conflict_rows_v1(
+  array['2050-10-07']::date[],
+  (statement_timestamp() at time zone 'Asia/Seoul')::date,
+  false
+) as doc;
+reset role;
+select ok(
+  not exists (
+    select 1 from same_day_conflicts c, jsonb_array_elements(c.doc->'warnings') w
+    where (w->'classIds') ? pg_temp.sid(4)::text
+  ),
+  'post-save conflict monitoring emits zero self-conflicts between canceled weekly slot and overlapping same-day makeup'
+);
+select ok(
+  not ((select doc->'unknownClassIds' from same_day_conflicts) ? pg_temp.sid(4)::text),
+  'post-save conflict monitoring does not mark same-day cancel_makeup class as unknown'
+);
+
+select set_config('request.jwt.claim.sub',pg_temp.sid(901)::text,true);
+select set_config('request.jwt.claim.role','service_role',true);
+set local role service_role;
+select lives_ok($q$
+  select public.transition_makeup_request_v2(
+    pg_temp.sid(33),'approval_canceled',
+    '{"note":"Cancel same-day approval"}'::jsonb,
+    'completed',pg_temp.sid(534)
+  )
+$q$,'same-day cancel_makeup approval cancellation succeeds');
+reset role;
+set constraints all immediate;set constraints all deferred;
+select is((select status from public.makeup_requests where id=pg_temp.sid(33)),'canceled','same-day approval cancellation marks request canceled');
+select is((select schedule_plan from public.classes where id=pg_temp.sid(4)),(select before_plan from same_day_plans),'same-day approval cancellation restores original schedule_plan byte-for-byte');
+select is(
+  (select jsonb_agg(jsonb_build_object('state',x->>'state','start',(x->>'startMinute')::int,'end',(x->>'endMinute')::int) order by x->>'id')
+   from dashboard_private.timetable_effective_date_v1(dashboard_private.read_makeup_operating_reference_v1('2050-10-07','2050-10-07'),'2050-10-07') x
+   where x->>'classId'=pg_temp.sid(4)::text),
+  '[{"state":"active","start":1080,"end":1200}]'::jsonb,
+  'same-day approval cancellation restores original 18:00-20:00 occupancy'
+);
+
+-- Fail-closed check: a forged same-day cancel+makeup pair without an approved
+-- cancel_makeup request must NOT suppress weekly defaults and must emit a blocker.
+update public.classes
+set schedule_plan=(select after_plan from same_day_plans)
+where id=pg_temp.sid(4);
+select ok(
+  exists (
+    select 1
+    from jsonb_array_elements(dashboard_private.read_makeup_operating_reference_v1('2050-10-07','2050-10-07')->'datedUnresolvedOccupancies') x
+    where x->>'classId'=pg_temp.sid(4)::text and x->>'date'='2050-10-07'
+  ),
+  'forged/canceled same-day pair still fails closed in read_makeup_operating_reference_v1'
+);
+select ok(
+  exists (
+    select 1
+    from jsonb_array_elements(dashboard_private.current_warning_reference_v1(array['2050-10-07']::date[])->'datedUnresolvedOccupancies') x
+    where x->>'classId'=pg_temp.sid(4)::text and x->>'date'='2050-10-07'
+  ),
+  'forged/canceled same-day pair still fails closed in current_warning_reference_v1'
+);
+
+select ok(
+  not has_function_privilege('public','dashboard_private.makeup_approval_lesson_plan_v1(public.makeup_requests,public.classes,jsonb)','execute')
+  and not has_function_privilege('anon','dashboard_private.makeup_approval_lesson_plan_v1(public.makeup_requests,public.classes,jsonb)','execute')
+  and not has_function_privilege('authenticated','dashboard_private.makeup_approval_lesson_plan_v1(public.makeup_requests,public.classes,jsonb)','execute')
+  and not has_function_privilege('service_role','dashboard_private.makeup_approval_lesson_plan_v1(public.makeup_requests,public.classes,jsonb)','execute')
+  and not has_function_privilege('public','dashboard_private.read_makeup_operating_reference_v1(date,date)','execute')
+  and not has_function_privilege('anon','dashboard_private.read_makeup_operating_reference_v1(date,date)','execute')
+  and not has_function_privilege('authenticated','dashboard_private.read_makeup_operating_reference_v1(date,date)','execute')
+  and not has_function_privilege('service_role','dashboard_private.read_makeup_operating_reference_v1(date,date)','execute')
+  and not has_function_privilege('public','dashboard_private.current_warning_reference_v1(date[])','execute')
+  and not has_function_privilege('anon','dashboard_private.current_warning_reference_v1(date[])','execute')
+  and not has_function_privilege('authenticated','dashboard_private.current_warning_reference_v1(date[])','execute')
+  and not has_function_privilege('service_role','dashboard_private.current_warning_reference_v1(date[])','execute'),
+  'all modified private same-day makeup functions remain private to postgres'
+);
+
 select * from finish();
 rollback;
