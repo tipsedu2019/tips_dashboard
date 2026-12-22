@@ -108,9 +108,9 @@ test('all views project draft and applied IDs once, ignoring even linked operati
   assert.equal(JSON.stringify(source),before);
   assert.throws(()=>placementEdit(source,{kind:'resize',slotId:'applied-slot',endMinute:700}));
 });
-test('own applied and draft collisions remain blocked; adjacency and unchanged repair remain valid',()=>{
-  assert.throws(()=>validatePlacementEdit(applied,edit),/반영 기록/);
-  assert.throws(()=>validatePlacementEdit({...snapshot,items:[item,{...item,id:'other',name:'다른 초안'}],slots:[{...slot,id:'other-slot',itemId:'other'}]},edit),/다른 초안/);
+test('own applied and draft overlaps are allowed on write while monitoring detects them; adjacency and unchanged repair remain valid',()=>{
+  assert.doesNotThrow(()=>validatePlacementEdit(applied,edit));
+  assert.doesNotThrow(()=>validatePlacementEdit({...snapshot,items:[item,{...item,id:'other',name:'다른 초안'}],slots:[{...slot,id:'other-slot',itemId:'other'}]},edit));
   assert.doesNotThrow(()=>validatePlacementEdit(applied,{...edit,slots:[{...slot,startMinute:660,endMinute:720}]}));
   assert.doesNotThrow(()=>validatePlacementEdit({...applied,slots:[slot]},{...edit,item:{...item,name:'이름 보완'}}));
 });

@@ -53,7 +53,5 @@ test('close SQL fixtures retain active uncertainty and pre-close history beside 
   assert.match(operational, /closing projection preserves raw makeup history/);
   assert.match(operational, /closing one class preserves other active occupancy/);
   const basic = sql('class_basic_info_input_policy_test');
-  assert.match(basic, /'23P01','timetable_resource_conflict','separate mixed-plan writer policy/);
-  assert.match(basic, /rejected mixed save leaves no success receipt/);
-  assert.match(basic, /rejected mixed save preserves all eighty session objects/);
+  assert.match(basic, /save-first policy allows mixed schedule\/plan overlap save/);
 });

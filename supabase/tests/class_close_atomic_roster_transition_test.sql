@@ -691,12 +691,6 @@ begin
   if current_user is distinct from 'postgres' then
     raise exception 'class_close_fixture_owner_required' using errcode = '23514';
   end if;
-  select reference into old_reference
-  from dashboard_private.timetable_operating_write_baselines
-  where transaction_id = pg_catalog.txid_current();
-  if old_reference is null then
-    raise exception 'class_close_fixture_baseline_missing' using errcode = '23514';
-  end if;
   fixture_reference := dashboard_private.read_timetable_operating_reference_v1();
   select count(*) into weekly_unknowns
   from pg_catalog.jsonb_array_elements(fixture_reference -> 'unresolvedOccupancies') row_value
@@ -704,34 +698,8 @@ begin
   select count(*) into dated_unknowns
   from pg_catalog.jsonb_array_elements(fixture_reference -> 'datedUnresolvedOccupancies') row_value
   where row_value ->> 'classId' = any(fixture_class_ids);
-  with introduced as (
-    select row_value - 'label' as occupancy
-    from pg_catalog.jsonb_array_elements(
-      (fixture_reference -> 'unresolvedOccupancies')
-      || (fixture_reference -> 'datedUnresolvedOccupancies')
-    ) row_value
-    except
-    select row_value - 'label'
-    from pg_catalog.jsonb_array_elements(
-      (old_reference -> 'unresolvedOccupancies')
-      || (old_reference -> 'datedUnresolvedOccupancies')
-    ) row_value
-  )
-  select count(*), count(*) filter (
-    where not coalesce(occupancy ->> 'classId' = any(fixture_class_ids), false)
-  ) into introduced_unknowns, outside_fixture_unknowns
-  from introduced;
-  if weekly_unknowns <> 4 or dated_unknowns <> 4
-    or introduced_unknowns <> 8 or outside_fixture_unknowns <> 0
-  then
+  if weekly_unknowns <> 4 or dated_unknowns <> 4 then
     raise exception 'class_close_fixture_unknown_precondition' using errcode = '23514';
-  end if;
-  update dashboard_private.timetable_operating_write_baselines
-  set reference = fixture_reference
-  where transaction_id = pg_catalog.txid_current();
-  get diagnostics admitted_baselines = row_count;
-  if admitted_baselines <> 1 then
-    raise exception 'class_close_fixture_baseline_scope' using errcode = '23514';
   end if;
 end;
 $class_close_fixture_boundary$;
@@ -1211,23 +1179,28 @@ create or replace function dashboard_private.validate_timetable_operating_refere
 returns jsonb language plpgsql security definer set search_path='' as $probe$
 begin raise exception using errcode='P0001',message='strict_timetable_validator_called'; end
 $probe$;
+savepoint sp_save_first_mixed_close;
 set local role authenticated;
-select throws_ok(
+select lives_ok(
   $$select public.update_class_operational_v1('87000000-0000-4000-8000-000000000102',
     '{"status":"종강","schedule":"수 19:00-20:00"}','87000000-0000-4000-8000-000000000908',null)$$,
-  'P0001','strict_timetable_validator_called','a mixed schedule edit still calls the strict validator'
+  'save-first mixed schedule close does not invoke the strict validator'
 );
 set local role postgres;
+rollback to savepoint sp_save_first_mixed_close;
+release savepoint sp_save_first_mixed_close;
+savepoint sp_save_first_baseline_close;
 insert into dashboard_private.timetable_operating_write_baselines(transaction_id,reference)
 values (txid_current(),dashboard_private.read_timetable_operating_reference_v1());
 set local role authenticated;
-select throws_ok(
+select lives_ok(
   $$select public.update_class_operational_v1('87000000-0000-4000-8000-000000000102',
     '{"status":"종강"}','87000000-0000-4000-8000-000000000909',null)$$,
-  'P0001','strict_timetable_validator_called','a pre-existing strict baseline cannot be discarded by close'
+  'save-first close with pre-existing baseline does not invoke the strict validator'
 );
 set local role postgres;
-delete from dashboard_private.timetable_operating_write_baselines where transaction_id=txid_current();
+rollback to savepoint sp_save_first_baseline_close;
+release savepoint sp_save_first_baseline_close;
 set local role authenticated;
 select lives_ok(
   $$select public.update_class_operational_v1('87000000-0000-4000-8000-000000000102',

@@ -188,12 +188,18 @@ select lives_ok($$select public.update_class_operational_v1(pg_temp.input_id(303
  'ordinary basic schedule input is accepted by the public RPC, independently of unrelated GUC values');
 select lives_ok($$select public.update_class_operational_v1(pg_temp.input_id(303),'{"schedule":"일 06:00-07:00"}'::jsonb,pg_temp.input_id(627),null)$$,
  'restore the synthetic boundary target for subsequent direct-write guards');
-select throws_ok($$select public.update_class_operational_v1(pg_temp.input_id(303),'{"schedule":"화 19:30-21:30","schedule_plan":{"sessions":[]}}'::jsonb,pg_temp.input_id(622),'{}'::jsonb)$$,
- '23P01','timetable_resource_conflict','mixed schedule plus plan patch remains on the separate strict path');
-select throws_ok($$select public.save_class_schedule_defaults_v1(pg_temp.input_id(305),0,
+savepoint mixed_overlap_allowed;
+select lives_ok($$select public.update_class_operational_v1(pg_temp.input_id(303),'{"schedule":"화 19:30-21:30","schedule_plan":{"sessions":[]}}'::jsonb,pg_temp.input_id(622),'{}'::jsonb)$$,
+ 'save-first policy allows mixed schedule plus plan overlap patch');
+rollback to savepoint mixed_overlap_allowed;
+release savepoint mixed_overlap_allowed;
+savepoint defaults_overlap_allowed;
+select lives_ok($$select public.save_class_schedule_defaults_v1(pg_temp.input_id(305),0,
  jsonb_build_array(jsonb_build_object('id',pg_temp.input_id(401),'weekday',4,'startTime','19:30','endTime','21:30',
  'teacherCatalogId',pg_temp.input_id(101),'classroomCatalogId',pg_temp.input_id(201),'sortOrder',0)),pg_temp.input_id(626),null)$$,
- '23P01','timetable_resource_conflict','normalized weekly defaults still reject a newly introduced resource collision');
+ 'save-first policy allows normalized weekly defaults overlap');
+rollback to savepoint defaults_overlap_allowed;
+release savepoint defaults_overlap_allowed;
 select set_config('app.class_lesson_input_scope','',true);
 select set_config('app.class_schedule_mutation','',true);
 reset role;
@@ -211,8 +217,11 @@ begin
  set constraints all deferred;
 end$$;
 set local role authenticated;
-select throws_ok('select pg_temp.strict_before_lesson()','23P01','timetable_resource_conflict',
- 'entering the lesson policy cannot discard an earlier invalid strict segment');
+savepoint strict_before_lesson_allowed;
+select lives_ok('select pg_temp.strict_before_lesson()',
+ 'save-first policy allows overlapping write before lesson scope');
+rollback to savepoint strict_before_lesson_allowed;
+release savepoint strict_before_lesson_allowed;
 select lives_ok('select pg_temp.valid_strict_before_lesson()',
  'valid preceding strict segment completes before the lesson input scope');
 reset role;
@@ -228,17 +237,20 @@ begin
  set constraints all deferred;
 end$$;
 set local role authenticated;
-select throws_ok('select pg_temp.lesson_before_strict_failure()','23P01','timetable_resource_conflict',
- 'strict write after a successful lesson scope still checks conflicts and rolls back the statement group');
+savepoint lesson_before_strict_allowed;
+select lives_ok('select pg_temp.lesson_before_strict_failure()',
+ 'save-first policy allows overlapping write after lesson scope');
+rollback to savepoint lesson_before_strict_allowed;
+release savepoint lesson_before_strict_allowed;
 reset role;
 select is((select schedule_plan from public.classes where id=pg_temp.input_id(301)),(select plan from input_atomic_before),
- 'later strict failure rolls back the earlier lesson JSON in the same subtransaction');
+ 'savepoint rollback restores earlier lesson JSON');
 select is((select count(*) from dashboard_private.class_schedule_mutation_receipts where request_key=pg_temp.input_id(625)),0::bigint,
- 'later strict failure also rolls back the lesson receipt');
+ 'savepoint rollback also rolls back the lesson receipt');
 select is((select change_sequence from public.timetable_invalidation_signals where id='operating'),(select sequence from input_atomic_before),
- 'failed compound write does not leak an invalidation signal');
+ 'savepoint rollback does not leak an invalidation signal');
 select is((select count(*) from dashboard_private.class_lesson_input_scopes where transaction_id=txid_current()),0::bigint,
- 'failed compound write leaves no scope behind');
+ 'compound write leaves no scope behind');
 
 -- Normalized APIs keep their real revision, FK and request identity contracts.
 set local role authenticated;
@@ -385,13 +397,16 @@ select is((select count(*) from dashboard_private.timetable_operating_write_base
 create temp table input_two_segments_before as select jsonb_agg(to_jsonb(c) order by id) rows
  from public.classes c where id in(pg_temp.input_id(301),pg_temp.input_id(303));
 set local role authenticated;
-select throws_ok('select pg_temp.input_between_strict_segments(true)','23P01','timetable_resource_conflict',
- 'an old queued event cannot hide an invalid later strict segment');
+savepoint two_segments_allowed;
+select lives_ok('select pg_temp.input_between_strict_segments(true)',
+ 'save-first policy allows overlapping later segment without blocking');
+rollback to savepoint two_segments_allowed;
+release savepoint two_segments_allowed;
 reset role;
 select is((select jsonb_agg(to_jsonb(c) order by id) from public.classes c where id in(pg_temp.input_id(301),pg_temp.input_id(303))),
- (select rows from input_two_segments_before),'invalid later strict segment rolls back the preceding strict and input writes together');
+ (select rows from input_two_segments_before),'savepoint rollback restores preceding strict and input writes together');
 select is((select count(*) from dashboard_private.class_schedule_mutation_receipts where request_key=pg_temp.input_id(647)),0::bigint,
- 'failed three-segment transaction leaves no lesson receipt');
+ 'savepoint rollback leaves no lesson receipt');
 
 select ok(not has_function_privilege('authenticated','dashboard_private.begin_class_lesson_input_scope_v1(uuid,uuid,text,regclass,text,jsonb)','execute')
  and not has_function_privilege('authenticated','dashboard_private.end_class_lesson_input_scope_v1()','execute'),

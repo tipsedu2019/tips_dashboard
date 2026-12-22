@@ -93,12 +93,15 @@ select ok(pg_temp.basic_conflict_date() > (now() at time zone 'Asia/Seoul')::dat
 select is(extract(dow from pg_temp.basic_conflict_date())::int,6,'mixed conflict fixture matches the active Saturday peer');
 select is((select count(*)::int from jsonb_array_elements(public.get_timetable_operational_reference_v1()->'shadowSlots') s
  where s->>'classId'=pg_temp.basic_id(302)::text and s->>'weekday'='6'),1,'active Saturday peer exists before the mixed writer');
-select throws_ok($$select public.update_class_operational_v1(pg_temp.basic_id(301),
+savepoint mixed_overlap_allowed;
+select lives_ok($$select public.update_class_operational_v1(pg_temp.basic_id(301),
  jsonb_build_object('room','Synthetic room five','schedule_plan',jsonb_set((select plan from basic_before),'{sessions}',(select plan->'sessions' from basic_before)||jsonb_build_array(jsonb_build_object('id','new-mixed-conflict','date',pg_temp.basic_conflict_date(),'scheduleState','active','startTime','16:30','endTime','18:00','teacherName','Synthetic basic teacher','classroomName','Synthetic room seven')))),pg_temp.basic_id(612),(select plan from basic_before))$$,
- '23P01','timetable_resource_conflict','separate mixed-plan writer policy is not broadened by a basic-info-only change');
-select is((select schedule_plan->'sessions' from public.classes where id=pg_temp.basic_id(301)),(select plan->'sessions' from basic_before),'rejected mixed save preserves all eighty session objects');
+ 'save-first policy allows mixed schedule/plan overlap save');
+select is((select jsonb_array_length(schedule_plan->'sessions') from public.classes where id=pg_temp.basic_id(301)),81,'accepted mixed save appends the session');
 reset role;
-select is((select count(*) from dashboard_private.class_schedule_mutation_receipts where request_key=pg_temp.basic_id(612)),0::bigint,'rejected mixed save leaves no success receipt');
+select is((select count(*) from dashboard_private.class_schedule_mutation_receipts where request_key=pg_temp.basic_id(612)),1::bigint,'accepted mixed save records one success receipt');
+rollback to savepoint mixed_overlap_allowed;
+release savepoint mixed_overlap_allowed;
 set local role authenticated;
 select set_config('request.jwt.claim.sub',pg_temp.basic_id(902)::text,true);
 select throws_ok($$select public.update_class_operational_v1(pg_temp.basic_id(301),'{"room":"Synthetic room five"}',pg_temp.basic_id(613),null)$$,

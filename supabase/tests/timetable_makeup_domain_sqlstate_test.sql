@@ -92,7 +92,7 @@ update public.makeup_requests set original_lesson_session_revision=0,makeup_less
 select throws_ok($$select dashboard_private.revert_normalized_makeup_effect_v1(pg_temp.t8(7),pg_temp.t8(4))$$,'P0001','makeup_lesson_session_stale','normalized revert changed created session branch');
 update public.makeup_requests set makeup_lesson_session_ids='[]' where id=pg_temp.t8(7);
 insert into public.makeup_requests(id,status,request_kind,subject,approval_group,class_name,makeup_slots) select pg_temp.t8(8),'completed','makeup_only','영어','english','other',makeup_slots from public.makeup_requests where id=pg_temp.t8(7);
-select throws_ok($$select dashboard_private.notification_assert_makeup_room_available_v1(pg_temp.t8(7))$$,'23P01','makeup_room_collision','final room assertion collision');
+select lives_ok($$select dashboard_private.notification_assert_makeup_room_available_v1(pg_temp.t8(7))$$,'save-first policy allows overlapping makeup room assertion');
 delete from public.makeup_requests where id=pg_temp.t8(8);
 -- Preserve preexisting values for all five settings on success and rollback.
 select set_config('app.class_schedule_class_id','prior-class',true);

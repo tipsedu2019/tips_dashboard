@@ -97,11 +97,11 @@ update public.classes set schedule='금 12:00-13:00' where id=pg_temp.eid(31);
 -- the previewed 12:00 target. The commit must roll back the whole batch.
 set constraints all immediate;set constraints all deferred;
 set local role service_role;
-select is(pg_temp.api2('commit',pg_temp.commit_input('race',503))#>>'{data,error,sqlstate}','23P01','commit rechecks competing weekly resource with exact SQLSTATE');
+select is(pg_temp.api2('commit',pg_temp.commit_input('race',503))#>>'{data,state}','applied','save-first policy commits overlapping weekly resource without 23P01');
 reset role;
-select is((select capacity from public.classes where id=pg_temp.eid(30)),12,'failed commit rolls back metadata as well');
+select is((select capacity from public.classes where id=pg_temp.eid(30)),14,'committed overlap batch applies metadata too');
 set local role service_role;
-select is(pg_temp.api2('operation',jsonb_build_object('requestKey',pg_temp.eid(503)))#>>'{data,state}','failed','atomic failure is durable');
+select is(pg_temp.api2('operation',jsonb_build_object('requestKey',pg_temp.eid(503)))#>>'{data,state}','applied','commit receipt records applied state');
 reset role;
 -- Stale metadata participates in version checking, not only schedule revision.
 update public.classes set schedule='목 10:00-11:00' where id=pg_temp.eid(31);

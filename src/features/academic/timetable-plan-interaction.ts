@@ -1,6 +1,5 @@
 import type { DropTarget, GridTarget, PendingSlot, PlanItemDraft, PlanSnapshot, PlanSlot, TimetableView } from './timetable-plan-contract.ts';
 import { assertInterval, moveSlot, type TimetableItemEdit } from './timetable-plan-model.ts';
-import { findConflicts } from './timetable-conflicts.ts';
 import { planDisplayTeachers, planPlacements } from './timetable-plan-placements.ts';
 import { projectTimetableSlot, resolveGridTarget, resolveMovedGridTarget } from './timetable-placement-adapter.ts';
 export const PLAN_DAYS = ['일', '월', '화', '수', '목', '금', '토'];
@@ -189,22 +188,9 @@ export function planErrorLabel(error: unknown) {
         return '편집 권한을 확인할 수 없습니다. 다시 불러와 주세요.';
     return /^[가-힣]/.test(text) ? text : '저장하지 못했습니다. 입력을 유지했으니 다시 시도해 주세요.';
 }
-/** Check only changed occupancy against the complete canonical scope. Metadata repair remains possible. */
-export function validatePlacementEdit(snapshot: PlanSnapshot, edit: TimetableItemEdit) {
-    if (edit.operation !== 'save')
-        return;
-    const same = (a: PlanSlot, b: PlanSlot) => a.weekday === b.weekday && a.startMinute === b.startMinute && a.endMinute === b.endMinute && a.teacherId === b.teacherId && a.classroomId === b.classroomId;
-    const oldById = new Map(snapshot.slots.map(old => [old.id, old]));
-    const changed = edit.slots.filter(slot => { const old = oldById.get(slot.id); return !old || !same(old, slot); });
-    const all = [...planPlacements(snapshot).filter(s => s.itemId !== edit.item.id), ...edit.slots];
-    const conflicts = findConflicts(all, [], new Set(changed.map(slot => slot.id)));
-    if (conflicts.length) {
-        const conflict = conflicts[0];
-        const otherId = changed.some(s => s.id === conflict.slotId) ? conflict.otherSlotId : conflict.slotId;
-        const planSlot = all.find(s => s.id === otherId);
-        const name = snapshot.items.find(i => i.id === planSlot?.itemId)?.name;
-        throw new PlacementConflictError(`${conflict.date ? conflict.date + ' · ' : ''}${name || '다른 수업'}과 ${conflict.kind === 'teacher' ? '선생님' : conflict.kind === 'classroom' ? '강의실' : '수업'} 시간이 겹칩니다.`);
-    }
+/** Save-first policy: overlapping placements are allowed on write and monitored post-save via findConflicts / state.conflicts. */
+export function validatePlacementEdit(_snapshot: PlanSnapshot, _edit: TimetableItemEdit) {
+    return;
 }
 
 

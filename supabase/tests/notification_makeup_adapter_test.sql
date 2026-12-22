@@ -270,13 +270,11 @@ select lives_ok(
 update public.makeup_requests
 set status = 'completed'
 where id = '91000000-0000-4000-8000-000000000401';
-select throws_ok(
+select lives_ok(
   $$select dashboard_private.notification_assert_makeup_room_available_v1(
     '91000000-0000-4000-8000-000000000402'
   )$$,
-  '23P01',
-  'makeup_room_collision',
-  '먼저 승인된 일정과 겹치는 두 번째 승인을 거절한다'
+  'save-first policy allows overlapping makeup room approvals'
 );
 
 insert into public.makeup_request_events(

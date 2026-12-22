@@ -74,25 +74,22 @@ select is((select count(*) from dashboard_private.notification_request_ledger wh
 select is((select count(*) from public.academic_events),(select calendars from before_counts),'teacher overlap approval adds no personal calendar rows');
 rollback to teacher_conflict;
 
--- An ordinary schedule insert and this approval share a transaction. The
--- original deferred validator owns the strict writer's pre-write reference.
+-- An ordinary schedule insert and this approval share a transaction.
+-- Under save-first policy, neither captures or retains a write baseline.
 savepoint mixed_ordinary_write;
 insert into public.classes(id,name,subject,teacher,room,schedule,status,schedule_storage_mode,schedule_plan)
 values(pg_temp.sid(22),'Synthetic earlier ordinary class','영어','Synthetic historical teacher',
        'Synthetic historical room','화 06:00-07:00','수강','legacy','{}');
-create temp table prior_ordinary_baseline as
- select transaction_id,reference from dashboard_private.timetable_operating_write_baselines where transaction_id=txid_current();
+select is((select count(*) from dashboard_private.timetable_operating_write_baselines where transaction_id=txid_current()),
+ 0::bigint,'save-first ordinary class insert leaves no write baseline');
 set local role service_role;
 select lives_ok('select pg_temp.approve_fixed(507)','valid approval may follow an ordinary class insert');
 reset role;
-select ok(exists(
- select 1 from dashboard_private.timetable_operating_write_baselines b
- join prior_ordinary_baseline prior using(transaction_id)
- where b.transaction_id=txid_current() and b.reference=prior.reference
-),'approval retains the ordinary writer''s exact pre-write reference for deferred validation');
+select is((select count(*) from dashboard_private.timetable_operating_write_baselines where transaction_id=txid_current()),
+ 0::bigint,'save-first approval leaves no write baseline');
 set constraints all immediate;
 select is((select count(*) from dashboard_private.timetable_operating_write_baselines where transaction_id=txid_current()),
- 0::bigint,'the existing deferred validator consumes the earlier writer''s reference');
+ 0::bigint,'save-first deferred boundary leaves no write baseline');
 rollback to mixed_ordinary_write;
 
 set local role service_role;

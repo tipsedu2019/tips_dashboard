@@ -37,8 +37,8 @@ select is((select public.commit_timetable_plan_import_v1(c.prep) from commands c
 select throws_ok($$select public.commit_timetable_plan_import_v1((select prep||'{"name":"changed"}' from commands))$$,'22023','timetable_invalid','same import key with changed body is rejected');
 create temp table snapshots as select public.get_timetable_plan_v1((prep#>>'{plan,id}')::uuid) prep,public.get_timetable_plan_v1((legacy#>>'{plan,id}')::uuid) legacy from results;
 select is((select jsonb_array_length(prep->'items') from snapshots),2,'both selected preparing classes copied');
-select is((select jsonb_array_length(prep->'slots') from snapshots),1,'first valid placement confirmed');
-select is((select sum(jsonb_array_length(x->'pendingSlots'))::int from snapshots,jsonb_array_elements(prep->'items') x),1,'conflicting placement retained pending');
+select is((select jsonb_array_length(prep->'slots') from snapshots),2,'save-first confirms both overlapping preparation placements');
+select is((select sum(jsonb_array_length(x->'pendingSlots'))::int from snapshots,jsonb_array_elements(prep->'items') x),0,'save-first does not demote overlapping placement to pending');
 select is((select prep#>>'{slots,0,startMinute}' from snapshots),'193','normalized minute precision preserved');
 select is((select prep#>>'{slots,0,sourceSlotId}' from snapshots),pg_temp.i(401)::text,'server-derived normalized source provenance retained');
 select ok((select not exists(select 1 from jsonb_array_elements(prep->'items') x where (x->>'id')::uuid in(pg_temp.i(301),pg_temp.i(302))) from snapshots),'new item UUIDs independent of source classes');

@@ -313,27 +313,44 @@ select lives_ok($$select public.mutate_timetable_plan_item_v1(pg_temp.bcommand(1
  pg_temp.bsave(13,1303,null,660,720)),'batch-independent'))$$,
  'distinct resources may coincide and same resources may use adjacent half-open intervals');
 
--- Every failed batch compares all persisted fixture state including private
--- receipts. An early valid save or delete must not survive a later failure.
-select * from pg_temp.breject(pg_temp.bcommand(4,jsonb_build_array(
- pg_temp.bsave(4,401,1,780,840),pg_temp.bsave(4,402,1,720,780)),'batch-last-overlap'),
- '23P01','timetable_resource_conflict','last edit overlaps untouched item: full batch rolls back');
-select * from pg_temp.breject(pg_temp.bcommand(4,jsonb_build_array(
- pg_temp.bdelete(401,1),pg_temp.bsave(4,410,null,660,720)),'batch-delete-then-conflict'),
- '23P01','timetable_resource_conflict','earlier delete rolls back when later create overlaps');
-select * from pg_temp.breject(pg_temp.bcommand(4,jsonb_build_array(
- pg_temp.bsave(4,401,1,800,860),pg_temp.bsave(4,402,1,800,860)),'batch-final-overlap'),
- '23P01','timetable_resource_conflict','two edited items cannot overlap in the final set');
-select * from pg_temp.breject(pg_temp.bcommand(4,jsonb_build_array(
- pg_temp.bsave(4,410,null,800,860),pg_temp.bsave(4,411,null,800,860,102,201)),'batch-room-only'),
- '23P01','timetable_resource_conflict','final same room conflicts despite distinct teachers');
-select * from pg_temp.breject(pg_temp.bcommand(4,jsonb_build_array(
- pg_temp.bsave(4,410,null,800,860),pg_temp.bsave(4,411,null,800,860,101,202)),'batch-teacher-only'),
- '23P01','timetable_resource_conflict','final same teacher conflicts despite distinct rooms');
-select * from pg_temp.breject(pg_temp.bcommand(4,jsonb_build_array(pg_temp.bsave(4,410,null,800,860,101,201,5)
+-- Save-first policy: overlapping batch edits commit atomically without 23P01.
+savepoint batch_overlap_1;
+select lives_ok($$select public.mutate_timetable_plan_item_v1(pg_temp.bcommand(4,jsonb_build_array(
+ pg_temp.bsave(4,401,1,780,840),pg_temp.bsave(4,402,1,720,780)),'batch-last-overlap'))$$,
+ 'save-first policy allows batch edit overlapping untouched item');
+rollback to savepoint batch_overlap_1;
+release savepoint batch_overlap_1;
+savepoint batch_overlap_2;
+select lives_ok($$select public.mutate_timetable_plan_item_v1(pg_temp.bcommand(4,jsonb_build_array(
+ pg_temp.bdelete(401,1),pg_temp.bsave(4,410,null,660,720)),'batch-delete-then-conflict'))$$,
+ 'save-first policy allows delete plus overlapping create in batch');
+rollback to savepoint batch_overlap_2;
+release savepoint batch_overlap_2;
+savepoint batch_overlap_3;
+select lives_ok($$select public.mutate_timetable_plan_item_v1(pg_temp.bcommand(4,jsonb_build_array(
+ pg_temp.bsave(4,401,1,800,860),pg_temp.bsave(4,402,1,800,860)),'batch-final-overlap'))$$,
+ 'save-first policy allows two edited items overlapping in final set');
+rollback to savepoint batch_overlap_3;
+release savepoint batch_overlap_3;
+savepoint batch_overlap_4;
+select lives_ok($$select public.mutate_timetable_plan_item_v1(pg_temp.bcommand(4,jsonb_build_array(
+ pg_temp.bsave(4,410,null,800,860),pg_temp.bsave(4,411,null,800,860,102,201)),'batch-room-only'))$$,
+ 'save-first policy allows same room overlap in batch');
+rollback to savepoint batch_overlap_4;
+release savepoint batch_overlap_4;
+savepoint batch_overlap_5;
+select lives_ok($$select public.mutate_timetable_plan_item_v1(pg_temp.bcommand(4,jsonb_build_array(
+ pg_temp.bsave(4,410,null,800,860),pg_temp.bsave(4,411,null,800,860,101,202)),'batch-teacher-only'))$$,
+ 'save-first policy allows same teacher overlap in batch');
+rollback to savepoint batch_overlap_5;
+release savepoint batch_overlap_5;
+savepoint batch_overlap_6;
+select lives_ok($$select public.mutate_timetable_plan_item_v1(pg_temp.bcommand(4,jsonb_build_array(pg_temp.bsave(4,410,null,800,860,101,201,5)
  ||jsonb_build_object('slots',jsonb_build_array(pg_temp.bslot(4,410,800,860,101,201,5),
- pg_temp.bslot(4,410,820,880,102,202,5,100411)))),'batch-same-item'),
- '23P01','timetable_resource_conflict','same item cannot overlap itself even with distinct resources');
+ pg_temp.bslot(4,410,820,880,102,202,5,100411)))),'batch-same-item'))$$,
+ 'save-first policy allows same item overlapping itself in batch');
+rollback to savepoint batch_overlap_6;
+release savepoint batch_overlap_6;
 select * from pg_temp.breject(pg_temp.bcommand(4,jsonb_build_array(
  pg_temp.bsave(4,401,1,780,840),pg_temp.bsave(4,410,null,800,800)),'batch-last-invalid'),
  '22023','timetable_invalid','last invalid time rolls back the earlier valid edit');
