@@ -321,6 +321,7 @@ jobs:
             --test supabase/tests/registration_enrollment_guarded_save_test.sql \
             --test supabase/tests/registration_list_scope_facets_test.sql \
             --test supabase/tests/normalized_lesson_schedule_domain_parity_test.sql \
+            --test supabase/tests/save_class_schedule_defaults_scoped_validation_test.sql \
             --probe tests/probe-ai-agent-auth-concurrency.mjs \
             --probe tests/probe-ai-agent-claim-concurrency.mjs \
             --probe tests/probe-ai-agent-space-policy-concurrency.mjs \
