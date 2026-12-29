@@ -40,7 +40,7 @@ select is((select jsonb_array_length(prep->'items') from snapshots),2,'both sele
 select is((select jsonb_array_length(prep->'slots') from snapshots),2,'save-first confirms both overlapping preparation placements');
 select is((select sum(jsonb_array_length(x->'pendingSlots'))::int from snapshots,jsonb_array_elements(prep->'items') x),0,'save-first does not demote overlapping placement to pending');
 select is((select prep#>>'{slots,0,startMinute}' from snapshots),'193','normalized minute precision preserved');
-select is((select prep#>>'{slots,0,sourceSlotId}' from snapshots),pg_temp.i(401)::text,'server-derived normalized source provenance retained');
+select is((select array_agg(x->>'sourceSlotId' order by x->>'sourceSlotId') from snapshots,jsonb_array_elements(prep->'slots') x),array[pg_temp.i(401)::text,pg_temp.i(402)::text],'server-derived normalized source provenance retained');
 select ok((select not exists(select 1 from jsonb_array_elements(prep->'items') x where (x->>'id')::uuid in(pg_temp.i(301),pg_temp.i(302))) from snapshots),'new item UUIDs independent of source classes');
 select ok((select legacy::text !~ 'PRIVATE-|studentIds|PRIVATE-NESTED' from snapshots),'nested pending sourceText is also whitelisted');
 select is((select legacy#>>'{slots,0,endMinute}' from snapshots),'1440','historical midnight preserved');
