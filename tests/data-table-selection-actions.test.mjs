@@ -95,3 +95,20 @@ test('read-only lists omit unused command space and cannot expose bulk edit',asy
   assert.equal(document.querySelector('[aria-label="선택 항목 일괄 수정"]'),null);
   assert.ok(document.querySelector('[aria-label="선택 해제"]'));
 }));
+
+test('bulk edit displays a specific caller-returned error message and keeps the dialog open',async()=>withDom(async root=>{
+  const load=modules();const {ManagementBulkActionBar}=load(path.join(rootPath,'src/features/management/management-bulk-actions.tsx'));
+  let response={ok:false,error:'2건 저장 실패 (고1 통합과학2): 등록 진행 중인 학생이 있어 종강할 수 없습니다.'};
+  await act(async()=>root.render(h(ManagementBulkActionBar,{selectedCount:2,fields:[{id:'status',label:'수업 상태',placeholder:'수강'}],field:'status',value:'종강',pending:false,onFieldChange:()=>{},onValueChange:()=>{},onApply:async()=>response,onClear:()=>{},returnFocusRef:{current:null}})));
+  await click(document.querySelector('[aria-label="선택 항목 일괄 수정"]'));
+  await click(document.querySelector('[type=submit]'));
+  assert.ok(document.querySelector('[role=dialog]'));
+  assert.equal(document.querySelector('[role=alert]').textContent,response.error);
+  response={ok:false};
+  await click(document.querySelector('[type=submit]'));
+  assert.match(document.querySelector('[role=alert]').textContent,/다시 시도/);
+  response={ok:true};
+  await click(document.querySelector('[type=submit]'));
+  await act(async()=>new Promise(r=>setTimeout(r,20)));
+  assert.equal(document.querySelector('[role=dialog]'),null);
+}));

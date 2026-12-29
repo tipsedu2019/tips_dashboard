@@ -1147,8 +1147,10 @@ test("class reconciliation without a selected ID retains one list read after bul
     deferServices(fixture, ["updateClass"]); deferReconciliationReads(fixture);
   } });
   await ui.click("검수 일괄 수정");
+  assert.equal(ui.mutations.length, 1);
+  await act(async () => { ui.mutations[0].resolve({ id: "a" }); });
   assert.equal(ui.mutations.length, 2);
-  await act(async () => { ui.mutations[0].resolve({ id: "a" }); ui.mutations[1].resolve({ id: "b" }); });
+  await act(async () => { ui.mutations[1].resolve({ id: "b" }); });
   assert.equal(ui.refreshes.length, 1); assert.equal(ui.reconciliationDetails.length, 0);
   await act(async () => ui.refreshes[0].resolve(undefined));
 });
@@ -2005,10 +2007,82 @@ test("a partially failed bulk update holds its slot until the remaining row writ
   assert.equal(ui.refreshes.length, 0);
   await act(async () => ui.mutations[1].resolve({ id: "student-b" }));
   assert.equal(ui.refreshes.length, 1, "confirmed partial writes refresh the displayed page");
-  assert.deepEqual(ui.bulkResults, [false, { failedIds: ["student-a"] }], "only failed rows are returned to the selection owner for retry");
+  assert.equal(ui.bulkResults.length, 2);
+  assert.equal(ui.bulkResults[0], false);
+  assert.deepEqual(ui.bulkResults[1].failedIds, ["student-a"], "only failed rows are returned to the selection owner for retry");
+  assert.match(ui.bulkResults[1].error, /첫 행 저장 실패/);
   await ui.click("검수 일괄 수정");
   assert.equal(ui.mutations.length, 4, "retry is allowed after the entire previous batch settles");
   await act(async () => { ui.mutations[2].resolve({ id: "student-a" }); ui.mutations[3].resolve({ id: "student-b" }); });
+});
+
+test("bulk class status updates run sequentially, continue after failure, refresh cache once, and return translated errors", async t => {
+  const previousMatchMedia = window.matchMedia;
+  const previousScrollIntoView = window.HTMLElement.prototype.scrollIntoView;
+  const previousResizeObserver = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  window.matchMedia = query => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} });
+  window.HTMLElement.prototype.scrollIntoView = () => {};
+  t.after(() => { window.matchMedia = previousMatchMedia; window.HTMLElement.prototype.scrollIntoView = previousScrollIntoView; globalThis.ResizeObserver = previousResizeObserver; });
+  let inFlight = 0;
+  let maxInFlight = 0;
+  let cacheRefreshes = 0;
+  const started = [];
+  const deferreds = [];
+  const ui = await setup(t, { kind: "classes", configureFixture: fixture => {
+    fixture.actualTable = true;
+    fixture.rows.splice(0, fixture.rows.length,
+      classRow("class-1", "고1 통합과학 2반"),
+      classRow("class-2", "고1 통합과학 4반"),
+      classRow("class-3", "고1B 공통수학2"),
+    );
+    fixture.records.totalCount = 3;
+    fixture.service.updateClass = (record, options) => {
+      assert.equal(options?.bulkStatusOnly, true);
+      assert.equal(options?.skipCacheRefresh, true);
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      const deferred = Promise.withResolvers();
+      started.push(record.id);
+      deferreds.push({ deferred, id: record.id });
+      return deferred.promise.finally(() => { inFlight -= 1; });
+    };
+    fixture.service.refreshPublicClassesCache = async reason => {
+      assert.equal(reason, "class");
+      cacheRefreshes += 1;
+      return { status: "refreshed" };
+    };
+  } });
+  const checkboxes = [...document.querySelectorAll('tbody [role="checkbox"]')];
+  assert.equal(checkboxes.length, 3);
+  await act(async () => { checkboxes.forEach(box => box.click()); });
+  await ui.click("선택 항목 일괄 수정");
+  await act(async () => document.getElementById("management-bulk-value").click());
+  await act(async () => [...document.querySelectorAll('[role="option"]')].find(option => option.textContent === "종강").click());
+  await ui.click("일괄 수정");
+
+  // Only the first class should be in flight initially.
+  assert.deepEqual(started, ["class-1"]);
+  assert.equal(maxInFlight, 1);
+
+  await act(async () => deferreds[0].deferred.resolve({ id: "class-1", status: "종강" }));
+  assert.deepEqual(started, ["class-1", "class-2"]);
+  assert.equal(maxInFlight, 1);
+
+  // Failing the second class must not abort the third class.
+  await act(async () => deferreds[1].deferred.reject({ code: "23514", message: "class_close_open_admission_batch" }));
+  assert.deepEqual(started, ["class-1", "class-2", "class-3"]);
+  assert.equal(maxInFlight, 1);
+
+  await act(async () => deferreds[2].deferred.resolve({ id: "class-3", status: "종강" }));
+  assert.equal(maxInFlight, 1, "class bulk updates must never run concurrently");
+  assert.equal(cacheRefreshes, 1, "public classes cache refreshes at most once per batch");
+  assert.ok(document.querySelector('[role="dialog"]'), "modal stays open for failed class");
+  assert.equal(document.querySelector('[role="dialog"] h2').textContent, "선택 1건 수정");
+  const alertText = document.querySelector('[role="dialog"] [role="alert"]').textContent;
+  assert.match(alertText, /2건 저장 완료, 1건 실패/);
+  assert.match(alertText, /고1 통합과학 4반/);
+  assert.match(alertText, /등록 진행 중/);
 });
 
 test("real management table retries only failed rows and preserves the bulk draft", async t => {
