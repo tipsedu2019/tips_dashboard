@@ -271,3 +271,68 @@ for (const status of ["개강 준비", "수강"]) {
     });
   }
 }
+
+test("bulkStatusOnly with skipCacheRefresh skips runtime probe and per-row cache refresh", async () => {
+  const client = makeClassCloseClient();
+  let probes = 0;
+  let refreshes = 0;
+  const service = createManagementService({
+    supabase: client,
+    generateId: () => REQUEST_KEY,
+    probeRegistrationRuntime: async () => {
+      probes += 1;
+      return { mode: "ready", version: 1 };
+    },
+    refreshPublicClassesCache: async () => {
+      refreshes += 1;
+      return { status: "refreshed" };
+    },
+  });
+
+  const result = await service.updateClass(
+    { id: CLASS_ID, status: "종강" },
+    { bulkStatusOnly: true, skipCacheRefresh: true },
+  );
+
+  assert.equal(result.status, "종강");
+  assert.equal(probes, 0);
+  assert.equal(refreshes, 0);
+  assert.equal(client.calls.length, 1);
+
+  const cacheResult = await service.refreshPublicClassesCache("class");
+  assert.equal(refreshes, 1);
+  assert.deepEqual(cacheResult, { status: "refreshed" });
+});
+
+test("service.refreshPublicClassesCache bounds hangs and returns pending on error or timeout", async () => {
+  const originalTimeout = AbortSignal.timeout;
+  const deadlines = [];
+  const timeoutController = new AbortController();
+  AbortSignal.timeout = (ms) => {
+    deadlines.push(ms);
+    return ms === 3000 ? timeoutController.signal : originalTimeout(ms);
+  };
+  try {
+    const failing = createManagementService({
+      supabase: makeClassCloseClient(),
+      refreshPublicClassesCache: async () => { throw new Error("cache down"); },
+    });
+    assert.deepEqual(await failing.refreshPublicClassesCache("class"), { status: "pending" });
+
+    const started = Promise.withResolvers();
+    const hanging = createManagementService({
+      supabase: makeClassCloseClient(),
+      refreshPublicClassesCache: () => {
+        started.resolve();
+        return new Promise(() => {});
+      },
+    });
+    const pendingCall = hanging.refreshPublicClassesCache("class");
+    await started.promise;
+    timeoutController.abort(new DOMException("cache deadline", "TimeoutError"));
+    assert.deepEqual(await pendingCall, { status: "pending" });
+    assert.ok(deadlines.includes(3000));
+  } finally {
+    AbortSignal.timeout = originalTimeout;
+  }
+});

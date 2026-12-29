@@ -368,7 +368,7 @@ type ManagementTableActions = {
   onCreate?: () => void;
   onOpenRow?: (row: ManagementRow) => void;
   onDeleteRow?: (row: ManagementRow) => void;
-  onBulkUpdateRows?: (rows: ManagementRow[], change: { field: string; value: string }) => Promise<boolean | void | { failedIds: string[] }> | boolean | void | { failedIds: string[] };
+  onBulkUpdateRows?: (rows: ManagementRow[], change: { field: string; value: string }) => Promise<boolean | void | { failedIds: string[]; error?: string }> | boolean | void | { failedIds: string[]; error?: string };
   onBulkDeleteRows?: (rows: ManagementRow[]) => Promise<void> | void;
   onOpenSchoolMaster?: () => void;
   onOpenTeacherMaster?: () => void;
@@ -2417,7 +2417,7 @@ const ManagementDataTableContent = memo(function ManagementDataTableContent({
       if (applied && typeof applied === "object" && applied.failedIds.length > 0) {
         const failedIds = new Set(applied.failedIds);
         setRowSelection((current) => Object.fromEntries(Object.entries(current).filter(([id, selected]) => selected && failedIds.has(id))));
-        return false;
+        return { ok: false, error: applied.error };
       }
       setBulkEditValue("");
       setRowSelection({});

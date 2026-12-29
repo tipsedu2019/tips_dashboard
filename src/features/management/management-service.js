@@ -1747,13 +1747,14 @@ export function createManagementService(options = {}) {
 
     async updateClass(record = {}, options = {}) {
       const client = ensureClient(supabase);
-      const runtime = await probeRegistrationRuntime();
+      // Status-only edits must not replay list snapshots or form defaults.
+      const bulkStatusOnly = options.bulkStatusOnly === true;
+      const skipCacheRefresh = options.skipCacheRefresh === true;
+      const runtime = bulkStatusOnly ? null : await probeRegistrationRuntime();
       const payloadOptions = {
         generateId,
         candidateMembershipContext: options.candidateMembershipContext,
       };
-      // Status-only edits must not replay list snapshots or form defaults.
-      const bulkStatusOnly = options.bulkStatusOnly === true;
       let scheduleOwnership = options.scheduleOwnership;
       if (options.resolveScheduleOwnership && !bulkStatusOnly) {
         const { data: defaults, error } = await client.rpc("get_class_schedule_defaults_v1", {
@@ -1784,7 +1785,7 @@ export function createManagementService(options = {}) {
             return patch.status === ARCHIVED_CLASS_STATUS
               ? withClassCloseWriteDeadline(write, deadline)
               : write();
-          }, refresh: () => patch.status === ARCHIVED_CLASS_STATUS
+          }, refresh: skipCacheRefresh ? undefined : () => patch.status === ARCHIVED_CLASS_STATUS
             ? withReadDeadline(() => refreshPublicClassesCache("class"), { deadline: AbortSignal.timeout(3_000) })
             : refreshPublicClassesCache("class") });
         let outcome;
@@ -1816,14 +1817,27 @@ export function createManagementService(options = {}) {
         const { data, refreshStatus } = outcome;
         operationalRequestKeys.delete(body);
         const result = data?.closeResult || data?.classRow || data || null;
-        return result && typeof result === "object" ? { ...result, publicClassesCacheRefresh: { status: refreshStatus === "pending" ? "pending" : "complete" } } : result;
+        return result && typeof result === "object"
+          ? skipCacheRefresh ? result : { ...result, publicClassesCacheRefresh: { status: refreshStatus === "pending" ? "pending" : "complete" } }
+          : result;
       }
       const updated = await updateClassMetadataRows(
         client,
         stripPayloadFields(runtime.mode === "legacy" ? payload : stripReadyClassWriteFields(payload), ["status", "schedule", "teacher", "room"]),
       );
-      await refreshPublicClassesCache("class");
+      if (!skipCacheRefresh) await refreshPublicClassesCache("class");
       return Array.isArray(updated) ? updated[0] || null : updated || null;
+    },
+
+    async refreshPublicClassesCache(reason = "class") {
+      try {
+        const result = await withReadDeadline(() => refreshPublicClassesCache(reason), {
+          deadline: AbortSignal.timeout(3_000),
+        });
+        return result && typeof result === "object" ? result : { status: "complete" };
+      } catch {
+        return { status: "pending" };
+      }
     },
 
     async getClassScheduleDefaults(classId) {

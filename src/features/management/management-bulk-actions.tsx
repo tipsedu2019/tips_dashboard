@@ -27,7 +27,7 @@ export function ManagementBulkActionBar({ selectedCount, fields, field, value, p
   deleteLabel?: string;
   onFieldChange: (value: string) => void;
   onValueChange: (value: string) => void;
-  onApply: () => Promise<boolean>;
+  onApply: () => Promise<boolean | { ok: boolean; error?: string }>;
   onDelete?: () => void;
   onClear: () => void;
   returnFocusRef: React.RefObject<HTMLElement | null>;
@@ -58,11 +58,22 @@ export function ManagementBulkActionBar({ selectedCount, fields, field, value, p
         onCancel={() => { if (!pending) setOpen(false); }} onSubmit={async (event) => {
           event.preventDefault(); setError("");
           dialogReturnFocusRef.current = returnFocusRef.current?.querySelector<HTMLInputElement>('input[type="search"]') || editRef.current;
+          let failureMessage = "";
           try {
-            if (await onApply()) { setOpen(false); return; }
-          } catch { /* The caller may reject as well as return false. Keep the draft. */ }
+            const applied = await onApply();
+            if (applied === true || (applied && typeof applied === "object" && applied.ok)) {
+              setOpen(false);
+              return;
+            }
+            if (applied && typeof applied === "object" && applied.error) {
+              failureMessage = applied.error;
+            }
+          } catch (applyError) {
+            /* The caller may reject as well as return false. Keep the draft. */
+            if (applyError instanceof Error && applyError.message) failureMessage = applyError.message;
+          }
           dialogReturnFocusRef.current = editRef.current;
-          setError("일괄 수정하지 못했습니다. 입력값을 확인하고 다시 시도해 주세요.");
+          setError(failureMessage || "일괄 수정하지 못했습니다. 입력값을 확인하고 다시 시도해 주세요.");
         }}>
         <div className="grid gap-2">
           <Label htmlFor={fieldId}>수정 항목</Label>

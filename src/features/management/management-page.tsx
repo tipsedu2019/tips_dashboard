@@ -100,7 +100,8 @@ type ManagementServiceClient = {
   updateStudent: (record: Record<string, unknown>) => Promise<unknown>;
   deleteStudent: (id: string) => Promise<unknown>;
   createClass: (record: Record<string, unknown>, options: { candidateMembershipContext?: ClassFormReferences; groupIds?: string[] }) => Promise<unknown>;
-  updateClass: (record: Record<string, unknown>, options?: { candidateMembershipContext?: ClassFormReferences; scheduleOwnership?: "normalized"; resolveScheduleOwnership?: boolean; bulkStatusOnly?: boolean; confirmCloseResult?: { isCurrent: () => boolean; onChecking?: () => void } }) => Promise<unknown>;
+  updateClass: (record: Record<string, unknown>, options?: { candidateMembershipContext?: ClassFormReferences; scheduleOwnership?: "normalized"; resolveScheduleOwnership?: boolean; bulkStatusOnly?: boolean; skipCacheRefresh?: boolean; confirmCloseResult?: { isCurrent: () => boolean; onChecking?: () => void } }) => Promise<unknown>;
+  refreshPublicClassesCache?: (reason?: "class" | "textbook" | "progress" | "schedule") => Promise<unknown>;
   deleteClass: (id: string) => Promise<unknown>;
   createTextbook: (record: Record<string, unknown>) => Promise<unknown>;
   updateTextbook: (record: Record<string, unknown>) => Promise<unknown>;
@@ -2640,31 +2641,75 @@ function ManagementPageContent({ kind }: { kind: ManagementKind }) {
     if (!isCurrent) return false;
     setOperationError(null);
     try {
-      // A failed row must not release the lock while another row is still saving.
-      const outcomes = await Promise.allSettled(rows.map(async (row) => {
+      const applyRow = async (row: ManagementRow) => {
         if (kind === "classes" && change.field === "status") {
-          return service.updateClass({ id: row.id, status: value }, { bulkStatusOnly: true });
+          return service.updateClass({ id: row.id, status: value }, { bulkStatusOnly: true, skipCacheRefresh: true });
         }
         const payload = compact({ [change.field]: value }, kind, row);
         if (kind === "students") return service.updateStudent(payload);
         if (kind === "classes") return service.updateClass(payload, {
           candidateMembershipContext: classFormReferences,
           resolveScheduleOwnership: true,
+          skipCacheRefresh: true,
         });
         return service.updateTextbook(payload);
-      }));
+      };
+
+      // Class updates share a global operational advisory lock; run them
+      // sequentially so queued rows do not hit client/DB lock timeouts.
+      let outcomes: PromiseSettledResult<unknown>[];
+      if (kind === "classes") {
+        outcomes = [];
+        for (const row of rows) {
+          if (!isCurrent()) return false;
+          try {
+            outcomes.push({ status: "fulfilled", value: await applyRow(row) });
+          } catch (reason) {
+            outcomes.push({ status: "rejected", reason });
+          }
+        }
+      } else {
+        // A failed row must not release the lock while another row is still saving.
+        outcomes = await Promise.allSettled(rows.map(applyRow));
+      }
       if (!isCurrent()) return false;
       const results = outcomes.flatMap((outcome) => outcome.status === "fulfilled" ? [outcome.value] : []);
-      const failedIds = rows.filter((_, index) => outcomes[index].status === "rejected").map((row) => row.id);
-      const failure = outcomes.find((outcome) => outcome.status === "rejected");
-      reportPublicClassesCacheRefresh(results);
+      const failedEntries = rows.flatMap((row, index) => {
+        const outcome = outcomes[index];
+        return outcome?.status === "rejected"
+          ? [{ row, message: getSaveErrorMessage(outcome.reason) }]
+          : [];
+      });
+      const failedIds = failedEntries.map((entry) => entry.row.id);
+      if (kind === "classes" && results.length > 0 && isCurrent()) {
+        let cacheResult: unknown = { status: "pending" };
+        try {
+          cacheResult = (await service.refreshPublicClassesCache?.("class")) ?? { status: "complete" };
+        } catch {
+          cacheResult = { status: "pending" };
+        }
+        if (!isCurrent()) return false;
+        reportPublicClassesCacheRefresh({ publicClassesCacheRefresh: cacheResult });
+      } else {
+        reportPublicClassesCacheRefresh(results);
+      }
       if (results.length > 0) {
         await reconcileManagementPage();
       }
       if (!isCurrent()) return false;
-      if (failure?.status === "rejected") {
-        setOperationError(getSaveErrorMessage(failure.reason));
-        return { failedIds };
+      if (failedEntries.length > 0) {
+        const uniqueMessages = [...new Set(failedEntries.map((entry) => entry.message).filter(Boolean))];
+        const shownTitles = failedEntries.slice(0, 3).map((entry) => entry.row.title || entry.row.id).join(", ");
+        const remainingCount = failedEntries.length - 3;
+        const failedTitles = remainingCount > 0 ? `${shownTitles} 외 ${remainingCount}건` : shownTitles;
+        const detail = uniqueMessages.join(" / ");
+        const bulkFailureMessage = results.length > 0
+          ? `${results.length}건 저장 완료, ${failedEntries.length}건 실패 (${failedTitles}): ${detail}`
+          : failedEntries.length === 1
+            ? `${failedEntries[0].row.title || failedEntries[0].row.id}: ${detail}`
+            : `${failedEntries.length}건 저장 실패 (${failedTitles}): ${detail}`;
+        setOperationError(bulkFailureMessage);
+        return { failedIds, error: bulkFailureMessage };
       }
       return true;
     } catch (bulkError) {

@@ -395,3 +395,23 @@ test("a valid direct close receipt returns even when post-commit cache auth hang
     AbortSignal.timeout = timeout;
   }
 });
+
+test("timetableOperationalErrorMessage translates class-close SQL errors into Korean", () => {
+  const cases = [
+    [{ code: "23514", message: "class_close_open_admission_batch" }, /등록 진행 중/],
+    [{ code: "23514", message: "class_close_roster_invalid" }, /명단 정보/],
+    [{ code: "23514", message: "class_already_closed" }, /이미 종강/],
+    [{ code: "23514", message: "class_close_refresh_required" }, /새로고침/],
+    [{ code: "42501", message: "class_schedule_forbidden" }, /권한/],
+    [{ code: "42501", message: "class_close_requires_rpc" }, /권한/],
+    [{ code: "P0002", message: "class_close_not_found" }, /찾을 수 없습니다/],
+    [{ code: "P0002", message: "class_schedule_not_found" }, /찾을 수 없습니다/],
+  ];
+  for (const [error, expected] of cases) {
+    assert.match(
+      timetableOperationalErrorMessage(error, "fallback"),
+      expected,
+      `${error.message} should map to a readable Korean message`,
+    );
+  }
+});

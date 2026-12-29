@@ -47,6 +47,24 @@ export function timetableOperationalErrorMessage(error: unknown, fallback: strin
   if (value?.code === "57014") {
     return "일정 확인에 시간이 오래 걸려 저장이 중단되었습니다. 잠시 후 다시 저장해 주세요.";
   }
+  if (value?.message === "class_close_open_admission_batch") {
+    return "등록 진행 중(예정 등록 또는 미완료 입학 배치)인 학생이 있어 종강할 수 없습니다. 등록관리에서 먼저 완료하거나 취소해 주세요.";
+  }
+  if (value?.message === "class_close_roster_invalid") {
+    return "수업·학생 명단 정보가 일치하지 않아 종강할 수 없습니다. 수업 상세에서 학생 명단을 확인해 주세요.";
+  }
+  if (value?.message === "class_already_closed") {
+    return "이미 종강 처리된 수업입니다. 목록을 새로고침해 주세요.";
+  }
+  if (value?.message === "class_close_refresh_required") {
+    return "종강 처리 중 수업 상태나 학생 명단이 변경되었습니다. 목록을 새로고침한 뒤 다시 시도해 주세요.";
+  }
+  if (value?.message === "class_schedule_forbidden" || value?.message === "class_close_requires_rpc") {
+    return "수업 상태를 변경할 권한이 없습니다.";
+  }
+  if (value?.message === "class_close_not_found" || value?.message === "class_schedule_not_found") {
+    return "수업 정보를 찾을 수 없습니다. 목록을 새로고침해 주세요.";
+  }
   if (value?.code === "CLASS_OPERATIONAL_RECEIPT_INVALID"
     || value?.name === "TimeoutError" || value?.name === "AbortError"
     || /^(TimeoutError|AbortError):/.test(value?.message || "")) {
