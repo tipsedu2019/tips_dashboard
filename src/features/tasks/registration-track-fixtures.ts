@@ -3737,76 +3737,84 @@ export function reduceRegistrationSubjectTrackFixture(
       const detail = requireCase(findCaseByTrackId(state, asText(payload, "trackId")), "track_not_found")
       const selected = requireCase(detail.tracks.find((item) => item.id === payload.trackId), "track_not_found")
       const nextStatus = asText(payload, "workflowStatus")
-      if (!(REGISTRATION_WORKFLOW_STATUSES as readonly string[]).includes(nextStatus)) throw new Error("registration_workflow_status_invalid")
+      const selectableStatuses = [...REGISTRATION_WORKFLOW_STATUSES, "observation_completed"]
+      if (!selectableStatuses.includes(nextStatus)) throw new Error("registration_workflow_status_invalid")
       if (Number(payload.expectedWorkflowRevision) !== selected.workflowRevision) {
         throw new Error("registration_workflow_status_refresh_required")
       }
       let enrollmentFinalization: Record<string, unknown> | null = null
-      if (nextStatus === "registered") {
-        if (!["enrollment_processing", "registered"].includes(selected.status)) {
-          throw new Error("registration_enrollment_pipeline_invalid")
-        }
+      if (nextStatus === "registered" && ["enrollment_processing", "registered"].includes(selected.status)) {
         const selectedEnrollments = detail.enrollments.filter((item) => (
           item.trackId === selected.id
           && (item.status === "planned" || (item.status === "enrolled" && item.rosterActive))
         ))
-        if (selectedEnrollments.length === 0) throw new Error("registration_enrollment_required")
-        if (selectedEnrollments.some((item) => !item.classId || !item.classStartDate || !item.classStartSessionKey || !item.classStartSession)) {
-          throw new Error("registration_enrollment_schedule_incomplete")
-        }
-
-        const studentId = detail.task.studentId || `fixture-student-${detail.task.id}`
-        detail.task.studentId = studentId
-        const plannedEnrollments = selectedEnrollments.filter((item) => item.status === "planned")
-        const plannedBatchIds = Array.from(new Set(
-          plannedEnrollments.map((item) => item.admissionBatchId).filter((item): item is string => Boolean(item)),
-        ))
-        const unbatchedCount = plannedEnrollments.filter((item) => !item.admissionBatchId).length
-        if (plannedBatchIds.length > 1 || (plannedBatchIds.length === 1 && unbatchedCount > 0)) {
-          throw new Error("registration_admission_batch_membership_invariant")
-        }
-        let targetBatch = plannedBatchIds.length === 1
-          ? detail.admissionBatches.find((item) => item.id === plannedBatchIds[0]) || null
-          : null
-        if (plannedBatchIds.length === 1 && (!targetBatch || targetBatch.status === "canceled")) {
-          throw new Error("registration_admission_batch_membership_invariant")
-        }
-        if (plannedEnrollments.length > 0 && plannedBatchIds.length === 0) {
-          targetBatch = batch({
-            id: `fixture-batch-workflow-${detail.task.id}-${detail.admissionBatches.length + 1}`,
-            taskId: detail.task.id,
-            revisionNumber: Math.max(0, ...detail.admissionBatches.map((item) => item.revisionNumber)) + 1,
-            status: "completed",
-          })
-          detail.admissionBatches.push(targetBatch)
-        }
-        for (const item of plannedEnrollments) {
-          item.studentId = studentId
-          item.admissionBatchId ||= targetBatch?.id || null
-          item.status = "enrolled"
-          item.rosterActive = true
-          item.updatedAt = FIXTURE_NOW
-        }
-        if (
-          targetBatch
-          && targetBatch.status !== "canceled"
-          && !detail.enrollments.some((item) => item.admissionBatchId === targetBatch.id && item.status === "planned")
-        ) {
-          targetBatch.status = "completed"
-          targetBatch.updatedAt = FIXTURE_NOW
-        }
-        selected.status = "registered"
-        selected.stageEnteredAt = FIXTURE_NOW
-        enrollmentFinalization = {
-          trackId: selected.id,
-          studentId,
-          batchId: targetBatch?.id || null,
-          enrollmentIds: selectedEnrollments.map((item) => item.id),
-          changed: plannedEnrollments.length > 0,
+        const enrollmentsComplete = selectedEnrollments.length > 0 && selectedEnrollments.every(
+          (item) => Boolean(item.classId && item.classStartDate && item.classStartSessionKey && item.classStartSession),
+        )
+        if (enrollmentsComplete) {
+          const studentId = detail.task.studentId || `fixture-student-${detail.task.id}`
+          detail.task.studentId = studentId
+          const plannedEnrollments = selectedEnrollments.filter((item) => item.status === "planned")
+          const plannedBatchIds = Array.from(new Set(
+            plannedEnrollments.map((item) => item.admissionBatchId).filter((item): item is string => Boolean(item)),
+          ))
+          const unbatchedCount = plannedEnrollments.filter((item) => !item.admissionBatchId).length
+          if (plannedBatchIds.length > 1 || (plannedBatchIds.length === 1 && unbatchedCount > 0)) {
+            throw new Error("registration_admission_batch_membership_invariant")
+          }
+          let targetBatch = plannedBatchIds.length === 1
+            ? detail.admissionBatches.find((item) => item.id === plannedBatchIds[0]) || null
+            : null
+          if (plannedBatchIds.length === 1 && (!targetBatch || targetBatch.status === "canceled")) {
+            throw new Error("registration_admission_batch_membership_invariant")
+          }
+          if (plannedEnrollments.length > 0 && plannedBatchIds.length === 0) {
+            targetBatch = batch({
+              id: `fixture-batch-workflow-${detail.task.id}-${detail.admissionBatches.length + 1}`,
+              taskId: detail.task.id,
+              revisionNumber: Math.max(0, ...detail.admissionBatches.map((item) => item.revisionNumber)) + 1,
+              status: "completed",
+            })
+            detail.admissionBatches.push(targetBatch)
+          }
+          for (const item of plannedEnrollments) {
+            item.studentId = studentId
+            item.admissionBatchId ||= targetBatch?.id || null
+            item.status = "enrolled"
+            item.rosterActive = true
+            item.updatedAt = FIXTURE_NOW
+          }
+          if (
+            targetBatch
+            && targetBatch.status !== "canceled"
+            && !detail.enrollments.some((item) => item.admissionBatchId === targetBatch.id && item.status === "planned")
+          ) {
+            targetBatch.status = "completed"
+            targetBatch.updatedAt = FIXTURE_NOW
+          }
+          selected.status = "registered"
+          selected.stageEnteredAt = FIXTURE_NOW
+          enrollmentFinalization = {
+            trackId: selected.id,
+            studentId,
+            batchId: targetBatch?.id || null,
+            enrollmentIds: selectedEnrollments.map((item) => item.id),
+            changed: plannedEnrollments.length > 0,
+          }
         }
       }
       if (selected.workflowStatus !== nextStatus) {
+        const previousStatus = selected.workflowStatus
         selected.workflowStatus = nextStatus as OpsRegistrationWorkflowStatus
+        if (nextStatus === "observation_requested" || nextStatus === "observation_completed") {
+          const fallbackReturn = (["consultation_completed", "waiting_current_class", "waiting_new_class", "waiting_next_opening"] as const)
+            .includes(previousStatus as "consultation_completed" | "waiting_current_class" | "waiting_new_class" | "waiting_next_opening")
+            ? previousStatus
+            : "consultation_completed"
+          selected.observationReturnWorkflowStatus = selected.observationReturnWorkflowStatus || (fallbackReturn as OpsRegistrationTrackSummary["observationReturnWorkflowStatus"])
+        } else {
+          selected.observationReturnWorkflowStatus = null
+        }
         selected.workflowRevision += 1
         selected.workflowStatusEnteredAt = FIXTURE_NOW
       }
@@ -4327,13 +4335,24 @@ export function reduceRegistrationSubjectTrackFixture(
         if (consultation.mode === "visit" && consultation.status !== "completed" && !consultation.appointmentId) {
           throw new Error("registration_visit_appointment_required")
         }
-        if (!FIXTURE_COMPLETION_STAGES.includes(selected.workflowStatus)) throw new Error("registration_consultation_progress_locked")
+        const canProgressFromPayment = selected.workflowStatus === "payment_in_progress"
+        if (canProgressFromPayment && outcome !== "enrollment") {
+          throw new Error("registration_consultation_progress_locked")
+        }
+        if (
+          !canProgressFromPayment
+          && ![...FIXTURE_COMPLETION_STAGES, "not_registered", "inquiry_only", "registered"].includes(selected.workflowStatus)
+        ) {
+          throw new Error("registration_consultation_progress_locked")
+        }
         consultation.status = "completed"
         consultation.completedAt ||= FIXTURE_NOW
         consultation.outcome = outcome
         const visit = detail.appointments.find(item => item.id === consultation.appointmentId)
         if (visit && !detail.consultations.some(item => item.appointmentId === visit.id && item.status === "scheduled")) visit.status = "completed"
-        setFixtureSavedStage(selected, outcome === "not_registered" ? "not_registered" : "consultation_completed")
+        if (!canProgressFromPayment) {
+          setFixtureSavedStage(selected, outcome === "not_registered" ? "not_registered" : "consultation_completed")
+        }
       }
       consultation.note = note
       consultation.updatedAt = new Date(Date.parse(consultation.updatedAt) + 1).toISOString()

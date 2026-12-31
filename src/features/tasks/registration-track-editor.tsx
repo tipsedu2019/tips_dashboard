@@ -7,6 +7,7 @@ import type { RegistrationTextbookLoader } from "./use-registration-textbooks"
 import { Button } from "@/components/ui/button"
 import { selectionToggleClassName } from "@/components/ui/control-styles"
 import { RegistrationManagementNotificationActions } from "./registration-management-notification-actions"
+import { RegistrationSelect } from "./registration-select"
 import { supabase } from "@/lib/supabase"
 
 import { RegistrationApplicationAdmissionSection } from "./registration-application-admission-section"
@@ -123,6 +124,7 @@ import {
   cancelRegistrationAppointment,
   cancelRegistrationConsultationApplication,
   loadRegistrationCaseHistory,
+  setRegistrationWorkflowStatus,
   syncRegistrationCaseSubjects,
   updateRegistrationCaseCommon,
   isOpsRegistrationWorkflowStatus,
@@ -130,13 +132,17 @@ import {
   type OpsRegistrationCaseDetail,
   type OpsRegistrationObservationCaseDetail,
   type OpsRegistrationConsultation,
+  type OpsRegistrationWorkflowStatus,
   type RegistrationAppointmentMutationResponse,
 } from "./registration-track-service"
 import { createRegistrationObservationAsyncOwnership } from "./registration-workspace-route"
 import {
+  dispatchRegistrationSubjectNotificationSources,
   getRegistrationManagementNotificationReadiness,
 } from "./registration-consultation-notification.js"
 import {
+  getRegistrationInlineWorkflowStatusOptions,
+  getRegistrationWorkflowStatusOptions,
   getRegistrationWorkflowViewKey,
   getRegistrationWorkflowTabLabel,
   isRegistrationObservationWorkflowStatus,
@@ -342,6 +348,7 @@ export function RegistrationApplication({
     detail: RegistrationObservationManagerDetail
   } | null>(null)
   const [observationSaving, setObservationSaving] = useState(false)
+  const [workflowStatusSaving, setWorkflowStatusSaving] = useState(false)
   const [observationBookingSavingTrackId, setObservationBookingSavingTrackId] = useState<string | null>(null)
   const [observationDetailLoading, setObservationDetailLoading] = useState(false)
   const [observationDetailError, setObservationDetailError] = useState("")
@@ -1036,6 +1043,42 @@ export function RegistrationApplication({
     schoolGrade: detail.task.registration?.schoolGrade,
     inquiryAt: detail.task.registration?.inquiryAt,
   })
+  const workflowStatusOptions = getRegistrationWorkflowStatusOptions({
+    currentStatus: activeTrack?.workflowStatus,
+    viewerRole,
+  })
+  async function changeWorkflowStatus(nextStatus: string) {
+    if (!canManageCase) return
+    if (!activeTrack || nextStatus === activeTrack.workflowStatus || workflowStatusSaving) return
+    const nextOption = workflowStatusOptions.find((option) => option.value === nextStatus)
+    if (!nextOption) return
+    setWorkflowStatusSaving(true)
+    onWarning("")
+    try {
+      const receipt = await setRegistrationWorkflowStatus({
+        trackId: activeTrack.id,
+        workflowStatus: nextOption.value as OpsRegistrationWorkflowStatus | "observation_completed",
+        expectedWorkflowRevision: activeTrack.workflowRevision,
+        requestKey: `registration-workflow-status:${activeTrack.id}:${crypto.randomUUID()}`,
+      })
+      if (nextOption.value === "registered" && receipt.sourceEventIds.length > 0) {
+        const delivery = await dispatchRegistrationSubjectNotificationSources(receipt.sourceEventIds, notificationToken)
+        if (delivery.failedSourceEventIds.length > 0) {
+          onWarning("등록 상태를 저장했습니다. 과목팀 알림 전달 결과를 확인해 주세요.")
+        }
+      }
+      await onReload(activeTrack.id)
+    } catch (error) {
+      const diagnostic = error && typeof error === "object" && "message" in error ? String(error.message) : ""
+      onWarning(diagnostic.includes("registration_workflow_status_refresh_required")
+        ? "진행상태가 다른 작업에서 변경되었습니다. 최신 정보를 다시 불러온 뒤 변경해 주세요."
+        : diagnostic.includes("registration_workflow_fact_required")
+          ? "현재 데이터베이스 정책이 상태 변경을 제한하고 있습니다. 최신 데이터베이스 마이그레이션을 반영한 뒤 다시 시도해 주세요."
+          : errorMessage(error, "진행상태를 변경하지 못했습니다. 최신 정보를 확인해 주세요."))
+    } finally {
+      setWorkflowStatusSaving(false)
+    }
+  }
   const subjectPanelIdsByTrackId = Object.fromEntries(orderedTracks.map((track) => {
     const context = trackContexts.find((candidate) => candidate.track.id === track.id)
     if (!context) return [track.id, ["registration-application-observation"]] as const
@@ -1646,7 +1689,10 @@ export function RegistrationApplication({
     })
     : []
   const currentStep = progressSteps.find(({ state }) => state === "current" || state === "terminal")
-  const statusLabel = activeWorkflowStatus === "registered" || activeWorkflowStatus === "observation_booking_pending"
+  const statusLabel = activeWorkflowStatus === "registered"
+    || activeWorkflowStatus === "level_test_completed"
+    || activeWorkflowStatus === "observation_completed"
+    || activeWorkflowStatus === "observation_booking_pending"
     || activeWorkflowStatus === "observation_feedback_pending"
     ? getRegistrationWorkflowTabLabel(activeWorkflowStatus)
     : observationDetailLoading && workflowView === "observation" ? "청강 확인 중"
@@ -1699,6 +1745,20 @@ export function RegistrationApplication({
               onValueChange={handleSubjectTabChange}
             />
           </div>
+          {canManageCase && activeTrack ? (
+            <div data-registration-workflow-status-control="" className="flex flex-wrap items-center gap-2">
+              <span className="shrink-0 text-xs font-medium text-muted-foreground">진행상태</span>
+              <RegistrationSelect
+                aria-label={`${activeTrack.subject} 진행상태`}
+                value={activeTrack.workflowStatus}
+                disabled={workflowStatusSaving || workflowStatusOptions.length === 0}
+                onValueChange={(value) => void changeWorkflowStatus(value)}
+                placeholder="진행상태 선택"
+                className="w-full data-[size=default]:h-11 sm:w-48 sm:data-[size=default]:h-9"
+                options={getRegistrationInlineWorkflowStatusOptions({ currentStatus: activeTrack.workflowStatus, viewerRole })}
+              />
+            </div>
+          ) : null}
           {!scheduledAppointmentWindowComplete || !currentEnrollmentWindowComplete ? (
             <p role="alert" className="text-sm text-amber-700 dark:text-amber-300">
               일부 예약 또는 등록 실행 이력이 조회 범위를 넘었습니다. 해당 실행 영역만 잠기며 기본정보는 계속 수정할 수 있습니다.

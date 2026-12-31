@@ -77,7 +77,9 @@ test("fact saves and explicit management notification are separate UI actions", 
     [sliceSave(trackActions, "async function submit()", "async function retryRefresh()", trackActions.indexOf("function finishRefresh()")), /await saveRegistrationConsultationResult/u],
     [sliceSave(appointmentEditor, "async function completeAttempt", "\n  return ("), /await saveRegistrationLevelTestResult/u],
   ]
-  assert.doesNotMatch(editor, /changeWorkflowStatus|setRegistrationWorkflowStatus/u)
+  const statusSave = sliceSave(editor, "async function changeWorkflowStatus", "const subjectPanelIdsByTrackId")
+  assert.match(statusSave, /await setRegistrationWorkflowStatus/u)
+  assert.doesNotMatch(statusSave, /ensureRegistrationWorkflowNotificationSourceIds|dispatchRegistrationManagementNotificationSources|previewService\.confirm/u)
   for (const [save, expectedWriter] of factSaves) {
     assert.match(save, expectedWriter)
     assert.doesNotMatch(save, /ensureRegistrationWorkflowNotificationSourceIds|dispatchRegistrationManagementNotificationSources|previewService\.confirm/u)

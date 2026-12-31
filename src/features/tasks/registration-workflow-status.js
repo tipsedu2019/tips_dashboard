@@ -160,12 +160,17 @@ export function getRegistrationWorkflowStatusFromLegacyTrack(track = {}) {
   return LEGACY_PIPELINE_TO_WORKFLOW[status] || "inquiry"
 }
 
+const SELECTABLE_REGISTRATION_WORKFLOW_STATUSES = Object.freeze([
+  ...REGISTRATION_WORKFLOW_STATUSES,
+  "observation_completed",
+])
+
 export function getRegistrationWorkflowStatusOptions(input = {}) {
   const role = text(input.viewerRole)
   if (role !== "admin" && role !== "staff") return []
   return STATUS_TABS.flatMap(([, , statuses]) => {
-    if (!REGISTRATION_WORKFLOW_STATUSES.includes(statuses[0])) return []
-    const value = statuses.includes(input.currentStatus) && REGISTRATION_WORKFLOW_STATUSES.includes(input.currentStatus)
+    if (!SELECTABLE_REGISTRATION_WORKFLOW_STATUSES.includes(statuses[0])) return []
+    const value = statuses.includes(input.currentStatus) && SELECTABLE_REGISTRATION_WORKFLOW_STATUSES.includes(input.currentStatus)
       ? input.currentStatus : statuses[0]
     return input.currentStatus === "observation_booking_pending" && value === "observation_requested"
       ? [] : [workflowStatusOption(value)]

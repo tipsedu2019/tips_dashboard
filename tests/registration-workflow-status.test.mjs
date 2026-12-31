@@ -80,7 +80,7 @@ test("legacy status-option compatibility still distinguishes authorized staff fr
 
   const allStatuses = [
     "inquiry","level_test_requested","level_test_completed","consultation_requested","consultation_completed",
-    "waiting_new_class","waiting_current_class","observation_requested","enrollment_requested",
+    "waiting_new_class","waiting_current_class","observation_requested","observation_completed","enrollment_requested",
     "payment_in_progress","registered","not_registered","inquiry_only",
   ]
 
@@ -114,7 +114,7 @@ test("legacy status-option compatibility still distinguishes authorized staff fr
   )
 })
 
-test("generic workflow choices expose requested observation and retain historic states only as the current value", async () => {
+test("generic workflow choices expose requested and completed observation while retaining retired states only as the current value", async () => {
   const {
     getRegistrationInlineWorkflowStatusOptions,
     getRegistrationWorkflowStatusOptions,
@@ -125,7 +125,7 @@ test("generic workflow choices expose requested observation and retain historic 
     assert.deepEqual(
       getRegistrationWorkflowStatusOptions({ viewerRole })
         .filter(({ value }) => value.startsWith("observation_")).map(({ value }) => value),
-      ["observation_requested"],
+      ["observation_requested", "observation_completed"],
     )
   }
   assert.deepEqual(getRegistrationInlineWorkflowStatusOptions({
@@ -149,7 +149,7 @@ test("the legacy inline-options helper still preserves current values and role r
     }).map(({ value }) => value),
     [
       "inquiry","level_test_requested","level_test_completed","consultation_requested","consultation_completed",
-      "waiting_new_class","waiting_current_class","observation_requested","enrollment_requested",
+      "waiting_new_class","waiting_current_class","observation_requested","observation_completed","enrollment_requested",
       "payment_in_progress","registered","not_registered","inquiry_only",
     ],
   )
@@ -165,13 +165,13 @@ test("the legacy inline-options helper still preserves current values and role r
   )
 })
 
-test("split tabs map historical facts without requiring a generic status editor", async () => {
+test("split tabs map historical facts while detail view exposes the unrestricted workflow status selector", async () => {
   const { REGISTRATION_WORKFLOW_VIEWS, getRegistrationInlineWorkflowStatusOptions, getRegistrationListLayoutView, getRegistrationWorkflowTabKey } = await loadWorkflowStatus()
   const labels = ["문의","레벨테스트 신청","레벨테스트 완료","상담 신청","상담 완료","개강예정반 대기","현재수강반 대기","청강 신청","청강 완료","등록 신청","등록 진행 중","등록 완료","미등록","문의만"]
   assert.deepEqual(REGISTRATION_WORKFLOW_VIEWS.map(([,label]) => label), labels)
   for (const currentStatus of ["inquiry_only","waiting_next_opening","observation_booking_pending","observation_feedback_pending"]) {
     const options = getRegistrationInlineWorkflowStatusOptions({viewerRole:"admin",currentStatus})
-    assert.deepEqual(options.map(({label}) => label), labels.filter(label=>label!=="청강 완료"))
+    assert.deepEqual(options.map(({label}) => label), labels)
     assert.ok(options.some(({value})=>value===currentStatus))
   }
   assert.equal(getRegistrationWorkflowTabKey("waiting_new_class"),"waiting_opening")
@@ -193,14 +193,18 @@ test("split tabs map historical facts without requiring a generic status editor"
   const detail = source("registration-track-editor.tsx")
   const list = source("registration-case-list.tsx")
   assert.match(detail, /statusLabel: track\.id === activeTrackId \? statusLabel/u)
-  assert.doesNotMatch(detail, /data-registration-workflow-status/u)
+  assert.doesNotMatch(detail, /data-registration-workflow-status=/u)
+  assert.match(detail, /data-registration-workflow-status-control=""/u)
+  assert.match(detail, /async function changeWorkflowStatus/u)
+  assert.match(detail, /getRegistrationInlineWorkflowStatusOptions/u)
+  assert.match(detail, /setRegistrationWorkflowStatus/u)
   const tabs = source("registration-application-subject-tabs.tsx")
   assert.match(tabs, /data-registration-workflow-status[^>]*>\{track\.statusLabel\}/u)
   assert.match(tabs, /const selectedTrack = tracks\.find\(\(track\) => track\.id === value\)/u)
   assert.match(tabs, /\{tabList\}\s*<span role="status"[^>]*className="sr-only">\{selectedTrack\?\.statusLabel\}/u)
   assert.match(list, /<RegistrationTrackStatusBadge status=\{track\.workflowStatus\}/u)
-  // Retained compatibility functions are not shortcuts in the live row, detail, or workspace.
-  for (const section of [detail, list, source("ops-task-workspace.tsx")]) {
+  // List rows and workspace stay read-only without inline workflow status shortcuts.
+  for (const section of [list, source("ops-task-workspace.tsx")]) {
     assert.doesNotMatch(section, /\b(?:changeWorkflowStatus|getRegistrationInlineWorkflowStatusOptions|setRegistrationWorkflowStatus|handleRegistrationWorkflowStatusChange)\b/u)
   }
 })

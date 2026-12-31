@@ -1218,7 +1218,7 @@ type ConsultationResultSaved = {trackId: string; section: ConsultationProgressSe
 const PROTECTED_CONSULTATION_WORKFLOW_STAGES = new Set([
   "waiting_current_class", "waiting_new_class", "waiting_next_opening", "enrollment_requested",
   "observation_requested", "observation_booking_pending", "observation_feedback_pending", "observation_completed",
-  "payment_in_progress", "registered", "not_registered", "inquiry_only",
+  "payment_in_progress",
 ])
 
 export type RegistrationConsultationOutcomeEditorProps = {

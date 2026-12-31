@@ -179,10 +179,16 @@ reset role;
 update public.ops_registration_subject_tracks set workflow_status='observation_booking_pending', workflow_revision=6
 where id='99420000-0000-4000-8000-000000000020';
 set local role authenticated;
-select throws_ok(
-  $$select public.set_registration_workflow_status_v1(
-    '99420000-0000-4000-8000-000000000020', 'observation_requested', 6, 'progress-no-direct-booked')$$,
-  '23514', 'registration_observation_booking_required', 'manual setter still forbids booked status without booking');
+select is(
+  public.set_registration_workflow_status_v1(
+    '99420000-0000-4000-8000-000000000020', 'observation_requested', 6, 'progress-direct-booked')
+  ->> 'workflowStatus',
+  'observation_requested', 'manual setter allows unrestricted transition to observation_requested');
+reset role;
+update public.ops_registration_subject_tracks
+set workflow_status='observation_booking_pending', observation_return_workflow_status=null, workflow_revision=6
+where id='99420000-0000-4000-8000-000000000020';
+set local role authenticated;
 select is(public.list_ops_task_numbered_page_v1(
   'registration', pg_temp.consultation_progress_observation_filters(), 1, 10)->>'totalCount',
   '1', 'pending track appears in the production list RPC observation filter');

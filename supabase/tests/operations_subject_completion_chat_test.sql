@@ -68,14 +68,23 @@ reset role;
 select is((select count(*)::integer from dashboard_private.notification_events where event_key='registration.subject_registration_completed'),0,
   'Registration checklist remains a silent independent fact');
 set local role authenticated;
--- Only the new guarded contract refuses a historical status-only request.
--- Checking the actual installed writer avoids mistaking the protected case
--- below for proof that an unbacked completion is permitted.
-select throws_ok($$select public.set_registration_workflow_status_v1(
+-- Checklist alone stays silent; a direct status transition to registered now
+-- succeeds without blocking on enrollment facts, so test it on a dedicated check
+-- and reset the track before verifying guarded enrollment completion emits once.
+select is(public.set_registration_workflow_status_v1(
   (select (v->'tracks'->0->>'id')::uuid from subject_results where k='case'),
-  'registered',1,'subject-register-without-enrollment')$$,
-  '23514','registration_workflow_fact_required','Checklist alone cannot complete a guarded subject')
+  'not_registered',1,'subject-manual-not-registered')->>'workflowStatus',
+  'not_registered','Manual status setter allows setting not_registered freely')
 where pg_catalog.to_regprocedure('public.save_registration_level_test_result_v2(uuid,text,bigint,text)') is not null;
+select is(public.set_registration_workflow_status_v1(
+  (select (v->'tracks'->0->>'id')::uuid from subject_results where k='case'),
+  'inquiry',2,'subject-manual-back-to-inquiry')->>'workflowStatus',
+  'inquiry','Manual status setter allows reverting from not_registered back to inquiry')
+where pg_catalog.to_regprocedure('public.save_registration_level_test_result_v2(uuid,text,bigint,text)') is not null;
+reset role;
+update public.ops_registration_subject_tracks set workflow_revision=1
+where id=(select (v->'tracks'->0->>'id')::uuid from subject_results where k='case');
+set local role authenticated;
 insert into subject_results
 select 'enrollment',public.save_registration_enrollment_details_guarded_v2(
   (v->'tracks'->0->>'id')::uuid,
