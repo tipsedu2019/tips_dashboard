@@ -148,9 +148,7 @@ begin
               ) then track.workflow_status
               else 'consultation_completed'
             end
-          )
-          else null
-        end,
+          ) else null end,
         workflow_revision = track.workflow_revision + 1,
         workflow_status_entered_at = pg_catalog.now(),
         updated_at = pg_catalog.now()
