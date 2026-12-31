@@ -40,7 +40,7 @@ export type RegistrationWorkflowViewKey = RegistrationWorkflowStageViewKey
   | "waiting_opening" | "waiting_current_class" | "registered" | "not_registered" | "inquiry_only"
 
 export type RegistrationWorkflowStatusOption = {
-  value: RegistrationWorkflowStatus
+  value: RegistrationWorkflowStatus | "observation_completed"
   label: string
 }
 

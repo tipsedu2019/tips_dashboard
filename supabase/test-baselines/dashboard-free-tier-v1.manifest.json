@@ -1214,6 +1214,11 @@
       "fileName": "20261223010000_retest_admin_director_cohort.sql",
       "status": "final",
       "sha256": "fdafe952914e1d47ee3dd9ab3ee46b98542a634e917beb042d888622bfe955bb"
+    },
+    {
+      "fileName": "20261231050000_allow_unrestricted_registration_workflow_status.sql",
+      "status": "final",
+      "sha256": "311bbe6512635305d17003c04f77c429b4b15a6aba322924dbc316f74211b32c"
     }
   ]
 }

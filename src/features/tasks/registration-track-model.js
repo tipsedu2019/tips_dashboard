@@ -851,6 +851,7 @@ export function getRegistrationConsultationOutcomeSaveState(input = {}) {
 const CONSULTATION_PROGRESS_STAGES = new Set([
   "inquiry", "level_test_requested", "level_test_completed",
   "consultation_requested", "consultation_completed",
+  "not_registered", "inquiry_only", "registered",
 ])
 
 export function getRegistrationConsultationProgressSaveState(input = {}) {

@@ -561,7 +561,7 @@ registration_bridge_pins(signature, expected_sha, definer, volatility, timezone_
     ('public.cancel_registration_consultation_application_v1(uuid,uuid,integer,timestamp with time zone,text)', '43c5cf648ae438eae819a6ab51dca91306b7a8a78195e81d08a3a642aba64279', false, 'v', null, true, false, true),
     ('dashboard_private.complete_registration_observation_v1_impl(uuid,uuid,text,text,uuid,boolean,bigint,bigint,integer,integer,text)', '680307bca14f8ac2a4215c2b10f299f225f196c709af3a3239229561631952bc', true, 'v', null, true, false, true),
     ('public.complete_registration_observation_v1(uuid,uuid,text,text,uuid,boolean,bigint,bigint,integer,integer,text)', '144991054fdb2325150582b1ef6c7c46c3959512a82ffe2f43f047798a04aa5d', false, 'v', null, true, false, true),
-    ('dashboard_private.save_registration_consultation_progress_v3_impl(uuid,text,text,text,integer,text,boolean,timestamp with time zone)', '3a5eaaa97906eec406bf218da46e68044fb3875634287f0b1e93e5ca82af429e', true, 'v', null, true, false, false),
+    ('dashboard_private.save_registration_consultation_progress_v3_impl(uuid,text,text,text,integer,text,boolean,timestamp with time zone)', '0f09d64aab6dea55f3ed980699e97de0e298073ca26eb2921a075e3038074d2e', true, 'v', null, true, false, false),
     ('public.save_registration_consultation_result_v2(uuid,text,text,text,uuid,integer,text)', '1eb82150558fdf19cd2fa5dcb5995658b374221b87fe2be239d1bab70b7f6af8', true, 'v', null, true, false, false),
     ('public.save_registration_level_test_result_v1(uuid,text,text,text)', '737feac6ed9a9e5986cf0036453151588a7bd5f0344a607e9915c54cd22d119d', false, 'v', null, true, true, false)
 ),
@@ -689,18 +689,7 @@ select (
         or definition like '%dashboard_private.apply_student_class_roster_mode%'
         or definition like '%dashboard_private.record_registration_management_notification_v1%'
         or definition like '%ensure_registration_workflow_notification_v1%'
-        or definition not like '%if v_workflow_status = ''observation_requested'' and not exists (%'
-        or definition not like '%registration_observation_booking_required'' using errcode = ''23514''%'
-        or definition not like '%appointment.task_id = v_track.task_id%'
-        or definition not like '%appointment.kind = ''observation_class''%'
-        or definition not like '%appointment.status = ''scheduled''%'
-        or definition not like '%observation.task_id = v_track.task_id and observation.track_id = v_track.id%'
-        or definition not like '%observation.status = ''scheduled''%'
-        or definition not like '%observation.decision_kind is null%'
-        or definition not like '%observation.session_date is not null%'
-        or definition not like '%observation.session_authority = ''normalized'' and observation.class_lesson_session_id is not null%'
-        or definition not like '%observation.session_authority = ''legacy'' and nullif(pg_catalog.btrim(observation.legacy_session_key), '''') is not null%'
-        or definition not like '%observation_return_workflow_status = case%when v_workflow_status = ''observation_requested'' then coalesce(%else null end%'
+        or definition not like '%observation_return_workflow_status = case%when v_workflow_status in (''observation_requested'', ''observation_completed'') then coalesce(%else null end%'
         or definition ~* ('(in' || 'sert[[:space:]]+into|up' || 'date|de' || 'lete[[:space:]]+from)[[:space:]]+public[.]ops_registration_(observations|appointments)')
         or definition like '%dashboard_private.enter_registration_observation_%'
         or definition like '%dashboard_private.complete_registration_observation_%'

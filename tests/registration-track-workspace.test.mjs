@@ -279,9 +279,9 @@ function mountedRegistrationWorkflowReadout(subjectNavigation) {
     node => Object.hasOwn(node.props, "data-registration-workflow-status")).length, 1)
   const panel = findMountedRegistrationElement(selected,
     (node) => Object.hasOwn(node.props, "data-registration-workflow-status"), "read-only workflow summary")
-  assert.equal(findMountedRegistrationElements(subjectNavigation, (node) =>
+  assert.equal(findMountedRegistrationElements(rendered, (node) =>
     node.type === RegistrationSelect || ["select", "combobox"].includes(node.type)
-      || node.props.role === "combobox").length, 0, "stage cannot be edited from subject navigation")
+      || node.props.role === "combobox").length, 0, "stage cannot be edited inside subject tabs")
   assert.equal(findMountedRegistrationElements(rendered, node => node.props.role === "status").length, 1)
   const status = findMountedRegistrationElement(rendered, (node) =>
     node.props.role === "status" && node.props["aria-live"] === "polite", "live workflow label")
@@ -852,13 +852,13 @@ test("saved registration announces fact-backed status and progress only navigate
   const tabs = await readFile(new URL("../src/features/tasks/registration-application-subject-tabs.tsx", import.meta.url), "utf8")
   const status = sourceBetween(tabs, 'data-registration-workflow-status=""', "</span>")
   assert.equal((tabs.match(/data-registration-workflow-status=/g) || []).length, 1)
-  assert.doesNotMatch(detail, /data-registration-workflow-status/)
+  assert.doesNotMatch(detail, /data-registration-workflow-status=/)
   assert.match(detail, /statusLabel: track\.id === activeTrackId \? statusLabel : getRegistrationWorkflowTabLabel/)
   assert.match(status, />\{track\.statusLabel\}/)
   assert.doesNotMatch(status, /role="status"|aria-live/)
   assert.match(tabs, /\{tabList\}\s*<span role="status" aria-live="polite"[^>]*className="sr-only">\{selectedTrack\?\.statusLabel\}/)
   assert.doesNotMatch(status, /<RegistrationSelect|<select\b|onValueChange/)
-  assert.doesNotMatch(detail, /changeObservationWorkflowStatus|setRegistrationWorkflowStatus|registrationObservationActions\.(?:withdraw|enter)RegistrationObservation/)
+  assert.doesNotMatch(detail, /changeObservationWorkflowStatus|registrationObservationActions\.(?:withdraw|enter)RegistrationObservation/)
   assert.match(detail, /expandRegistrationSaveFlow\(getRegistrationApplicationProgress\([\s\S]*?activeWorkflowStatus/)
   for (const fact of ["savedLevelBooking", "currentConsultation", "savedEnrollment", "decidedObservation"]) {
     assert.match(sourceBetween(detail, "const progressSteps =", "const currentStep ="), new RegExp(fact))
@@ -1055,7 +1055,7 @@ test("saved subject tabs and workflow status stay in a single inner scroll lane 
   assert.doesNotMatch(tabs, /overflow-x-auto/)
   assert.match(tabs, /inline-flex shrink-0 flex-nowrap/)
   assert.match(application, /data-registration-subject-toolbar="" className="[^"]*flex-nowrap[^"]*overflow-x-auto[^"]*overscroll-x-contain/)
-  assert.doesNotMatch(application, /data-registration-workflow-status/)
+  assert.doesNotMatch(application, /data-registration-workflow-status=/)
   assert.match(tabs, /selected \? \([\s\S]*?data-registration-workflow-status=""[^>]*whitespace-nowrap/)
   assert.match(tabs, /hidden [^"]*sm:inline/)
   assert.match(tabs, /aria-label=\{`\$\{track\.subject\} \$\{track\.statusLabel\}`\}/)
@@ -3403,7 +3403,8 @@ test("canonical registration mutation closures fail closed outside management ro
   const managementPreview = sourceBetween(managementActions, "async function loadPreview()", "async function send()")
   const saveInquiry = sourceBetween(application, "async function saveInquiry", "function handleSubjectTabChange")
 
-  assert.doesNotMatch(application, /async function changeWorkflowStatus|setRegistrationWorkflowStatus\(/)
+  const workflowStatusChange = sourceBetween(application, "async function changeWorkflowStatus", "const subjectPanelIdsByTrackId")
+  assert.match(workflowStatusChange, /if \(!canManageCase\) return/)
   assert.match(application, /const canManageAppointments = canManageCase && scheduledAppointmentWindowComplete/)
   assert.match(application, /const applicationEditable = canManageAppointments && !resultInProgress/)
   assert.match(application, /const applicationReady = applicationEditable && Boolean\(activeTrackId && consultationReadyByTrackId\[activeTrackId\]\)/)
@@ -3446,8 +3447,8 @@ test("bounded execution windows leave inquiry facts editable and lock only incom
   assert.match(application, /visitBooking=\{[\s\S]*?readOnly=\{resultInProgress \|\| !canManageAppointments \|\| activeConsultationDirectorDirty \|\| consultationSharedSaving\}/)
   assert.match(application, /const applicationEditable = canManageAppointments && !resultInProgress/)
   assert.match(subjectNavigation, /<RegistrationApplicationSubjectTabs[\s\S]*?statusLabel: track\.id === activeTrackId \? statusLabel/)
-  assert.doesNotMatch(subjectNavigation, /data-registration-workflow-status/)
-  assert.doesNotMatch(subjectNavigation, /<RegistrationSelect|setRegistrationWorkflowStatus/)
+  assert.doesNotMatch(subjectNavigation, /data-registration-workflow-status=/)
+  assert.match(subjectNavigation, /data-registration-workflow-status-control=""[\s\S]*?<RegistrationSelect[\s\S]*?changeWorkflowStatus\(value\)/)
   assert.match(application, /<RegistrationInquiryEditor[\s\S]*?canEdit=\{canManageCase\}/)
 })
 

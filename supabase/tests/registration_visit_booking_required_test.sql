@@ -91,8 +91,8 @@ select throws_ok($$insert into ops_registration_consultations default values$$,'
 select throws_ok($$update ops_registration_appointments set place='본관'$$,'42501',null,'no direct appointment update');
 select throws_ok($$update ops_registration_subject_tracks set workflow_status='consultation_requested'$$,'42501',null,'no direct promotion');
 select throws_ok($$select public.set_registration_workflow_status_v1(
-  '99460000-0000-4000-8000-000000000020','consultation_requested',1,'direct-stage')$$,
-  '23514','registration_workflow_fact_required','direct status writer cannot bypass admission');
+  '99460000-0000-4000-8000-000000000020','observation_feedback_pending',1,'direct-stage')$$,
+  '22023','registration_workflow_status_invalid','retired internal observation stage remains rejected');
 select throws_ok($$select public.save_registration_consultation_application_v1(
   '99460000-0000-4000-8000-000000000020','visit','99460000-0000-4000-8000-000000000001',1,
   'empty-visit',null,null,'99460000-0000-4000-8000-000000000001')$$,

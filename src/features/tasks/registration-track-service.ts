@@ -560,7 +560,7 @@ export type RegistrationWaitingDetailsSaveResponse = {
 export type RegistrationWorkflowStatusMutationResponse = {
   sourceEventIds: string[]
   trackId: string
-  workflowStatus: OpsRegistrationWorkflowStatus
+  workflowStatus: OpsRegistrationWorkflowStatus | "observation_completed"
   workflowRevision: number
   workflowStatusEnteredAt: string
   enrollmentFinalization: {
@@ -4519,7 +4519,7 @@ export function createRegistrationTrackService(
 
   async function setRegistrationWorkflowStatus(input: {
     trackId: string
-    workflowStatus: OpsRegistrationWorkflowStatus
+    workflowStatus: OpsRegistrationWorkflowStatus | "observation_completed"
     expectedWorkflowRevision: number
     requestKey: string
   }): Promise<RegistrationWorkflowStatusMutationResponse> {
@@ -4534,7 +4534,7 @@ export function createRegistrationTrackService(
       { runtimeChecked: true },
     )
     const status = text(value(result, "workflow_status", "workflowStatus"))
-    if (!isOpsRegistrationWorkflowStatus(status)) {
+    if (!isOpsRegistrationWorkflowStatus(status) && status !== "observation_completed") {
       throw new Error("registration_workflow_status_response_invalid")
     }
     const rawFinalization = parseJsonRecord(value(result, "enrollment_finalization", "enrollmentFinalization"))

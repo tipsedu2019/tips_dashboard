@@ -41,7 +41,7 @@ const APPROVED_INHERITANCE_PRODUCTION_WORKFLOW = "approved-inheritance-hotfix-pr
 const APPROVED_INHERITANCE_PRODUCTION_WORKFLOW_SHA256 =
   "7405183339ea4f8de97e7c7660ad0a9a5552820b32da2bae88217f20fe852f5f"
 const POSTDEPLOY_READONLY_SQL_SHA256 =
-  "8eed88fef8f0a1779237dfddffceb201fd19ad5bcdf64571b62a480793846509"
+  "0c0d0ec66578a4307cbe6c0bc431dd5c5252b49d11f4ce12c90d748c9dee78c9"
 const ADMISSION_ORDER_INDEPENDENCE_MIGRATION =
   "20260824182043_registration_admission_order_independence.sql"
 const ADMISSION_ORDER_INDEPENDENCE_MIGRATION_SHA256 =
@@ -2471,17 +2471,12 @@ test("layout verifier pins every semantic predicate in the fixed postdeploy cata
   await assertPinnedPostdeployPredicates(source, requiredPredicates)
 })
 
-test("postdeploy observation booking contract keeps guard, ownership, history and side-effect fences", async () => {
+test("postdeploy workflow status contract keeps pair history and side-effect fences without booking locks", async () => {
   const sqlPath = join(repoRoot, "supabase/tests/active_registration_workflow_postdeploy_readonly.sql")
   const source = await readFile(sqlPath, "utf8")
   assert.equal(await sha256(sqlPath), POSTDEPLOY_READONLY_SQL_SHA256)
   await assertPinnedPostdeployPredicates(source, [
-    ["workflow observation booking guard", "definition not like '%registration_observation_booking_required'' using errcode = ''23514''%'"],
-    ["workflow observation owned appointment", "definition not like '%appointment.task_id = v_track.task_id%'"],
-    ["workflow observation scheduled appointment", "definition not like '%appointment.status = ''scheduled''%'"],
-    ["workflow observation owned booking", "definition not like '%observation.task_id = v_track.task_id and observation.track_id = v_track.id%'"],
-    ["workflow observation selected session", "definition not like '%observation.session_authority = ''normalized'' and observation.class_lesson_session_id is not null%'"],
-    ["workflow observation paired history", "definition not like '%observation_return_workflow_status = case%when v_workflow_status = ''observation_requested'' then coalesce(%else null end%'"],
+    ["workflow observation paired history", "definition not like '%observation_return_workflow_status = case%when v_workflow_status in (''observation_requested'', ''observation_completed'') then coalesce(%else null end%'"],
     ["workflow observation write isolation", "'(in' || 'sert[[:space:]]+into|up' || 'date|de' || 'lete[[:space:]]+from)[[:space:]]+public[.]ops_registration_(observations|appointments)'"],
     ["workflow observation enter isolation", "definition like '%dashboard_private.enter_registration_observation_%'"],
     ["workflow observation complete isolation", "definition like '%dashboard_private.complete_registration_observation_%'"],

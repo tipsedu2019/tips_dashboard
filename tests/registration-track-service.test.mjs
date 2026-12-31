@@ -230,7 +230,7 @@ test("observation summary types are broad while generic mutations stay narrow", 
     >>;
     type GenericMutationIsNarrow = Assert<Equal<
       GenericMutationStatus,
-      OpsRegistrationWorkflowStatus
+      OpsRegistrationWorkflowStatus | "observation_completed"
     >>;
     type PublicObservationDetailIsExact = Assert<Equal<
       PublicObservationDetailStatus,

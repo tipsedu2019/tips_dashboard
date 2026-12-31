@@ -74,7 +74,7 @@ test("draft pgTAP covers final installed definitions and exact SQLSTATEs without
   const sql = await readFile(new URL("../supabase/tests/registration_enrollment_guarded_save_test.sql", import.meta.url), "utf8");
   assert.match(sql, /pg_get_functiondef/);
   for (const state of ["23514", "22023", "42501"]) assert.ok(sql.includes(`'${state}'`));
-  for (const boundary of ["registration_enrollment_details_refresh_required", "registration_mutation_request_conflict", "registration_observation_booking_required"]) assert.ok(sql.includes(boundary));
+  for (const boundary of ["registration_enrollment_details_refresh_required", "registration_mutation_request_conflict", "registration_workflow_status_refresh_required"]) assert.ok(sql.includes(boundary));
   assert.match(sql, /select \* from finish\(\);\s*rollback;/);
 });
 

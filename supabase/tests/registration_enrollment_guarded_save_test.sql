@@ -93,13 +93,14 @@ select ok((select pg_catalog.strpos(definition, 'from dashboard_private.ops_regi
     'dashboard_private.save_registration_enrollment_details_guarded_v2_impl(uuid,jsonb,jsonb,integer,text)'::regprocedure
   ) as definition) final),
   'final guarded writer resolves a matching receipt before freshness checks');
-select ok((select definition ~ 'registration_observation_booking_required[^;]*23514'
+select ok((select definition ~ 'registration_workflow_status_refresh_required[^;]*23514'
     and definition !~ '40001'
-    and definition like '%observation.decision_kind is null%'
+    and definition like '%observation_return_workflow_status = case%'
+    and definition like '%''observation_completed''%'
   from (select pg_catalog.pg_get_functiondef(
     'dashboard_private.set_registration_workflow_status_v1_impl(uuid,text,integer,text)'::regprocedure
   ) as definition) final),
-  'final status setter requires an undecided booked observation with SQLSTATE 23514');
+  'final status setter preserves stale-revision 23514, no 40001, and observation return pair integrity');
 select ok((select pg_catalog.strpos(definition, 'pg_advisory_xact_lock') > 0
     and pg_catalog.strpos(definition, 'pg_advisory_xact_lock')
       < pg_catalog.strpos(definition, 'for no key update of task')
@@ -728,21 +729,33 @@ update public.ops_registration_subject_tracks set archived_at = null, archived_b
 where id = pg_temp.registration_guard_sid(301);
 
 set local role authenticated;
-select throws_ok($$select public.set_registration_workflow_status_v1(pg_temp.registration_guard_sid(323),
-  'observation_requested', 1, 'guard-observation-missing')$$,
-  '23514', 'registration_observation_booking_required', 'observation request cannot save without a selected booked session');
-select throws_ok($$select public.set_registration_workflow_status_v1(pg_temp.registration_guard_sid(326),
-  'observation_requested', 1, 'guard-observation-canceled')$$,
-  '23514', 'registration_observation_booking_required', 'a canceled observation does not satisfy the requested stage');
-select throws_ok($$select public.set_registration_workflow_status_v1(pg_temp.registration_guard_sid(327),
-  'observation_requested', 1, 'guard-observation-canceled-appointment')$$,
-  '23514', 'registration_observation_booking_required', 'a canceled parent appointment does not satisfy the requested stage');
-select throws_ok($$select public.set_registration_workflow_status_v1(pg_temp.registration_guard_sid(328),
-  'observation_requested', 1, 'guard-observation-other-track')$$,
-  '23514', 'registration_observation_booking_required', 'a booked observation on another track cannot satisfy this track');
-select throws_ok($$select public.set_registration_workflow_status_v1(pg_temp.registration_guard_sid(329),
-  'observation_requested', 1, 'guard-observation-decided')$$,
-  '23514', 'registration_observation_booking_required', 'a decided historical observation does not satisfy an active request');
+select is(public.set_registration_workflow_status_v1(pg_temp.registration_guard_sid(323),
+  'observation_requested', 1, 'guard-observation-missing') ->> 'workflowStatus',
+  'observation_requested', 'observation request saves freely without a booked session');
+select is((select observation_return_workflow_status from public.ops_registration_subject_tracks where id = pg_temp.registration_guard_sid(323)),
+  'consultation_completed', 'unbooked observation entry supplies a valid return-status pair');
+select is(public.set_registration_workflow_status_v1(pg_temp.registration_guard_sid(323),
+  'observation_completed', 2, 'guard-observation-completed') ->> 'workflowStatus',
+  'observation_completed', 'manual setter allows transitioning directly to observation_completed');
+select is((select observation_return_workflow_status from public.ops_registration_subject_tracks where id = pg_temp.registration_guard_sid(323)),
+  'consultation_completed', 'transitioning to observation_completed preserves the return-status pair');
+select is(public.set_registration_workflow_status_v1(pg_temp.registration_guard_sid(323),
+  'consultation_completed', 3, 'guard-observation-leave') ->> 'workflowStatus',
+  'consultation_completed', 'manual setter allows leaving observation back to consultation_completed');
+select is((select observation_return_workflow_status from public.ops_registration_subject_tracks where id = pg_temp.registration_guard_sid(323)),
+  null::text, 'leaving observation manually clears the return-status pair');
+select is(public.set_registration_workflow_status_v1(pg_temp.registration_guard_sid(326),
+  'observation_requested', 1, 'guard-observation-canceled') ->> 'workflowStatus',
+  'observation_requested', 'a canceled observation no longer blocks manual observation_requested');
+select is(public.set_registration_workflow_status_v1(pg_temp.registration_guard_sid(327),
+  'observation_requested', 1, 'guard-observation-canceled-appointment') ->> 'workflowStatus',
+  'observation_requested', 'a canceled parent appointment no longer blocks manual observation_requested');
+select is(public.set_registration_workflow_status_v1(pg_temp.registration_guard_sid(328),
+  'observation_requested', 1, 'guard-observation-other-track') ->> 'workflowStatus',
+  'observation_requested', 'another track booking no longer blocks manual observation_requested');
+select is(public.set_registration_workflow_status_v1(pg_temp.registration_guard_sid(329),
+  'observation_requested', 1, 'guard-observation-decided') ->> 'workflowStatus',
+  'observation_requested', 'a decided observation no longer blocks manual observation_requested');
 insert into registration_guard_results values
   ('observation-normalized', public.set_registration_workflow_status_v1(pg_temp.registration_guard_sid(324),
     'observation_requested', 1, 'guard-observation-normalized')),
@@ -759,13 +772,6 @@ select is(public.set_registration_workflow_status_v1(pg_temp.registration_guard_
     'observation_requested', 1, 'guard-observation-normalized'),
   (select response from registration_guard_results where result_key = 'observation-normalized'),
   'observation workflow request also replays without a second revision');
-select throws_ok($$select public.set_registration_workflow_status_v1(pg_temp.registration_guard_sid(324),
-  'consultation_completed', 2, 'guard-observation-leave')$$,
-  '23514', 'registration_workflow_fact_required', 'the final saved-stage contract refuses an unsupported generic transition');
-select ok((select workflow_status = 'observation_requested' and workflow_revision = 2
-    and observation_return_workflow_status = 'consultation_completed'
-  from public.ops_registration_subject_tracks where id = pg_temp.registration_guard_sid(324)),
-  'rejected generic transition preserves the exact observation pair and revision');
 select lives_ok($$select public.save_registration_enrollment_details_guarded_v2(pg_temp.registration_guard_sid(324),
   pg_temp.registration_guard_rows(), '[]', 2, 'guard-observation-leave-by-save')$$,
   'saving a real enrollment can leave observation with the workflow pair constraint intact');
@@ -788,9 +794,7 @@ select pg_temp.registration_guard_actor(1);
 -- no-send comparisons, so deferred effects cannot escape those assertions.
 set constraints all immediate;
 select is((select count(*) from dashboard_private.ops_registration_mutations
-  where request_key in ('guard-observation-missing', 'guard-observation-canceled',
-    'guard-observation-canceled-appointment', 'guard-observation-other-track', 'guard-observation-decided',
-    'guard-observation-leave', 'guard-observation-dead-target', 'guard-observation-teacher')),
+  where request_key in ('guard-observation-dead-target', 'guard-observation-teacher')),
   0::bigint, 'rejected observation status edits create no receipt');
 select ok(not exists (
   select 1 from registration_guard_history history

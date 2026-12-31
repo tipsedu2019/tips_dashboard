@@ -142,3 +142,58 @@ test('rendered consultation editor saves a previously selected decline once, wit
   assert.equal(calls[0].expectedWorkflowRevision,7)
   assert.equal(reloads,1)
 })
+
+test('terminal statuses (not_registered, inquiry_only, registered) remain editable in consultation outcome editor while payment_in_progress stays locked', async (t)=>{
+  for (const workflowStatus of ['not_registered', 'inquiry_only', 'registered']) {
+    const state = getRegistrationConsultationOutcomeSaveState({
+      canEdit: true,
+      savedOutcome: 'not_registered',
+      draftOutcome: 'undecided',
+      savedNote: '실수로 미등록 저장',
+      draftNote: '상담 완료로 수정',
+      workflowStatus,
+      outcomeChoiceTouched: true,
+    })
+    assert.equal(state.canSave, true, `${workflowStatus} should allow changing outcome`)
+    assert.equal(state.applyProgress, true, `${workflowStatus} should apply progress`)
+    assert.deepEqual(state.plan, { status: 'consultation_completed', section: null })
+  }
+  const paymentLocked = getRegistrationConsultationOutcomeSaveState({
+    canEdit: true,
+    savedOutcome: 'enrollment',
+    draftOutcome: 'undecided',
+    savedNote: '합성',
+    draftNote: '합성',
+    workflowStatus: 'payment_in_progress',
+    outcomeChoiceTouched: true,
+  })
+  assert.equal(paymentLocked.canSave, false)
+  assert.equal(paymentLocked.applyProgress, false)
+
+  const { JSDOM } = await import('jsdom')
+  const { createElement, act } = await import('react')
+  const { loadNotificationComponent } = await import('./helpers/notification-component-loader.mjs')
+  const dom = new JSDOM('<div id="root"></div>', {url:'https://fixture.invalid/admin/registration'})
+  const previous = {window:globalThis.window,document:globalThis.document,IS_REACT_ACT_ENVIRONMENT:globalThis.IS_REACT_ACT_ENVIRONMENT}
+  Object.assign(globalThis,{window:dom.window,document:dom.window.document,IS_REACT_ACT_ENVIRONMENT:true})
+  const { createRoot } = await import('react-dom/client')
+  const root = createRoot(document.getElementById('root'))
+  t.after(async()=>{await act(async()=>root.unmount());dom.window.close();Object.assign(globalThis,previous)})
+  const calls=[]
+  const {RegistrationConsultationOutcomeEditor}=loadNotificationComponent('src/features/tasks/registration-application-track-actions.tsx',new Map([
+    ['./registration-track-service',{setRegistrationTrackMutationCacheInvalidator(){},createRegistrationMutationRequestKey:()=> 'fixture-unlock-decline',
+      saveRegistrationConsultationResult:async(input)=>{calls.push(input);return {trackId:'track',consultationId:'consultation',workflowStatus:'consultation_completed'}}}],
+  ]))
+  await act(async()=>root.render(createElement(RegistrationConsultationOutcomeEditor,{
+    subject:'영어',consultation:{id:'consultation',trackId:'track',outcome:'not_registered',status:'completed',updatedAt:'2026-12-31T09:00:00Z',note:'실수로 미등록'},
+    track:{id:'track',workflowStatus:'not_registered',workflowRevision:3},editable:true,
+    onReload:async()=>{},onWarning:message=>assert.fail(message),
+  })))
+  const undecided=document.querySelector('button[aria-label="영어 상담 결과 미정"]')
+  assert.equal(undecided.disabled,false)
+  await act(async()=>undecided.click())
+  await act(async()=>document.querySelector('button[aria-label="영어 상담 결과 저장"]').click())
+  assert.equal(calls.length,1)
+  assert.equal(calls[0].outcome,'undecided')
+  assert.equal(calls[0].applyProgress,true)
+})
