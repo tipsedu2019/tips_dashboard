@@ -1562,6 +1562,165 @@ function withPublicClassesCacheRefresh(value, publicClassesCacheRefresh) {
   return value;
 }
 
+async function loadClassCloseBlockingRegistrations(client, classId) {
+  const safeClassId = trimText(classId);
+  if (!safeClassId || !client || typeof client.from !== "function") {
+    return null;
+  }
+  try {
+    const { data: enrollments, error: enrollmentsError } = await client
+      .from("ops_registration_enrollments")
+      .select("id,track_id,student_id,admission_batch_id,status,class_start_date,created_at")
+      .eq("class_id", safeClassId)
+      .or("status.eq.planned,admission_batch_id.not.is.null")
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: true })
+      .limit(20)
+      .abortSignal(AbortSignal.timeout(8_000))
+      .retry(false);
+    if (enrollmentsError || !Array.isArray(enrollments) || enrollments.length === 0) {
+      return null;
+    }
+
+    const batchIds = [...new Set(
+      enrollments
+        .map((row) => trimText(row?.admission_batch_id))
+        .filter(Boolean),
+    )].slice(0, 20);
+    const batchById = new Map();
+    let batchesLookupOk = true;
+    if (batchIds.length > 0) {
+      const { data: batches, error: batchesError } = await client
+        .from("ops_registration_admission_batches")
+        .select("id,task_id,status")
+        .in("id", batchIds)
+        .order("id", { ascending: true })
+        .limit(20)
+        .abortSignal(AbortSignal.timeout(8_000))
+        .retry(false);
+      if (batchesError || !Array.isArray(batches)) {
+        batchesLookupOk = false;
+      } else {
+        for (const batch of batches) {
+          const id = trimText(batch?.id);
+          if (id) batchById.set(id, batch);
+        }
+      }
+    }
+
+    const blockingEnrollments = enrollments.filter((row) => {
+      if (trimText(row?.status) === "planned") return true;
+      const batchId = trimText(row?.admission_batch_id);
+      if (!batchId) return false;
+      if (!batchesLookupOk) return false;
+      const batch = batchById.get(batchId);
+      const batchStatus = trimText(batch?.status);
+      return Boolean(batch && !["completed", "canceled"].includes(batchStatus));
+    });
+    if (blockingEnrollments.length === 0) {
+      return null;
+    }
+
+    const trackIds = [...new Set(
+      blockingEnrollments
+        .map((row) => trimText(row?.track_id))
+        .filter(Boolean),
+    )].slice(0, 20);
+    const trackById = new Map();
+    let tracksLookupOk = true;
+    if (trackIds.length > 0) {
+      const { data: tracks, error: tracksError } = await client
+        .from("ops_registration_subject_tracks")
+        .select("id,task_id,subject,workflow_status,pipeline_status")
+        .in("id", trackIds)
+        .order("id", { ascending: true })
+        .limit(20)
+        .abortSignal(AbortSignal.timeout(8_000))
+        .retry(false);
+      if (tracksError || !Array.isArray(tracks)) {
+        tracksLookupOk = false;
+      } else {
+        for (const track of tracks) {
+          const id = trimText(track?.id);
+          if (id) trackById.set(id, track);
+        }
+      }
+    }
+
+    const taskIds = [...new Set(
+      blockingEnrollments.map((enrollment) => {
+        const trackId = trimText(enrollment?.track_id);
+        const batchId = trimText(enrollment?.admission_batch_id);
+        const track = trackId ? trackById.get(trackId) : null;
+        const batch = batchId ? batchById.get(batchId) : null;
+        return trimText(track?.task_id || batch?.task_id);
+      }).filter(Boolean),
+    )].slice(0, 20);
+    const taskById = new Map();
+    if (taskIds.length > 0) {
+      const { data: tasks, error: tasksError } = await client
+        .from("ops_tasks")
+        .select("id,title,student_name,status")
+        .in("id", taskIds)
+        .order("id", { ascending: true })
+        .limit(20)
+        .abortSignal(AbortSignal.timeout(8_000))
+        .retry(false);
+      if (!tasksError && Array.isArray(tasks)) {
+        for (const task of tasks) {
+          const id = trimText(task?.id);
+          if (id) taskById.set(id, task);
+        }
+      }
+    }
+
+    const seenKeys = new Set();
+    const blockers = [];
+    for (const enrollment of blockingEnrollments) {
+      const trackId = trimText(enrollment?.track_id);
+      const dedupeKey = trackId || trimText(enrollment?.id);
+      if (!dedupeKey || seenKeys.has(dedupeKey)) continue;
+      seenKeys.add(dedupeKey);
+      const batchId = trimText(enrollment?.admission_batch_id);
+      const track = trackId ? trackById.get(trackId) || null : null;
+      const batch = batchId ? batchById.get(batchId) || null : null;
+      const taskId = trimText(track?.task_id || batch?.task_id);
+      const task = taskId ? taskById.get(taskId) || null : null;
+      const hasOpenBatch = Boolean(batch && !["completed", "canceled"].includes(trimText(batch.status)));
+      blockers.push({
+        studentName: trimText(task?.student_name || task?.title),
+        subject: trimText(track?.subject),
+        workflowStatus: trimText(track?.workflow_status || track?.pipeline_status),
+        archivedTrack: Boolean(tracksLookupOk && trackId && !track),
+        hasOpenBatch,
+        enrollmentStatus: trimText(enrollment?.status),
+      });
+    }
+    return blockers.length > 0 ? blockers : null;
+  } catch {
+    return null;
+  }
+}
+
+async function enrichClassCloseError(client, classId, error) {
+  if (!error || typeof error !== "object" || trimText(error.message) !== "class_close_open_admission_batch") {
+    return error;
+  }
+  const classCloseBlockers = await loadClassCloseBlockingRegistrations(client, classId);
+  if (!classCloseBlockers || classCloseBlockers.length === 0) {
+    return error;
+  }
+  if (error instanceof Error) {
+    const enriched = new Error(error.message);
+    Object.assign(enriched, error, { classCloseBlockers });
+    return enriched;
+  }
+  return {
+    ...error,
+    classCloseBlockers,
+  };
+}
+
 export function createManagementService(options = {}) {
   const { supabase = sharedSupabase, generateId = createId } = options;
   let registrationRuntimeProbe = null;
@@ -1602,7 +1761,7 @@ export function createManagementService(options = {}) {
       .abortSignal(AbortSignal.timeout(8_000))
       .retry(false);
     if (error) {
-      throw error;
+      throw await enrichClassCloseError(client, safeClassId, error);
     }
     return data || null;
   };
@@ -1792,6 +1951,9 @@ export function createManagementService(options = {}) {
         try {
           outcome = await action.save({ classId: payload.id, patch });
         } catch (error) {
+          if (patch.status === ARCHIVED_CLASS_STATUS && trimText(error?.message) === "class_close_open_admission_batch") {
+            throw await enrichClassCloseError(client, payload.id, error);
+          }
           if (patch.status !== ARCHIVED_CLASS_STATUS || !options.confirmCloseResult || !isUncertainClassWrite(error)) throw error;
           // Only a writer/receipt failure reaches this branch. Preflight failures
           // remain failures; confirmation never resubmits a mutation.

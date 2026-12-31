@@ -36,8 +36,60 @@ export function createTimetableOperationalMutation({ requestKey, rpc, refresh }:
   };
 }
 
+type ClassCloseBlocker = {
+  studentName?: string;
+  subject?: string;
+  workflowStatus?: string;
+  archivedTrack?: boolean;
+  hasOpenBatch?: boolean;
+  enrollmentStatus?: string;
+};
+
+const REGISTRATION_BLOCKER_LABELS: Record<string, string> = {
+  not_registered: "미등록·예정등록 잔존",
+  inquiry_only: "단순문의·예정등록 잔존",
+  registered: "등록완료·예정등록 잔존",
+  payment_in_progress: "결제 진행중",
+  enrollment_requested: "등록 요청",
+  waiting_current_class: "대기",
+  waiting_new_class: "대기",
+  waiting_next_opening: "대기",
+  waiting_opening: "대기",
+};
+
+function formatClassCloseBlockers(raw: unknown): string {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return "등록 진행 중(예정 등록 또는 미완료 입학 배치)인 학생이 있어 종강할 수 없습니다. 등록관리에서 먼저 완료하거나 취소해 주세요.";
+  }
+  const blockers = raw.filter((item): item is ClassCloseBlocker => Boolean(item && typeof item === "object"));
+  if (blockers.length === 0) {
+    return "등록 진행 중(예정 등록 또는 미완료 입학 배치)인 학생이 있어 종강할 수 없습니다. 등록관리에서 먼저 완료하거나 취소해 주세요.";
+  }
+  const archivedCount = blockers.filter((item) => item.archivedTrack).length;
+  const visible = blockers.filter((item) => !item.archivedTrack);
+  const parts = visible.slice(0, 3).map((item) => {
+    const name = typeof item.studentName === "string" && item.studentName.trim() ? item.studentName.trim() : "학생 미상";
+    const subject = typeof item.subject === "string" ? item.subject.trim() : "";
+    const statusKey = typeof item.workflowStatus === "string" ? item.workflowStatus.trim() : "";
+    const reason = item.hasOpenBatch && !REGISTRATION_BLOCKER_LABELS[statusKey]
+      ? "입학 배치 미완료"
+      : REGISTRATION_BLOCKER_LABELS[statusKey] || (item.hasOpenBatch ? "입학 배치 미완료" : "예정 등록");
+    return `${name}(${subject ? `${subject}·` : ""}${reason})`;
+  });
+  const remaining = visible.length - 3;
+  if (remaining > 0) parts.push(`외 ${remaining}건`);
+  if (archivedCount > 0) parts.push(`숨김 과목 예정등록 ${archivedCount}건`);
+  const needsAdminCleanup = archivedCount > 0 || blockers.some((item) => (
+    item.workflowStatus === "not_registered" || item.workflowStatus === "inquiry_only"
+  ));
+  const summary = parts.join(", ");
+  return needsAdminCleanup
+    ? `등록 진행 중(예정 등록 또는 미완료 입학 배치)인 학생이 있어 종강할 수 없습니다. [차단: ${summary}] 등록관리에서 예정 수업을 해제하거나 숨김·미등록 잔존 건은 관리자 정리가 필요합니다.`
+    : `등록 진행 중(예정 등록 또는 미완료 입학 배치)인 학생이 있어 종강할 수 없습니다. [차단: ${summary}] 등록관리에서 먼저 완료하거나 취소해 주세요.`;
+}
+
 export function timetableOperationalErrorMessage(error: unknown, fallback: string): string {
-  const value = error as { code?: string; message?: string; name?: string } | null;
+  const value = error as { code?: string; message?: string; name?: string; classCloseBlockers?: unknown } | null;
   if (value?.code === "23P01" && value.message === "timetable_resource_conflict") {
     return timetableConflictSummary(parseTimetableOperationalConflictDetails(error));
   }
@@ -48,7 +100,7 @@ export function timetableOperationalErrorMessage(error: unknown, fallback: strin
     return "일정 확인에 시간이 오래 걸려 저장이 중단되었습니다. 잠시 후 다시 저장해 주세요.";
   }
   if (value?.message === "class_close_open_admission_batch") {
-    return "등록 진행 중(예정 등록 또는 미완료 입학 배치)인 학생이 있어 종강할 수 없습니다. 등록관리에서 먼저 완료하거나 취소해 주세요.";
+    return formatClassCloseBlockers(value.classCloseBlockers);
   }
   if (value?.message === "class_close_roster_invalid") {
     return "수업·학생 명단 정보가 일치하지 않아 종강할 수 없습니다. 수업 상세에서 학생 명단을 확인해 주세요.";

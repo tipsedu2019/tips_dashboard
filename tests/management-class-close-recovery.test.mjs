@@ -415,3 +415,116 @@ test("timetableOperationalErrorMessage translates class-close SQL errors into Ko
     );
   }
 });
+
+function queryClientFixture(rpcRun, tables = {}) {
+  const calls = [];
+  const createChain = (tableName) => {
+    const state = { filters: {}, inMap: {}, orExpr: "", limitValue: null, orders: [], hasAbort: false, retryValue: undefined };
+    const chain = {
+      select() { return chain; },
+      eq(col, val) { state.filters[col] = val; return chain; },
+      or(expr) { state.orExpr = expr; return chain; },
+      in(col, vals) { state.inMap[col] = vals; return chain; },
+      order(col) { state.orders.push(col); return chain; },
+      limit(n) { state.limitValue = n; return chain; },
+      abortSignal(signal) { state.hasAbort = signal instanceof AbortSignal; return chain; },
+      retry(enabled) { state.retryValue = enabled; return chain; },
+      then(resolve, reject) {
+        return Promise.resolve().then(() => {
+          calls.push({ table: tableName, state });
+          if (typeof tables === "function") return tables(tableName, state);
+          const entry = tables[tableName];
+          if (entry instanceof Error || entry?.error) {
+            return { data: null, error: entry instanceof Error ? entry : entry.error };
+          }
+          let rows = Array.isArray(entry) ? [...entry] : [];
+          for (const [col, val] of Object.entries(state.filters)) {
+            rows = rows.filter(row => row[col] === val);
+          }
+          for (const [col, vals] of Object.entries(state.inMap)) {
+            rows = rows.filter(row => vals.includes(row[col]));
+          }
+          return { data: rows.slice(0, state.limitValue ?? rows.length), error: null };
+        }).then(resolve, reject);
+      },
+    };
+    return chain;
+  };
+  const client = {
+    rpc(_name, args) {
+      return {
+        abortSignal() { return this; },
+        retry() { return this; },
+        then(resolve, reject) { return Promise.resolve().then(() => rpcRun(args)).then(resolve, reject); },
+      };
+    },
+    from(tableName) { return createChain(tableName); },
+  };
+  const service = createManagementService({
+    supabase: client,
+    generateId: () => "20000000-0000-4000-8000-000000000099",
+    probeRegistrationRuntime: async () => ({ mode: "ready" }),
+    refreshPublicClassesCache: async () => ({ status: "ready" }),
+  });
+  return { service, calls };
+}
+
+test("class_close_open_admission_batch enriches active, not_registered orphan, and soft-archived track blockers", async () => {
+  const f = queryClientFixture(
+    () => ({ data: null, error: { code: "23514", message: "class_close_open_admission_batch" } }),
+    {
+      ops_registration_enrollments: [
+        { id: "enr-1", track_id: "trk-1", admission_batch_id: null, status: "planned", class_id: id, created_at: "2026-12-01" },
+        { id: "enr-2", track_id: "trk-2", admission_batch_id: null, status: "planned", class_id: id, created_at: "2026-12-02" },
+        { id: "enr-3", track_id: "trk-archived", admission_batch_id: null, status: "planned", class_id: id, created_at: "2026-12-03" },
+        { id: "enr-done", track_id: "trk-done", admission_batch_id: "batch-done", status: "enrolled", class_id: id, created_at: "2026-12-04" },
+      ],
+      ops_registration_admission_batches: [
+        { id: "batch-done", task_id: "task-done", status: "completed" },
+      ],
+      ops_registration_subject_tracks: [
+        { id: "trk-1", task_id: "task-1", subject: "수학", workflow_status: "enrollment_requested" },
+        { id: "trk-2", task_id: "task-2", subject: "영어", workflow_status: "not_registered" },
+      ],
+      ops_tasks: [
+        { id: "task-1", student_name: "김민수", title: "김민수 등록", status: "in_progress" },
+        { id: "task-2", student_name: "박영희", title: "박영희 등록", status: "canceled" },
+      ],
+    },
+  );
+  await assert.rejects(f.service.updateClass({ id, status: "종강" }, { bulkStatusOnly: true }), error => {
+    const message = timetableOperationalErrorMessage(error, "fallback");
+    assert.match(message, /김민수\(수학·등록 요청\)/);
+    assert.match(message, /박영희\(영어·미등록·예정등록 잔존\)/);
+    assert.match(message, /숨김 과목 예정등록 1건/);
+    assert.match(message, /관리자 정리가 필요합니다/);
+    assert.equal(error.classCloseBlockers.length, 3);
+    return error.message === "class_close_open_admission_batch";
+  });
+  for (const call of f.calls) {
+    assert.equal(call.state.hasAbort, true);
+    assert.equal(call.state.retryValue, false);
+    assert.equal(call.state.limitValue, 20);
+  }
+  const tasksCall = f.calls.find(call => call.table === "ops_tasks");
+  assert.deepEqual(tasksCall.state.inMap.id, ["task-1", "task-2"]);
+});
+
+test("class_close_open_admission_batch falls back cleanly when blocker lookup fails or is unavailable", async () => {
+  const withoutFrom = fixture(() => ({ data: null, error: { code: "23514", message: "class_close_open_admission_batch" } }));
+  await assert.rejects(withoutFrom.service.updateClass({ id, status: "종강" }, { bulkStatusOnly: true }), error => {
+    const message = timetableOperationalErrorMessage(error, "fallback");
+    assert.equal(message, "등록 진행 중(예정 등록 또는 미완료 입학 배치)인 학생이 있어 종강할 수 없습니다. 등록관리에서 먼저 완료하거나 취소해 주세요.");
+    return error.message === "class_close_open_admission_batch";
+  });
+
+  const failingLookup = queryClientFixture(
+    () => ({ data: null, error: { code: "23514", message: "class_close_open_admission_batch" } }),
+    { ops_registration_enrollments: { error: { code: "42501", message: "denied" } } },
+  );
+  await assert.rejects(failingLookup.service.updateClass({ id, status: "종강" }, { bulkStatusOnly: true }), error => {
+    const message = timetableOperationalErrorMessage(error, "fallback");
+    assert.equal(message, "등록 진행 중(예정 등록 또는 미완료 입학 배치)인 학생이 있어 종강할 수 없습니다. 등록관리에서 먼저 완료하거나 취소해 주세요.");
+    return error.message === "class_close_open_admission_batch";
+  });
+});
