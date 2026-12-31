@@ -2085,6 +2085,52 @@ test("bulk class status updates run sequentially, continue after failure, refres
   assert.match(alertText, /등록 진행 중/);
 });
 
+test("bulk class close attributes distinct blocker messages to each failing class", async t => {
+  const previousMatchMedia = window.matchMedia;
+  const previousScrollIntoView = window.HTMLElement.prototype.scrollIntoView;
+  const previousResizeObserver = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  window.matchMedia = query => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} });
+  window.HTMLElement.prototype.scrollIntoView = () => {};
+  t.after(() => { window.matchMedia = previousMatchMedia; window.HTMLElement.prototype.scrollIntoView = previousScrollIntoView; globalThis.ResizeObserver = previousResizeObserver; });
+  const ui = await setup(t, { kind: "classes", configureFixture: fixture => {
+    fixture.actualTable = true;
+    fixture.rows.splice(
+      0,
+      fixture.rows.length,
+      classRow("class-1", "고1B 공통수학2"),
+      classRow("class-2", "고1C1 공통수학2"),
+    );
+    fixture.records.rows = [...fixture.rows];
+    fixture.records.totalCount = 2;
+    fixture.service.updateClass = async record => {
+      if (record.id === "class-1") {
+        throw {
+          code: "23514",
+          message: "class_close_open_admission_batch",
+          classCloseBlockers: [{ studentName: "김민수", subject: "수학", workflowStatus: "not_registered" }],
+        };
+      }
+      throw {
+        code: "23514",
+        message: "class_close_open_admission_batch",
+        classCloseBlockers: [{ studentName: "박영희", subject: "수학", workflowStatus: "enrollment_requested" }],
+      };
+    };
+  } });
+  const checkboxes = [...document.querySelectorAll('tbody [role="checkbox"]')];
+  await act(async () => { checkboxes.forEach(box => box.click()); });
+  await ui.click("선택 항목 일괄 수정");
+  await act(async () => document.getElementById("management-bulk-value").click());
+  await act(async () => [...document.querySelectorAll('[role="option"]')].find(option => option.textContent === "종강").click());
+  await ui.click("일괄 수정");
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+  const alertText = document.querySelector('[role="dialog"] [role="alert"]').textContent;
+  assert.match(alertText, /2건 저장 실패 — /);
+  assert.match(alertText, /고1B 공통수학2: .*김민수\(수학·미등록·예정등록 잔존\)/);
+  assert.match(alertText, /고1C1 공통수학2: .*박영희\(수학·등록 요청\)/);
+});
+
 test("real management table retries only failed rows and preserves the bulk draft", async t => {
   const previousMatchMedia = window.matchMedia;
   const previousScrollIntoView = window.HTMLElement.prototype.scrollIntoView;

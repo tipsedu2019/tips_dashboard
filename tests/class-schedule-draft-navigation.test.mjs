@@ -4085,3 +4085,80 @@ test('normalized PR3: batch save unlinks cross-month linked makeup absent from b
   assert.equal(sessions()[0].args.p_expected_revision, 3);
   await act(async () => sessions()[0].resolve({ error: null, data: { revision: 4 } }));
 });
+
+test('normalized empty month exposes 회차 생성 button, renders preview calendar grid, and confirms generation', async t => {
+  const page = await normalizedEditor(t);
+  await normalizedMonth(page, '2026-11', []);
+  assert.equal([...document.querySelectorAll('button')].find(b => b.textContent.trim() === '일정 미리보기'), undefined);
+  const sidebarBtn = document.querySelector('[data-testid="normalized-session-generate-button"]');
+  const emptyBtn = document.querySelector('[data-testid="normalized-empty-session-generate-button"]');
+  assert.ok(sidebarBtn && sidebarBtn.textContent.trim() === '회차 생성');
+  assert.ok(emptyBtn && emptyBtn.textContent.trim() === '회차 생성');
+  assert.match(document.querySelector('[data-lesson-calendar-empty]').textContent, /2026\.11.*등록된 일정이 없습니다/);
+
+  await act(async () => emptyBtn.click());
+  const preview = page.requests.filter(r => r.name === 'preview_class_lesson_session_generation_v1').at(-1);
+  assert.ok(preview);
+  assert.equal(preview.args.p_date_from, '2026-11-01');
+  assert.equal(preview.args.p_date_to, '2026-11-30');
+  await act(async () => preview.resolve({ error: null, data: {
+    requestedCount: 2, creatableCount: 2, existingCount: 0,
+    candidates: [
+      { sessionKey: 'default:s1:2026-11-03', sessionDate: '2026-11-03', status: 'creatable' },
+      { sessionKey: 'default:s1:2026-11-10', sessionDate: '2026-11-10', status: 'creatable' },
+    ],
+  } }));
+  assert.equal(document.querySelector('[data-lesson-calendar-empty]'), null, 'calendar grid replaces empty box during preview');
+  const novCard = document.querySelector('[data-lesson-calendar-month="2026-11"]');
+  assert.ok(novCard, 'calendar month card renders for empty month preview');
+  assert.match(novCard.querySelector('[data-lesson-calendar-date="2026-11-03"]').textContent, /생성 예정/);
+  assert.match(novCard.querySelector('[data-lesson-calendar-date="2026-11-10"]').textContent, /생성 예정/);
+
+  const confirmBtn = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '생성 확정 · 추가 2');
+  assert.ok(confirmBtn && !confirmBtn.disabled);
+  await act(async () => confirmBtn.click());
+  const generateReq = page.requests.filter(r => r.name === 'generate_class_lesson_sessions_v1').at(-1);
+  assert.ok(generateReq);
+  await act(async () => generateReq.resolve({ error: null, data: { generatedCount: 2, scheduleRevision: 1 } }));
+  assert.match(page.observed.lessonDesignSaveNotice, /추가 2건/);
+
+  // Read-only teacher must never see 회차 생성 buttons.
+  const teacherPage = await setup(t, 'operations', { workspace: true, auth: { role: 'teacher' }, route: 'curriculum',
+    search: `?lessonDesign=1&classId=${id(999)}&section=lesson-design-periods` });
+  await act(async () => teacherPage.requests.find(r => r.name === 'get_operations_class_lesson_design_detail_v1').resolve({ error: null, data: detail() }));
+  await normalizedMonth(teacherPage, '2026-11', []);
+  assert.equal(document.querySelector('[data-testid="normalized-session-generate-button"]'), null);
+  assert.equal(document.querySelector('[data-testid="normalized-empty-session-generate-button"]'), null);
+});
+
+test('normalized preview with zero requested candidates guides staff to register default weekly schedule', async t => {
+  const page = await normalizedEditor(t);
+  await normalizedMonth(page, '2026-11', []);
+  const btn = document.querySelector('[data-testid="normalized-session-generate-button"]');
+  assert.ok(btn);
+  await act(async () => btn.click());
+  const preview = page.requests.filter(r => r.name === 'preview_class_lesson_session_generation_v1').at(-1);
+  assert.ok(preview);
+  await act(async () => preview.resolve({ error: null, data: {
+    requestedCount: 0, creatableCount: 0, existingCount: 0, candidates: [],
+  } }));
+  const list = document.querySelector('[aria-label="일정 생성 미리보기"]');
+  assert.ok(list);
+  assert.match(list.textContent, /기본 시간표/);
+  assert.ok(document.querySelector('[data-lesson-calendar-empty]'));
+});
+
+test('legacy class with period but empty selectedDays shows weekly-day guidance', async t => {
+  const payload = detail();
+  Object.assign(payload.classItem, {
+    schedule: '',
+    schedulePlan: {
+      selectedDays: [],
+      billingPeriods: [{ id: 'p-1', label: '11월', startDate: '2026-11-01', endDate: '2026-11-30' }],
+      sessions: [],
+    },
+  });
+  await recoveryEditor(t, payload);
+  assert.match(document.body.textContent, /수업 기본 요일이 등록되어 있지 않아/);
+  assert.doesNotMatch(document.body.textContent, /모든 월 보기/);
+});

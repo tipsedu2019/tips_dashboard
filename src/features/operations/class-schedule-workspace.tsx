@@ -3452,6 +3452,13 @@ export function ClassScheduleWorkspace() {
     selectedLessonMonthKeys,
     selectedLessonPeriodId,
   ]);
+  const generationCandidates = useMemo(() => (
+    generationPreview && Array.isArray(generationPreview.candidates)
+      ? (generationPreview.candidates as Record<string, unknown>[]).filter(
+        (candidate) => candidate.sessionDate && ["existing", "creatable", "manual-conflict"].includes(text(candidate.status)),
+      )
+      : []
+  ), [generationPreview]);
   const lessonCalendarMonths = useMemo(() => {
     if (isNormalizedLessonSchedule && normalizedLoadedMonth && /^\d{4}-\d{2}$/.test(normalizedLoadedMonth) && filteredLessonSessions.length > 0) {
       const [yearNum, monthNum] = normalizedLoadedMonth.split("-").map(Number);
@@ -3486,8 +3493,45 @@ export function ClassScheduleWorkspace() {
         }];
       }
     }
+    if (
+      isNormalizedLessonSchedule
+      && normalizedLoadedMonth
+      && /^\d{4}-\d{2}$/.test(normalizedLoadedMonth)
+      && filteredLessonSessions.length === 0
+      && !lessonMonthFiltersActive
+      && generationCandidates.length > 0
+    ) {
+      const [yearNum, monthNum] = normalizedLoadedMonth.split("-").map(Number);
+      const gridCells = buildLessonCalendarCells(yearNum, monthNum - 1);
+      const toKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+      const gridStart = toKey(gridCells[0].date);
+      const gridEnd = toKey(gridCells[gridCells.length - 1].date);
+      const allCandidatesFit = generationCandidates.every((candidate) => {
+        const date = text(candidate.sessionDate);
+        return Boolean(date && date >= gridStart && date <= gridEnd);
+      });
+      const previewMonthKeys = allCandidatesFit
+        ? [normalizedLoadedMonth]
+        : [...new Set(
+          generationCandidates
+            .map((candidate) => text(candidate.sessionDate).slice(0, 7))
+            .filter((monthKey) => /^\d{4}-\d{2}$/.test(monthKey)),
+        )].sort();
+      return previewMonthKeys.map((monthKey) => {
+        const [y, m] = monthKey.split("-").map(Number);
+        return {
+          key: monthKey,
+          label: formatLessonMonthLabel(monthKey),
+          year: y,
+          month: m - 1,
+          activeCount: 0,
+          pendingCount: 0,
+          sessionsByDate: new Map<string, typeof filteredLessonSessions>(),
+        };
+      });
+    }
     return buildLessonCalendarMonths(filteredLessonSessions);
-  }, [filteredLessonSessions, isNormalizedLessonSchedule, normalizedLoadedMonth]);
+  }, [filteredLessonSessions, generationCandidates, isNormalizedLessonSchedule, lessonMonthFiltersActive, normalizedLoadedMonth]);
 
 
   const normalizedLoadedPeriod = isNormalizedLessonSchedule
@@ -5346,7 +5390,11 @@ export function ClassScheduleWorkspace() {
       onSuccess: async (_result: unknown, refreshReceipt: { status?: string } | undefined) => {
         if (generationScopeRef.current !== submittedScope) return;
         setGenerationPreview(null);
-        const saved = `일정 생성 완료 · 기존 ${Number(generationPreview.existingCount || 0)}`;
+        const addedCount = Number(generationPreview.creatableCount || 0);
+        const existingCount = Number(generationPreview.existingCount || 0);
+        const saved = addedCount > 0
+          ? `일정 생성 완료 · 추가 ${addedCount}건 · 기존 ${existingCount}건`
+          : `일정 생성 완료 · 기존 ${existingCount}`;
         setLessonDesignSaveNotice(refreshReceipt?.status === "pending" ? `${saved} · 공개 수업 캐시 갱신 대기 중` : saved);
         try { await refreshSelectedLessonDetail(mutationToken); }
         catch {
@@ -6374,8 +6422,6 @@ export function ClassScheduleWorkspace() {
     );
   };
 
-  const generationCandidates = generationPreview && Array.isArray(generationPreview.candidates)
-    ? (generationPreview.candidates as Record<string, unknown>[]).filter(candidate => candidate.sessionDate && ["existing", "creatable", "manual-conflict"].includes(text(candidate.status))) : [];
   const generationPreviewList = generationPreview ? (
     <div aria-label="일정 생성 미리보기" className="border-t pt-2">
       <div className="mb-2 flex items-center justify-between gap-2">
@@ -6395,6 +6441,8 @@ export function ClassScheduleWorkspace() {
             </li>
           ))}
         </ul>
+      ) : Number(generationPreview.requestedCount || 0) === 0 ? (
+        <p className="text-sm text-muted-foreground">선택한 기간에 생성할 기본 시간표(요일·시간)가 없습니다. 수업관리에서 이 반의 기본 시간표를 먼저 등록해 주세요.</p>
       ) : <p className="text-sm text-muted-foreground">추가할 일정 없음</p>}
     </div>
   ) : null;
@@ -6606,6 +6654,18 @@ export function ClassScheduleWorkspace() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span data-lesson-loaded-range className="text-sm font-medium tabular-nums">{normalizedLoadedPeriod.rangeLabel}</span>
                       <div className="flex flex-wrap items-center gap-1.5">
+                        {canEditLessonPlan && normalizedGenerationContext ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            data-testid="normalized-session-generate-button"
+                            disabled={generationSaving || isNormalizedLessonSessionSaving || normalizedMonthPending || normalizedMonthError}
+                            onClick={() => void previewLessonSessionGeneration()}
+                          >
+                            {generationSaving ? "확인 중" : "회차 생성"}
+                          </Button>
+                        ) : null}
                         {canEditLessonPlan && activeLessonMonthRange?.isCustomRange ? (
                           <Button type="button" size="sm" variant="ghost"
                             disabled={isNormalizedLessonSessionSaving}
@@ -6844,6 +6904,9 @@ export function ClassScheduleWorkspace() {
                               <div className="mt-4 space-y-3">
                                 {isMobile ? (
                                 <div data-testid="lesson-mobile-session-list" className="grid gap-2">
+                                  {monthPreviewSessions.length === 0 && generationCandidates.length > 0 ? (
+                                    <p className="py-2 text-sm text-muted-foreground">미리보기 대상 회차는 아래 생성 미리보기에서 확인한 뒤 생성 확정을 눌러 주세요.</p>
+                                  ) : null}
                                   {monthPreviewSessions.map((session) => {
                                     const mobileSessionSurface = getScheduleStateSurface(session.scheduleState);
                                     const mobileSessionSurfaceStyle = getLessonCalendarSessionSurfaceStyle(
@@ -7086,7 +7149,32 @@ export function ClassScheduleWorkspace() {
                           : normalizedMonthPending || lessonMonthReadPhase === "loading" ? `${formatLessonMonthLabel(normalizedReadMonthKey)} 일정을 조회하고 있습니다.`
                             : lessonMonthFiltersActive ? "현재 조건에 맞는 일정이 없습니다."
                               : `${formatLessonMonthLabel(normalizedReadMonthKey)} 등록된 일정이 없습니다.`}
+                        {isNormalizedLessonSchedule && lessonMonthReadPhase === "ready" && !normalizedMonthPending && !lessonMonthFiltersActive && canEditLessonPlan && normalizedGenerationContext ? (
+                          <>
+                            <p className="mt-2 text-xs text-muted-foreground">
+                              시작일·종료일을 확인한 뒤 회차 생성을 누르면 기본 시간표 기준으로 달력에 생성 예정 회차가 표시됩니다.
+                            </p>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="mt-3"
+                              data-testid="normalized-empty-session-generate-button"
+                              disabled={generationSaving || isNormalizedLessonSessionSaving}
+                              onClick={() => void previewLessonSessionGeneration()}
+                            >
+                              {generationSaving ? "확인 중" : "회차 생성"}
+                            </Button>
+                          </>
+                        ) : null}
                         {lessonMonthFiltersActive ? <Button type="button" size="sm" variant="outline" className="mt-3 block" onClick={() => { setSelectedLessonPeriodId("all"); setSelectedLessonScheduleState("all"); }}>조건 초기화</Button> : null}
+                      </div>
+                    ) : !isNormalizedLessonSchedule && lessonSidebarPeriods.length > 0 && Array.isArray(normalizedLessonPlan?.selectedDays) && normalizedLessonPlan.selectedDays.length === 0 ? (
+                      <div className="rounded-[var(--radius-surface)] border border-dashed px-4 py-6 text-sm text-muted-foreground">
+                        <div className="space-y-2">
+                          <p className="font-medium text-foreground">수업 기본 요일이 등록되어 있지 않습니다.</p>
+                          <p>수업 기본 요일이 등록되어 있지 않아 회차를 자동 생성할 수 없습니다. 수업관리에서 요일·시간표를 먼저 입력해 주세요.</p>
+                        </div>
                       </div>
                     ) : (
                       <div className="rounded-[var(--radius-surface)] border border-dashed px-4 py-6 text-sm text-muted-foreground">

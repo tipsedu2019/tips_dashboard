@@ -2703,11 +2703,23 @@ function ManagementPageContent({ kind }: { kind: ManagementKind }) {
         const remainingCount = failedEntries.length - 3;
         const failedTitles = remainingCount > 0 ? `${shownTitles} 외 ${remainingCount}건` : shownTitles;
         const detail = uniqueMessages.join(" / ");
-        const bulkFailureMessage = results.length > 0
-          ? `${results.length}건 저장 완료, ${failedEntries.length}건 실패 (${failedTitles}): ${detail}`
-          : failedEntries.length === 1
-            ? `${failedEntries[0].row.title || failedEntries[0].row.id}: ${detail}`
-            : `${failedEntries.length}건 저장 실패 (${failedTitles}): ${detail}`;
+        let bulkFailureMessage: string;
+        if (uniqueMessages.length > 1) {
+          const perRowDetails = failedEntries
+            .slice(0, 4)
+            .map((entry) => `${entry.row.title || entry.row.id}: ${entry.message}`)
+            .join(" / ");
+          const extraRows = failedEntries.length > 4 ? ` 외 ${failedEntries.length - 4}건` : "";
+          bulkFailureMessage = results.length > 0
+            ? `${results.length}건 저장 완료, ${failedEntries.length}건 실패 — ${perRowDetails}${extraRows}`
+            : `${failedEntries.length}건 저장 실패 — ${perRowDetails}${extraRows}`;
+        } else {
+          bulkFailureMessage = results.length > 0
+            ? `${results.length}건 저장 완료, ${failedEntries.length}건 실패 (${failedTitles}): ${detail}`
+            : failedEntries.length === 1
+              ? `${failedEntries[0].row.title || failedEntries[0].row.id}: ${detail}`
+              : `${failedEntries.length}건 저장 실패 (${failedTitles}): ${detail}`;
+        }
         setOperationError(bulkFailureMessage);
         return { failedIds, error: bulkFailureMessage };
       }
