@@ -63,6 +63,10 @@ function makeTextbookSupabaseFixture(tables = {}) {
         state.filters.push({ kind: "contains", column, value });
         return query;
       },
+      order(column, opts) {
+        state.order = { column, opts };
+        return query;
+      },
       limit(count) {
         state.limit = count;
         return query;

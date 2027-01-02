@@ -2164,59 +2164,92 @@ export function createManagementService(options = {}) {
       if (!safeId) {
         return { ids: [], deletedIds: [], archivedIds: [] };
       }
-      const referencedIds = new Set();
-      const scalarTables = [
-        { table: "textbook_stock_moves", column: "textbook_id" },
-        { table: "textbook_purchase_order_lines", column: "textbook_id" },
-        { table: "textbook_sale_lines", column: "textbook_id" },
-        { table: "textbook_stock_counts", column: "textbook_id" },
-        { table: "ops_registration_enrollments", column: "textbook_id" },
+      const hasRow = async (queryPromise) => {
+        const { data, error } = await queryPromise;
+        if (error) {
+          if (isMissingRelationError(error) || isMissingColumnError(error)) return false;
+          throw error;
+        }
+        return Array.isArray(data) && data.length > 0;
+      };
+      const checks = [
+        hasRow(
+          client
+            .from("textbook_stock_moves")
+            .select("id,textbook_id")
+            .in("textbook_id", [safeId])
+            .order("id", { ascending: true })
+            .limit(1)
+            .abortSignal(AbortSignal.timeout(MANAGEMENT_READ_TIMEOUT_MS))
+            .retry(false),
+        ),
+        hasRow(
+          client
+            .from("textbook_purchase_order_lines")
+            .select("id,textbook_id")
+            .in("textbook_id", [safeId])
+            .order("id", { ascending: true })
+            .limit(1)
+            .abortSignal(AbortSignal.timeout(MANAGEMENT_READ_TIMEOUT_MS))
+            .retry(false),
+        ),
+        hasRow(
+          client
+            .from("textbook_sale_lines")
+            .select("id,textbook_id")
+            .in("textbook_id", [safeId])
+            .order("id", { ascending: true })
+            .limit(1)
+            .abortSignal(AbortSignal.timeout(MANAGEMENT_READ_TIMEOUT_MS))
+            .retry(false),
+        ),
+        hasRow(
+          client
+            .from("textbook_stock_counts")
+            .select("id,textbook_id")
+            .in("textbook_id", [safeId])
+            .order("id", { ascending: true })
+            .limit(1)
+            .abortSignal(AbortSignal.timeout(MANAGEMENT_READ_TIMEOUT_MS))
+            .retry(false),
+        ),
+        hasRow(
+          client
+            .from("ops_registration_enrollments")
+            .select("id,textbook_id")
+            .in("textbook_id", [safeId])
+            .order("id", { ascending: true })
+            .limit(1)
+            .abortSignal(AbortSignal.timeout(MANAGEMENT_READ_TIMEOUT_MS))
+            .retry(false),
+        ),
+        hasRow(
+          client
+            .from("ops_registration_enrollments")
+            .select("id,textbook_ids")
+            .overlaps("textbook_ids", [safeId])
+            .order("id", { ascending: true })
+            .limit(1)
+            .abortSignal(AbortSignal.timeout(MANAGEMENT_READ_TIMEOUT_MS))
+            .retry(false),
+        ),
+        /[",\\[\]]/u.test(safeId)
+          ? Promise.resolve(false)
+          : hasRow(
+            client
+              .from("classes")
+              .select("id,textbook_ids")
+              .or(`textbook_ids.cs.["${safeId}"]`)
+              .order("id", { ascending: true })
+              .limit(1)
+              .abortSignal(AbortSignal.timeout(MANAGEMENT_READ_TIMEOUT_MS))
+              .retry(false),
+          ),
       ];
-      await Promise.all([
-        ...scalarTables.map(async ({ table, column }) => {
-          const { data, error } = await client.from(table).select(column).in(column, [safeId]);
-          if (error) {
-            if (isMissingRelationError(error) || isMissingColumnError(error)) return;
-            throw error;
-          }
-          for (const row of data || []) {
-            const refId = trimText(row?.[column]);
-            if (refId) referencedIds.add(refId);
-          }
-        }),
-        (async () => {
-          const query = client.from("ops_registration_enrollments").select("textbook_ids");
-          if (typeof query.overlaps !== "function") return;
-          const { data, error } = await query.overlaps("textbook_ids", [safeId]);
-          if (error) {
-            if (isMissingRelationError(error) || isMissingColumnError(error)) return;
-            throw error;
-          }
-          for (const row of data || []) {
-            for (const refId of normalizeIdList(row?.textbook_ids)) {
-              if (refId === safeId) referencedIds.add(refId);
-            }
-          }
-        })(),
-        (async () => {
-          if (/[",\\[\]]/u.test(safeId)) return;
-          const query = client.from("classes").select("textbook_ids");
-          if (typeof query.or !== "function") return;
-          const { data, error } = await query.or(`textbook_ids.cs.["${safeId}"]`);
-          if (error) {
-            if (isMissingRelationError(error) || isMissingColumnError(error)) return;
-            throw error;
-          }
-          for (const row of data || []) {
-            for (const refId of normalizeIdList(row?.textbook_ids)) {
-              if (refId === safeId) referencedIds.add(refId);
-            }
-          }
-        })(),
-      ]);
+      const isReferenced = (await Promise.all(checks)).some(Boolean);
 
       let deleted;
-      if (referencedIds.has(safeId)) {
+      if (isReferenced) {
         const { error: archiveError } = await client
           .from("textbooks")
           .update({
