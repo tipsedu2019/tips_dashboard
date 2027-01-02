@@ -2160,8 +2160,116 @@ export function createManagementService(options = {}) {
 
     async deleteTextbook(id) {
       const client = ensureClient(supabase);
-      const deleted = await deleteRows(client, "textbooks", id ? [id] : []);
-      if (deleted.deletedIds.length === 0) return deleted;
+      const safeId = trimText(id);
+      if (!safeId) {
+        return { ids: [], deletedIds: [], archivedIds: [] };
+      }
+      const hasRow = async (queryPromise) => {
+        const { data, error } = await queryPromise;
+        if (error) {
+          if (isMissingRelationError(error) || isMissingColumnError(error)) return false;
+          throw error;
+        }
+        return Array.isArray(data) && data.length > 0;
+      };
+      const checks = [
+        hasRow(
+          client
+            .from("textbook_stock_moves")
+            .select("id,textbook_id")
+            .in("textbook_id", [safeId])
+            .order("id", { ascending: true })
+            .limit(1)
+            .abortSignal(AbortSignal.timeout(MANAGEMENT_READ_TIMEOUT_MS))
+            .retry(false),
+        ),
+        hasRow(
+          client
+            .from("textbook_purchase_order_lines")
+            .select("id,textbook_id")
+            .in("textbook_id", [safeId])
+            .order("id", { ascending: true })
+            .limit(1)
+            .abortSignal(AbortSignal.timeout(MANAGEMENT_READ_TIMEOUT_MS))
+            .retry(false),
+        ),
+        hasRow(
+          client
+            .from("textbook_sale_lines")
+            .select("id,textbook_id")
+            .in("textbook_id", [safeId])
+            .order("id", { ascending: true })
+            .limit(1)
+            .abortSignal(AbortSignal.timeout(MANAGEMENT_READ_TIMEOUT_MS))
+            .retry(false),
+        ),
+        hasRow(
+          client
+            .from("textbook_stock_counts")
+            .select("id,textbook_id")
+            .in("textbook_id", [safeId])
+            .order("id", { ascending: true })
+            .limit(1)
+            .abortSignal(AbortSignal.timeout(MANAGEMENT_READ_TIMEOUT_MS))
+            .retry(false),
+        ),
+        hasRow(
+          client
+            .from("ops_registration_enrollments")
+            .select("id,textbook_id")
+            .in("textbook_id", [safeId])
+            .order("id", { ascending: true })
+            .limit(1)
+            .abortSignal(AbortSignal.timeout(MANAGEMENT_READ_TIMEOUT_MS))
+            .retry(false),
+        ),
+        hasRow(
+          client
+            .from("ops_registration_enrollments")
+            .select("id,textbook_ids")
+            .overlaps("textbook_ids", [safeId])
+            .order("id", { ascending: true })
+            .limit(1)
+            .abortSignal(AbortSignal.timeout(MANAGEMENT_READ_TIMEOUT_MS))
+            .retry(false),
+        ),
+        /[",\\[\]]/u.test(safeId)
+          ? Promise.resolve(false)
+          : hasRow(
+            client
+              .from("classes")
+              .select("id,textbook_ids")
+              .or(`textbook_ids.cs.["${safeId}"]`)
+              .order("id", { ascending: true })
+              .limit(1)
+              .abortSignal(AbortSignal.timeout(MANAGEMENT_READ_TIMEOUT_MS))
+              .retry(false),
+          ),
+      ];
+      const isReferenced = (await Promise.all(checks)).some(Boolean);
+
+      let deleted;
+      if (isReferenced) {
+        const { error: archiveError } = await client
+          .from("textbooks")
+          .update({
+            status: "inactive",
+            updated_at: new Date().toISOString().slice(0, 10),
+          })
+          .in("id", [safeId])
+          .select("id")
+          .order("id", { ascending: true })
+          .limit(1)
+          .abortSignal(AbortSignal.timeout(MANAGEMENT_READ_TIMEOUT_MS))
+          .retry(false);
+        if (archiveError) throw archiveError;
+        deleted = { ids: [safeId], deletedIds: [], archivedIds: [safeId] };
+      } else {
+        const removed = await deleteRows(client, "textbooks", [safeId]);
+        deleted = { ids: [safeId], deletedIds: removed.deletedIds, archivedIds: [] };
+      }
+
+      if (deleted.deletedIds.length === 0 && deleted.archivedIds.length === 0) return deleted;
       const publicClassesCacheRefresh = await refreshPublicClassesCache("textbook");
       return withPublicClassesCacheRefresh(deleted, publicClassesCacheRefresh);
     },
