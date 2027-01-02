@@ -90,6 +90,17 @@ test("private and inconsistent history payloads fail closed", () => {
   for (const invalid of invalidPayloads) assert.throws(() => parseRegistrationCaseCustomerMessageHistory(invalid, input), /history_unavailable/)
 })
 
+test("history accepts valid subjects metadata and rejects malformed subjects", () => {
+  const withSubjects = { ...payload, history: [{ ...historyItem, subjects: ["영어", "수학"] }] }
+  assert.deepEqual(parseRegistrationCaseCustomerMessageHistory(withSubjects, input), withSubjects)
+  for (const badSubjects of [[], [""], ["영어", "영어"], "영어"]) {
+    assert.throws(
+      () => parseRegistrationCaseCustomerMessageHistory({ ...payload, history: [{ ...historyItem, subjects: badSubjects }] }, input),
+      /history_unavailable/,
+    )
+  }
+})
+
 test("admin/staff read a case history with no provider or write dependencies", async (t) => {
   const provider = t.mock.method(globalThis, "fetch", async () => { throw new Error("provider must not be called") })
   for (const role of ["admin", "staff"]) {
