@@ -2256,7 +2256,12 @@ export function createManagementService(options = {}) {
             status: "inactive",
             updated_at: new Date().toISOString().slice(0, 10),
           })
-          .in("id", [safeId]);
+          .in("id", [safeId])
+          .select("id")
+          .order("id", { ascending: true })
+          .limit(1)
+          .abortSignal(AbortSignal.timeout(MANAGEMENT_READ_TIMEOUT_MS))
+          .retry(false);
         if (archiveError) throw archiveError;
         deleted = { ids: [safeId], deletedIds: [], archivedIds: [safeId] };
       } else {
