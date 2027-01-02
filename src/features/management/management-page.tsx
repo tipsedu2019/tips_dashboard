@@ -1,7 +1,11 @@
 "use client";
 
 import { isClassCloseConfirmationError, type ClassCloseConfirmationError } from "./class-close-confirmation";
-import { timetableOperationalErrorMessage } from "../academic/timetable-operational-service";
+import {
+  extractClassCloseBlockers,
+  timetableOperationalErrorMessage,
+  type ClassCloseBlockerLink,
+} from "../academic/timetable-operational-service";
 import { Fragment, type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -1146,6 +1150,41 @@ function getSaveErrorStatusLabel(message: string) {
   return `저장 실패 · 기존 데이터 유지 · ${message}`;
 }
 
+function renderClassCloseBlockerLinks(blockers: ClassCloseBlockerLink[]): ReactNode {
+  if (!blockers.length) return null;
+  const shown = blockers.slice(0, 12);
+  const remaining = blockers.length - shown.length;
+  return (
+    <ul className="mt-1.5 space-y-1 text-xs" aria-label="종강 차단 등록 건 목록">
+      {shown.map((blocker) => {
+        const meta = [blocker.subject, blocker.reason, blocker.tabLabel ? `등록관리 ${blocker.tabLabel} 탭` : ""]
+          .filter(Boolean)
+          .join(" · ");
+        return (
+          <li key={blocker.key} className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+            {blocker.className ? <span className="font-medium">[{blocker.className}]</span> : null}
+            <span>{blocker.studentName}</span>
+            {meta ? <span className="opacity-85">({meta})</span> : null}
+            {blocker.href ? (
+              <a
+                href={blocker.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium underline underline-offset-2"
+              >
+                등록 건 열기
+              </a>
+            ) : (
+              <span className="opacity-85">· 관리자 정리 필요</span>
+            )}
+          </li>
+        );
+      })}
+      {remaining > 0 ? <li className="opacity-85">외 {remaining}건</li> : null}
+    </ul>
+  );
+}
+
 
 export function ManagementPage({ kind }: { kind: ManagementKind }) {
   const { user, role } = useAuth();
@@ -1269,7 +1308,12 @@ function ManagementPageContent({ kind }: { kind: ManagementKind }) {
     };
   }, []);
   const [pendingClassScheduleInitialization, setPendingClassScheduleInitialization] = useState<PendingClassScheduleInitialization | null>(null);
-  const [operationError, setOperationError] = useState<string | null>(null);
+  const [operationError, setOperationErrorState] = useState<string | null>(null);
+  const [operationErrorBlockers, setOperationErrorBlockers] = useState<ClassCloseBlockerLink[]>([]);
+  const setOperationError = useCallback((message: string | null, blockers: ClassCloseBlockerLink[] = []) => {
+    setOperationErrorState(message);
+    setOperationErrorBlockers(message ? blockers : []);
+  }, []);
   const [saveNotice, setSaveNotice] = useState("");
   const [relationRefresh, setRelationRefreshState] = useState<RelationRefreshFeedback | null>(null);
   const relationRefreshRef = useRef<RelationRefreshFeedback | null>(null);
@@ -2707,7 +2751,14 @@ function ManagementPageContent({ kind }: { kind: ManagementKind }) {
       const failedEntries = rows.flatMap((row, index) => {
         const outcome = outcomes[index];
         return outcome?.status === "rejected"
-          ? [{ row, message: getSaveErrorMessage(outcome.reason) }]
+          ? [{
+            row,
+            message: getSaveErrorMessage(outcome.reason),
+            blockers: extractClassCloseBlockers(outcome.reason, {
+              classId: row.id,
+              className: row.title || row.id,
+            }),
+          }]
           : [];
       });
       const failedIds = failedEntries.map((entry) => entry.row.id);
@@ -2728,6 +2779,7 @@ function ManagementPageContent({ kind }: { kind: ManagementKind }) {
       }
       if (!isCurrent()) return false;
       if (failedEntries.length > 0) {
+        const allBlockers = failedEntries.flatMap((entry) => entry.blockers);
         const uniqueMessages = [...new Set(failedEntries.map((entry) => entry.message).filter(Boolean))];
         const shownTitles = failedEntries.slice(0, 3).map((entry) => entry.row.title || entry.row.id).join(", ");
         const remainingCount = failedEntries.length - 3;
@@ -2750,12 +2802,16 @@ function ManagementPageContent({ kind }: { kind: ManagementKind }) {
               ? `${failedEntries[0].row.title || failedEntries[0].row.id}: ${detail}`
               : `${failedEntries.length}건 저장 실패 (${failedTitles}): ${detail}`;
         }
-        setOperationError(bulkFailureMessage);
-        return { failedIds, error: bulkFailureMessage };
+        setOperationError(bulkFailureMessage, allBlockers);
+        return {
+          failedIds,
+          error: bulkFailureMessage,
+          errorDetail: renderClassCloseBlockerLinks(allBlockers),
+        };
       }
       return true;
     } catch (bulkError) {
-      if (isCurrent()) setOperationError(getSaveErrorMessage(bulkError));
+      if (isCurrent()) setOperationError(getSaveErrorMessage(bulkError), extractClassCloseBlockers(bulkError));
       return false;
     } finally {
       finishSaving();
@@ -3067,7 +3123,13 @@ function ManagementPageContent({ kind }: { kind: ManagementKind }) {
         if (isClassCloseConfirmationError(saveError)) {
           setPendingClassClose({ error: saveError, form: submittedForm, payload, detailRequestId: detailRequestRef.current });
         } else {
-          setOperationError(getSaveErrorMessage(saveError));
+          setOperationError(
+            getSaveErrorMessage(saveError),
+            extractClassCloseBlockers(saveError, {
+              classId: selectedRow.id,
+              className: selectedRow.title || selectedRow.id,
+            }),
+          );
         }
       }
     } finally {
@@ -3752,7 +3814,10 @@ function ManagementPageContent({ kind }: { kind: ManagementKind }) {
 
           {operationError && !(isDetail && selectedRow && kind === "classes") ? (
             <Alert variant="destructive">
-              <AlertDescription>{operationError}</AlertDescription>
+              <AlertDescription>
+                <p>{operationError}</p>
+                {renderClassCloseBlockerLinks(operationErrorBlockers)}
+              </AlertDescription>
             </Alert>
           ) : null}
 
@@ -3800,8 +3865,11 @@ function ManagementPageContent({ kind }: { kind: ManagementKind }) {
                 {renderRelationManagementSection()}
               </div>
               <DialogFooter data-testid="class-detail-actions" className="class-sheet-actions" aria-busy={saving}>
-                {operationError ? <Alert variant="destructive" role="alert" className="max-h-24 basis-full overflow-y-auto">
-                  <AlertDescription>{operationError}</AlertDescription>
+                {operationError ? <Alert variant="destructive" role="alert" className="max-h-36 basis-full overflow-y-auto">
+                  <AlertDescription>
+                    <p>{operationError}</p>
+                    {renderClassCloseBlockerLinks(operationErrorBlockers)}
+                  </AlertDescription>
                 </Alert> : null}
                 {currentPendingClassClose && !saving ? <Alert role="status" className="basis-full">
                   <AlertDescription>{currentPendingClassClose.error.message}</AlertDescription>

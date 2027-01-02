@@ -36,7 +36,11 @@ export function createTimetableOperationalMutation({ requestKey, rpc, refresh }:
   };
 }
 
-type ClassCloseBlocker = {
+export type ClassCloseBlocker = {
+  enrollmentId?: string;
+  classId?: string;
+  taskId?: string;
+  trackId?: string;
   studentName?: string;
   subject?: string;
   workflowStatus?: string;
@@ -45,7 +49,32 @@ type ClassCloseBlocker = {
   enrollmentStatus?: string;
 };
 
+export type ClassCloseBlockerLink = {
+  key: string;
+  enrollmentId: string;
+  classId: string;
+  className: string;
+  taskId: string;
+  trackId: string;
+  studentName: string;
+  subject: string;
+  workflowStatus: string;
+  reason: string;
+  tabLabel: string;
+  href: string | null;
+  archivedTrack: boolean;
+  hasOpenBatch: boolean;
+  enrollmentStatus: string;
+};
+
 const REGISTRATION_BLOCKER_LABELS: Record<string, string> = {
+  inquiry: "문의·예정등록 잔존",
+  level_test_requested: "레벨테스트 요청·예정등록 잔존",
+  level_test_completed: "레벨테스트 완료·예정등록 잔존",
+  consultation_requested: "상담 요청·예정등록 잔존",
+  consultation_completed: "상담 완료·예정등록 잔존",
+  observation_requested: "청강 요청·예정등록 잔존",
+  observation_completed: "청강 완료·예정등록 잔존",
   not_registered: "미등록·예정등록 잔존",
   inquiry_only: "단순문의·예정등록 잔존",
   registered: "등록완료·예정등록 잔존",
@@ -56,6 +85,91 @@ const REGISTRATION_BLOCKER_LABELS: Record<string, string> = {
   waiting_next_opening: "대기",
   waiting_opening: "대기",
 };
+
+const COMPLETED_TAB_WORKFLOW_STATUSES = new Set(["registered", "not_registered", "inquiry_only"]);
+
+export function getRegistrationBlockerTabLabel(workflowStatus: string): string {
+  const key = workflowStatus.trim();
+  if (COMPLETED_TAB_WORKFLOW_STATUSES.has(key)) return "완료";
+  if (key === "enrollment_requested") return "등록 요청";
+  if (key === "payment_in_progress") return "결제 진행";
+  if (key === "waiting_current_class" || key === "waiting_new_class" || key === "waiting_next_opening" || key === "waiting_opening") {
+    return "대기";
+  }
+  if (key === "consultation_completed") return "상담 완료";
+  if (key === "consultation_requested") return "상담 요청";
+  if (key === "level_test_requested" || key === "level_test_completed") return "레벨테스트";
+  if (key === "observation_requested" || key === "observation_completed") return "청강";
+  if (key === "inquiry") return "문의";
+  return "";
+}
+
+function buildRegistrationBlockerHref(blocker: ClassCloseBlocker): string | null {
+  if (blocker.archivedTrack) return null;
+  const taskId = typeof blocker.taskId === "string" ? blocker.taskId.trim() : "";
+  if (!taskId) return null;
+  const trackId = typeof blocker.trackId === "string" ? blocker.trackId.trim() : "";
+  const params = new URLSearchParams({ taskId });
+  if (trackId) params.set("trackId", trackId);
+  return `/admin/registration?${params.toString()}`;
+}
+
+function resolveBlockerReason(item: ClassCloseBlocker): string {
+  const statusKey = typeof item.workflowStatus === "string" ? item.workflowStatus.trim() : "";
+  if (item.hasOpenBatch && !REGISTRATION_BLOCKER_LABELS[statusKey]) {
+    return "입학 배치 미완료";
+  }
+  return REGISTRATION_BLOCKER_LABELS[statusKey] || (item.hasOpenBatch ? "입학 배치 미완료" : "예정 등록");
+}
+
+export function extractClassCloseBlockers(
+  error: unknown,
+  context: { classId?: string; className?: string } = {},
+): ClassCloseBlockerLink[] {
+  const raw = (error as { classCloseBlockers?: unknown } | null)?.classCloseBlockers;
+  if (!Array.isArray(raw) || raw.length === 0) return [];
+  const contextClassId = typeof context.classId === "string" ? context.classId.trim() : "";
+  const contextClassName = typeof context.className === "string" ? context.className.trim() : "";
+  const items: ClassCloseBlockerLink[] = [];
+  const seen = new Set<string>();
+  for (let index = 0; index < raw.length; index += 1) {
+    const item = raw[index];
+    if (!item || typeof item !== "object") continue;
+    const blocker = item as ClassCloseBlocker;
+    const enrollmentId = typeof blocker.enrollmentId === "string" ? blocker.enrollmentId.trim() : "";
+    const classId = (typeof blocker.classId === "string" && blocker.classId.trim()) || contextClassId;
+    const taskId = typeof blocker.taskId === "string" ? blocker.taskId.trim() : "";
+    const trackId = typeof blocker.trackId === "string" ? blocker.trackId.trim() : "";
+    const studentName = typeof blocker.studentName === "string" && blocker.studentName.trim()
+      ? blocker.studentName.trim()
+      : blocker.archivedTrack
+        ? "숨김 과목 예정등록"
+        : "학생 미상";
+    const subject = typeof blocker.subject === "string" ? blocker.subject.trim() : "";
+    const workflowStatus = typeof blocker.workflowStatus === "string" ? blocker.workflowStatus.trim() : "";
+    const key = [classId, enrollmentId || trackId || taskId || `${studentName}:${subject}:${index}`].join(":");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    items.push({
+      key,
+      enrollmentId,
+      classId,
+      className: contextClassName,
+      taskId,
+      trackId,
+      studentName,
+      subject,
+      workflowStatus,
+      reason: resolveBlockerReason(blocker),
+      tabLabel: blocker.archivedTrack ? "" : getRegistrationBlockerTabLabel(workflowStatus),
+      href: buildRegistrationBlockerHref(blocker),
+      archivedTrack: Boolean(blocker.archivedTrack),
+      hasOpenBatch: Boolean(blocker.hasOpenBatch),
+      enrollmentStatus: typeof blocker.enrollmentStatus === "string" ? blocker.enrollmentStatus.trim() : "",
+    });
+  }
+  return items;
+}
 
 function formatClassCloseBlockers(raw: unknown): string {
   if (!Array.isArray(raw) || raw.length === 0) {
@@ -70,10 +184,7 @@ function formatClassCloseBlockers(raw: unknown): string {
   const parts = visible.slice(0, 3).map((item) => {
     const name = typeof item.studentName === "string" && item.studentName.trim() ? item.studentName.trim() : "학생 미상";
     const subject = typeof item.subject === "string" ? item.subject.trim() : "";
-    const statusKey = typeof item.workflowStatus === "string" ? item.workflowStatus.trim() : "";
-    const reason = item.hasOpenBatch && !REGISTRATION_BLOCKER_LABELS[statusKey]
-      ? "입학 배치 미완료"
-      : REGISTRATION_BLOCKER_LABELS[statusKey] || (item.hasOpenBatch ? "입학 배치 미완료" : "예정 등록");
+    const reason = resolveBlockerReason(item);
     return `${name}(${subject ? `${subject}·` : ""}${reason})`;
   });
   const remaining = visible.length - 3;
@@ -82,10 +193,17 @@ function formatClassCloseBlockers(raw: unknown): string {
   const needsAdminCleanup = archivedCount > 0 || blockers.some((item) => (
     item.workflowStatus === "not_registered" || item.workflowStatus === "inquiry_only"
   ));
+  const hasCompletedTabBlocker = blockers.some((item) => (
+    typeof item.workflowStatus === "string" && COMPLETED_TAB_WORKFLOW_STATUSES.has(item.workflowStatus.trim())
+  ));
   const summary = parts.join(", ");
-  return needsAdminCleanup
-    ? `등록 진행 중(예정 등록 또는 미완료 입학 배치)인 학생이 있어 종강할 수 없습니다. [차단: ${summary}] 등록관리에서 예정 수업을 해제하거나 숨김·미등록 잔존 건은 관리자 정리가 필요합니다.`
-    : `등록 진행 중(예정 등록 또는 미완료 입학 배치)인 학생이 있어 종강할 수 없습니다. [차단: ${summary}] 등록관리에서 먼저 완료하거나 취소해 주세요.`;
+  if (needsAdminCleanup) {
+    return `등록 진행 중(예정 등록 또는 미완료 입학 배치)인 학생이 있어 종강할 수 없습니다. [차단: ${summary}] 등록관리(완료 탭 포함)에서 예정 수업을 해제하거나 숨김·미등록 잔존 건은 관리자 정리가 필요합니다.`;
+  }
+  if (hasCompletedTabBlocker) {
+    return `등록 진행 중(예정 등록 또는 미완료 입학 배치)인 학생이 있어 종강할 수 없습니다. [차단: ${summary}] 등록관리 > 완료 탭에서 예정 수업을 수강 취소해 주세요.`;
+  }
+  return `등록 진행 중(예정 등록 또는 미완료 입학 배치)인 학생이 있어 종강할 수 없습니다. [차단: ${summary}] 등록관리에서 먼저 완료하거나 취소해 주세요.`;
 }
 
 export function timetableOperationalErrorMessage(error: unknown, fallback: string): string {

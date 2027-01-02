@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createClient } from "@supabase/supabase-js";
 import { createManagementService, createManagementReadService } from "../src/features/management/management-service.js";
-import { timetableOperationalErrorMessage } from "../src/features/academic/timetable-operational-service.ts";
+import {
+  extractClassCloseBlockers,
+  timetableOperationalErrorMessage,
+} from "../src/features/academic/timetable-operational-service.ts";
 
 const id = "10000000-0000-4000-8000-000000000201";
 const record = { id, name: "합성 종강 수업", subject: "수학", status: "종강" };
@@ -590,6 +593,57 @@ test("class_close_open_admission_batch surfaces an older planned blocker even af
     assert.equal(error.classCloseBlockers.length, 1);
     assert.match(message, /오래된학생/);
     assert.match(message, /수학/);
+    return error.message === "class_close_open_admission_batch";
+  });
+});
+
+test("class_close_open_admission_batch includes registration deep-link identifiers and completed-tab guidance for leftover planned rows", async () => {
+  const f = queryClientFixture(
+    () => ({ data: null, error: { code: "23514", message: "class_close_open_admission_batch" } }),
+    {
+      ops_registration_enrollments: [
+        { id: "enr-reg", track_id: "trk-reg", admission_batch_id: null, status: "planned", class_id: id, created_at: "2026-12-20T09:00:00Z" },
+        { id: "enr-consult", track_id: "trk-consult", admission_batch_id: null, status: "planned", class_id: id, created_at: "2026-12-21T09:00:00Z" },
+        { id: "enr-arch", track_id: "trk-arch", admission_batch_id: null, status: "planned", class_id: id, created_at: "2026-12-22T09:00:00Z" },
+      ],
+      ops_registration_admission_batches: [],
+      ops_registration_subject_tracks: [
+        { id: "trk-reg", task_id: "task-reg", subject: "수학", workflow_status: "registered", pipeline_status: "inquiry" },
+        { id: "trk-consult", task_id: "task-consult", subject: "영어", workflow_status: "consultation_completed", pipeline_status: "inquiry" },
+      ],
+      ops_tasks: [
+        { id: "task-reg", student_name: "등록완료학생", title: "등록", status: "requested" },
+        { id: "task-consult", student_name: "상담완료학생", title: "등록", status: "requested" },
+      ],
+    },
+  );
+  await assert.rejects(f.service.updateClass({ id, status: "종강" }, { bulkStatusOnly: true }), error => {
+    const message = timetableOperationalErrorMessage(error, "fallback");
+    assert.match(message, /등록완료학생\(수학·등록완료·예정등록 잔존\)/);
+    assert.match(message, /상담완료학생\(영어·상담 완료·예정등록 잔존\)/);
+    assert.match(message, /완료 탭/);
+
+    const items = extractClassCloseBlockers(error, { classId: id, className: "고1B 공통수학2" });
+    assert.equal(items.length, 3);
+
+    const registeredItem = items.find((item) => item.enrollmentId === "enr-reg");
+    assert.ok(registeredItem, "registered blocker must carry enrollmentId");
+    assert.equal(registeredItem.taskId, "task-reg");
+    assert.equal(registeredItem.trackId, "trk-reg");
+    assert.equal(registeredItem.classId, id);
+    assert.equal(registeredItem.className, "고1B 공통수학2");
+    assert.equal(registeredItem.tabLabel, "완료");
+    assert.equal(registeredItem.href, "/admin/registration?taskId=task-reg&trackId=trk-reg");
+
+    const consultItem = items.find((item) => item.enrollmentId === "enr-consult");
+    assert.ok(consultItem);
+    assert.equal(consultItem.tabLabel, "상담 완료");
+    assert.equal(consultItem.href, "/admin/registration?taskId=task-consult&trackId=trk-consult");
+
+    const archivedItem = items.find((item) => item.enrollmentId === "enr-arch");
+    assert.ok(archivedItem);
+    assert.equal(archivedItem.archivedTrack, true);
+    assert.equal(archivedItem.href, null);
     return error.message === "class_close_open_admission_batch";
   });
 });

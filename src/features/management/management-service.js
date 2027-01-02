@@ -1715,6 +1715,10 @@ async function loadClassCloseBlockingRegistrations(client, classId) {
       const task = taskId ? taskById.get(taskId) || null : null;
       const hasOpenBatch = Boolean(batch && !["completed", "canceled"].includes(trimText(batch.status)));
       blockers.push({
+        enrollmentId: trimText(enrollment?.id),
+        classId: safeClassId,
+        taskId,
+        trackId,
         studentName: trimText(task?.student_name || task?.title),
         subject: trimText(track?.subject),
         workflowStatus: trimText(track?.workflow_status || track?.pipeline_status),

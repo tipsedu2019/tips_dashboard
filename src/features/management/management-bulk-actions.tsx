@@ -27,13 +27,14 @@ export function ManagementBulkActionBar({ selectedCount, fields, field, value, p
   deleteLabel?: string;
   onFieldChange: (value: string) => void;
   onValueChange: (value: string) => void;
-  onApply: () => Promise<boolean | { ok: boolean; error?: string }>;
+  onApply: () => Promise<boolean | { ok: boolean; error?: string; errorDetail?: React.ReactNode }>;
   onDelete?: () => void;
   onClear: () => void;
   returnFocusRef: React.RefObject<HTMLElement | null>;
 }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
+  const [errorDetail, setErrorDetail] = useState<React.ReactNode>(null);
   const editRef = useRef<HTMLButtonElement>(null);
   const dialogReturnFocusRef = useRef<HTMLElement | null>(null);
   const fieldId = "management-bulk-field";
@@ -42,9 +43,18 @@ export function ManagementBulkActionBar({ selectedCount, fields, field, value, p
   const valueOptions = selectedField?.options || [];
   if (selectedCount === 0 || !selectedField) return null;
 
+  const dialogError = error ? (
+    errorDetail ? (
+      <div className="space-y-1.5">
+        <p>{error}</p>
+        {errorDetail}
+      </div>
+    ) : error
+  ) : "";
+
   return <>
     <DataTableSelectionActions count={selectedCount} label="선택 항목 작업" disabled={pending} onClear={onClear}>
-      {canEdit ? <Button ref={editRef} type="button" variant="ghost" size="sm" disabled={pending} onClick={() => { setError(""); dialogReturnFocusRef.current = editRef.current; setOpen(true); }} aria-label="선택 항목 일괄 수정">
+      {canEdit ? <Button ref={editRef} type="button" variant="ghost" size="sm" disabled={pending} onClick={() => { setError(""); setErrorDetail(null); dialogReturnFocusRef.current = editRef.current; setOpen(true); }} aria-label="선택 항목 일괄 수정">
         <Pencil aria-hidden="true" className="size-4" />수정
       </Button> : null}
       {onDelete ? <Button type="button" variant="destructive-ghost" size="sm" disabled={pending} onClick={onDelete} aria-label={deleteLabel}>
@@ -53,20 +63,22 @@ export function ManagementBulkActionBar({ selectedCount, fields, field, value, p
     </DataTableSelectionActions>
     <Dialog open={open} onOpenChange={(next) => { if (!pending) setOpen(next); }}>
       <FormDialogContent height={420} title={`선택 ${selectedCount}건 수정`} description="선택한 항목에 같은 변경 값을 적용합니다."
-        returnFocusRef={dialogReturnFocusRef} busy={pending} error={error}
+        returnFocusRef={dialogReturnFocusRef} busy={pending} error={dialogError}
         submitLabel="일괄 수정" cancelLabel="일괄 수정 취소" submitDisabled={!value.trim()}
         onCancel={() => { if (!pending) setOpen(false); }} onSubmit={async (event) => {
-          event.preventDefault(); setError("");
+          event.preventDefault(); setError(""); setErrorDetail(null);
           dialogReturnFocusRef.current = returnFocusRef.current?.querySelector<HTMLInputElement>('input[type="search"]') || editRef.current;
           let failureMessage = "";
+          let failureDetail: React.ReactNode = null;
           try {
             const applied = await onApply();
             if (applied === true || (applied && typeof applied === "object" && applied.ok)) {
               setOpen(false);
               return;
             }
-            if (applied && typeof applied === "object" && applied.error) {
-              failureMessage = applied.error;
+            if (applied && typeof applied === "object") {
+              if (applied.error) failureMessage = applied.error;
+              if (applied.errorDetail) failureDetail = applied.errorDetail;
             }
           } catch (applyError) {
             /* The caller may reject as well as return false. Keep the draft. */
@@ -74,10 +86,11 @@ export function ManagementBulkActionBar({ selectedCount, fields, field, value, p
           }
           dialogReturnFocusRef.current = editRef.current;
           setError(failureMessage || "일괄 수정하지 못했습니다. 입력값을 확인하고 다시 시도해 주세요.");
+          setErrorDetail(failureDetail);
         }}>
         <div className="grid gap-2">
           <Label htmlFor={fieldId}>수정 항목</Label>
-          <Select value={selectedField.id} onValueChange={(next) => { onFieldChange(next); setError(""); }} disabled={pending}>
+          <Select value={selectedField.id} onValueChange={(next) => { onFieldChange(next); setError(""); setErrorDetail(null); }} disabled={pending}>
             <SelectTrigger id={fieldId} className="w-full"><SelectValue /></SelectTrigger>
             <SelectContent>{fields.map((item) => <SelectItem key={item.id} value={item.id}>{item.label}</SelectItem>)}</SelectContent>
           </Select>
