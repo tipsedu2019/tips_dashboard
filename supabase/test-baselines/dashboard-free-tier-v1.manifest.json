@@ -1224,6 +1224,11 @@
       "fileName": "20270102030000_wave2_waitlist_textbook_perf_history_subjects.sql",
       "status": "final",
       "sha256": "20419d437624d8e3ab28ef28b462b7a01423728938108bbbb2cef7989a1442b0"
+    },
+    {
+      "fileName": "20270102090000_class_close_auto_release_planned_enrollments.sql",
+      "status": "final",
+      "sha256": "c3b5595d24f6278f9bd8eb79f65679af2a78199230268efb248b613364cc2b92"
     }
   ]
 }

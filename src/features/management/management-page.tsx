@@ -3,6 +3,7 @@
 import { isClassCloseConfirmationError, type ClassCloseConfirmationError } from "./class-close-confirmation";
 import {
   extractClassCloseBlockers,
+  formatClassCloseAutoReleasedNotice,
   timetableOperationalErrorMessage,
   type ClassCloseBlockerLink,
 } from "../academic/timetable-operational-service";
@@ -1315,6 +1316,7 @@ function ManagementPageContent({ kind }: { kind: ManagementKind }) {
     setOperationErrorBlockers(message ? blockers : []);
   }, []);
   const [saveNotice, setSaveNotice] = useState("");
+  const [bulkNotice, setBulkNotice] = useState("");
   const [relationRefresh, setRelationRefreshState] = useState<RelationRefreshFeedback | null>(null);
   const relationRefreshRef = useRef<RelationRefreshFeedback | null>(null);
   const setRelationRefresh = useCallback((feedback: RelationRefreshFeedback | null) => {
@@ -2691,6 +2693,7 @@ function ManagementPageContent({ kind }: { kind: ManagementKind }) {
     const isCurrent = beginSaving();
     if (!isCurrent) return false;
     setOperationError(null);
+    setBulkNotice("");
     try {
       const applyRow = async (row: ManagementRow) => {
         if (kind === "classes") {
@@ -2748,6 +2751,12 @@ function ManagementPageContent({ kind }: { kind: ManagementKind }) {
       }
       if (!isCurrent()) return false;
       const results = outcomes.flatMap((outcome) => outcome.status === "fulfilled" ? [outcome.value] : []);
+      const succeededEntries = rows.flatMap((row, index) => {
+        const outcome = outcomes[index];
+        return outcome?.status === "fulfilled"
+          ? [{ result: outcome.value, className: row.title || row.id }]
+          : [];
+      });
       const failedEntries = rows.flatMap((row, index) => {
         const outcome = outcomes[index];
         return outcome?.status === "rejected"
@@ -2778,6 +2787,15 @@ function ManagementPageContent({ kind }: { kind: ManagementKind }) {
         await reconcileManagementPage();
       }
       if (!isCurrent()) return false;
+      if (kind === "classes" && change.field === "status" && value === "종강" && succeededEntries.length > 0) {
+        const autoReleasedNotice = formatClassCloseAutoReleasedNotice(succeededEntries, {
+          mode: "bulk",
+          closedCount: succeededEntries.length,
+        });
+        if (autoReleasedNotice) {
+          setBulkNotice(autoReleasedNotice);
+        }
+      }
       if (failedEntries.length > 0) {
         const allBlockers = failedEntries.flatMap((entry) => entry.blockers);
         const uniqueMessages = [...new Set(failedEntries.map((entry) => entry.message).filter(Boolean))];
@@ -3069,7 +3087,11 @@ function ManagementPageContent({ kind }: { kind: ManagementKind }) {
       }
       const result = savedResult as { closeConfirmation?: string; publicClassesCacheRefresh?: { status?: string } } | null;
       const confirmedState = result?.closeConfirmation === "current-state";
+      const autoReleasedNotice = kind === "classes"
+        ? formatClassCloseAutoReleasedNotice([{ result: savedResult, className: selectedRow.title }], { mode: "single" })
+        : "";
       const successNotice = confirmedState ? "종강 상태 확인됨" : "저장 완료";
+      const composedNotice = autoReleasedNotice ? `${successNotice} · ${autoReleasedNotice}` : successNotice;
       if (isCurrent()) {
         setPendingClassClose(null);
         setCheckingClassClose(false);
@@ -3081,8 +3103,11 @@ function ManagementPageContent({ kind }: { kind: ManagementKind }) {
         } : submittedForm);
         setSaveNotice(successNotice);
         if (confirmedState && result?.publicClassesCacheRefresh?.status === "pending") {
-          setSaveNotice(`${successNotice} · 공개 수업 캐시 갱신 대기 중`);
+          setSaveNotice(`${composedNotice} · 공개 수업 캐시 갱신 대기 중`);
         } else {
+          if (autoReleasedNotice) {
+            setSaveNotice(composedNotice);
+          }
           reportPublicClassesCacheRefresh(savedResult);
         }
       }
@@ -3733,6 +3758,16 @@ function ManagementPageContent({ kind }: { kind: ManagementKind }) {
   return (
     <div className={cn("flex flex-col gap-6", kind === "students" && "student-workspace", kind === "classes" && "class-workspace")}>
       <div className="@container/main mt-2 px-4 lg:px-6 lg:mt-4">
+        {bulkNotice ? (
+          <Alert role="status" className="mb-3">
+            <AlertDescription className="flex items-center justify-between gap-2">
+              <span>{bulkNotice}</span>
+              <Button type="button" variant="ghost" size="sm" onClick={() => setBulkNotice("")} aria-label="안내 닫기">
+                <X className="size-4" aria-hidden="true" />
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : null}
         <ManagementDataTable
           kind={kind}
           rows={rows}

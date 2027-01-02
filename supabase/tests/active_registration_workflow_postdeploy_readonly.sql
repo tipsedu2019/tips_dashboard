@@ -561,7 +561,7 @@ registration_bridge_pins(signature, expected_sha, definer, volatility, timezone_
     ('public.cancel_registration_consultation_application_v1(uuid,uuid,integer,timestamp with time zone,text)', '43c5cf648ae438eae819a6ab51dca91306b7a8a78195e81d08a3a642aba64279', false, 'v', null, true, false, true),
     ('dashboard_private.complete_registration_observation_v1_impl(uuid,uuid,text,text,uuid,boolean,bigint,bigint,integer,integer,text)', '680307bca14f8ac2a4215c2b10f299f225f196c709af3a3239229561631952bc', true, 'v', null, true, false, true),
     ('public.complete_registration_observation_v1(uuid,uuid,text,text,uuid,boolean,bigint,bigint,integer,integer,text)', '144991054fdb2325150582b1ef6c7c46c3959512a82ffe2f43f047798a04aa5d', false, 'v', null, true, false, true),
-    ('dashboard_private.save_registration_consultation_progress_v3_impl(uuid,text,text,text,integer,text,boolean,timestamp with time zone)', '0f09d64aab6dea55f3ed980699e97de0e298073ca26eb2921a075e3038074d2e', true, 'v', null, true, false, false),
+    ('dashboard_private.save_registration_consultation_progress_v3_impl(uuid,text,text,text,integer,text,boolean,timestamp with time zone)', 'f2c78cf8a61b00920094ecaee6ea8f36ea3d91a1bec9c6a3241bd5e1f335e956', true, 'v', null, true, false, false),
     ('public.save_registration_consultation_result_v2(uuid,text,text,text,uuid,integer,text)', '1eb82150558fdf19cd2fa5dcb5995658b374221b87fe2be239d1bab70b7f6af8', true, 'v', null, true, false, false),
     ('public.save_registration_level_test_result_v1(uuid,text,text,text)', '737feac6ed9a9e5986cf0036453151588a7bd5f0344a607e9915c54cd22d119d', false, 'v', null, true, true, false)
 ),

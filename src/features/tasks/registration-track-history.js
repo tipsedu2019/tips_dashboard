@@ -55,6 +55,8 @@ const AUTHORITATIVE_EVENT_ALIASES = {
   registration_enrollment_makeedu_updated: "registration_completed",
   registration_enrollment_canceled: "track_reopened",
   registration_enrollment_roster_released: "track_reopened",
+  registration_planned_canceled_by_class_close: "track_reopened",
+  registration_planned_canceled_on_terminal_status: "track_closed",
   admission_batch_canceled: "track_reopened",
   migration_review_resolved: "track_reopened",
   registration_workflow_status_changed: "inquiry_routed",
@@ -355,6 +357,8 @@ function eventTitle(event, metadata = record(event.metadata), eventTypes = [text
     registration_enrollment_makeedu_updated: "메이크에듀 등록 확인",
     registration_enrollment_canceled: "수강 등록 취소",
     registration_enrollment_roster_released: "수강 명단 연결 해제",
+    registration_planned_canceled_by_class_close: "수업 종강으로 예정 등록 자동 해제",
+    registration_planned_canceled_on_terminal_status: "종료 상태 전환으로 예정 등록 자동 해제",
     admission_batch_started: "등록 처리 시작",
     admission_batch_advanced: "등록 처리 진행",
     admission_completed: "입학 처리 완료",
@@ -372,6 +376,13 @@ function eventTitle(event, metadata = record(event.metadata), eventTypes = [text
 function formatFlatAuditDescription(event) {
   const eventType = text(event.eventType);
   const metadata = record(event.metadata);
+  if (eventType === "registration_planned_canceled_by_class_close") {
+    const className = text(metadata.className);
+    return className ? `종강 수업: ${className}` : "수업 종강 처리로 예정 등록이 자동 취소되었습니다.";
+  }
+  if (eventType === "registration_planned_canceled_on_terminal_status") {
+    return "등록 건 종료 상태 전환에 따라 미처리 예정 등록이 자동 취소되었습니다.";
+  }
   if (eventType === "registration_common_info_updated") {
     const fields = list(metadata.changedFields).map(text).filter(Boolean);
     return fields.length > 0 ? `수정 항목: ${fields.join(", ")}` : "";

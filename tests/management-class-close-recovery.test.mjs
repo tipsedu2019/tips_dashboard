@@ -3,7 +3,9 @@ import test from "node:test";
 import { createClient } from "@supabase/supabase-js";
 import { createManagementService, createManagementReadService } from "../src/features/management/management-service.js";
 import {
+  extractClassCloseAutoReleasedPlanned,
   extractClassCloseBlockers,
+  formatClassCloseAutoReleasedNotice,
   timetableOperationalErrorMessage,
 } from "../src/features/academic/timetable-operational-service.ts";
 
@@ -646,4 +648,60 @@ test("class_close_open_admission_batch includes registration deep-link identifie
     assert.equal(archivedItem.href, null);
     return error.message === "class_close_open_admission_batch";
   });
+});
+
+test("formatClassCloseAutoReleasedNotice summarizes auto-released planned enrollments for single and bulk class close", () => {
+  const singleResult = {
+    id,
+    classId: id,
+    status: "종강",
+    canceledPlannedCount: 2,
+    canceledPlannedEnrollmentIds: ["enr-1", "enr-2"],
+    canceledPlannedEnrollments: [
+      { enrollmentId: "enr-1", taskId: "task-1", trackId: "trk-1", studentName: "합성학생A", subject: "수학", workflowStatus: "registered" },
+      { enrollmentId: "enr-2", taskId: "task-2", trackId: "trk-2", studentName: "합성학생B", subject: "수학", workflowStatus: "enrollment_requested" },
+    ],
+  };
+
+  const extracted = extractClassCloseAutoReleasedPlanned(singleResult, { className: "고1B 공통수학2" });
+  assert.equal(extracted.count, 2);
+  assert.equal(extracted.items.length, 2);
+  assert.equal(extracted.items[0].className, "고1B 공통수학2");
+
+  const singleNotice = formatClassCloseAutoReleasedNotice(
+    [{ result: singleResult, className: "고1B 공통수학2" }],
+    { mode: "single" },
+  );
+  assert.equal(
+    singleNotice,
+    "예정 등록 2건 자동 해제됨 (합성학생A(수학·등록완료), 합성학생B(수학·등록 요청))",
+  );
+
+  const bulkNotice = formatClassCloseAutoReleasedNotice(
+    [
+      { result: singleResult, className: "고1B 공통수학2" },
+      {
+        result: {
+          id: "class-2",
+          status: "종강",
+          canceledPlannedCount: 2,
+          canceledPlannedEnrollments: [
+            { enrollmentId: "enr-3", taskId: "task-3", trackId: "trk-3", studentName: "합성학생C", subject: "영어", workflowStatus: "not_registered" },
+            { enrollmentId: "enr-4", taskId: "task-4", trackId: "trk-4", studentName: "합성학생D", subject: "영어", workflowStatus: "consultation_completed" },
+          ],
+        },
+        className: "중1B",
+      },
+    ],
+    { mode: "bulk", closedCount: 2 },
+  );
+  assert.equal(
+    bulkNotice,
+    "선택 2건 종강 완료 · 예정 등록 4건 자동 해제됨 (고1B 공통수학2: 합성학생A(수학·등록완료), 고1B 공통수학2: 합성학생B(수학·등록 요청), 중1B: 합성학생C(영어·미등록), 외 1건)",
+  );
+
+  assert.equal(
+    formatClassCloseAutoReleasedNotice([{ result: { id, status: "종강", canceledPlannedCount: 0 } }], { mode: "single" }),
+    "",
+  );
 });
