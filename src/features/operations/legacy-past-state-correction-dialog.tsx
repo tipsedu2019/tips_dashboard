@@ -107,7 +107,7 @@ export function LegacyPastStateCorrectionDialog({ open, onOpenChange, classId, e
           </NativeSelect>
         </label>
         <label className="grid gap-1.5 text-sm font-medium">
-          <span className="text-xs font-medium text-muted-foreground">정정 사유 <span aria-hidden="true" className="text-destructive">*</span><span className="sr-only">필수 입력</span></span>
+          <span className="text-xs font-medium text-muted-foreground"><span aria-hidden="true" className="text-destructive">*</span> <span className="sr-only">필수 입력</span>정정 사유</span>
           <Textarea aria-label={`${target.date} 정정 사유`} value={reason} required maxLength={300} rows={3} disabled={busy === "save" || busy === "reload"}
             onChange={event => { setReason(event.target.value); invalidate(); }} />
         </label>

@@ -3283,10 +3283,10 @@ const WITHDRAWAL_DATE_HELP = "당월 출석부를 보고 학생이 마지막으�
 
 function RequiredFieldLabel({ label }: { label: ReactNode }) {
   return (
-    <span className="inline-flex items-center gap-0.5">
-      <span>{label}</span>
+    <span className="inline-flex items-center gap-1">
       <span aria-hidden="true" className="text-destructive">*</span>
       <span className="sr-only">필수 입력</span>
+      <span>{label}</span>
     </span>
   )
 }
@@ -3685,9 +3685,9 @@ function LinkedSelect({
   return (
     <Popover open={isLinkedSelectOpen} onOpenChange={(open) => setIsLinkedSearchOpen(disabled ? false : open)}>
       <div className="relative grid min-w-0 gap-1.5 text-sm font-medium">
-        <label id={fieldId} className="inline-flex items-center gap-0.5">
-          <span>{label}</span>
+        <label id={fieldId} className="inline-flex items-center gap-1">
           {required ? <span aria-hidden="true" className="text-destructive">*</span> : null}
+          <span>{label}</span>
         </label>
         {required ? <span id={requiredDescriptionId} className="sr-only">필수 입력</span> : null}
         <PopoverAnchor asChild>{linkedSelectControl}</PopoverAnchor>
@@ -5227,8 +5227,8 @@ function TransferScheduleCalendarField({
       <section className="grid gap-3">
         <div className="flex items-center gap-2">
           <span id={fieldId} className="text-sm font-medium">
+            {required ? <span aria-hidden="true" className="mr-1 text-destructive">*</span> : null}
             {label}
-            {required ? <span aria-hidden="true" className="ml-0.5 text-destructive">*</span> : null}
           </span>
           {required ? <span id={requiredDescriptionId} className="sr-only">필수 입력</span> : null}
         </div>
@@ -5248,8 +5248,8 @@ function TransferScheduleCalendarField({
     <section className="grid gap-3">
       <div className="flex items-center gap-2">
         <span id={fieldId} className="text-sm font-medium">
+          {required ? <span aria-hidden="true" className="mr-1 text-destructive">*</span> : null}
           {label}
-          {required ? <span aria-hidden="true" className="ml-0.5 text-destructive">*</span> : null}
         </span>
         {required ? <span id={requiredDescriptionId} className="sr-only">필수 입력</span> : null}
       </div>

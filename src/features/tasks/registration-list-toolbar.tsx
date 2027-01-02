@@ -57,7 +57,7 @@ export function RegistrationListToolbar({ search, actions, feedback, consultatio
               const label = subject === "all" ? "전체 과목" : subject
               const count = consultationScope.counts?.subjects?.[subject]
               return (
-                <Button key={subject} type="button" size="sm" className="max-sm:min-h-[var(--touch-target-height)]"
+                <Button key={subject} type="button" size="sm" className="whitespace-nowrap max-sm:min-h-[var(--touch-target-height)]"
                   variant={consultationScope.subject === subject ? "secondary" : "ghost"}
                   aria-pressed={consultationScope.subject === subject}
                   aria-label={count === undefined ? label : `${label} ${count}건`}
@@ -80,7 +80,7 @@ export function RegistrationListToolbar({ search, actions, feedback, consultatio
               const count = consultationScope.counts?.owners?.[key]
                 ?? (key === "mine" || key === "all" ? consultationScope.counts?.[key] : undefined)
               return (
-                <Button key={key} type="button" size="sm" className="max-sm:min-h-[var(--touch-target-height)]"
+                <Button key={key} type="button" size="sm" className="whitespace-nowrap max-sm:min-h-[var(--touch-target-height)]"
                   variant={consultationScope.value === key ? "secondary" : "ghost"}
                   aria-pressed={consultationScope.value === key}
                   aria-label={count === undefined ? label : `${label} ${count}건`}

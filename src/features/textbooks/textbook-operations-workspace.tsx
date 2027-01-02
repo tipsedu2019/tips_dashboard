@@ -5274,8 +5274,8 @@ function Field({ label, children, required = false }: { label: string; children:
   return (
     <div className="grid min-w-0 max-w-full gap-1.5 [&>*]:min-w-0 [&>*]:max-w-full">
       <Label className="text-xs font-medium text-muted-foreground">
+        {required ? <span aria-hidden="true" className="mr-1 text-destructive">*</span> : null}
         {label}
-        {required ? <span className="ml-1 text-destructive">*</span> : null}
       </Label>
       {children}
     </div>

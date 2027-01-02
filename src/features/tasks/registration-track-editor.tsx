@@ -1055,20 +1055,14 @@ export function RegistrationApplication({
     const commitStatusChange = async () => {
       setWorkflowStatusSaving(true)
       onWarning("")
+      let receipt: Awaited<ReturnType<typeof setRegistrationWorkflowStatus>>
       try {
-        const receipt = await setRegistrationWorkflowStatus({
+        receipt = await setRegistrationWorkflowStatus({
           trackId: activeTrack.id,
           workflowStatus: nextOption.value as OpsRegistrationWorkflowStatus | "observation_completed",
           expectedWorkflowRevision: activeTrack.workflowRevision,
           requestKey: `registration-workflow-status:${activeTrack.id}:${crypto.randomUUID()}`,
         })
-        if (nextOption.value === "registered" && receipt.sourceEventIds.length > 0) {
-          const delivery = await dispatchRegistrationSubjectNotificationSources(receipt.sourceEventIds, notificationToken)
-          if (delivery.failedSourceEventIds.length > 0) {
-            onWarning("등록 상태를 저장했습니다. 과목팀 알림 전달 결과를 확인해 주세요.")
-          }
-        }
-        await onReload(activeTrack.id)
       } catch (error) {
         const diagnostic = error && typeof error === "object" && "message" in error ? String(error.message) : ""
         const fallback = "진행상태를 변경하지 못했습니다. 최신 정보를 확인해 주세요."
@@ -1086,6 +1080,28 @@ export function RegistrationApplication({
                   : rawMessage && !/^[a-z0-9_]+$/.test(rawMessage)
                     ? rawMessage
                     : fallback)
+        setWorkflowStatusSaving(false)
+        return
+      }
+      let dispatchWarned = false
+      try {
+        if (nextOption.value === "registered" && receipt.sourceEventIds.length > 0) {
+          const delivery = await dispatchRegistrationSubjectNotificationSources(receipt.sourceEventIds, notificationToken)
+          if (delivery.failedSourceEventIds.length > 0) {
+            dispatchWarned = true
+            onWarning("등록 상태를 저장했습니다. 과목팀 알림 전달 결과를 확인해 주세요.")
+          }
+        }
+      } catch {
+        dispatchWarned = true
+        onWarning("등록 상태를 저장했습니다. 과목팀 알림 전달 결과를 확인해 주세요.")
+      }
+      try {
+        await onReload(activeTrack.id)
+      } catch {
+        if (!dispatchWarned) {
+          onWarning("진행상태를 저장했습니다. 최신 화면을 다시 불러오지 못했으니 새로고침해 주세요.")
+        }
       } finally {
         setWorkflowStatusSaving(false)
       }

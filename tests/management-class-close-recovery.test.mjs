@@ -419,13 +419,15 @@ test("timetableOperationalErrorMessage translates class-close SQL errors into Ko
 function queryClientFixture(rpcRun, tables = {}) {
   const calls = [];
   const createChain = (tableName) => {
-    const state = { filters: {}, inMap: {}, orExpr: "", limitValue: null, orders: [], hasAbort: false, retryValue: undefined };
+    const state = { filters: {}, neqFilters: {}, notNullCols: [], inMap: {}, orExpr: "", limitValue: null, orders: [], hasAbort: false, retryValue: undefined };
     const chain = {
       select() { return chain; },
       eq(col, val) { state.filters[col] = val; return chain; },
+      neq(col, val) { state.neqFilters[col] = val; return chain; },
+      not(col, op, val) { if (op === "is" && val === null) state.notNullCols.push(col); return chain; },
       or(expr) { state.orExpr = expr; return chain; },
       in(col, vals) { state.inMap[col] = vals; return chain; },
-      order(col) { state.orders.push(col); return chain; },
+      order(col, opts) { state.orders.push({ col, ascending: opts?.ascending !== false }); return chain; },
       limit(n) { state.limitValue = n; return chain; },
       abortSignal(signal) { state.hasAbort = signal instanceof AbortSignal; return chain; },
       retry(enabled) { state.retryValue = enabled; return chain; },
@@ -441,8 +443,27 @@ function queryClientFixture(rpcRun, tables = {}) {
           for (const [col, val] of Object.entries(state.filters)) {
             rows = rows.filter(row => row[col] === val);
           }
+          for (const [col, val] of Object.entries(state.neqFilters)) {
+            rows = rows.filter(row => row[col] !== val);
+          }
+          for (const col of state.notNullCols) {
+            rows = rows.filter(row => row[col] !== null && row[col] !== undefined);
+          }
+          if (state.orExpr === "status.eq.planned,admission_batch_id.not.is.null") {
+            rows = rows.filter(row => row.status === "planned" || (row.admission_batch_id !== null && row.admission_batch_id !== undefined));
+          }
           for (const [col, vals] of Object.entries(state.inMap)) {
             rows = rows.filter(row => vals.includes(row[col]));
+          }
+          if (state.orders.length > 0) {
+            rows.sort((a, b) => {
+              for (const { col, ascending } of state.orders) {
+                const av = String(a[col] ?? "");
+                const bv = String(b[col] ?? "");
+                if (av !== bv) return ascending ? av.localeCompare(bv) : bv.localeCompare(av);
+              }
+              return 0;
+            });
           }
           return { data: rows.slice(0, state.limitValue ?? rows.length), error: null };
         }).then(resolve, reject);
@@ -525,6 +546,50 @@ test("class_close_open_admission_batch falls back cleanly when blocker lookup fa
   await assert.rejects(failingLookup.service.updateClass({ id, status: "종강" }, { bulkStatusOnly: true }), error => {
     const message = timetableOperationalErrorMessage(error, "fallback");
     assert.equal(message, "등록 진행 중(예정 등록 또는 미완료 입학 배치)인 학생이 있어 종강할 수 없습니다. 등록관리에서 먼저 완료하거나 취소해 주세요.");
+    return error.message === "class_close_open_admission_batch";
+  });
+});
+
+test("class_close_open_admission_batch surfaces an older planned blocker even after 25 newer completed admissions", async () => {
+  const completedRows = Array.from({ length: 25 }, (_, i) => ({
+    id: `enr-done-${String(i + 1).padStart(2, "0")}`,
+    track_id: `trk-done-${i + 1}`,
+    admission_batch_id: `batch-done-${i + 1}`,
+    status: "enrolled",
+    class_id: id,
+    created_at: `2026-12-${String(Math.min(28, i + 2)).padStart(2, "0")}T12:${String(i).padStart(2, "0")}:00Z`,
+  }));
+  const olderPlanned = {
+    id: "enr-planned-old",
+    track_id: "trk-planned-old",
+    admission_batch_id: null,
+    status: "planned",
+    class_id: id,
+    created_at: "2026-10-01T09:00:00Z",
+  };
+  const f = queryClientFixture(
+    () => ({ data: null, error: { code: "23514", message: "class_close_open_admission_batch" } }),
+    {
+      ops_registration_enrollments: [...completedRows, olderPlanned],
+      ops_registration_admission_batches: completedRows.map((_, i) => ({
+        id: `batch-done-${i + 1}`,
+        task_id: `task-done-${i + 1}`,
+        status: "completed",
+      })),
+      ops_registration_subject_tracks: [
+        { id: "trk-planned-old", task_id: "task-planned-old", subject: "수학", workflow_status: "enrollment_requested", pipeline_status: "enrollment_decided" },
+      ],
+      ops_tasks: [
+        { id: "task-planned-old", student_name: "오래된학생", title: "등록", status: "in_progress" },
+      ],
+    },
+  );
+  await assert.rejects(f.service.updateClass({ id, status: "종강" }, { bulkStatusOnly: true }), error => {
+    const message = timetableOperationalErrorMessage(error, "fallback");
+    assert.ok(Array.isArray(error.classCloseBlockers), "older planned blocker must not be truncated out by 25 completed rows");
+    assert.equal(error.classCloseBlockers.length, 1);
+    assert.match(message, /오래된학생/);
+    assert.match(message, /수학/);
     return error.message === "class_close_open_admission_batch";
   });
 });

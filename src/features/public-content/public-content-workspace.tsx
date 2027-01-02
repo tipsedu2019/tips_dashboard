@@ -1098,8 +1098,8 @@ export function PublicContentWorkspace({
                         htmlFor={`content-${field.key}`}
                         className="text-xs font-medium text-muted-foreground"
                       >
+                        {field.required && <span aria-hidden="true" className="text-destructive">* </span>}
                         {field.label}
-                        {field.required && <span aria-hidden="true" className="text-destructive"> *</span>}
                       </Label>
                       {field.key === "portraitUrl" ||
                       field.key === "videoUrl" ? (
