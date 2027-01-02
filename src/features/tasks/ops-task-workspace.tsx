@@ -12950,6 +12950,19 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
     <div className="min-w-0 flex-1" />
   )
 
+  const retryOperationStats = () => {
+    if (commonReadDenied || authLoading || !currentUserId || operationStatsStatus !== "error" || operationStatsRetryLockRef.current) return
+    operationStatsRetryLockRef.current = true
+    clearOpsTaskPageStatsCache()
+    setOperationStatsState({ scope: taskStatsRequestScope, status: "loading" })
+    setOperationStatsRetryRevision((revision) => revision + 1)
+  }
+
+  const retryNumberedListAndStats = () => {
+    if (recoverOperationStats && operationStatsStatus === "error") retryOperationStats()
+    return numberedPage.retry()
+  }
+
   const operationStatsFeedback = recoverOperationStats && numberedServerPage && !commonReadDenied && !authLoading && currentUserId && operationStatsStatus !== "ready" ? (
     operationStatsStatus === "error" ? (
       <DataTableReadFeedback
@@ -12957,12 +12970,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
         message={`건수와 필터 선택 정보를 불러오지 못했습니다.${authoritativeTaskStats ? " 이전 집계를 표시합니다." : ""}`}
         retryLabel="집계 다시 불러오기"
         returnFocusRef={operationSearchRef}
-        onRetry={() => {
-          if (commonReadDenied || authLoading || !currentUserId || operationStatsStatus !== "error" || operationStatsRetryLockRef.current) return
-          operationStatsRetryLockRef.current = true
-          setOperationStatsState({ scope: taskStatsRequestScope, status: "loading" })
-          setOperationStatsRetryRevision((revision) => revision + 1)
-        }}
+        onRetry={retryOperationStats}
       />
     ) : (
       <span role="status" className="sr-only">건수와 필터 선택 정보를 불러오는 중입니다.{authoritativeTaskStats ? " 이전 집계를 표시합니다." : ""}</span>
@@ -13032,7 +13040,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
       message={isRegistrationList && getUnknownErrorMessage(registrationListReadError) === "registration_owner_unavailable"
         ? "담당자 연결을 확인할 수 없습니다. 다른 담당자를 선택하거나 다시 시도해 주세요."
         : `목록을 불러오지 못했습니다.${numberedPage.scope !== null && !(isRegistrationList && registrationScopeUnaccepted) ? ` 이전 조회 결과: ${acceptedCriteriaLabel}` : ""}`}
-      retryLabel="목록 다시 불러오기" returnFocusRef={taskSearchInputRef} onRetry={() => numberedPage.retry()} />
+      retryLabel="목록 다시 불러오기" returnFocusRef={taskSearchInputRef} onRetry={retryNumberedListAndStats} />
   ) : isRegistrationList ? (
     <span role="status" className="sr-only" data-ops-list-read-status="">
       {registrationListReadPending ? numberedPage.scope !== null && !registrationScopeUnaccepted ? `목록 갱신 중 · 이전 조회 결과: ${acceptedCriteriaLabel}` : "목록을 불러오고 있습니다." : ""}
@@ -13408,7 +13416,7 @@ function OpsTaskWorkspaceSession({ workspace }: { workspace: WorkspaceKey }) {
 
         {!isWordRetestWorkspace && !isRegistrationList && numberedPage.error ? <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
           목록을 불러오지 못했습니다.{numberedPage.scope !== null && !staleOperationQueue ? ` 이전 조회 결과: ${acceptedCriteriaLabel}` : ""}
-          <Button variant="outline" size="sm" disabled={numberedPage.loading} onClick={() => { workspaceRef.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus(); void numberedPage.retry() }}>다시 시도</Button>
+          <Button variant="outline" size="sm" disabled={numberedPage.loading} onClick={() => { workspaceRef.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus(); void retryNumberedListAndStats() }}>다시 시도</Button>
         </div> : !isWordRetestWorkspace && !usesStableListLoading && numberedPage.loading && numberedPage.scope !== null && !staleOperationQueue ? <div role="status" className="text-sm text-muted-foreground">목록을 갱신하는 중입니다. 이전 조회 결과: {acceptedCriteriaLabel}</div> : (registrationListCountMismatch || consultationStatsFailed) && registrationMode === "list" ? <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
           {consultationStatsFailed ? "상담 건수를 불러오지 못했습니다." : "목록과 집계 건수가 일치하지 않습니다. 다시 조회해 주세요."}
           <Button variant="outline" size="form" onClick={() => {

@@ -1052,32 +1052,49 @@ export function RegistrationApplication({
     if (!activeTrack || nextStatus === activeTrack.workflowStatus || workflowStatusSaving) return
     const nextOption = workflowStatusOptions.find((option) => option.value === nextStatus)
     if (!nextOption) return
-    setWorkflowStatusSaving(true)
-    onWarning("")
-    try {
-      const receipt = await setRegistrationWorkflowStatus({
-        trackId: activeTrack.id,
-        workflowStatus: nextOption.value as OpsRegistrationWorkflowStatus | "observation_completed",
-        expectedWorkflowRevision: activeTrack.workflowRevision,
-        requestKey: `registration-workflow-status:${activeTrack.id}:${crypto.randomUUID()}`,
-      })
-      if (nextOption.value === "registered" && receipt.sourceEventIds.length > 0) {
-        const delivery = await dispatchRegistrationSubjectNotificationSources(receipt.sourceEventIds, notificationToken)
-        if (delivery.failedSourceEventIds.length > 0) {
-          onWarning("등록 상태를 저장했습니다. 과목팀 알림 전달 결과를 확인해 주세요.")
+    const commitStatusChange = async () => {
+      setWorkflowStatusSaving(true)
+      onWarning("")
+      try {
+        const receipt = await setRegistrationWorkflowStatus({
+          trackId: activeTrack.id,
+          workflowStatus: nextOption.value as OpsRegistrationWorkflowStatus | "observation_completed",
+          expectedWorkflowRevision: activeTrack.workflowRevision,
+          requestKey: `registration-workflow-status:${activeTrack.id}:${crypto.randomUUID()}`,
+        })
+        if (nextOption.value === "registered" && receipt.sourceEventIds.length > 0) {
+          const delivery = await dispatchRegistrationSubjectNotificationSources(receipt.sourceEventIds, notificationToken)
+          if (delivery.failedSourceEventIds.length > 0) {
+            onWarning("등록 상태를 저장했습니다. 과목팀 알림 전달 결과를 확인해 주세요.")
+          }
         }
+        await onReload(activeTrack.id)
+      } catch (error) {
+        const diagnostic = error && typeof error === "object" && "message" in error ? String(error.message) : ""
+        const fallback = "진행상태를 변경하지 못했습니다. 최신 정보를 확인해 주세요."
+        const rawMessage = errorMessage(error, "")
+        onWarning(diagnostic.includes("registration_workflow_status_refresh_required")
+          ? "진행상태가 다른 작업에서 변경되었습니다. 최신 정보를 다시 불러온 뒤 변경해 주세요."
+          : diagnostic.includes("registration_workflow_fact_required")
+            ? "현재 데이터베이스 정책이 상태 변경을 제한하고 있습니다. 최신 데이터베이스 마이그레이션을 반영한 뒤 다시 시도해 주세요."
+            : diagnostic.includes("registration_workflow_status_forbidden")
+              ? "진행상태를 변경할 권한이 없습니다."
+              : diagnostic.includes("registration_workflow_status_invalid")
+                ? "선택한 진행상태로 변경할 수 없습니다. 상태를 다시 확인해 주세요."
+                : diagnostic.includes("registration_track_not_found")
+                  ? "해당 과목 등록 정보를 찾을 수 없습니다. 목록을 새로고침한 뒤 다시 확인해 주세요."
+                  : rawMessage && !/^[a-z0-9_]+$/.test(rawMessage)
+                    ? rawMessage
+                    : fallback)
+      } finally {
+        setWorkflowStatusSaving(false)
       }
-      await onReload(activeTrack.id)
-    } catch (error) {
-      const diagnostic = error && typeof error === "object" && "message" in error ? String(error.message) : ""
-      onWarning(diagnostic.includes("registration_workflow_status_refresh_required")
-        ? "진행상태가 다른 작업에서 변경되었습니다. 최신 정보를 다시 불러온 뒤 변경해 주세요."
-        : diagnostic.includes("registration_workflow_fact_required")
-          ? "현재 데이터베이스 정책이 상태 변경을 제한하고 있습니다. 최신 데이터베이스 마이그레이션을 반영한 뒤 다시 시도해 주세요."
-          : errorMessage(error, "진행상태를 변경하지 못했습니다. 최신 정보를 확인해 주세요."))
-    } finally {
-      setWorkflowStatusSaving(false)
     }
+    if (dirtyKeysRef.current.size > 0 && onRequestLocalNavigation) {
+      onRequestLocalNavigation(() => { void commitStatusChange() })
+      return
+    }
+    await commitStatusChange()
   }
   const subjectPanelIdsByTrackId = Object.fromEntries(orderedTracks.map((track) => {
     const context = trackContexts.find((candidate) => candidate.track.id === track.id)
@@ -2153,6 +2170,7 @@ export function RegistrationApplication({
       client={customerMessageClient}
       viewerRole={viewerRole || "assistant"}
       triggerRef={customerMessageTriggerRef}
+      caseSubjects={orderedTracks.map((track) => track.subject)}
       onSendSuccess={async () => {
         await reloadAfterCustomerMessageSend()
       }}

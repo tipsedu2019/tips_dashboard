@@ -33,6 +33,7 @@ function harness(kind, { currentStatus = "payment_in_progress", allowed = true, 
     reload: async () => { calls.push({ kind: "reload" }) },
     onReload: async () => { calls.push({ kind: "reload" }) },
     setLatestGoogleChatEventId: () => {}, setSaving: () => {}, setWorkflowStatusSaving: () => {},
+    dirtyKeysRef: { current: new Set() }, onRequestLocalNavigation: undefined,
     setMessage: message => { if (message) calls.push({ kind: "warning", message }) },
     // Clearing an old warning before a save is not a new delivery warning.
     onWarning: message => { if (message) calls.push({ kind: "warning", message }) },

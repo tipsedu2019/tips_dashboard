@@ -1906,10 +1906,13 @@ export function createManagementService(options = {}) {
 
     async updateClass(record = {}, options = {}) {
       const client = ensureClient(supabase);
-      // Status-only edits must not replay list snapshots or form defaults.
+      // Status-only and bulk field edits must not replay list snapshots or form defaults.
       const bulkStatusOnly = options.bulkStatusOnly === true;
+      const bulkPatchFields = Array.isArray(options.bulkPatchFields) && options.bulkPatchFields.length > 0
+        ? options.bulkPatchFields
+        : null;
       const skipCacheRefresh = options.skipCacheRefresh === true;
-      const runtime = bulkStatusOnly ? null : await probeRegistrationRuntime();
+      const runtime = bulkStatusOnly || bulkPatchFields ? null : await probeRegistrationRuntime();
       const payloadOptions = {
         generateId,
         candidateMembershipContext: options.candidateMembershipContext,
@@ -1925,13 +1928,32 @@ export function createManagementService(options = {}) {
         }
         scheduleOwnership = defaults.storageMode === "normalized" ? "normalized" : undefined;
       }
-      const payload = bulkStatusOnly
-        ? { id: trimText(record.id), status: trimText(record.status) }
-        : scheduleOwnership === "normalized"
+      if (bulkPatchFields && scheduleOwnership === "normalized" && bulkPatchFields.some((key) => ["teacher", "schedule", "room"].includes(key))) {
+        throw new Error("정규 시간표로 관리되는 수업은 수업 상세의 시간표에서 선생님/강의실을 수정해 주세요.");
+      }
+      const allowedBulkPatchFields = new Set(["status", "subject", "subject_area_key", "teacher", "room"]);
+      let payload;
+      if (bulkStatusOnly) {
+        payload = { id: trimText(record.id), status: trimText(record.status) };
+      } else if (bulkPatchFields) {
+        payload = { id: trimText(record.id) };
+        for (const key of bulkPatchFields) {
+          if (!allowedBulkPatchFields.has(key)) {
+            throw new Error("일괄 변경할 수 없는 항목입니다.");
+          }
+          if (key === "subject_area_key") {
+            payload[key] = record[key] == null ? null : (trimText(record[key]) || null);
+          } else {
+            payload[key] = trimText(record[key]);
+          }
+        }
+      } else {
+        payload = scheduleOwnership === "normalized"
           ? buildClassMetadataPayload(record, payloadOptions)
           : buildClassPayload(record, payloadOptions);
+      }
       const operationalFields = ["status", "teacher", "teacherName", "teacher_name", "schedule", "room", "classroom"];
-      if (bulkStatusOnly || operationalFields.some((key) => Object.hasOwn(record, key))) {
+      if (bulkStatusOnly || bulkPatchFields || operationalFields.some((key) => Object.hasOwn(record, key))) {
         const patch = stripPayloadFields(payload, ["id", "student_ids", "waitlist_ids"]);
         const body = JSON.stringify({ classId: payload.id, patch });
         const requestKey = options.requestKey || operationalRequestKeys.get(body) || generateId();

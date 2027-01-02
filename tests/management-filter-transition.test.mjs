@@ -270,7 +270,7 @@ test("class URL reconciliation retains typed separator without treating it as a 
   }).shouldSyncUrl, true);
 });
 
-test("class search still applies different URLs and defers to pending edits or IME", async () => {
+test("management search preserves trailing separator across all kinds and still applies different URLs", async () => {
   const { shouldApplyRequestedManagementSearch: apply } = await loadTransitionModel();
   const args = { kind: "classes", pendingSearch: null, composing: false, currentInput: "고1 ", requestedSearch: "다른 검색" };
   assert.equal(apply(args), true);
@@ -278,6 +278,8 @@ test("class search still applies different URLs and defers to pending edits or I
   assert.equal(apply({ ...args, currentInput: "고1통합과학2", requestedSearch: "고1 통합과학2" }), true);
   assert.equal(apply({ ...args, composing: true }), false);
   assert.equal(apply({ ...args, pendingSearch: "통합과학2" }), false);
-  assert.equal(apply({ ...args, kind: "students", requestedSearch: "고1" }), true);
-  assert.equal(apply({ ...args, kind: "textbooks", requestedSearch: "고1" }), true);
+  assert.equal(apply({ ...args, kind: "students", requestedSearch: "고1" }), false);
+  assert.equal(apply({ ...args, kind: "textbooks", requestedSearch: "고1" }), false);
+  assert.equal(apply({ ...args, kind: "students", requestedSearch: "중3" }), true);
+  assert.equal(apply({ ...args, kind: "textbooks", requestedSearch: "중3" }), true);
 });
