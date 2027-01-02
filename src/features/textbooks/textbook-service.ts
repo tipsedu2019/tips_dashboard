@@ -976,8 +976,51 @@ export async function updateMonthlyClosingStatus(record: Row, clientInput?: Supa
   return (updated || []) as Row[];
 }
 
+export async function listClosedClassIdsForSaleLines(
+  classIds: string[],
+  clientInput?: SupabaseClientLike | null,
+): Promise<Set<string>> {
+  const uniqueIds = [...new Set((Array.isArray(classIds) ? classIds : []).map(text).filter(Boolean))].slice(0, 100);
+  if (uniqueIds.length === 0) {
+    return new Set<string>();
+  }
+  const client = ensureClient(clientInput);
+  const query = client
+    .from("classes")
+    .select("id,status,closed_at")
+    .in("id", uniqueIds)
+    .limit(uniqueIds.length);
+  const scopedQuery = typeof (query as { abortSignal?: unknown }).abortSignal === "function"
+    ? (query as unknown as {
+      abortSignal: (signal: AbortSignal) => { retry?: (enabled: boolean) => PromiseLike<{ data: unknown; error: unknown }> };
+    }).abortSignal(AbortSignal.timeout(8_000))
+    : query;
+  const finalQuery = typeof (scopedQuery as { retry?: unknown }).retry === "function"
+    ? (scopedQuery as unknown as {
+      retry: (enabled: boolean) => PromiseLike<{ data: unknown; error: unknown }>;
+    }).retry(false)
+    : scopedQuery;
+  const { data, error } = await (finalQuery as PromiseLike<{ data: unknown; error: unknown }>);
+  if (error) {
+    if (isMissingTableError(error) || isMissingColumnError(error)) {
+      return new Set<string>();
+    }
+    throw error;
+  }
+  const closedIds = new Set<string>();
+  for (const row of (data || []) as unknown as Row[]) {
+    const id = text(row.id);
+    if (!id) continue;
+    if (text(row.status) === "종강" || Boolean(text(row.closed_at))) {
+      closedIds.add(id);
+    }
+  }
+  return closedIds;
+}
+
 export const textbookService = {
   listTextbookOperationsData,
+  listClosedClassIdsForSaleLines,
   upsertTextbookMaster,
   deleteTextbookMasters,
   purgeInactiveTextbooks,

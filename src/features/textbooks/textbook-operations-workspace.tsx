@@ -8097,24 +8097,71 @@ function SalesProcessTable({
   const [makeEduBillingGroups, setMakeEduBillingGroups] = useState<TextbookHandoffGroup[]>([]);
   const [billingHandoffSourceLineCount, setBillingHandoffSourceLineCount] = useState(0);
   const [billingHandoffState, setBillingHandoffState] = useState("");
+  const [closedClassIds, setClosedClassIds] = useState<Set<string>>(() => new Set());
+  const [onlyClosedClassUnsettled, setOnlyClosedClassUnsettled] = useState(false);
   const billingAbortRef = useRef<AbortController | null>(null);
   useEffect(() => () => billingAbortRef.current?.abort(), []);
   const salesById = useMemo(() => new Map(sales.map((sale) => [getRecordId(sale), sale])), [sales]);
   const studentsById = useMemo(() => new Map(students.map((student) => [getRecordId(student), student])), [students]);
   const grouped = useMemo(() => groupSaleLinesByStatus({ lines }) as Record<string, Row[]>, [lines]);
   const selectedLineIdSet = useMemo(() => new Set(selectedLineIds), [selectedLineIds]);
+  const openSaleClassIdsKey = useMemo(() => {
+    const ids = new Set<string>();
+    for (const line of grouped.charged || []) {
+      const sale = salesById.get(text(line.sale_id || line.saleId));
+      const classId = text(line.class_id || sale?.class_id);
+      if (classId) ids.add(classId);
+    }
+    return [...ids].sort().join(",");
+  }, [grouped, salesById]);
+  useEffect(() => {
+    const ids = openSaleClassIdsKey ? openSaleClassIdsKey.split(",").filter(Boolean) : [];
+    if (ids.length === 0) {
+      setClosedClassIds(new Set());
+      return;
+    }
+    let active = true;
+    void textbookService.listClosedClassIdsForSaleLines(ids).then(
+      (result) => {
+        if (active) setClosedClassIds(result);
+      },
+      () => {
+        if (active) setClosedClassIds(new Set());
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [openSaleClassIdsKey]);
+  const closedUnsettledCount = useMemo(() => {
+    if (closedClassIds.size === 0) return 0;
+    let count = 0;
+    for (const line of grouped.charged || []) {
+      const sale = salesById.get(text(line.sale_id || line.saleId));
+      const classId = text(line.class_id || sale?.class_id);
+      if (classId && closedClassIds.has(classId)) count += 1;
+    }
+    return count;
+  }, [closedClassIds, grouped, salesById]);
+  useEffect(() => {
+    if (closedUnsettledCount === 0 && onlyClosedClassUnsettled) {
+      setOnlyClosedClassUnsettled(false);
+    }
+  }, [closedUnsettledCount, onlyClosedClassUnsettled]);
   const saleRowViews = useMemo(() => {
-    const views = new Map<string, { textbookTitle: string; studentName: string; className: string; locationName: string; copyScope: TextbookCopyScope; quantity: number; month: string; eventLabel: string }>();
+    const views = new Map<string, { textbookTitle: string; studentName: string; className: string; isClosedClass: boolean; locationName: string; copyScope: TextbookCopyScope; quantity: number; month: string; eventLabel: string }>();
     for (const line of lines) {
       const sale = salesById.get(text(line.sale_id || line.saleId));
       const textbook = getTextbookById(textbooks, text(line.textbook_id || line.textbookId));
-      const classItem = getClassById(classes, text(line.class_id || sale?.class_id));
+      const classId = text(line.class_id || sale?.class_id);
+      const classItem = getClassById(classes, classId);
       const rawStatus = text(line.status || sale?.status) || "charged";
       const status = rawStatus === "paid" ? "charged" : rawStatus;
       views.set(getRecordId(line), {
         textbookTitle: textbook ? getTextbookTitle(textbook) : text(line.textbook_id),
         studentName: getSaleLineRecipientName(line, studentsById),
         className: classItem ? getClassName(classItem) : "-",
+        isClosedClass: Boolean(classId && closedClassIds.has(classId)),
         locationName: getLocationName(locations, text(line.location_id || line.locationId || sale?.location_id || sale?.locationId)) || "-",
         copyScope: getTextbookCopyScope(line), quantity: numberValue(line.quantity) || 1,
         month: text(line.charge_month || sale?.charge_month) || "-",
@@ -8122,7 +8169,7 @@ function SalesProcessTable({
       });
     }
     return views;
-  }, [lines, salesById, textbooks, classes, studentsById, locations]);
+  }, [lines, salesById, textbooks, classes, studentsById, locations, closedClassIds]);
 
   const groups = useMemo(() => [
     { id: "charged", title: "출고 대기" },
@@ -8164,10 +8211,24 @@ function SalesProcessTable({
   const searchMatchedSaleRowsByGroup = useMemo(() => {
     const rowsByGroup = new Map<string, Row[]>();
     for (const group of groups) {
-      rowsByGroup.set(group.id, grouped[group.id] || []);
+      const baseRows = grouped[group.id] || [];
+      if (onlyClosedClassUnsettled) {
+        rowsByGroup.set(
+          group.id,
+          group.id === "charged"
+            ? baseRows.filter((line) => {
+              const sale = salesById.get(text(line.sale_id || line.saleId));
+              const classId = text(line.class_id || sale?.class_id);
+              return Boolean(classId && closedClassIds.has(classId));
+            })
+            : [],
+        );
+      } else {
+        rowsByGroup.set(group.id, baseRows);
+      }
     }
     return rowsByGroup;
-  }, [grouped, groups]);
+  }, [closedClassIds, grouped, groups, onlyClosedClassUnsettled, salesById]);
 
   const getVisibleSaleRows = useCallback((groupId: string) => {
     return searchMatchedSaleRowsByGroup.get(groupId) || [];
@@ -8323,7 +8384,24 @@ function SalesProcessTable({
         filters={<DataTableFilters aria-label="출고 필터">
           <DataTableSelectFilter inline id="sale-status-filter" label="상태" ariaLabel="출고 상태" value={statusFilter} onValueChange={onStatusFilterChange}
             options={salesFilterOptions.map((option) => ({ ...option, count: salesProcessFilterCounts?.[option.value] ?? null }))} />
-          <Button type="button" variant="ghost" size="icon" className="size-11 shrink-0 sm:size-9" aria-label="출고 필터 초기화" disabled={statusFilter === "all"} onClick={() => onStatusFilterChange("all")}><RefreshCw className="size-4" aria-hidden="true" /></Button>
+          {closedUnsettledCount > 0 ? (
+            <Button
+              type="button"
+              size="sm"
+              variant={onlyClosedClassUnsettled ? "secondary" : "outline"}
+              className="shrink-0"
+              aria-pressed={onlyClosedClassUnsettled}
+              aria-label={`종강반 미정산 출고 ${formatQuantity(closedUnsettledCount)}건 필터`}
+              onClick={() => setOnlyClosedClassUnsettled((current) => !current)}
+            >
+              <span className="mr-1.5 size-2 rounded-full bg-amber-500" aria-hidden="true" />
+              종강반 미정산
+              <Badge variant="secondary" className="ml-1.5 rounded-md tabular-nums">
+                {formatQuantity(closedUnsettledCount)}
+              </Badge>
+            </Button>
+          ) : null}
+          <Button type="button" variant="ghost" size="icon" className="size-11 shrink-0 sm:size-9" aria-label="출고 필터 초기화" disabled={statusFilter === "all" && !onlyClosedClassUnsettled} onClick={() => { setOnlyClosedClassUnsettled(false); onStatusFilterChange("all"); }}><RefreshCw className="size-4" aria-hidden="true" /></Button>
           <span role="status" className="sr-only">{saleProcessBusy ? "출고 작업 처리 중…" : loading ? "목록 불러오는 중…" : filtersChanging ? "이전 조건의 결과 표시 중" : ""}</span>
         </DataTableFilters>}
         summary={summary ? <>수량 {formatQuantity(visibleTotalQuantity)} · 청구 {formatCurrency(visibleTotalAmount)}</> : "집계 확인 필요"}
@@ -8432,7 +8510,12 @@ function SalesProcessTable({
                           <Badge variant="outline" className={cn("shrink-0 rounded-md", processStatusPillClass(status))}>{saleStatusLabels[status] || status}</Badge>
                         </div>
                         <div className="my-3 space-y-1 border-y py-3 text-xs text-muted-foreground">
-                          <p className="break-words">{view.className} · {view.locationName}</p>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="break-words">{view.className} · {view.locationName}</p>
+                            {status === "charged" && view.isClosedClass ? (
+                              <Badge variant="outline" className="rounded-md border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">종강반</Badge>
+                            ) : null}
+                          </div>
                           <div className="flex flex-wrap justify-between gap-2"><span className="tabular-nums">{view.month} · {view.eventLabel}</span><span className="font-medium text-foreground tabular-nums">{status === "returned" ? "반품" : status === "issued" ? "출고" : status === "cancelled" ? "취소" : "대기"} {formatQuantity(view.quantity)}권</span></div>
                         </div>
                         {renderSaleActions(line, status, studentName, textbookTitle)}
@@ -8472,7 +8555,15 @@ function SalesProcessTable({
                             <DataTableBodyCell wrap><div>{studentName}</div><div className="text-xs text-muted-foreground">{getTextbookCopyScopeLabel(view.copyScope)}</div></DataTableBodyCell>
                             <DataTableBodyCell><Badge variant="outline" className={cn("rounded-md", processStatusPillClass(status))}>{saleStatusLabels[status] || status}</Badge></DataTableBodyCell>
                             <DataTableBodyCell className="text-right tabular-nums">{formatQuantity(view.quantity)}</DataTableBodyCell>
-                            <DataTableBodyCell wrap><div>{view.className}</div><div className="text-xs text-muted-foreground">{view.locationName} · {view.month}</div></DataTableBodyCell>
+                            <DataTableBodyCell wrap>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span>{view.className}</span>
+                                {status === "charged" && view.isClosedClass ? (
+                                  <Badge variant="outline" className="rounded-md border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">종강반</Badge>
+                                ) : null}
+                              </div>
+                              <div className="text-xs text-muted-foreground">{view.locationName} · {view.month}</div>
+                            </DataTableBodyCell>
 
 
                             <DataTableBodyCell className={cn(stickyActionCellClassName, "group-hover/data-table-row:bg-muted group-data-[state=selected]/data-table-row:bg-accent")}>{renderSaleActions(line, status, studentName, textbookTitle)}</DataTableBodyCell>
