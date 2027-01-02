@@ -2160,8 +2160,13 @@ export function createManagementService(options = {}) {
 
     async deleteTextbook(id) {
       const client = ensureClient(supabase);
-      const deleted = await deleteRows(client, "textbooks", id ? [id] : []);
-      if (deleted.deletedIds.length === 0) return deleted;
+      const safeId = trimText(id);
+      if (!safeId) {
+        return { ids: [], deletedIds: [], archivedIds: [] };
+      }
+      const { deleteTextbookMasters } = await import("../textbooks/textbook-service");
+      const deleted = await deleteTextbookMasters([safeId], client, { skipCacheRefresh: true });
+      if (deleted.deletedIds.length === 0 && deleted.archivedIds.length === 0) return deleted;
       const publicClassesCacheRefresh = await refreshPublicClassesCache("textbook");
       return withPublicClassesCacheRefresh(deleted, publicClassesCacheRefresh);
     },

@@ -92,6 +92,7 @@ const TEXTBOOK_MASTER_REFERENCE_TABLES = [
   { table: "textbook_purchase_order_lines", column: "textbook_id" },
   { table: "textbook_sale_lines", column: "textbook_id" },
   { table: "textbook_stock_counts", column: "textbook_id" },
+  { table: "ops_registration_enrollments", column: "textbook_id" },
 ];
 
 function text(value: unknown) {
@@ -213,29 +214,79 @@ async function readTable(client: SupabaseClientLike, table: string, columns = "*
 
 async function collectReferencedTextbookIds(client: SupabaseClientLike, ids: string[]) {
   const referencedIds = new Set<string>();
+  const targetIdSet = new Set(ids);
 
-  await Promise.all(
-    TEXTBOOK_MASTER_REFERENCE_TABLES.map(async ({ table, column }) => {
-      const { data, error } = await client
-        .from(table)
-        .select(column)
-        .in(column, ids);
+  const scalarChecks = TEXTBOOK_MASTER_REFERENCE_TABLES.map(async ({ table, column }) => {
+    const { data, error } = await client
+      .from(table)
+      .select(column)
+      .in(column, ids);
 
-      if (error) {
-        if (OPTIONAL_TABLES.has(table) && (isMissingTableError(error) || isMissingColumnError(error))) {
-          return;
-        }
-        throw error;
+    if (error) {
+      if ((OPTIONAL_TABLES.has(table) || table === "ops_registration_enrollments") && (isMissingTableError(error) || isMissingColumnError(error))) {
+        return;
       }
+      throw error;
+    }
 
-      for (const row of (data || []) as unknown as Row[]) {
-        const referencedId = text(row[column]);
-        if (referencedId) {
+    for (const row of (data || []) as unknown as Row[]) {
+      const referencedId = text(row[column]);
+      if (referencedId) {
+        referencedIds.add(referencedId);
+      }
+    }
+  });
+
+  const enrollmentArrayCheck = (async () => {
+    const query = client
+      .from("ops_registration_enrollments")
+      .select("textbook_ids");
+    if (typeof (query as { overlaps?: unknown }).overlaps !== "function") return;
+    const { data, error } = await (query as unknown as {
+      overlaps: (column: string, value: string[]) => PromiseLike<{ data: unknown; error: unknown }>;
+    }).overlaps("textbook_ids", ids);
+    if (error) {
+      if (isMissingTableError(error) || isMissingColumnError(error)) {
+        return;
+      }
+      throw error;
+    }
+    for (const row of (data || []) as unknown as Row[]) {
+      for (const referencedId of listIds(row.textbook_ids)) {
+        if (targetIdSet.has(referencedId)) {
           referencedIds.add(referencedId);
         }
       }
-    }),
-  );
+    }
+  })();
+
+  const classArrayCheck = (async () => {
+    const safeIds = ids.filter((id) => !/[",\\[\]]/u.test(id));
+    if (safeIds.length === 0) return;
+    const query = client
+      .from("classes")
+      .select("textbook_ids");
+    if (typeof (query as { or?: unknown }).or !== "function") return;
+    const filterExpr = safeIds.map((id) => `textbook_ids.cs.["${id}"]`).join(",");
+    const { data, error } = await (query as unknown as {
+      or: (filters: string) => PromiseLike<{ data: unknown; error: unknown }>;
+    }).or(filterExpr);
+    if (error) {
+      if (isMissingTableError(error) || isMissingColumnError(error)) {
+        return;
+      }
+      throw error;
+    }
+    for (const row of (data || []) as unknown as Row[]) {
+      for (const referencedId of listIds(row.textbook_ids)) {
+        if (targetIdSet.has(referencedId)) {
+          referencedIds.add(referencedId);
+        }
+      }
+    }
+  })();
+
+  await Promise.all([...scalarChecks, enrollmentArrayCheck, classArrayCheck]);
 
   return referencedIds;
 }
@@ -451,7 +502,11 @@ export async function upsertTextbookMaster(
   return { ...(result.data as Row), publicClassesCacheRefresh };
 }
 
-export async function deleteTextbookMasters(idList: string[] | string, clientInput?: SupabaseClientLike | null) {
+export async function deleteTextbookMasters(
+  idList: string[] | string,
+  clientInput?: SupabaseClientLike | null,
+  options: { skipCacheRefresh?: boolean } = {},
+) {
   const client = ensureClient(clientInput);
   const ids = (Array.isArray(idList) ? idList : [idList]).map(text).filter(Boolean);
   if (ids.length === 0) {
@@ -476,6 +531,10 @@ export async function deleteTextbookMasters(idList: string[] | string, clientInp
   if (deletedIds.length > 0) {
     const { error } = await client.from("textbooks").delete().in("id", deletedIds);
     if (error) throw error;
+  }
+
+  if (options.skipCacheRefresh) {
+    return { ids, deletedIds, archivedIds };
   }
 
   const publicClassesCacheRefresh = await invalidatePublicClassesCacheAfterMutation(client, "textbook");
