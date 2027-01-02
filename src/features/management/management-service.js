@@ -1568,17 +1568,44 @@ async function loadClassCloseBlockingRegistrations(client, classId) {
     return null;
   }
   try {
-    const { data: enrollments, error: enrollmentsError } = await client
-      .from("ops_registration_enrollments")
-      .select("id,track_id,student_id,admission_batch_id,status,class_start_date,created_at")
-      .eq("class_id", safeClassId)
-      .or("status.eq.planned,admission_batch_id.not.is.null")
-      .order("created_at", { ascending: false })
-      .order("id", { ascending: true })
-      .limit(20)
-      .abortSignal(AbortSignal.timeout(8_000))
-      .retry(false);
-    if (enrollmentsError || !Array.isArray(enrollments) || enrollments.length === 0) {
+    // Query planned rows independently from historical completed-admission rows so
+    // 20+ completed enrollments never truncate an older blocking planned row.
+    const [plannedResult, batchedResult] = await Promise.all([
+      client
+        .from("ops_registration_enrollments")
+        .select("id,track_id,student_id,admission_batch_id,status,class_start_date,created_at")
+        .eq("class_id", safeClassId)
+        .eq("status", "planned")
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: true })
+        .limit(20)
+        .abortSignal(AbortSignal.timeout(8_000))
+        .retry(false),
+      client
+        .from("ops_registration_enrollments")
+        .select("id,track_id,student_id,admission_batch_id,status,class_start_date,created_at")
+        .eq("class_id", safeClassId)
+        .neq("status", "planned")
+        .not("admission_batch_id", "is", null)
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: true })
+        .limit(20)
+        .abortSignal(AbortSignal.timeout(8_000))
+        .retry(false),
+    ]);
+    if (plannedResult.error && batchedResult.error) {
+      return null;
+    }
+    const enrollmentsById = new Map();
+    for (const source of [plannedResult.data, batchedResult.data]) {
+      if (!Array.isArray(source)) continue;
+      for (const row of source) {
+        const rowId = trimText(row?.id);
+        if (rowId && !enrollmentsById.has(rowId)) enrollmentsById.set(rowId, row);
+      }
+    }
+    const enrollments = [...enrollmentsById.values()];
+    if (enrollments.length === 0) {
       return null;
     }
 
@@ -1655,7 +1682,7 @@ async function loadClassCloseBlockingRegistrations(client, classId) {
         const batch = batchId ? batchById.get(batchId) : null;
         return trimText(track?.task_id || batch?.task_id);
       }).filter(Boolean),
-    )].slice(0, 20);
+    )].sort().slice(0, 20);
     const taskById = new Map();
     if (taskIds.length > 0) {
       const { data: tasks, error: tasksError } = await client

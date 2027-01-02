@@ -1632,7 +1632,7 @@ test("textbook workspace fixes second-round browser audit issues", async () => {
   assert.match(workspaceSource, /aria-label="요청 메모"/);
   assert.match(workspaceSource, /전체 접기/);
   assert.match(workspaceSource, /전체 펼치기/);
-  assert.match(workspaceSource, /required \? <span className="ml-1 text-destructive">\*<\/span>/);
+  assert.match(workspaceSource, /required \? <span aria-hidden="true" className="mr-1 text-destructive">\*<\/span> : null\}\s*\{label\}/);
   assert.doesNotMatch(workspaceSource, /선택한 교재를 편집합니다/);
   assert.doesNotMatch(workspaceSource, /선택한 건을 이어서 처리합니다/);
   assert.match(workspaceSource, /cancelLabel="교재 요청·주문 창 닫기"/);

@@ -278,7 +278,7 @@ function getMakeupActionErrorMessage(error: unknown, fallback: string) {
 function RequiredFormLabel({ htmlFor, children }: { htmlFor: string; children: ReactNode }) {
   return (
     <Label htmlFor={htmlFor}>
-      {children}<span className="ml-0.5 text-destructive" aria-hidden="true">*</span>
+      <span className="mr-1 text-destructive" aria-hidden="true">*</span><span className="sr-only">필수 입력</span>{children}
     </Label>
   )
 }
@@ -3038,7 +3038,7 @@ function MakeupRequestWorkspaceContent({ actorScope }: { actorScope: string }) {
           </DialogHeader>
           {dialogError ? <Alert variant="destructive"><AlertDescription>{dialogError}</AlertDescription></Alert> : null}
           <div className="grid gap-1.5">
-            <Label htmlFor="makeup-approval-note">승인 메모 <span aria-hidden="true" className="text-destructive">*</span><span className="sr-only">필수 입력</span></Label>
+            <Label htmlFor="makeup-approval-note"><span aria-hidden="true" className="text-destructive">*</span> <span className="sr-only">필수 입력</span>승인 메모</Label>
             <Textarea
               id="makeup-approval-note"
               disabled={saving}
@@ -3073,8 +3073,8 @@ function MakeupRequestWorkspaceContent({ actorScope }: { actorScope: string }) {
           {dialogError ? <Alert variant="destructive"><AlertDescription>{dialogError}</AlertDescription></Alert> : null}
           <div className="grid gap-1.5">
             <Label htmlFor="makeup-action-note">
+              {actionNoteConfig.required !== false ? <><span aria-hidden="true" className="text-destructive">*</span> <span className="sr-only">필수 입력</span></> : null}
               {actionNoteConfig.label}
-              {actionNoteConfig.required !== false ? <><span aria-hidden="true" className="text-destructive"> *</span><span className="sr-only">필수 입력</span></> : null}
             </Label>
             <Textarea
               id="makeup-action-note"

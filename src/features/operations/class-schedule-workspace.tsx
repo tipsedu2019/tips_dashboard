@@ -68,6 +68,10 @@ import { probeContinuousScheduleRuntime, resetContinuousScheduleRuntimeProbe } f
 import { useContinuousClassSchedule } from "./use-continuous-class-schedule";
 import { classScheduleYearMonths, countNormalizedLessons } from "./class-schedule-month-summary";
 import { useClassScheduleMonthSummary } from "./use-class-schedule-month-summary";
+import {
+  formatNormalizedGenerationNotice,
+  mergeNormalizedPreviewCalendarMonths,
+} from "./normalized-session-generation-helpers";
 import { createContinuousScheduleMutationAction } from "@/features/academic/continuous-class-schedule-service";
 
 import { formatClassScheduleProgress, getClassScheduleProgressState } from "./class-schedule-presentation.js";
@@ -3460,12 +3464,25 @@ export function ClassScheduleWorkspace() {
       : []
   ), [generationPreview]);
   const lessonCalendarMonths = useMemo(() => {
+    const getGridBounds = (yearNum: number, monthIndex: number) => {
+      const gridCells = buildLessonCalendarCells(yearNum, monthIndex);
+      const toKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+      return {
+        gridStart: toKey(gridCells[0].date),
+        gridEnd: toKey(gridCells[gridCells.length - 1].date),
+      };
+    };
+    const mergePreview = (months: ReturnType<typeof buildLessonCalendarMonths<typeof filteredLessonSessions[number]>>) => (
+      mergeNormalizedPreviewCalendarMonths(months, generationCandidates, {
+        enabled: isNormalizedLessonSchedule && !lessonMonthFiltersActive,
+        loadedMonth: normalizedLoadedMonth,
+        formatMonthLabel: formatLessonMonthLabel,
+        getGridBounds,
+      })
+    );
     if (isNormalizedLessonSchedule && normalizedLoadedMonth && /^\d{4}-\d{2}$/.test(normalizedLoadedMonth) && filteredLessonSessions.length > 0) {
       const [yearNum, monthNum] = normalizedLoadedMonth.split("-").map(Number);
-      const gridCells = buildLessonCalendarCells(yearNum, monthNum - 1);
-      const toKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-      const gridStart = toKey(gridCells[0].date);
-      const gridEnd = toKey(gridCells[gridCells.length - 1].date);
+      const { gridStart, gridEnd } = getGridBounds(yearNum, monthNum - 1);
       const allFitInGrid = filteredLessonSessions.every((session) => {
         const date = text(session.dateValue);
         return Boolean(date && date >= gridStart && date <= gridEnd);
@@ -3482,7 +3499,7 @@ export function ClassScheduleWorkspace() {
           sessionsByDate.set(dateKey, bucket);
           if (session.progressStatus !== "done") pendingCount += 1;
         }
-        return [{
+        return mergePreview([{
           key: normalizedLoadedMonth,
           label: formatLessonMonthLabel(normalizedLoadedMonth),
           year: yearNum,
@@ -3490,47 +3507,10 @@ export function ClassScheduleWorkspace() {
           activeCount: filteredLessonSessions.length,
           pendingCount,
           sessionsByDate,
-        }];
+        }]);
       }
     }
-    if (
-      isNormalizedLessonSchedule
-      && normalizedLoadedMonth
-      && /^\d{4}-\d{2}$/.test(normalizedLoadedMonth)
-      && filteredLessonSessions.length === 0
-      && !lessonMonthFiltersActive
-      && generationCandidates.length > 0
-    ) {
-      const [yearNum, monthNum] = normalizedLoadedMonth.split("-").map(Number);
-      const gridCells = buildLessonCalendarCells(yearNum, monthNum - 1);
-      const toKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-      const gridStart = toKey(gridCells[0].date);
-      const gridEnd = toKey(gridCells[gridCells.length - 1].date);
-      const allCandidatesFit = generationCandidates.every((candidate) => {
-        const date = text(candidate.sessionDate);
-        return Boolean(date && date >= gridStart && date <= gridEnd);
-      });
-      const previewMonthKeys = allCandidatesFit
-        ? [normalizedLoadedMonth]
-        : [...new Set(
-          generationCandidates
-            .map((candidate) => text(candidate.sessionDate).slice(0, 7))
-            .filter((monthKey) => /^\d{4}-\d{2}$/.test(monthKey)),
-        )].sort();
-      return previewMonthKeys.map((monthKey) => {
-        const [y, m] = monthKey.split("-").map(Number);
-        return {
-          key: monthKey,
-          label: formatLessonMonthLabel(monthKey),
-          year: y,
-          month: m - 1,
-          activeCount: 0,
-          pendingCount: 0,
-          sessionsByDate: new Map<string, typeof filteredLessonSessions>(),
-        };
-      });
-    }
-    return buildLessonCalendarMonths(filteredLessonSessions);
+    return mergePreview(buildLessonCalendarMonths(filteredLessonSessions));
   }, [filteredLessonSessions, generationCandidates, isNormalizedLessonSchedule, lessonMonthFiltersActive, normalizedLoadedMonth]);
 
 
@@ -5290,7 +5270,7 @@ export function ClassScheduleWorkspace() {
       return;
     }
     const client = supabase;
-    const mutationToken = lessonMutationLifecycleRef.current?.capture(selectedRow?.id) || null;
+    const mutationToken = lessonMutationLifecycleRef.current?.capture(normalizedGenerationContext.classId) || null;
     if (!mutationToken) return;
     const submission = Symbol(); lessonGenerationRequestRef.current = submission;
     const submittedScope = generationScopeRef.current;
@@ -5392,10 +5372,11 @@ export function ClassScheduleWorkspace() {
         setGenerationPreview(null);
         const addedCount = Number(generationPreview.creatableCount || 0);
         const existingCount = Number(generationPreview.existingCount || 0);
-        const saved = addedCount > 0
-          ? `일정 생성 완료 · 추가 ${addedCount}건 · 기존 ${existingCount}건`
-          : `일정 생성 완료 · 기존 ${existingCount}`;
-        setLessonDesignSaveNotice(refreshReceipt?.status === "pending" ? `${saved} · 공개 수업 캐시 갱신 대기 중` : saved);
+        setLessonDesignSaveNotice(formatNormalizedGenerationNotice({
+          addedCount,
+          existingCount,
+          cachePending: refreshReceipt?.status === "pending",
+        }));
         try { await refreshSelectedLessonDetail(mutationToken); }
         catch {
           if (!lessonMutationLifecycleRef.current?.isCurrent(mutationToken)) return;
@@ -5411,7 +5392,7 @@ export function ClassScheduleWorkspace() {
         if (lessonGenerationRequestRef.current === submission) { lessonGenerationRequestRef.current = null; setGenerationSaving(false); }
       },
     });
-  }, [canEditLessonPlan, generationPreview, normalizedGenerationContext, refreshSelectedLessonDetail, selectedRow?.id, setLessonDesignSaveError, setLessonDesignSaveFailure]);
+  }, [canEditLessonPlan, generationPreview, normalizedGenerationContext, refreshSelectedLessonDetail, setLessonDesignSaveError, setLessonDesignSaveFailure]);
   const openLessonDesignForRow = useCallback(
     (
       row: Record<string, unknown> | null,

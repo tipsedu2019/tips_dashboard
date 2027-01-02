@@ -2362,7 +2362,7 @@ function ManagementPageContent({ kind }: { kind: ManagementKind }) {
                 <div className="student-field-divider" role="separator" />
               ) : null}
               <div className={fieldWrapperClassName}>
-                <Label htmlFor={id}>{field.label}{kind === "classes" && field.required ? <><span aria-hidden="true" className="text-destructive">*</span><span className="sr-only">필수 입력</span></> : null}</Label>
+                <Label htmlFor={id} className="inline-flex flex-wrap items-center gap-1">{field.required ? <><span aria-hidden="true" className="text-destructive">*</span><span className="sr-only">필수 입력</span></> : null}<span>{field.label}</span></Label>
                 {kind === "classes" && field.name === "subjectAreaKey" ? (
                   <>
                   <Select

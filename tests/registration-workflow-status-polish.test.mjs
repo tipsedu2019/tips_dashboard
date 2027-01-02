@@ -44,3 +44,26 @@ test("RegistrationApplication passes all ordered track subjects to RegistrationA
     /<RegistrationAlimtalkPreviewDialog[\s\S]*?caseSubjects=\{orderedTracks\.map\(\(track\) => track\.subject\)\}/,
   )
 })
+
+test("changeWorkflowStatus isolates post-commit notification dispatch error and still reloads", async () => {
+  const source = await readFile(
+    new URL("../src/features/tasks/registration-track-editor.tsx", import.meta.url),
+    "utf8",
+  )
+  const start = source.indexOf("async function changeWorkflowStatus")
+  const end = source.indexOf("const subjectPanelIdsByTrackId", start)
+  assert.ok(start > 0 && end > start)
+  const body = source.slice(start, end)
+
+  // Commit, notification dispatch, and reload must not share a single try/catch
+  // that reports a false save failure or skips reload after a committed write.
+  const dispatchIdx = body.indexOf("dispatchRegistrationSubjectNotificationSources")
+  const reloadIdx = body.indexOf("await onReload(activeTrack.id)")
+  assert.ok(dispatchIdx > 0 && reloadIdx > dispatchIdx)
+  const tryBlocks = [...body.matchAll(/\btry\s*\{/g)].length
+  assert.ok(
+    tryBlocks >= 3,
+    `expected separate try blocks for commit, notification dispatch, and reload; found ${tryBlocks}`,
+  )
+  assert.match(body, /진행상태를 저장했습니다\. 최신 화면을 다시 불러오지 못했으니 새로고침해 주세요\./)
+})

@@ -3678,6 +3678,20 @@ export function createRegistrationTrackService(
     optionCache.delete(cacheKey)
     const pending = optionInFlight.get(cacheKey)
     if (pending) return pending
+    if (loadOptions.omitTextbooks) {
+      const fullCacheKey = JSON.stringify([viewerId, false])
+      const fullCached = optionCache.get(fullCacheKey)
+      if (fullCached && fullCached.expiresAt > (options.now?.() ?? Date.now())) {
+        return measure("registration:option-summary", true, async () => ({
+          ...fullCached.data,
+          textbooks: [],
+        }))
+      }
+      const fullPending = optionInFlight.get(fullCacheKey)
+      if (fullPending) {
+        return fullPending.then((data) => ({ ...data, textbooks: [] }))
+      }
+    }
     // A fresh detail catalog supersedes older list-label reads for this viewer.
     completedClassCache.delete(viewerId)
     completedClassInFlight.delete(viewerId)
@@ -3753,13 +3767,13 @@ export function createRegistrationTrackService(
         ]),
         readCatalog([
           (cursor, op, signal) => client.from("teacher_catalogs").select("id,name,subjects,is_visible,sort_order,profile_id,account_email")
-            .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
+            .filter("is_visible", "eq", true).filter("id", op, cursor).order("id", { ascending: true }).limit(30)
             .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
           (cursor, op, signal) => client.from("teacher_catalogs").select("id,name,subjects,is_visible,sort_order,profile_id")
-            .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
+            .filter("is_visible", "eq", true).filter("id", op, cursor).order("id", { ascending: true }).limit(30)
             .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
           (cursor, op, signal) => client.from("teacher_catalogs").select("id,name,subjects,is_visible,sort_order")
-            .filter("id", op, cursor).order("id", { ascending: true }).limit(30)
+            .filter("is_visible", "eq", true).filter("id", op, cursor).order("id", { ascending: true }).limit(30)
             .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).retry(false),
         ]),
         readCatalog([
