@@ -399,6 +399,176 @@ begin
 end;
 $function$;
 
+CREATE OR REPLACE FUNCTION public.list_management_page_v1(p_kind text, p_filters jsonb, p_cursor_sort_key text, p_cursor_id uuid, p_limit integer)
+ RETURNS TABLE(row_data jsonb, sort_key text, id uuid)
+ LANGUAGE plpgsql
+ STABLE
+ SET search_path TO ''
+AS $function$
+declare
+  v_keys text[];
+  v_expected text[];
+  v_key text;
+begin
+  if public.current_dashboard_role() in ('teacher','assistant') then raise exception 'management_read_forbidden' using errcode='42501';end if;
+  if p_kind = 'students' then
+    v_expected := array['grade','kind','school','schoolCategory','search','status'];
+  elsif p_kind = 'classes' then
+    v_expected := array['classroom','grade','kind','periodId','search','status','subject','teacher'];
+  elsif p_kind = 'textbooks' then
+    v_expected := array['kind','publisher','search','status','subject'];
+  else
+    raise exception 'management_filters_invalid' using errcode = '22023';
+  end if;
+  if pg_catalog.jsonb_typeof(p_filters) <> 'object' or p_filters ->> 'kind' is distinct from p_kind then
+    raise exception 'management_filters_invalid' using errcode = '22023';
+  end if;
+  select pg_catalog.array_agg(object_key.key order by object_key.key) into v_keys
+  from pg_catalog.jsonb_object_keys(p_filters) as object_key(key);
+  if v_keys is distinct from v_expected or pg_catalog.jsonb_typeof(p_filters -> 'search') <> 'string' then
+    raise exception 'management_filters_invalid' using errcode = '22023';
+  end if;
+  foreach v_key in array v_expected loop
+    if v_key not in ('kind','search') and pg_catalog.jsonb_typeof(p_filters -> v_key) not in ('string','null') then
+      raise exception 'management_filters_invalid' using errcode = '22023';
+    end if;
+  end loop;
+  if p_limit is null or p_limit < 1 or p_limit > 30 then
+    raise exception 'management_page_limit_invalid' using errcode = '22023';
+  end if;
+  if (p_cursor_sort_key is null) <> (p_cursor_id is null) then
+    raise exception 'management_cursor_invalid' using errcode = '22023';
+  end if;
+
+  if p_kind = 'students' then
+    return query
+    with source as (
+      select student.id,pg_catalog.jsonb_build_object(
+        'name',student.name,'grade',student.grade,'school',student.school,
+        'contact',student.contact,'parent_contact',student.parent_contact,'status',student.status,
+        'school_category',school.category,'updated_at',student.created_at,'storedStatus',student.status
+      ) || enrollment.value as raw
+      from public.students student join dashboard_private.management_student_enrollment_summaries_v1() enrollment on enrollment.student_id=student.id
+      left join public.academic_schools school on school.name = student.school
+    ), filtered as (
+      select source.*,
+        coalesce(
+          nullif(pg_catalog.regexp_replace(pg_catalog.btrim(source.raw ->> 'name'), '[[:space:]]+', ' ', 'g'), ''),
+          U&'\FFFF'
+        ) collate dashboard_private.ko_numeric as normalized_sort
+      from source
+      where (p_filters ->> 'search' = '' or pg_catalog.concat_ws(' ', source.raw ->> 'name', source.raw ->> 'school', source.raw ->> 'grade') ilike '%' || (p_filters ->> 'search') || '%')
+        and ((p_filters ->> 'status') is null or source.raw ->> 'status' = p_filters ->> 'status')
+        and ((p_filters ->> 'schoolCategory') is null or coalesce(source.raw ->> 'school_category', source.raw ->> 'schoolCategory') = p_filters ->> 'schoolCategory')
+        and ((p_filters ->> 'school') is null or source.raw ->> 'school' = p_filters ->> 'school')
+        and ((p_filters ->> 'grade') is null or source.raw ->> 'grade' = p_filters ->> 'grade')
+    )
+    select pg_catalog.jsonb_build_object(
+        'kind','students','id',filtered.id,'name',coalesce(filtered.raw ->> 'name',''),
+        'grade',filtered.raw -> 'grade','school',filtered.raw -> 'school',
+        'contact',filtered.raw -> 'contact','parentContact',coalesce(filtered.raw -> 'parent_contact',filtered.raw -> 'parentContact'),
+        'status',coalesce(filtered.raw ->> 'status',''),'storedStatus',coalesce(filtered.raw ->> 'storedStatus',''),
+        'registeredCount',filtered.raw -> 'registeredCount','waitlistCount',filtered.raw -> 'waitlistCount',
+        'sortKey',filtered.normalized_sort::text,
+        'updatedAt',coalesce(filtered.raw ->> 'updated_at','')
+      ), filtered.normalized_sort::text, filtered.id
+    from filtered
+    where p_cursor_sort_key is null
+      or filtered.normalized_sort > p_cursor_sort_key collate dashboard_private.ko_numeric
+      or (filtered.normalized_sort = p_cursor_sort_key collate dashboard_private.ko_numeric and filtered.id > p_cursor_id)
+    order by filtered.normalized_sort asc, filtered.id asc
+    limit p_limit + 1;
+  elsif p_kind = 'classes' then
+    return query
+    with source as (
+      select class.id, pg_catalog.jsonb_build_object(
+        'name',class.name,'subject',class.subject,'grade',class.grade,'schedule',class.schedule,
+        'teacher',class.teacher,'room',class.room,'capacity',class.capacity,'fee',class.fee,
+        'status',class.status,'student_ids',class.student_ids,'updated_at',class.created_at
+      ) as raw
+      from public.classes class
+    ), filtered as (
+      select source.*,
+        coalesce(
+          nullif(pg_catalog.regexp_replace(pg_catalog.btrim(coalesce(source.raw ->> 'name',source.raw ->> 'class_name')), '[[:space:]]+', ' ', 'g'), ''),
+          U&'\FFFF'
+        ) collate dashboard_private.ko_numeric as normalized_sort
+      from source
+      where (p_filters ->> 'search' = '' or pg_catalog.concat_ws(' ', source.raw ->> 'name', source.raw ->> 'subject', coalesce(source.raw ->> 'teacher_name',source.raw ->> 'teacher'), coalesce(source.raw ->> 'classroom',source.raw ->> 'room')) ilike '%' || (p_filters ->> 'search') || '%')
+        and ((p_filters ->> 'status') is null or source.raw ->> 'status' = p_filters ->> 'status')
+        and ((p_filters ->> 'subject') is null or source.raw ->> 'subject' = p_filters ->> 'subject')
+        and ((p_filters ->> 'grade') is null or source.raw ->> 'grade' = p_filters ->> 'grade')
+        and ((p_filters ->> 'teacher') is null or coalesce(source.raw ->> 'teacher',source.raw ->> 'teacher_name') = p_filters ->> 'teacher')
+        and ((p_filters ->> 'classroom') is null or coalesce(source.raw ->> 'classroom',source.raw ->> 'room') = p_filters ->> 'classroom')
+        and ((p_filters ->> 'periodId') is null or exists (
+          select 1 from public.class_schedule_sync_group_members member
+          where member.class_id = source.id and member.group_id::text = p_filters ->> 'periodId'
+        ))
+    )
+    select pg_catalog.jsonb_build_object(
+        'kind','classes','id',filtered.id,'name',coalesce(filtered.raw ->> 'name',filtered.raw ->> 'class_name',''),
+        'subject',coalesce(filtered.raw ->> 'subject',''),
+        'grade',filtered.raw -> 'grade','schedule',filtered.raw -> 'schedule',
+        'teacherName',coalesce(filtered.raw ->> 'teacher_name',filtered.raw ->> 'teacher'),
+        'classroom',coalesce(filtered.raw -> 'classroom',filtered.raw -> 'room'),
+        'capacity',filtered.raw -> 'capacity','weeklyMinutes',coalesce(filtered.raw -> 'weekly_minutes',filtered.raw -> 'weeklyMinutes'),
+        'fee',coalesce(filtered.raw -> 'fee',filtered.raw -> 'tuition'),
+        'status',coalesce(filtered.raw ->> 'status',''),
+        'studentCount',(select pg_catalog.count(distinct roster.student_id) from (
+          select roster_id.student_id from pg_catalog.jsonb_array_elements_text(coalesce(filtered.raw -> 'student_ids','[]'::jsonb)) as roster_id(student_id)
+          union all select enrollment.student_id::text from public.ops_registration_enrollments enrollment
+          where enrollment.class_id=filtered.id and enrollment.status='enrolled' and enrollment.roster_active
+          union all select student.id::text from public.students student where coalesce(student.class_ids,'[]'::jsonb) ? filtered.id::text
+        ) roster),
+        'sortKey',filtered.normalized_sort::text,
+        'updatedAt',coalesce(filtered.raw ->> 'updated_at','')
+      ), filtered.normalized_sort::text, filtered.id
+    from filtered
+    where p_cursor_sort_key is null
+      or filtered.normalized_sort > p_cursor_sort_key collate dashboard_private.ko_numeric
+      or (filtered.normalized_sort = p_cursor_sort_key collate dashboard_private.ko_numeric and filtered.id > p_cursor_id)
+    order by filtered.normalized_sort asc, filtered.id asc
+    limit p_limit + 1;
+  else
+    return query
+    with source as (
+      select textbook.id, pg_catalog.jsonb_build_object(
+        'title',textbook.title,'name',textbook.name,'subject',textbook.subject,'publisher',textbook.publisher,
+        'status',textbook.status,'price',textbook.price,'sale_price',textbook.sale_price,
+        'list_price',textbook.list_price,'updated_at',textbook.updated_at
+      ) as raw
+      from public.textbooks textbook
+    ), filtered as (
+      select source.*,
+        coalesce(
+          nullif(pg_catalog.regexp_replace(pg_catalog.btrim(coalesce(source.raw ->> 'title',source.raw ->> 'name')), '[[:space:]]+', ' ', 'g'), ''),
+          U&'\FFFF'
+        ) collate dashboard_private.ko_numeric as normalized_sort
+      from source
+      where (p_filters ->> 'search' = '' or pg_catalog.concat_ws(' ', source.raw ->> 'title', source.raw ->> 'name', source.raw ->> 'subject', source.raw ->> 'publisher') ilike '%' || (p_filters ->> 'search') || '%')
+        and ((p_filters ->> 'status') is null or source.raw ->> 'status' = p_filters ->> 'status')
+        and ((p_filters ->> 'subject') is null or source.raw ->> 'subject' = p_filters ->> 'subject')
+        and ((p_filters ->> 'publisher') is null or source.raw ->> 'publisher' = p_filters ->> 'publisher')
+    )
+    select pg_catalog.jsonb_build_object(
+        'kind','textbooks','id',filtered.id,'title',coalesce(filtered.raw ->> 'title',filtered.raw ->> 'name',''),
+        'subject',coalesce(filtered.raw ->> 'subject',''),'publisher',filtered.raw -> 'publisher',
+        'status',coalesce(filtered.raw ->> 'status',''),
+        'price',coalesce(filtered.raw -> 'price',filtered.raw -> 'sale_price',filtered.raw -> 'list_price'),
+        'activeClassCount',(select pg_catalog.count(*) from public.classes class where coalesce(class.textbook_ids,'[]'::jsonb) ? filtered.id::text),
+        'sortKey',filtered.normalized_sort::text,
+        'updatedAt',coalesce(filtered.raw ->> 'updated_at','')
+      ), filtered.normalized_sort::text, filtered.id
+    from filtered
+    where p_cursor_sort_key is null
+      or filtered.normalized_sort > p_cursor_sort_key collate dashboard_private.ko_numeric
+      or (filtered.normalized_sort = p_cursor_sort_key collate dashboard_private.ko_numeric and filtered.id > p_cursor_id)
+    order by filtered.normalized_sort asc, filtered.id asc
+    limit p_limit + 1;
+  end if;
+end
+$function$;
+
 revoke all on function public.list_registration_case_customer_messages_v1(uuid, uuid, integer, integer) from public, anon, authenticated;
 grant execute on function public.list_registration_case_customer_messages_v1(uuid, uuid, integer, integer) to service_role;
 commit;
