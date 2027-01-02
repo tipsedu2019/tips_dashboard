@@ -915,7 +915,9 @@ begin
       'user',
       null
     );
-    if v_workflow_status in ('registered', 'not_registered', 'inquiry_only') then
+    if v_workflow_status in ('not_registered', 'inquiry_only')
+      or (v_workflow_status = 'registered' and v_track.pipeline_status <> 'enrollment_processing')
+    then
       perform dashboard_private.cancel_unmaterialized_planned_enrollments_for_track_v1(
         v_track.id,
         'manual_status_change',

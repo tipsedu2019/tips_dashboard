@@ -3090,8 +3090,8 @@ function ManagementPageContent({ kind }: { kind: ManagementKind }) {
       const autoReleasedNotice = kind === "classes"
         ? formatClassCloseAutoReleasedNotice([{ result: savedResult, className: selectedRow.title }], { mode: "single" })
         : "";
-      const baseNotice = confirmedState ? "종강 상태 확인됨" : "저장 완료";
-      const successNotice = autoReleasedNotice ? `${baseNotice} · ${autoReleasedNotice}` : baseNotice;
+      const successNotice = confirmedState ? "종강 상태 확인됨" : "저장 완료";
+      const composedNotice = autoReleasedNotice ? `${successNotice} · ${autoReleasedNotice}` : successNotice;
       if (isCurrent()) {
         setPendingClassClose(null);
         setCheckingClassClose(false);
@@ -3103,8 +3103,11 @@ function ManagementPageContent({ kind }: { kind: ManagementKind }) {
         } : submittedForm);
         setSaveNotice(successNotice);
         if (confirmedState && result?.publicClassesCacheRefresh?.status === "pending") {
-          setSaveNotice(`${successNotice} · 공개 수업 캐시 갱신 대기 중`);
+          setSaveNotice(`${composedNotice} · 공개 수업 캐시 갱신 대기 중`);
         } else {
+          if (autoReleasedNotice) {
+            setSaveNotice(composedNotice);
+          }
           reportPublicClassesCacheRefresh(savedResult);
         }
       }
