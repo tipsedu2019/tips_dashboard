@@ -151,11 +151,19 @@ test("malformed or scope-mismatched responses fail instead of returning empty su
     const wire = transport(rpcArgs(req), { data, error: null });
     await assert.rejects(createManagementNumberedReadService({ supabase: wire.client }).readPage(req), { code: "management_numbered_response_invalid" });
   }
-  for (const row of [{ ...classRow, studentCount: -1 }, { ...classRow, capacity: "12" }, { ...textbook, price: "15000" }, { ...textbook, activeClassCount: null }]) {
+  for (const row of [{ ...classRow, studentCount: -1 }, { ...classRow, waitlistCount: -1 }, { ...classRow, capacity: "12" }, { ...textbook, price: "15000" }, { ...textbook, activeClassCount: null }]) {
     const req = request(row.kind);
     const wire = transport(rpcArgs(req), { data: { ...valid, rows: [row] }, error: null });
     await assert.rejects(createManagementNumberedReadService({ supabase: wire.client }).readPage(req), { code: "management_numbered_response_invalid" });
   }
+});
+
+test("classes DTO accepts optional authoritative waitlistCount", async () => {
+  const withWaitlist = { ...classRow, waitlistCount: 3 };
+  const req = request("classes");
+  const result = { rows: [withWaitlist], page: 11, pageSize: 10, totalCount: 101 };
+  const wire = transport(rpcArgs(req), { data: result, error: null });
+  assert.deepEqual(await createManagementNumberedReadService({ supabase: wire.client }).readPage(req), result);
 });
 
 test("missing numbered RPC is explicit and never falls back to cursor reads", async () => {

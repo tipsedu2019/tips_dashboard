@@ -91,7 +91,7 @@ create temporary table case_history_result on commit drop as
 select value as item from jsonb_array_elements(public.list_registration_case_customer_messages_v1(
   '9ac20000-0000-4000-8000-000000000001', '9ac20000-0000-4000-8000-000000000010',1,20) -> 'history');
 select ok(not exists(select 1 from case_history_result where item - array[
-  'messageId','messageKind','currentStatus','confirmedByName','confirmedAt','updatedAt','recipientLast4','canCheck','canCheckDelivery'] <> '{}'::jsonb),
+  'messageId','messageKind','currentStatus','confirmedByName','confirmedAt','updatedAt','recipientLast4','canCheck','canCheckDelivery','subjects'] <> '{}'::jsonb),
   'response contains only approved public metadata');
 select ok((select jsonb_agg(item)::text not like '%provider-%secret%' from case_history_result), 'provider identities are not exposed');
 select is((select item ->> 'canCheck' from case_history_result where item ->> 'currentStatus' = 'unknown'), 'true', 'an old ambiguous attempt can use existing result reconciliation');

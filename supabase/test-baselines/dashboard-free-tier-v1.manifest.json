@@ -1219,6 +1219,11 @@
       "fileName": "20261231050000_allow_unrestricted_registration_workflow_status.sql",
       "status": "final",
       "sha256": "311bbe6512635305d17003c04f77c429b4b15a6aba322924dbc316f74211b32c"
+    },
+    {
+      "fileName": "20270102030000_wave2_waitlist_textbook_perf_history_subjects.sql",
+      "status": "final",
+      "sha256": "82995b6ab6b2aee2fa17408c25ff69de953aa373d1d8de7c726b8da972af8b86"
     }
   ]
 }

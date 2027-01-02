@@ -5,6 +5,7 @@ import {
 
 export type RegistrationCaseCustomerMessageHistoryItem = RegistrationCustomerMessageHistoryItem & Readonly<{
   canCheckDelivery: boolean
+  subjects?: ReadonlyArray<string>
 }>
 
 export type RegistrationCaseCustomerMessageHistory = Readonly<{
@@ -24,7 +25,7 @@ export type RegistrationCaseCustomerMessageHistoryInput = Readonly<{
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu
 const STATUSES = new Set(["pending", "accepted", "unknown", "failed_hold"])
 const RESPONSE_KEYS = new Set(["ok", "page", "pageSize", "totalCount", "history"])
-const ITEM_KEYS = new Set(["messageId", "messageKind", "currentStatus", "confirmedByName", "confirmedAt", "updatedAt", "recipientLast4", "canCheck", "canCheckDelivery"])
+const ITEM_KEYS = new Set(["messageId", "messageKind", "currentStatus", "confirmedByName", "confirmedAt", "updatedAt", "recipientLast4", "canCheck", "canCheckDelivery", "subjects"])
 const object = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
 const validTime = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}T/u.test(value) && Number.isFinite(Date.parse(value))
 
@@ -60,9 +61,19 @@ export function parseRegistrationCaseCustomerMessageHistory(
       || typeof item.canCheck !== "boolean" || typeof item.canCheckDelivery !== "boolean"
       || (item.canCheck && !["pending", "unknown"].includes(item.currentStatus))
       || (item.canCheckDelivery && item.currentStatus !== "accepted")
-      || (item.recipientLast4 !== undefined && (typeof item.recipientLast4 !== "string" || !/^\d{4}$/u.test(item.recipientLast4)))) return invalid()
+      || (item.recipientLast4 !== undefined && (typeof item.recipientLast4 !== "string" || !/^\d{4}$/u.test(item.recipientLast4)))
+      || (item.subjects !== undefined && (
+        !Array.isArray(item.subjects)
+        || item.subjects.length === 0
+        || item.subjects.length > 10
+        || !item.subjects.every((subject) => typeof subject === "string" && subject.trim().length > 0 && subject.trim().length <= 30)
+        || new Set(item.subjects.map((subject) => subject.trim())).size !== item.subjects.length
+      ))) return invalid()
     ids.add(item.messageId)
-    return { ...item } as RegistrationCaseCustomerMessageHistoryItem
+    return {
+      ...item,
+      ...(item.subjects ? { subjects: item.subjects.map((subject) => subject.trim()) } : {}),
+    } as RegistrationCaseCustomerMessageHistoryItem
   })
   return { ok: true, page: input.page, pageSize: input.pageSize, totalCount: Number(value.totalCount), history }
 }
