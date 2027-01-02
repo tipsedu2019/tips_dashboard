@@ -57,6 +57,8 @@ const AUTHORITATIVE_EVENT_ALIASES = {
   registration_enrollment_roster_released: "track_reopened",
   registration_planned_canceled_by_class_close: "track_reopened",
   registration_planned_canceled_on_terminal_status: "track_closed",
+  registration_observation_canceled_by_class_close: "track_reopened",
+  registration_children_canceled_on_terminal_status: "track_closed",
   admission_batch_canceled: "track_reopened",
   migration_review_resolved: "track_reopened",
   registration_workflow_status_changed: "inquiry_routed",
@@ -359,6 +361,8 @@ function eventTitle(event, metadata = record(event.metadata), eventTypes = [text
     registration_enrollment_roster_released: "수강 명단 연결 해제",
     registration_planned_canceled_by_class_close: "수업 종강으로 예정 등록 자동 해제",
     registration_planned_canceled_on_terminal_status: "종료 상태 전환으로 예정 등록 자동 해제",
+    registration_observation_canceled_by_class_close: "수업 종강으로 청강 예약 자동 취소",
+    registration_children_canceled_on_terminal_status: "종료 상태 전환으로 잔존 일정 자동 취소",
     admission_batch_started: "등록 처리 시작",
     admission_batch_advanced: "등록 처리 진행",
     admission_completed: "입학 처리 완료",
@@ -382,6 +386,13 @@ function formatFlatAuditDescription(event) {
   }
   if (eventType === "registration_planned_canceled_on_terminal_status") {
     return "등록 건 종료 상태 전환에 따라 미처리 예정 등록이 자동 취소되었습니다.";
+  }
+  if (eventType === "registration_observation_canceled_by_class_close") {
+    const className = text(metadata.className);
+    return className ? `종강 수업: ${className}` : "수업 종강 처리로 열린 청강 예약이 자동 취소되었습니다.";
+  }
+  if (eventType === "registration_children_canceled_on_terminal_status") {
+    return "등록 건 종료 상태 전환에 따라 잔존 상담·테스트·청강·예약이 자동 취소되었습니다.";
   }
   if (eventType === "registration_common_info_updated") {
     const fields = list(metadata.changedFields).map(text).filter(Boolean);
