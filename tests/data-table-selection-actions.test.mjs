@@ -112,3 +112,24 @@ test('bulk edit displays a specific caller-returned error message and keeps the 
   await act(async()=>new Promise(r=>setTimeout(r,20)));
   assert.equal(document.querySelector('[role=dialog]'),null);
 }));
+
+test('bulk edit renders structured errorDetail links inside the alert when class close is blocked',async()=>withDom(async root=>{
+  const load=modules();const {ManagementBulkActionBar}=load(path.join(rootPath,'src/features/management/management-bulk-actions.tsx'));
+  const response={
+    ok:false,
+    error:'1건 저장 실패 (고1B 공통수학2): 등록 진행 중인 학생이 있어 종강할 수 없습니다.',
+    errorDetail:h('ul',null,h('li',null,h('a',{href:'/admin/registration?taskId=task-1&trackId=trk-1'},'등록 건 열기'))),
+  };
+  await act(async()=>root.render(h(ManagementBulkActionBar,{selectedCount:1,fields:[{id:'status',label:'수업 상태',placeholder:'수강'}],field:'status',value:'종강',pending:false,onFieldChange:()=>{},onValueChange:()=>{},onApply:async()=>response,onClear:()=>{},returnFocusRef:{current:null}})));
+  await click(document.querySelector('[aria-label="선택 항목 일괄 수정"]'));
+  await click(document.querySelector('[type=submit]'));
+  const alert=document.querySelector('[role=alert]');
+  assert.ok(alert);
+  assert.match(alert.textContent,/고1B 공통수학2/);
+  const link=alert.querySelector('a');
+  assert.ok(link,'bulk edit error alert must render clickable registration deep link');
+  assert.equal(link.getAttribute('href'),'/admin/registration?taskId=task-1&trackId=trk-1');
+  assert.equal(link.textContent,'등록 건 열기');
+  await click(document.querySelector('[aria-label="일괄 수정 취소"]'));
+  await act(async()=>new Promise(r=>setTimeout(r,20)));
+}));

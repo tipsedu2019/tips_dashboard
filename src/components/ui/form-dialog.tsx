@@ -150,7 +150,7 @@ type FormDialogContentProps = {
   submitAriaLabel?: string
   submitDisabled?: boolean
   busy?: boolean
-  error?: string
+  error?: React.ReactNode
   hint?: string
 }
 

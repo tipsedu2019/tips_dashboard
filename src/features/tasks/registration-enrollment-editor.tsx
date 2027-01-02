@@ -901,6 +901,18 @@ export function RegistrationEnrollmentEditor({
   }
 
   const immutableHistory = trackEnrollments.filter((enrollment) => !isMutableDraft(enrollment))
+  const hasPersistedPlannedRows = draftRows.some((row) => row.id !== null)
+  const hasLeftoverPlannedBlocker = hasPersistedPlannedRows && Boolean(
+    track.workflowStatus && [
+      "registered",
+      "not_registered",
+      "inquiry_only",
+      "consultation_completed",
+      "waiting_current_class",
+      "waiting_new_class",
+      "waiting_next_opening",
+    ].includes(track.workflowStatus),
+  )
 
   return (
     <section ref={sectionRef} tabIndex={-1} className="grid gap-3" aria-label={`${track.subject} 수강 수업`}>
@@ -908,6 +920,14 @@ export function RegistrationEnrollmentEditor({
         <h3 className="text-sm font-semibold">{track.subject} 수강 수업</h3>
         <Badge variant="outline">{draftRows.length}개 수업</Badge>
       </div>
+
+      {hasLeftoverPlannedBlocker ? (
+        <Alert>
+          <AlertDescription>
+            예정 등록 상태의 수업이 남아 있어 해당 수업 종강이 차단될 수 있습니다. 이미 등록 완료·미등록 등으로 처리된 건이라면 아래 예정 수업의 &apos;수강 취소&apos;로 해제해 주세요.
+          </AlertDescription>
+        </Alert>
+      ) : null}
 
       <div data-registration-action-owner={`${track.subject}:enrollment-rows`} className="grid gap-3">
       {linkedBooks.loading ? <span role="status" className="sr-only">{track.subject} 교재 확인 중…</span> : null}
