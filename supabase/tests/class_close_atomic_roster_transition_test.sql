@@ -799,16 +799,31 @@ select throws_ok(
   'a raw class status update cannot bypass the atomic close gateway'
 );
 
-select throws_ok(
-  $$
-    select public.close_class_atomic_v1(
-      '87000000-0000-4000-8000-000000000103',
-      '87000000-0000-4000-8000-000000000702'
-    )
-  $$,
-  '23514',
-  'class_close_open_admission_batch',
-  'an unmaterialized planned enrollment blocks class close'
+create temporary table class_close_planned_response
+on commit drop
+as
+select public.close_class_atomic_v1(
+  '87000000-0000-4000-8000-000000000103',
+  '87000000-0000-4000-8000-000000000702'
+) as payload;
+
+select ok(
+  (
+    select
+      payload ->> 'status' = '종강'
+      and (payload ->> 'canceledPlannedCount')::integer = 1
+      and payload -> 'canceledPlannedEnrollmentIds'
+        = '["87000000-0000-4000-8000-000000000603"]'::jsonb
+    from class_close_planned_response
+  )
+  and (
+    select
+      enrollment.status = 'canceled'
+      and not enrollment.roster_active
+    from public.ops_registration_enrollments enrollment
+    where enrollment.id = '87000000-0000-4000-8000-000000000603'
+  ),
+  'an unmaterialized planned enrollment is automatically canceled during class close'
 );
 
 select throws_ok(
@@ -825,12 +840,9 @@ select throws_ok(
 
 select ok(
   (
-    select pg_catalog.bool_and(class.status = '수강' and class.closed_at is null)
+    select class.status = '수강' and class.closed_at is null
     from public.classes class
-    where class.id in (
-      '87000000-0000-4000-8000-000000000103',
-      '87000000-0000-4000-8000-000000000104'
-    )
+    where class.id = '87000000-0000-4000-8000-000000000104'
   )
   and (
     select enrollment.roster_active

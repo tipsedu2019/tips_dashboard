@@ -171,6 +171,102 @@ export function extractClassCloseBlockers(
   return items;
 }
 
+export type ClassCloseAutoReleasedPlanned = {
+  enrollmentId: string;
+  taskId: string;
+  trackId: string;
+  studentName: string;
+  subject: string;
+  workflowStatus: string;
+  className: string;
+};
+
+const AUTO_RELEASED_STATUS_LABELS: Record<string, string> = {
+  inquiry: "문의",
+  level_test_requested: "레벨테스트 요청",
+  level_test_completed: "레벨테스트 완료",
+  consultation_requested: "상담 요청",
+  consultation_completed: "상담 완료",
+  observation_requested: "청강 요청",
+  observation_completed: "청강 완료",
+  waiting_current_class: "현재반 대기",
+  waiting_new_class: "신규반 대기",
+  waiting_next_opening: "다음 개강 대기",
+  waiting_opening: "개강 대기",
+  enrollment_requested: "등록 요청",
+  payment_in_progress: "결제 진행중",
+  registered: "등록완료",
+  not_registered: "미등록",
+  inquiry_only: "단순문의",
+};
+
+export function extractClassCloseAutoReleasedPlanned(
+  result: unknown,
+  context: { className?: string } = {},
+): { count: number; items: ClassCloseAutoReleasedPlanned[] } {
+  if (!result || typeof result !== "object") {
+    return { count: 0, items: [] };
+  }
+  const record = result as {
+    canceledPlannedCount?: unknown;
+    canceledPlannedEnrollmentIds?: unknown;
+    canceledPlannedEnrollments?: unknown;
+  };
+  const className = typeof context.className === "string" ? context.className.trim() : "";
+  const rawItems = Array.isArray(record.canceledPlannedEnrollments) ? record.canceledPlannedEnrollments : [];
+  const items: ClassCloseAutoReleasedPlanned[] = [];
+  for (const raw of rawItems) {
+    if (!raw || typeof raw !== "object") continue;
+    const item = raw as Record<string, unknown>;
+    items.push({
+      enrollmentId: typeof item.enrollmentId === "string" ? item.enrollmentId.trim() : "",
+      taskId: typeof item.taskId === "string" ? item.taskId.trim() : "",
+      trackId: typeof item.trackId === "string" ? item.trackId.trim() : "",
+      studentName: typeof item.studentName === "string" ? item.studentName.trim() : "",
+      subject: typeof item.subject === "string" ? item.subject.trim() : "",
+      workflowStatus: typeof item.workflowStatus === "string" ? item.workflowStatus.trim() : "",
+      className,
+    });
+  }
+  const rawCount = typeof record.canceledPlannedCount === "number" && Number.isFinite(record.canceledPlannedCount)
+    ? record.canceledPlannedCount
+    : Array.isArray(record.canceledPlannedEnrollmentIds)
+      ? record.canceledPlannedEnrollmentIds.length
+      : items.length;
+  return { count: Math.max(rawCount, items.length), items };
+}
+
+export function formatClassCloseAutoReleasedNotice(
+  entries: Array<{ result: unknown; className?: string }>,
+  options: { mode?: "single" | "bulk"; closedCount?: number } = {},
+): string {
+  let totalCount = 0;
+  const allItems: ClassCloseAutoReleasedPlanned[] = [];
+  for (const entry of entries) {
+    const extracted = extractClassCloseAutoReleasedPlanned(entry.result, { className: entry.className });
+    totalCount += extracted.count;
+    allItems.push(...extracted.items);
+  }
+  if (totalCount <= 0) return "";
+  const parts = allItems.slice(0, 3).map((item) => {
+    const statusLabel = AUTO_RELEASED_STATUS_LABELS[item.workflowStatus] || item.workflowStatus || "예정 등록";
+    const student = item.studentName || "학생 미상";
+    const subjectPart = item.subject ? `${item.subject}·` : "";
+    const detail = `${student}(${subjectPart}${statusLabel})`;
+    return options.mode === "bulk" && item.className ? `${item.className}: ${detail}` : detail;
+  });
+  const remaining = totalCount - parts.length;
+  if (remaining > 0 && parts.length > 0) {
+    parts.push(`외 ${remaining}건`);
+  }
+  const detailSuffix = parts.length > 0 ? ` (${parts.join(", ")})` : "";
+  if (options.mode === "bulk") {
+    const closedPrefix = options.closedCount && options.closedCount > 0 ? `선택 ${options.closedCount}건 종강 완료 · ` : "";
+    return `${closedPrefix}예정 등록 ${totalCount}건 자동 해제됨${detailSuffix}`;
+  }
+  return `예정 등록 ${totalCount}건 자동 해제됨${detailSuffix}`;
+}
+
 function formatClassCloseBlockers(raw: unknown): string {
   if (!Array.isArray(raw) || raw.length === 0) {
     return "등록 진행 중(예정 등록 또는 미완료 입학 배치)인 학생이 있어 종강할 수 없습니다. 등록관리에서 먼저 완료하거나 취소해 주세요.";
