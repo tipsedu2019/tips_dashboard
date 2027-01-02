@@ -117,6 +117,12 @@ export function timetableOperationalErrorMessage(error: unknown, fallback: strin
   if (value?.message === "class_close_not_found" || value?.message === "class_schedule_not_found") {
     return "수업 정보를 찾을 수 없습니다. 목록을 새로고침해 주세요.";
   }
+  if (value?.message === "class_schedule_catalog_invalid") {
+    return "등록된 선생님 또는 강의실 정보를 확인할 수 없습니다. 입력값을 다시 확인해 주세요.";
+  }
+  if (value?.message === "class_schedule_validation") {
+    return "수업 정보 형식이 올바르지 않습니다. 입력값을 다시 확인해 주세요.";
+  }
   if (value?.code === "CLASS_OPERATIONAL_RECEIPT_INVALID"
     || value?.name === "TimeoutError" || value?.name === "AbortError"
     || /^(TimeoutError|AbortError):/.test(value?.message || "")) {

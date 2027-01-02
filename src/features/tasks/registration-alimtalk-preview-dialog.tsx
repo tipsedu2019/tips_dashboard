@@ -34,11 +34,37 @@ type RegistrationAlimtalkPreviewDialogProps = Readonly<{
   viewerRole: "admin" | "staff" | "teacher" | "assistant"
   triggerRef?: RefObject<HTMLElement | null>
   canReleasePreSend?: boolean
+  caseSubjects?: readonly string[]
   onSendSuccess?: (input: Readonly<{
     target: RegistrationCustomerMessageTarget
     result: RegistrationCustomerMessageSendResult
   }>) => void | Promise<void>
 }>
+
+export function getExcludedRegistrationMessageSubjects(
+  preview: RegistrationCustomerMessagePreviewResponse | null,
+  caseSubjects?: readonly string[],
+): string[] {
+  if (!preview || !caseSubjects?.length) return []
+  if (preview.messageKind !== "level_test_booking" && preview.messageKind !== "visit_consultation_booking") return []
+  const uniqueCaseSubjects = [...new Set(caseSubjects.map((subject) => subject.trim()).filter(Boolean))]
+  if (uniqueCaseSubjects.length <= 1) return []
+  const covered = new Set<string>()
+  const reservations = preview.facts.reservations
+  if (Array.isArray(reservations)) {
+    for (const reservation of reservations) {
+      for (const token of String(reservation.subjectLabel || "").split(/[·,/]+/)) {
+        const normalized = token.trim()
+        if (normalized) covered.add(normalized)
+      }
+    }
+  }
+  for (const token of String(preview.facts.subjectLabel || "").split(/[·,/]+/)) {
+    const normalized = token.trim()
+    if (normalized) covered.add(normalized)
+  }
+  return uniqueCaseSubjects.filter((subject) => !covered.has(subject))
+}
 
 function createRequestKey() {
   return globalThis.crypto?.randomUUID?.() || `00000000-0000-4000-8000-${Date.now().toString(16).padStart(12, "0").slice(-12)}`
@@ -92,6 +118,7 @@ export function RegistrationAlimtalkPreviewDialog({
   viewerRole,
   triggerRef,
   canReleasePreSend,
+  caseSubjects,
   onSendSuccess,
 }: RegistrationAlimtalkPreviewDialogProps) {
   const generationRef = useRef(0)
@@ -376,8 +403,22 @@ export function RegistrationAlimtalkPreviewDialog({
         {currentStatus === "failed_hold" ? <p role="alert" className="text-sm">발송 실패 · 같은 내용 재발송 불가</p> : null}
 
         {loading ? <p className="text-sm text-muted-foreground">미리보기를 불러오는 중입니다.</p> : null}
-        {preview ? (
+        {preview ? (() => {
+          const excludedSubjects = getExcludedRegistrationMessageSubjects(preview, caseSubjects)
+          return (
           <div className="grid gap-4 text-sm">
+            {excludedSubjects.length > 0 ? (
+              <div
+                role="status"
+                data-excluded-subjects-warning=""
+                className="rounded-md border border-amber-300 bg-amber-50/80 px-3.5 py-2.5 text-sm text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-100"
+              >
+                <p className="font-medium">미포함 과목 안내</p>
+                <p className="mt-0.5 leading-5">
+                  이 등록 건의 {excludedSubjects.join(" · ")} 과목은 이번 예약 안내에 포함되지 않습니다. 다른 과목도 함께 안내하려면 예약을 먼저 등록해 주세요.
+                </p>
+              </div>
+            ) : null}
             <dl className="grid gap-1.5 rounded-[var(--radius-surface)] border border-border/70 bg-muted/25 p-3.5 tabular-nums">
               <div><dt className="inline text-muted-foreground">학생 · </dt><dd className="inline">{preview.studentName}</dd></div>
               <div><dt className="inline text-muted-foreground">학부모 전화 · </dt><dd className="inline">끝 {preview.recipientLast4}</dd></div>
@@ -419,7 +460,8 @@ export function RegistrationAlimtalkPreviewDialog({
             {latestMessage ? <p className="text-muted-foreground">최근 상태 · {statusLabel(latestMessage.currentStatus)}</p> : null}
             {auditMessage ? <p className="text-muted-foreground">{auditActorLabel(auditMessage.confirmedByName)} · {formatAuditTimestamp(auditMessage.confirmedAt)}</p> : null}
           </div>
-        ) : null}
+          )
+        })() : null}
 
         {viewerRole === "admin" && (canReconcile || canReleasePending) ? (
           <details className="rounded-md border p-3">

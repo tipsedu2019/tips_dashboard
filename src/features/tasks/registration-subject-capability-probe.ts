@@ -214,7 +214,7 @@ export function createRegistrationSubjectCapabilityProbe(
   let controller: AbortController | null = null
   let cachedAt = 0
   const now = options.now || Date.now
-  const maxAgeMs = options.maxAgeMs ?? 30_000
+  const maxAgeMs = options.maxAgeMs ?? 300_000
   const timeoutMs = options.timeoutMs ?? 8_000
 
   function reset() {

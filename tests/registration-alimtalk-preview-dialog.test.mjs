@@ -761,3 +761,50 @@ test("등록 fixture도 입학 수업정보와 모든 문의하기 버튼을 실
   assert.match(source, /firstLessonLabel:\s*"8월 17일 월요일 오후 6:00–8:00"/)
   assert.equal((source.match(/host:\s*"tipsedu\.channel\.io"/g) || []).length, 7)
 })
+
+test("2과목 케이스에서 한 과목만 예약 안내할 때 미포함 과목 경고를 반환하고 표시한다", async () => {
+  const source = await sourceOrEmpty(dialogUrl)
+  assert.match(source, /export function getExcludedRegistrationMessageSubjects\(/)
+  assert.match(source, /data-excluded-subjects-warning=""/)
+  assert.match(source, /미포함 과목 안내/)
+
+  const compiled = ts.transpileModule(
+    source.slice(
+      source.indexOf("export function getExcludedRegistrationMessageSubjects("),
+      source.indexOf("function createRequestKey()"),
+    ),
+    { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } },
+  ).outputText
+  const mod = { exports: {} }
+  vm.runInNewContext(compiled, { exports: mod.exports, module: mod })
+  const { getExcludedRegistrationMessageSubjects } = mod.exports
+
+  assert.deepEqual(
+    Array.from(getExcludedRegistrationMessageSubjects(
+      { messageKind: "level_test_booking", facts: { subjectLabel: "영어", reservations: [{ subjectLabel: "영어" }] } },
+      ["영어", "수학"],
+    )),
+    ["수학"],
+  )
+  assert.deepEqual(
+    Array.from(getExcludedRegistrationMessageSubjects(
+      { messageKind: "visit_consultation_booking", facts: { subjectLabel: "영어 · 수학", reservations: [{ subjectLabel: "영어" }, { subjectLabel: "수학" }] } },
+      ["영어", "수학"],
+    )),
+    [],
+  )
+  assert.deepEqual(
+    Array.from(getExcludedRegistrationMessageSubjects(
+      { messageKind: "level_test_booking", facts: { subjectLabel: "영어" } },
+      ["영어"],
+    )),
+    [],
+  )
+  assert.deepEqual(
+    Array.from(getExcludedRegistrationMessageSubjects(
+      { messageKind: "waiting_notice", facts: { subjectLabel: "영어" } },
+      ["영어", "수학"],
+    )),
+    [],
+  )
+})

@@ -59,6 +59,51 @@ const EMPTY_CLASS_FORM_REFERENCES: ClassFormReferences = {
   scienceSubjectAreas: [],
 };
 
+const MANAGEMENT_METADATA_CACHE_TTL_MS = 30_000;
+const MANAGEMENT_METADATA_CACHE_MAX_ENTRIES = 20;
+
+type ManagementMetadataCacheEntry = {
+  authorizationScope: string;
+  kind: ManagementKind;
+  stats: { key: string; values: ManagementStat[] } | null;
+  filterOptions: Record<string, unknown>;
+  expiresAt: number;
+};
+
+const managementMetadataCache = new Map<string, ManagementMetadataCacheEntry>();
+
+function readManagementMetadataCache(cacheKey: string, now = Date.now()) {
+  if (!cacheKey) return null;
+  const entry = managementMetadataCache.get(cacheKey);
+  if (!entry) return null;
+  if (now >= entry.expiresAt) {
+    managementMetadataCache.delete(cacheKey);
+    return null;
+  }
+  managementMetadataCache.delete(cacheKey);
+  managementMetadataCache.set(cacheKey, entry);
+  return entry;
+}
+
+function writeManagementMetadataCache(cacheKey: string, entry: ManagementMetadataCacheEntry) {
+  if (!cacheKey) return;
+  managementMetadataCache.delete(cacheKey);
+  managementMetadataCache.set(cacheKey, entry);
+  while (managementMetadataCache.size > MANAGEMENT_METADATA_CACHE_MAX_ENTRIES) {
+    const oldestKey = managementMetadataCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    managementMetadataCache.delete(oldestKey);
+  }
+}
+
+function clearManagementMetadataCacheForScope(authorizationScope: string, kind: ManagementKind) {
+  for (const [key, entry] of managementMetadataCache.entries()) {
+    if (entry.authorizationScope === authorizationScope && entry.kind === kind) {
+      managementMetadataCache.delete(key);
+    }
+  }
+}
+
 const CONFIG = {
   students: {
     table: "students",
@@ -884,7 +929,11 @@ export function useManagementRecords(
     // One scope per mounted owner: pages/sorts share in-flight metadata, while
     // changing filters or mutating data invalidates it independently of page reads.
     let metadata: { key: string; controller: AbortController; expiresAt: number } | null = null;
-    const invalidateMetadata = () => { metadata?.controller.abort(); metadata = null; };
+    const abortMetadata = () => { metadata?.controller.abort(); metadata = null; };
+    const invalidateMetadata = () => {
+      abortMetadata();
+      if (authorizationScope) clearManagementMetadataCacheForScope(authorizationScope, kind);
+    };
     invalidateMetadataRef.current = invalidateMetadata;
     const controller = createNumberedPageController<ManagementRow>({
       loadPage: async ({ scope: requestScope, page: requestedPage, pageSize: requestedSize, signal }) => {
@@ -893,30 +942,52 @@ export function useManagementRecords(
         const request = JSON.parse(requestScope) as { filters: ManagementListFilters; sort: ManagementNumberedSort };
         const effectiveFilters = request.filters;
         const metadataKey = JSON.stringify(effectiveFilters);
+        const metadataCacheKey = authorizationScope ? JSON.stringify([authorizationScope, kind, metadataKey]) : "";
         if (!metadata || metadata.key !== metadataKey || Date.now() >= metadata.expiresAt) {
-          invalidateMetadata();
-          const entry = { key: metadataKey, controller: new AbortController(), expiresAt: Infinity };
-          metadata = entry;
-          const deadline = AbortSignal.timeout(MANAGEMENT_TABLE_TIMEOUT_MS);
-          setMetadataFailure(null);
-          void withReadDeadline((metadataSignal) => Promise.all([
-            // For a single status the filtered total is already the exact subtotal.
-            effectiveFilters.status === null ? client.rpc("get_management_stats_v1", { p_kind: kind, p_filters: effectiveFilters }).abortSignal(AbortSignal.any([metadataSignal, deadline])).retry(false).then((result) => { if (result.error) throw result.error; return result; }) : null,
-            client.rpc("list_management_filter_options_v1", { p_kind: kind, p_filters: effectiveFilters }).abortSignal(AbortSignal.any([metadataSignal, deadline])).retry(false).then((result) => { if (result.error) throw result.error; return result; }),
-          ]), { signal: entry.controller.signal, deadline }).then(([statsResult, optionsResult]) => {
-            if (!active || metadata !== entry || entry.controller.signal.aborted) return;
-            entry.expiresAt = Date.now() + 30_000;
+          abortMetadata();
+          const cachedMetadata = metadataCacheKey ? readManagementMetadataCache(metadataCacheKey) : null;
+          if (cachedMetadata) {
+            metadata = { key: metadataKey, controller: new AbortController(), expiresAt: cachedMetadata.expiresAt };
+            setMetadataFailure(null);
             setMetadataOwner(owner);
-            setServerStats(statsResult ? {
-              key: metadataKey,
-              values: aggregateToStats(kind, (Array.isArray(statsResult.data) ? statsResult.data[0] : statsResult.data) || {}),
-            } : null);
-            setFilterOptions((Array.isArray(optionsResult.data) ? optionsResult.data[0] : optionsResult.data) || {});
-          }).catch((error) => {
-            if (!active || metadata !== entry || entry.controller.signal.aborted) return;
-            metadata = null;
-            setMetadataFailure({ owner, error: error instanceof Error ? error.message : "목록 부가 정보를 불러오지 못했습니다." });
-          });
+            setServerStats(cachedMetadata.stats);
+            setFilterOptions(cachedMetadata.filterOptions);
+          } else {
+            const entry = { key: metadataKey, controller: new AbortController(), expiresAt: Infinity };
+            metadata = entry;
+            const deadline = AbortSignal.timeout(MANAGEMENT_TABLE_TIMEOUT_MS);
+            setMetadataFailure(null);
+            void withReadDeadline((metadataSignal) => Promise.all([
+              // For a single status the filtered total is already the exact subtotal.
+              effectiveFilters.status === null ? client.rpc("get_management_stats_v1", { p_kind: kind, p_filters: effectiveFilters }).abortSignal(AbortSignal.any([metadataSignal, deadline])).retry(false).then((result) => { if (result.error) throw result.error; return result; }) : null,
+              client.rpc("list_management_filter_options_v1", { p_kind: kind, p_filters: effectiveFilters }).abortSignal(AbortSignal.any([metadataSignal, deadline])).retry(false).then((result) => { if (result.error) throw result.error; return result; }),
+            ]), { signal: entry.controller.signal, deadline }).then(([statsResult, optionsResult]) => {
+              if (!active || metadata !== entry || entry.controller.signal.aborted) return;
+              const expiresAt = Date.now() + MANAGEMENT_METADATA_CACHE_TTL_MS;
+              entry.expiresAt = expiresAt;
+              const nextStats = statsResult ? {
+                key: metadataKey,
+                values: aggregateToStats(kind, (Array.isArray(statsResult.data) ? statsResult.data[0] : statsResult.data) || {}),
+              } : null;
+              const nextFilterOptions = (Array.isArray(optionsResult.data) ? optionsResult.data[0] : optionsResult.data) || {};
+              if (metadataCacheKey) {
+                writeManagementMetadataCache(metadataCacheKey, {
+                  authorizationScope,
+                  kind,
+                  stats: nextStats,
+                  filterOptions: nextFilterOptions,
+                  expiresAt,
+                });
+              }
+              setMetadataOwner(owner);
+              setServerStats(nextStats);
+              setFilterOptions(nextFilterOptions);
+            }).catch((error) => {
+              if (!active || metadata !== entry || entry.controller.signal.aborted) return;
+              metadata = null;
+              setMetadataFailure({ owner, error: error instanceof Error ? error.message : "목록 부가 정보를 불러오지 못했습니다." });
+            });
+          }
         }
         const result = await numberedService.readPage({ kind, filters: effectiveFilters, page: requestedPage, pageSize: requestedSize, sort: request.sort, signal });
         return { ...result, rows: normalizeManagementRows(kind, result.rows.map((row) => listRowToSource(kind, row)), true) };
@@ -942,7 +1013,7 @@ export function useManagementRecords(
     controllerRef.current = controller;
     return () => {
       active = false;
-      invalidateMetadata();
+      abortMetadata();
       controller.dispose();
       if (controllerRef.current === controller) controllerRef.current = null;
     };

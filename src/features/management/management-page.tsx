@@ -100,7 +100,7 @@ type ManagementServiceClient = {
   updateStudent: (record: Record<string, unknown>) => Promise<unknown>;
   deleteStudent: (id: string) => Promise<unknown>;
   createClass: (record: Record<string, unknown>, options: { candidateMembershipContext?: ClassFormReferences; groupIds?: string[] }) => Promise<unknown>;
-  updateClass: (record: Record<string, unknown>, options?: { candidateMembershipContext?: ClassFormReferences; scheduleOwnership?: "normalized"; resolveScheduleOwnership?: boolean; bulkStatusOnly?: boolean; skipCacheRefresh?: boolean; confirmCloseResult?: { isCurrent: () => boolean; onChecking?: () => void } }) => Promise<unknown>;
+  updateClass: (record: Record<string, unknown>, options?: { candidateMembershipContext?: ClassFormReferences; scheduleOwnership?: "normalized"; resolveScheduleOwnership?: boolean; bulkStatusOnly?: boolean; bulkPatchFields?: readonly string[]; skipCacheRefresh?: boolean; confirmCloseResult?: { isCurrent: () => boolean; onChecking?: () => void } }) => Promise<unknown>;
   refreshPublicClassesCache?: (reason?: "class" | "textbook" | "progress" | "schedule") => Promise<unknown>;
   deleteClass: (id: string) => Promise<unknown>;
   createTextbook: (record: Record<string, unknown>) => Promise<unknown>;
@@ -669,10 +669,17 @@ function compact(formState: FormState, kind: ManagementKind, row?: ManagementRow
   if (kind === "classes") {
     if (Object.prototype.hasOwnProperty.call(formState, "publicMemo")) payload.public_memo = formState.publicMemo.trim();
     payload.subject_area_key = text(payload.subjectAreaKey || payload.subject_area_key) || null;
-    const textbookIds = parseTextbookIds(formState.textbookIds);
-    payload.textbook_ids = textbookIds;
-    payload.textbookIds = textbookIds;
-    payload.textbook_usage = buildClassTextbookUsage(formState.textbookUsage, textbookIds);
+    if (Object.prototype.hasOwnProperty.call(formState, "textbookIds")) {
+      const textbookIds = parseTextbookIds(formState.textbookIds);
+      payload.textbook_ids = textbookIds;
+      payload.textbookIds = textbookIds;
+      if (Object.prototype.hasOwnProperty.call(formState, "textbookUsage")) {
+        payload.textbook_usage = buildClassTextbookUsage(formState.textbookUsage, textbookIds);
+      }
+    } else if (Object.prototype.hasOwnProperty.call(formState, "textbookUsage")) {
+      const existingTextbookIds = idList(payload.textbook_ids || payload.textbookIds);
+      payload.textbook_usage = buildClassTextbookUsage(formState.textbookUsage, existingTextbookIds);
+    }
   }
 
   return payload;
@@ -2642,8 +2649,31 @@ function ManagementPageContent({ kind }: { kind: ManagementKind }) {
     setOperationError(null);
     try {
       const applyRow = async (row: ManagementRow) => {
-        if (kind === "classes" && change.field === "status") {
-          return service.updateClass({ id: row.id, status: value }, { bulkStatusOnly: true, skipCacheRefresh: true });
+        if (kind === "classes") {
+          if (change.field === "status") {
+            return service.updateClass({ id: row.id, status: value }, { bulkStatusOnly: true, skipCacheRefresh: true });
+          }
+          if (change.field === "teacher") {
+            return service.updateClass(
+              { id: row.id, teacher: value },
+              { bulkPatchFields: ["teacher"], resolveScheduleOwnership: true, skipCacheRefresh: true },
+            );
+          }
+          if (change.field === "classroom") {
+            return service.updateClass(
+              { id: row.id, room: value },
+              { bulkPatchFields: ["room"], resolveScheduleOwnership: true, skipCacheRefresh: true },
+            );
+          }
+          if (change.field === "subject") {
+            if (value === "과학") {
+              throw new Error("과학 과목으로 일괄 변경할 수 없습니다. 수업 상세에서 과학 영역을 함께 지정해 주세요.");
+            }
+            return service.updateClass(
+              { id: row.id, subject: value, subject_area_key: null },
+              { bulkPatchFields: ["subject", "subject_area_key"], skipCacheRefresh: true },
+            );
+          }
         }
         const payload = compact({ [change.field]: value }, kind, row);
         if (kind === "students") return service.updateStudent(payload);

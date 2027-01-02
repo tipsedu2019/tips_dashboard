@@ -339,3 +339,14 @@ test("capability metadata expires and reset aborts an obsolete request", async (
   probe.reset(); assert.equal(signal.aborted, true);
   await probe.probe(); assert.equal(count, 3);
 });
+test("capability probe defaults to a 5-minute cache TTL while reset clears immediately", async () => {
+  const { createRegistrationSubjectCapabilityProbe } = await loadProbeFactory();
+  let now = 0, count = 0;
+  const probe = createRegistrationSubjectCapabilityProbe({ rpc() {
+    count++; return { limit() { return this; }, abortSignal() { return this; }, retry() { return this; }, then(resolve) { return Promise.resolve({ data: validRows(), error: null }).then(resolve); } };
+  } }, { now: () => now });
+  await probe.probe(); assert.equal(count, 1);
+  now = 299_999; await probe.probe(); assert.equal(count, 1);
+  now = 300_000; await probe.probe(); assert.equal(count, 2);
+  probe.reset(); await probe.probe(); assert.equal(count, 3);
+});
